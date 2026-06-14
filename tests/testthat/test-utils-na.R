@@ -68,3 +68,13 @@ test_that(".rr_na_df_x imputes numeric columns only", {
   expect_equal(out$df$a[2], stats::median(c(1, 3)))
   expect_equal(unname(out$na.medians["a"]), stats::median(c(1, 3)))
 })
+
+test_that(".rr_na_df_x omit drops rows and returns keep mask", {
+  df <- data.frame(a = c(1, NA, 3, 4, 5), f = factor(c("x", "y", "x", "y", "x")))
+  expect_warning(out <- .rr_na_df_x(df, na.action = "omit", prefix = "t",
+                                    min_rows = 1L),
+                 "dropped 1")
+  expect_equal(nrow(out$df), 4L)
+  expect_equal(out$keep, c(TRUE, FALSE, TRUE, TRUE, TRUE))
+  expect_null(out$na.medians)
+})

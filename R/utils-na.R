@@ -94,6 +94,8 @@
              " rows; aborting.", call. = FALSE)
     }
   }
+  # NOTE: under "omit" the caller must subset y/weights itself via `keep`
+  # (unlike .rr_na_action_x, this helper has no y/weights to subset).
   list(df = df, na.medians = na_medians, keep = keep)
 }
 
