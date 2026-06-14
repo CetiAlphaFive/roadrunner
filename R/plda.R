@@ -5,7 +5,9 @@
 #' Penalized Fisher's linear discriminant (Witten & Tibshirani 2011) with L1 or
 #' fused-lasso penalties, multi-class support, and built-in cross-validation.
 #'
-#' @param x Numeric predictor matrix, or a formula for the formula interface.
+#' @param x Numeric predictor matrix or a data frame (factor / character
+#'   columns are expanded to a numeric model matrix via `model.matrix(~ ., x)`,
+#'   with the intercept column dropped), or a formula for the formula interface.
 #' @param ... Passed to methods.
 #' @return An object of S3 class `"plda"`.
 #' @export
@@ -47,6 +49,33 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
     on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
   }
   penalty <- match.arg(penalty)
+  # ---- Coerce x to a numeric matrix ---------------------------------------
+  # A data frame with factor / character columns is expanded to a numeric
+  # model matrix via model.matrix(~ ., x). plda has no intercept concept (it
+  # standardizes / centres features internally), so the intercept column is
+  # dropped outright -- the remaining dummy + numeric columns become `x`.
+  # factor_info is stored on the fit so predict.plda can replay the same
+  # expansion; it stays NULL for an already-numeric matrix (back-compat).
+  factor_info <- NULL
+  if (is.data.frame(x)) {
+    is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
+    if (any(is_cat)) {
+      for (j in which(is_cat))
+        if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
+      xlevels <- lapply(x[is_cat], levels)
+      xmm <- stats::model.matrix(~ ., data = x)
+      if ("(Intercept)" %in% colnames(xmm))
+        xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
+      factor_info <- list(xlevels = xlevels, orig_names = names(x),
+                          is_cat = is_cat,
+                          expanded_names = colnames(xmm))
+      x <- xmm
+    } else {
+      nm <- names(x)
+      x <- as.matrix(x)
+      colnames(x) <- nm
+    }
+  }
   x <- as.matrix(x)
   if (!is.numeric(x)) stop("plda: `x` must be numeric.", call. = FALSE)
   if (anyNA(x)) stop("plda: `x` contains missing values (NA). Remove or impute before fitting.", call. = FALSE)
@@ -152,7 +181,8 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   structure(list(discrim = eng$discrim, mu = eng$mu, sdw = eng$sdw,
                  cmeans = eng$cmeans, classes = classes, prior = prior,
                  K = K, lambda = lambda, lambda2 = lam2, penalty = penalty,
-                 cv = cv, nthreads_used = nthreads_used, call = match.call()),
+                 cv = cv, nthreads_used = nthreads_used,
+                 factor_info = factor_info, call = match.call()),
             class = "plda")
 }
 

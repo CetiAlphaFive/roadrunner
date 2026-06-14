@@ -453,6 +453,27 @@ predict.plda <- function(object, newdata,
     x <- stats::model.matrix(trms, mf)
     icpt <- match("(Intercept)", colnames(x), nomatch = 0L)
     if (icpt > 0L) x <- x[, -icpt, drop = FALSE]
+  } else if (is.data.frame(newdata) && !is.null(object$factor_info)) {
+    # Replay the fit-side factor expansion so columns line up in stored order.
+    fi <- object$factor_info
+    if (!all(fi$orig_names %in% colnames(newdata)))
+      stop("plda: newdata is missing columns: ",
+           paste(setdiff(fi$orig_names, colnames(newdata)),
+                 collapse = ", "), call. = FALSE)
+    nd <- newdata[, fi$orig_names, drop = FALSE]
+    for (jn in names(fi$xlevels)) {
+      col <- nd[[jn]]
+      tr_lev <- fi$xlevels[[jn]]
+      col_chr <- as.character(col)
+      if (any(!is.na(col_chr) & !(col_chr %in% tr_lev)))
+        stop("plda: out-of-vocabulary factor level(s) in newdata column ",
+             jn, ".", call. = FALSE)
+      nd[[jn]] <- factor(col, levels = tr_lev)
+    }
+    x <- stats::model.matrix(~ ., data = nd)
+    if ("(Intercept)" %in% colnames(x))
+      x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
+    x <- x[, fi$expanded_names, drop = FALSE]
   } else {
     x <- as.matrix(newdata)
     if (ncol(x) != nrow(object$discrim))
