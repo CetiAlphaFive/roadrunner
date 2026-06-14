@@ -67,9 +67,14 @@ static inline arma::vec bgam_chol_solve(const arma::mat& L,
 //
 // Arguments:
 //   x      -- n training values for one predictor
-//   knots  -- full knot sequence (including boundary repeats), length
-//             nknots + 2*degree
+//   knots  -- full knot sequence (clamped: each boundary repeated degree+1
+//             times), length nknots + 2*(degree+1)
 //   degree -- B-spline degree (1..5)
+//
+// Evaluation points outside [knots.front(), knots.back()] are clamped to the
+// boundary (constant extension): the prediction equals the fit at the nearest
+// boundary and is continuous there. This keeps CV / bagging / meep
+// cross-fitting (which can evaluate out-of-range test points) well-behaved.
 //
 // Returns a List with:
 //   $B   -- n x K arma::mat (K = length(knots) - degree - 1)
@@ -94,44 +99,31 @@ Rcpp::List bgam_bspline_basis_cpp(
   double knot_lo = knots[0];
   double knot_hi = knots[nk - 1];
 
-  // Index of the last non-degenerate lower span (contains [knot_lo, next unique]).
-  // For a point at or below knot_lo, activate span 0 (first basis function = 1
-  // after recursion for clamped splines).
-  // For a point at or above knot_hi, activate span nk-2-degree (last non-
-  // degenerate span, so the last basis function = 1 after recursion).
-  // This gives boundary-constant extrapolation (same prediction as nearest
-  // boundary point), providing non-zero SE outside the training range.
-  int lo_span = 0;
-  int hi_span = nk - 2 - degree;  // last non-degenerate span (0-indexed)
-  // Validate hi_span; for K >= 1 this is always >= 0.
-  if (hi_span < 0) hi_span = 0;
-
   for (int i = 0; i < n; ++i) {
+    // Constant extension: clamp out-of-range points to the boundary. With a
+    // clamped knot vector (boundaries repeated degree+1 times) the basis is a
+    // partition of unity equal to 1 at knot_lo / knot_hi, so a clamped point
+    // reproduces the nearest-boundary fit -- continuous, non-explosive.
     double xi = x[i];
-    bool at_lo = (xi < knot_lo);
-    bool at_hi = (xi > knot_hi);
+    if (xi < knot_lo) xi = knot_lo;
+    if (xi > knot_hi) xi = knot_hi;
 
     // Workspace: nk-1 B-spline values at degree d
     std::vector<double> bval(nk - 1, 0.0);
 
-    if (at_lo) {
-      // Extrapolation below lower boundary: activate the first span.
-      // After degree recursion this gives the first basis function = 1
-      // (boundary-constant extrapolation on the lower side).
-      bval[lo_span] = 1.0;
-    } else if (at_hi) {
-      // Extrapolation above upper boundary: activate the last non-degenerate
-      // span. After recursion this gives the last basis function = 1.
-      bval[hi_span] = 1.0;
+    // Degree-0 indicator over the (now in-range) point. For a clamped knot
+    // vector the trailing spans [knot_hi, knot_hi] are degenerate, so place
+    // xi == knot_hi in the LAST NON-DEGENERATE span (knots[j] < knots[j+1]).
+    if (xi >= knot_hi) {
+      for (int j = nk - 2; j >= 0; --j) {
+        if (knots[j] < knots[j + 1]) { bval[j] = 1.0; break; }
+      }
     } else {
-      // Interior evaluation: standard degree-0 indicator.
       for (int j = 0; j < nk - 1; ++j) {
         double lo = knots[j];
         double hi = knots[j + 1];
-        // Include upper boundary at the last knot span
-        if (xi >= lo && (xi < hi || (j == nk - 2 && xi <= hi))) {
-          bval[j] = 1.0;
-        }
+        if (lo >= hi) continue;  // skip degenerate (repeated-knot) spans
+        if (xi >= lo && xi < hi) { bval[j] = 1.0; break; }
       }
     }
 
@@ -470,7 +462,11 @@ Rcpp::List bgam_boost_cpp(
     wp = Rcpp::as<arma::vec>(w_prior.get());
   }
 
-  // Initialise pseudo-residuals and (for binomial) working weights
+  // Initialise pseudo-residuals and (for binomial) working weights.
+  // Binomial effective weight folds in prior weights: w_eff = w_prior*mu(1-mu)
+  // (mirrors the gaussian path, which applies wp to its RHS and rss). Without
+  // this, weighted binomial fits would be bit-identical to unweighted and
+  // binomial bagging (multiplicity-as-weights) would silently degenerate.
   arma::vec u(n), w(n, arma::fill::ones);
   if (family == 0) {
     u = y - F;
@@ -479,7 +475,7 @@ Rcpp::List bgam_boost_cpp(
       double mu_i = bgam_sigmoid(F[i]);
       mu_i = std::max(1e-6, std::min(1.0 - 1e-6, mu_i));
       u[i] = y[i] - mu_i;
-      w[i] = mu_i * (1.0 - mu_i);
+      w[i] = wp[i] * mu_i * (1.0 - mu_i);
     }
   }
 
@@ -589,7 +585,7 @@ Rcpp::List bgam_boost_cpp(
         double mu_i = bgam_sigmoid(F[i]);
         mu_i = std::max(1e-6, std::min(1.0 - 1e-6, mu_i));
         u[i] = y[i] - mu_i;
-        w[i] = mu_i * (1.0 - mu_i);
+        w[i] = wp[i] * mu_i * (1.0 - mu_i);  // effective weight incl. w_prior
         // Deviance contribution
         double mu_d = std::max(1e-10, std::min(1.0 - 1e-10, mu_i));
         dev -= 2.0 * (y[i] > 0.5 ? std::log(mu_d) : std::log(1.0 - mu_d));

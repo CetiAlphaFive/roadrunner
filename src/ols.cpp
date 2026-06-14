@@ -61,8 +61,10 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
   // (almost) collinear column.
   const arma::vec rdiag = arma::abs(R.diag());
   const double rmax = rdiag.max();
-  const double rtol = rmax * std::sqrt(arma::datum::eps) *
-                      static_cast<double>(std::max<arma::uword>(n, p));
+  // Tolerance follows the LAPACK / base::qr pivoted-QR convention: it
+  // scales with the number of columns p but NOT with n, so a
+  // well-conditioned mixed-scale design is not falsely rejected at large n.
+  const double rtol = rmax * arma::datum::eps * static_cast<double>(p);
   arma::uword rank = 0;
   for (arma::uword j = 0; j < p; ++j)
     if (rdiag(j) > rtol) ++rank;

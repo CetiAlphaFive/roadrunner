@@ -155,7 +155,8 @@ test_that("tune = 'once' freezes plda lambda/K and runs", {
     meep(d$X, d$y, folds = 4L,
          learners = c("logreg", "plda"), tune = "once", seed = 306))
 
-  fr <- fit$frozen_hyperparams$plda
+  # frozen_hyperparams is keyed by family then learner (BUG-028 / M1).
+  fr <- fit$frozen_hyperparams$binomial$plda
   expect_true(is.list(fr))
   if (length(fr) > 0L) {
     expect_true("lambda" %in% names(fr))

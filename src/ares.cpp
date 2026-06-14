@@ -1276,8 +1276,16 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     double cur_gcv = compute_gcv(cur_rss, M_active);
     rss_per_subset[M_active - 1] = cur_rss;
     gcv_per_subset[M_active - 1] = cur_gcv;
+    // nprune cap (BUG-032 / M1): the GCV-best subset may contain at most
+    // `nprune` terms (intercept inclusive). nprune <= 0 or >= M means no cap
+    // (default `nprune = nk` behaviour is byte-identical). Sizes above the cap
+    // are still walked (the downdate path must reach size <= cap) but are
+    // ineligible to win the GCV argmin.
+    int gcv_cap = (nprune > 0 && nprune < M) ? nprune : M;
+    bool best_seeded = (M_active <= gcv_cap);
     int best_size = M_active;
-    double best_gcv = cur_gcv;
+    double best_gcv = best_seeded ? cur_gcv
+                                  : std::numeric_limits<double>::infinity();
     std::vector<int> best_set = cur;
     std::vector<double> best_beta = beta_active;
 
@@ -1368,7 +1376,7 @@ List mars_fit_cpp(const NumericMatrix& x_in,
       gcv_per_subset[M_active - 1] = cur_gcv;
       path_subsets[M_active - 1] = cur;
       path_betas[M_active - 1] = beta_active;
-      if (cur_gcv < best_gcv) {
+      if (M_active <= gcv_cap && cur_gcv < best_gcv) {
         best_gcv = cur_gcv;
         best_size = M_active;
         best_set = cur;
@@ -1677,8 +1685,16 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
     double cur_gcv = compute_gcv(cur_rss, M_active);
     rss_per_subset[M_active - 1] = cur_rss;
     gcv_per_subset[M_active - 1] = cur_gcv;
+    // nprune cap (BUG-032 / M1): the GCV-best subset may contain at most
+    // `nprune` terms (intercept inclusive). nprune <= 0 or >= M means no cap
+    // (default `nprune = nk` behaviour is byte-identical). Sizes above the cap
+    // are still walked (the downdate path must reach size <= cap) but are
+    // ineligible to win the GCV argmin.
+    int gcv_cap = (nprune > 0 && nprune < M) ? nprune : M;
+    bool best_seeded = (M_active <= gcv_cap);
     int best_size = M_active;
-    double best_gcv = cur_gcv;
+    double best_gcv = best_seeded ? cur_gcv
+                                  : std::numeric_limits<double>::infinity();
     std::vector<int> best_set = cur;
     std::vector<double> best_beta = beta_active;
 
@@ -1741,7 +1757,7 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
       gcv_per_subset[M_active - 1] = cur_gcv;
       path_subsets[M_active - 1] = cur;
       path_betas[M_active - 1] = beta_active;
-      if (cur_gcv < best_gcv) {
+      if (M_active <= gcv_cap && cur_gcv < best_gcv) {
         best_gcv = cur_gcv;
         best_size = M_active;
         best_set = cur;
@@ -1824,9 +1840,8 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
       }
     }
   }
-  (void)nprune;  // Reserved: caps not enforced at this level (caller may
-                 // restrict by post-filtering); current autotune does not
-                 // need it.
+  // nprune is enforced above via gcv_cap in the backward GCV argmin
+  // (BUG-032 / M1); no further action needed here.
 
   return List::create(
     _["coefficients"]   = coefs,

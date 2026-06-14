@@ -144,8 +144,13 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 
   eng <- plda_fit_cpp(x, yint, G, K, lambda, lam2, pen_code,
                       as.integer(maxit), tol)
+  # Class priors = training class proportions. Used by predict.plda for the
+  # LDA decision rule -0.5*d2 + log(prior) and prior-weighted posteriors,
+  # matching penalizedLDA::Classify (BUG-036).
+  prior <- class_counts / sum(class_counts)
+  names(prior) <- classes
   structure(list(discrim = eng$discrim, mu = eng$mu, sdw = eng$sdw,
-                 cmeans = eng$cmeans, classes = classes,
+                 cmeans = eng$cmeans, classes = classes, prior = prior,
                  K = K, lambda = lambda, lambda2 = lam2, penalty = penalty,
                  cv = cv, nthreads_used = nthreads_used, call = match.call()),
             class = "plda")
@@ -223,10 +228,17 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # restrict the (nlam x K) error matrix to the single K-th column so the K
   # choice is fixed at the supplied value.
   if (!tune_K) err <- err[, K, drop = FALSE]
+  # K selection: keep prior behavior — the column of the first tied minimum
+  # (smallest K among ties). Lambda tie-break: BUG-037 — among the tied minima
+  # WITHIN the chosen K column, pick the LARGEST (sparsest) lambda, matching
+  # PenalizedLDA.cv. lambda_grid is ascending, so that is the largest tied row.
   best <- which(err == min(err), arr.ind = TRUE)[1, ]
-  best_K <- if (tune_K) as.integer(best[2]) else K
-  list(lambda = lambda_grid[best[1]], K = best_K,
-       grid = lambda_grid, errors = err[, best[2]],
+  best_col <- as.integer(best[2])
+  best_K <- if (tune_K) best_col else K
+  tied_rows <- which(err[, best_col] == min(err))
+  best_row <- max(tied_rows)
+  list(lambda = lambda_grid[best_row], K = best_K,
+       grid = lambda_grid, errors = err[, best_col],
        nthreads_used = as.integer(res$nthreads_used))
 }
 

@@ -15,7 +15,10 @@
 #'   - `"response"` (default): probabilities for binomial, response-scale
 #'     means for poisson and gamma, fitted values for gaussian.
 #'   - `"link"`: the linear predictor. Coincides with `"response"` for
-#'     gaussian fits.
+#'     gaussian fits. For non-gaussian families the linear predictor is
+#'     clamped to the same bounds used at fit time (binomial +/-30,
+#'     poisson +/-50, gamma +/-20) so the `newdata` and `newdata = NULL`
+#'     paths agree.
 #' @param se.fit If `TRUE` and the fit was built with `n.boot > 0`, the
 #'   returned vector carries an `"sd"` attribute holding the per-row
 #'   bag standard deviation. Default `FALSE`.
@@ -56,7 +59,15 @@ predict.ares <- function(object, newdata = NULL,
       return(Recall(object, newdata = object$x, type = type,
                     se.fit = se.fit, interval = interval, level = level))
     }
-    yhat <- if (fam == "binomial" && type == "link") {
+    # BUG-033 (M2): for non-gaussian families, type = "link" must return the
+    # stored linear predictor -- not $fitted.values (which is response/exp
+    # scale). Previously only binomial returned the lp; poisson/gamma fell
+    # through to the exp-scale fitted values. The stored $linear.predictor is
+    # clamped at fit time (binomial +/-30; poisson +/-50; gamma +/-20), and
+    # the newdata link path below clamps to the same bounds, so the two paths
+    # are consistent. Gaussian: lp == fitted, so the else branch is correct.
+    yhat <- if (type == "link" &&
+                fam %in% c("binomial", "poisson", "gamma")) {
       object$linear.predictor %||% object$fitted.values
     } else {
       object$fitted.values
@@ -245,9 +256,26 @@ predict.ares <- function(object, newdata = NULL,
     }
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
     xnew <- as.matrix(newdata)
-    if (ncol(xnew) != length(object$namesx))
+    # BUG-035 (M4): when the matrix carries column names, validate and reorder
+    # them against the training design (object$namesx) -- mirroring the
+    # data-frame path -- instead of matching purely by position. A named
+    # matrix whose columns are reordered previously yielded silent garbage.
+    # An UNNAMED matrix stays positional (back-compat).
+    cn <- colnames(xnew)
+    if (!is.null(cn) && length(object$namesx)) {
+      missing_cols <- setdiff(object$namesx, cn)
+      if (length(missing_cols))
+        stop("ares: newdata matrix is missing column(s): ",
+             paste(missing_cols, collapse = ", "), ".")
+      extra_cols <- setdiff(cn, object$namesx)
+      if (length(extra_cols))
+        stop("ares: newdata matrix has unexpected column(s): ",
+             paste(extra_cols, collapse = ", "), ".")
+      xnew <- xnew[, object$namesx, drop = FALSE]
+    } else if (ncol(xnew) != length(object$namesx)) {
       stop("ares: newdata has ", ncol(xnew),
            " columns; expected ", length(object$namesx), ".")
+    }
   } else {
     stop("ares: newdata must be a matrix or data frame.")
   }
@@ -294,16 +322,19 @@ predict.ares <- function(object, newdata = NULL,
 
   # Single-fit path.
   if (is.null(object$boot)) {
+    # BUG-033 (M2): clamp the link-scale return to the same bounds used at fit
+    # time when storing $linear.predictor (binomial +/-30; poisson +/-50;
+    # gamma +/-20). This keeps predict(fit, type="link") on newdata consistent
+    # with predict(fit, type="link") on newdata=NULL (which returns the stored
+    # clamped lp). Gaussian is unclamped (link == response, identity).
     yhat <- if (fam == "binomial") {
-      if (type == "link") eta_central
+      if (type == "link") pmin(pmax(eta_central, -30), 30)
       else stats::plogis(pmin(pmax(eta_central, -30), 30))
     } else if (fam == "poisson" || fam == "gamma") {
-      if (type == "link") eta_central
-      else {
-        clamp_hi <- if (fam == "poisson") 50 else 20
-        clamp_lo <- if (fam == "poisson") -50 else -20
-        exp(pmin(pmax(eta_central, clamp_lo), clamp_hi))
-      }
+      clamp_hi <- if (fam == "poisson") 50 else 20
+      clamp_lo <- if (fam == "poisson") -50 else -20
+      eta_clamped <- pmin(pmax(eta_central, clamp_lo), clamp_hi)
+      if (type == "link") eta_clamped else exp(eta_clamped)
     } else {
       eta_central
     }
@@ -434,14 +465,24 @@ predict.plda <- function(object, newdata,
   if (type == "projection") return(scores)
   d2 <- outer(rowSums(scores^2), rowSums(cscores^2), `+`) -
     2 * scores %*% t(cscores)
+  # LDA decision score = -0.5*d2_g + log(prior_g) (BUG-036). Matches
+  # penalizedLDA::Classify. Fall back to a uniform prior for fit objects from
+  # before $prior was stored. The constant log(prior) shift is applied as a
+  # per-class offset to every test row.
+  G <- length(object$classes)
+  prior <- object$prior
+  if (is.null(prior)) prior <- rep(1 / G, G)
+  logp <- log(as.numeric(prior))
+  # score_ig = -0.5*d2_ig + logp_g (n x G); decision = argmax over g.
+  scoremat <- sweep(-0.5 * d2, 2L, logp, `+`)
   if (type == "posterior") {
-    m <- d2 - apply(d2, 1L, min)
-    e <- exp(-0.5 * m)
+    m <- scoremat - apply(scoremat, 1L, max)
+    e <- exp(m)
     p <- e / rowSums(e)
     colnames(p) <- object$classes
     return(p)
   }
-  factor(object$classes[max.col(-d2, ties.method = "first")],
+  factor(object$classes[max.col(scoremat, ties.method = "first")],
          levels = object$classes)
 }
 
@@ -558,7 +599,11 @@ predict.ols <- function(object, newdata = NULL,
   eta_central <- drop(xnew %*% object$coefficients)
   boot_preds <- NULL
   if (!is.null(object$boot)) {
-    boot_preds <- cbind(eta_central, xnew %*% object$boot$coefficients)
+    # Drop replicate columns from degenerate resamples (all-NA coef); an
+    # NA column would poison the bag mean with NaN.
+    bc <- object$boot$coefficients
+    ok <- which(!apply(is.na(bc), 2L, any))
+    boot_preds <- cbind(eta_central, xnew %*% bc[, ok, drop = FALSE])
     yhat <- rowMeans(boot_preds)
   } else {
     yhat <- eta_central
@@ -1098,10 +1143,18 @@ predict.bgam <- function(object, newdata = NULL,
          ".", call. = FALSE)
 
   # ---- Bagged prediction (newdata supplied) --------------------------------
+  # Bag mean = mean over the central fit AND every bag member, each predicted
+  # as a NON-bagged single fit. We strip $boot before recursing so predict.bgam
+  # does not re-enter this bagged branch on the central fit (which previously
+  # recursed infinitely, errored, was swallowed by tryCatch, and silently
+  # dropped the central column from the mean).
   if (!is.null(object$boot) && !is.null(object$boot$fits)) {
-    all_fits <- c(list(object),
+    central <- object
+    central$boot <- NULL
+    all_fits <- c(list(central),
                   Filter(Negate(is.null), object$boot$fits))
     preds <- lapply(all_fits, function(f) {
+      f$boot <- NULL
       tryCatch(
         predict.bgam(f, newdata = newdata, type = type, se.fit = FALSE),
         error = function(e) rep(NA_real_, m_new))

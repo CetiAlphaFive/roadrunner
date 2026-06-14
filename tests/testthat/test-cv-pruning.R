@@ -117,7 +117,11 @@ test_that("cv$cv.mse.mat has the right shape and finite entries", {
   fit <- ares(x, y, pmethod = "cv", nfold = 4, ncross = 2,
               seed.cv = 99, nthreads = 2)
   expect_equal(nrow(fit$cv$cv.mse.mat), 4L * 2L)  # nfold * ncross rows
-  expect_equal(ncol(fit$cv$cv.mse.mat), nrow(fit$dirs))
+  # cv.mse.mat width = max forward-pass M observed across folds. With genuine
+  # per-rep fold randomization (BUG-034) a fold's forward pass can reach one
+  # more (or fewer) term than the full-data fit, so the width need only COVER
+  # the full-data model -- it is not forced to equal it.
+  expect_gte(ncol(fit$cv$cv.mse.mat), nrow(fit$dirs))
   # At least the smallest sizes should be evaluated by every fold.
   expect_true(any(colSums(!is.na(fit$cv$cv.mse.mat)) == 4L * 2L))
 })

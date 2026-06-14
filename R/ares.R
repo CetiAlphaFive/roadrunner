@@ -1269,11 +1269,29 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   make_folds <- function(rep_idx) {
     # Distinct partition per repetition. Quantile-stratified when stratify=TRUE.
     if (stratify) {
-      # Quantile-bin y into ~nfold equal-count bins; within each bin shuffle
-      # rows and assign fold IDs round-robin.
-      ord <- order(y, sample(seq_len(n)))  # break ties at random
+      # BUG-034 (M3): genuine per-rep stratified randomization. The previous
+      # `order(y, sample(n))` used the random draw only as a tie-break, so for
+      # continuous (distinct) y the partition was a pure function of rank(y) --
+      # every `ncross` repetition was byte-identical, deflating cv.se by ~
+      # sqrt(ncross) and making seed.cv effectively dead. Instead we rank-bin y
+      # into ~nfold equal-count strata, then *within each stratum* shuffle the
+      # rows and deal them round-robin into folds. Different reps draw different
+      # within-stratum shuffles (so partitions genuinely vary), while staying
+      # reproducible under seed.cv and keeping every stratum spread across folds.
+      ord <- order(y)
+      strata <- (seq_len(n) - 1L) %% nfold + 1L   # rank-bin label per ranked pos
       fold_ids <- integer(n)
-      fold_ids[ord] <- (seq_len(n) - 1L) %% nfold + 1L
+      next_fold <- 0L
+      for (b in seq_len(nfold)) {
+        rows_b <- ord[strata == b]
+        if (!length(rows_b)) next
+        rows_b <- rows_b[sample.int(length(rows_b))]  # per-rep shuffle
+        # Deal round-robin, continuing the rotation across strata so small
+        # strata don't all pile onto fold 1.
+        assign_b <- (next_fold + seq_along(rows_b) - 1L) %% nfold + 1L
+        fold_ids[rows_b] <- assign_b
+        next_fold <- (next_fold + length(rows_b)) %% nfold
+      }
     } else {
       perm <- sample(seq_len(n))
       fold_ids <- integer(n)
@@ -1704,9 +1722,22 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   fold_lists <- vector("list", ncross)
   for (r in seq_len(ncross)) {
     if (stratify) {
-      ord <- order(y, sample(seq_len(n)))
+      # BUG-034 (M3): genuine per-rep stratified randomization (see
+      # .ares_cv_fit). Rank-bin y into ~nfold strata, shuffle within each
+      # stratum per rep, deal round-robin with a rotation carried across
+      # strata. Different reps -> different partitions; seed.cv reproducible.
+      ord <- order(y)
+      strata <- (seq_len(n) - 1L) %% nfold + 1L
       fid <- integer(n)
-      fid[ord] <- (seq_len(n) - 1L) %% nfold + 1L
+      next_fold <- 0L
+      for (b in seq_len(nfold)) {
+        rows_b <- ord[strata == b]
+        if (!length(rows_b)) next
+        rows_b <- rows_b[sample.int(length(rows_b))]
+        assign_b <- (next_fold + seq_along(rows_b) - 1L) %% nfold + 1L
+        fid[rows_b] <- assign_b
+        next_fold <- (next_fold + length(rows_b)) %% nfold
+      }
     } else {
       perm <- sample(seq_len(n))
       fid <- integer(n)

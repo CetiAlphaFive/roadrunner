@@ -296,8 +296,15 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
       pos <- w_b > 0
       # Refit on the rows with positive weight only; the C++ engine
       # rejects zero weights and an all-zero row carries no information.
-      f_b <- ols_fit_cpp(x[pos, , drop = FALSE], y[pos], w_b[pos])
-      boot_coef[, b] <- as.numeric(f_b$coefficients)
+      # A resample that collapses to a rank-deficient design (e.g. a rare
+      # dummy whose only positive row was not resampled) errors in the C++
+      # engine; skip it and leave the replicate column NA rather than
+      # aborting the whole fit.
+      f_b <- tryCatch(
+        ols_fit_cpp(x[pos, , drop = FALSE], y[pos], w_b[pos]),
+        error = function(e) NULL)
+      if (!is.null(f_b))
+        boot_coef[, b] <- as.numeric(f_b$coefficients)
     }
     rownames(boot_coef) <- colnames(x)
     out$boot <- list(coefficients = boot_coef, n.boot = n_boot)

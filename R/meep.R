@@ -249,9 +249,15 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   list(
     ares = list(
       fit = function(X, y, family, weights, hp) {
-        args <- c(list(x = X, y = y, family = family),
-                  if (!is.null(weights)) list(weights = weights),
-                  ares_args, hp)
+        base_args <- c(list(x = X, y = y, family = family),
+                       if (!is.null(weights)) list(weights = weights))
+        # BUG-031 (M4): frozen hp must win over user `ares_args` on a key
+        # collision (e.g. ares_args = list(degree = 2) + frozen degree).
+        # Deduping with modifyList(user, hp) prevents the duplicate-named
+        # do.call() error that would silently drop ares from the ensemble.
+        user_hp <- utils::modifyList(as.list(ares_args), as.list(hp))
+        args <- c(base_args,
+                  user_hp[setdiff(names(user_hp), names(base_args))])
         do.call(ares, args)
       },
       predict = function(model, newX, family) {
@@ -271,9 +277,24 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
         krls_curve_defaults <- list(vcov = FALSE, derivative = FALSE)
         krls_args_resolved  <- utils::modifyList(krls_curve_defaults,
                                                  as.list(krls_args))
-        args <- c(list(X = X, y = y, loss = loss),
-                  if (!is.null(weights)) list(weights = weights),
-                  krls_args_resolved, hp)
+        hp <- as.list(hp)
+        # BUG-031 (M4): under tune = "once" the frozen hp carries a resolved
+        # `sigma` (scalar or per-feature vector) and `lambda`. These must win
+        # over user `krls_args` on a key collision. A frozen sigma_vec also
+        # conflicts *semantically* with ard = "cheap": krls errors when
+        # length(sigma) > 1 and ard != "none". Since the tune already resolved
+        # the bandwidth, drop `ard` from the user args whenever a frozen sigma
+        # is present -- otherwise every fold would error and krls would be
+        # silently dropped from the ensemble.
+        if (!is.null(hp$sigma) && !is.null(krls_args_resolved$ard) &&
+            !identical(krls_args_resolved$ard, "none"))
+          krls_args_resolved$ard <- NULL
+        krls_args_resolved <- utils::modifyList(krls_args_resolved, hp)
+        base_args <- c(list(X = X, y = y, loss = loss),
+                       if (!is.null(weights)) list(weights = weights))
+        args <- c(base_args,
+                  krls_args_resolved[setdiff(names(krls_args_resolved),
+                                             names(base_args))])
         # krls is verbose-by-default on some paths; keep it quiet here
         do.call(krls, args)
       },
@@ -347,9 +368,13 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
           list(x = X, y = y, family = family, autotune = FALSE),
           if (!is.null(weights)) list(weights = weights)
         )
-        # Dedupe: bgam_args keys already set by base_args are silently dropped.
-        extra <- bgam_args[setdiff(names(bgam_args), names(base_args))]
-        args <- c(base_args, extra, hp)
+        # BUG-031 (M4): frozen hp (mstop/nu/nknots/degree/dpen) must win over
+        # user `bgam_args` on a key collision; modifyList(user, hp) dedups and
+        # gives precedence to the frozen value. base_args keys are dropped from
+        # the combination (autotune = FALSE etc. are non-overridable here).
+        user_hp <- utils::modifyList(as.list(bgam_args), as.list(hp))
+        args <- c(base_args,
+                  user_hp[setdiff(names(user_hp), names(base_args))])
         do.call(bgam, args)
       },
       predict = function(model, newX, family) {
@@ -856,6 +881,18 @@ meep <- function(X, y, treatment = NULL,
     family <- if (.meep_is_binary(y)) "binomial" else "gaussian"
   } else {
     family <- match.arg(family, c("gaussian", "binomial"))
+    # BUG-029 (M2): an explicit family = "binomial" used to skip the
+    # multi-value check, so a 3+-valued y silently dichotomized in
+    # .meep_to01() (levels merged into "control"). Reject here too --
+    # .meep_to01() must only ever see genuinely binary input.
+    if (identical(family, "binomial")) {
+      uy <- unique(y[is.finite(y)])
+      if (length(uy) > 2L)
+        stop("meep: outcome `y` has ", length(uy),
+             " distinct values but family = \"binomial\" was requested. ",
+             "Binomial outcomes must be binary (only binary or continuous ",
+             "outcomes are supported).", call. = FALSE)
+    }
   }
   y_model <- if (identical(family, "binomial")) .meep_to01(y) else y
 
@@ -889,6 +926,15 @@ meep <- function(X, y, treatment = NULL,
     } else {
       treatment_family <- match.arg(treatment_family,
                                     c("gaussian", "binomial"))
+      # BUG-029 (M2): an explicit treatment_family = "binomial" used to skip
+      # the multi-value check above, so a 3+-valued treatment silently
+      # dichotomized in .meep_to01() (e.g. treatment = c(0, 1, 2) -> both 0
+      # and 2 become "control"). Reject here too.
+      if (identical(treatment_family, "binomial") && length(u_treat) > 2L)
+        stop("meep: `treatment` has ", length(u_treat),
+             " distinct values but treatment_family = \"binomial\" was ",
+             "requested. Binomial treatments must be binary (only binary or ",
+             "continuous treatments are supported).", call. = FALSE)
     }
     d_binary <- identical(treatment_family, "binomial")
     treatment <- as.numeric(treatment)
@@ -935,12 +981,28 @@ meep <- function(X, y, treatment = NULL,
   }
 
   # ---- tune == "once": autotune on full data, freeze hyperparameters ----
+  # BUG-028 (M1): hyperparameters must be frozen PER NUISANCE FAMILY. The
+  # outcome and treatment can differ in family (the canonical DML case is a
+  # gaussian Y + a binomial D); family-agnostic learners (ares/krls/bgam) tune
+  # on incomparable objective scales across families, so a single frozen set
+  # tuned on the outcome and spliced into the propensity systematically
+  # mis-tunes it. We freeze once per (family) using that family's own response
+  # and key the frozen structure by family; `.meep_pick_hp` selects the set
+  # matching the nuisance being fit. ols/logreg/plda are already family-
+  # specific (empty / own hp), so per-family freezing is harmless for them.
   frozen <- NULL
   if (identical(tune, "once")) {
-    frozen <- .meep_freeze_hyperparams(X, y_model, family, weights,
-                                       learner_names, ares_args, krls_args,
-                                       verbose, bgam_args = bgam_args,
-                                       plda_args = plda_args)
+    fam_resp <- list()
+    fam_resp[[family]] <- y_model
+    if (!is.null(treatment))
+      fam_resp[[treatment_family]] <- d_model
+    frozen <- list()
+    for (fam_key in names(fam_resp)) {
+      frozen[[fam_key]] <- .meep_freeze_hyperparams(
+        X, fam_resp[[fam_key]], fam_key, weights,
+        learner_names, ares_args, krls_args,
+        verbose, bgam_args = bgam_args, plda_args = plda_args)
+    }
   }
 
   # ---- assemble the nuisance task list ----------------------------------
@@ -1087,6 +1149,33 @@ meep <- function(X, y, treatment = NULL,
     }
     wts <- .meep_combine(OOF_score, resp_score, ensemble, w_score, perf)
     pred <- .meep_apply_weights(OOF, wts)
+
+    # BUG-030 (M3): ensemble = "best" puts all weight on a single learner. If
+    # that learner failed a fold, `.meep_apply_weights` leaves those rows NA
+    # even though OTHER learners predicted them. Fall back per-row to the
+    # surviving learners (equal weight over the alive columns) and warn --
+    # never propagate silent NA OOF rows into a downstream causal_forest /
+    # DML hand-off. (stack/average already spread weight over all alive
+    # learners, so they self-heal in .meep_apply_weights.)
+    if (identical(ensemble, "best")) {
+      score_rows <- if (is.null(arm_rows)) seq_len(n) else arm_rows
+      na_rows <- score_rows[!is.finite(pred[score_rows])]
+      if (length(na_rows)) {
+        alive <- vapply(seq_len(L), function(l) any(is.finite(OOF[, l])),
+                        logical(1L))
+        fb_w <- as.numeric(alive)
+        if (sum(fb_w) > 0) {
+          fb_w <- fb_w / sum(fb_w)
+          fb <- .meep_apply_weights(OOF[na_rows, , drop = FALSE], fb_w)
+          pred[na_rows] <- fb
+          filled <- sum(is.finite(fb))
+          if (filled > 0L)
+            warning("meep: ensemble = 'best' learner missing on ", filled,
+                    " row(s) of nuisance '", nm,
+                    "'; filled from surviving learners.", call. = FALSE)
+        }
+      }
+    }
 
     # Causal isotonic calibration of binomial nuisances (ON by default).
     # Pooled isotonic regression of the response on the cross-fitted combined
@@ -1269,7 +1358,12 @@ meep <- function(X, y, treatment = NULL,
     return(list())
   }
   if (identical(tune, "once")) {
-    hp <- frozen[[lname]]
+    # BUG-028 (M1): `frozen` is keyed by family first, then learner. Select the
+    # frozen set whose family matches the nuisance being fit so the propensity
+    # (binomial) draws on its own logistic tune, not the outcome's LS tune.
+    fam_frozen <- frozen[[fam]]
+    if (is.null(fam_frozen)) return(list())
+    hp <- fam_frozen[[lname]]
     if (is.null(hp)) hp <- list()
     return(hp)
   }
@@ -1369,8 +1463,11 @@ predict.meep <- function(object, newdata,
     key <- paste0(nuisance, "::", lname)
     fitted_model <- object$.full_fits[[key]]
     if (is.null(fitted_model)) {
+      # BUG-028 (M1): frozen_hyperparams is keyed by family then learner; pick
+      # the set matching this nuisance's family (gaussian outcome vs binomial
+      # treatment) so new-data refits match the cross-fit refits.
       hp <- if (identical(object$tune, "once"))
-        (object$frozen_hyperparams[[lname]] %||% list()) else list()
+        ((object$frozen_hyperparams[[fam]][[lname]]) %||% list()) else list()
       # BUG-018 (v0.0.0.9055): for arm-restricted refits (mu0 / mu1),
       # `rows` selects the treatment-arm subset; weights must be sliced
       # to match, otherwise the learner errors length(weights) !=

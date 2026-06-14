@@ -139,7 +139,10 @@ test_that("tune = 'once' froze nothing for ols/logreg and matches tune = 'none'"
          learners = c("ols", "logreg"), tune = "none", seed = 105))
 
   # ols/logreg have no hyperparameters: freezing must produce empty lists.
-  expect_true(all(vapply(fit_once$frozen_hyperparams,
+  # frozen_hyperparams is keyed by family then learner (BUG-028 / M1), so
+  # flatten over families and assert every per-learner entry is empty.
+  per_learner <- unlist(fit_once$frozen_hyperparams, recursive = FALSE)
+  expect_true(all(vapply(per_learner,
                          function(z) length(z) == 0L, logical(1L))))
 
   # with no hyperparameters to freeze, tune = "once" and tune = "none"

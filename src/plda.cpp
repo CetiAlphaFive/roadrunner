@@ -333,6 +333,18 @@ static void plda_cv_one_fold(const arma::mat& x, const arma::ivec& y,
   arma::ivec y_te = y.elem(te);
   const arma::uword nte = te.n_elem;
 
+  // Training-fold class log-priors for the LDA decision rule
+  // -0.5*d2 + log(prior_g), matching penalizedLDA and predict.plda (BUG-036).
+  // Classes are 1..G; counts come from the training fold only.
+  arma::vec logprior(G, arma::fill::zeros);
+  {
+    const arma::uword ntr = y_tr.n_elem;
+    for (int g = 1; g <= G; ++g) {
+      arma::uword cnt = arma::accu(y_tr == g);
+      logprior(g - 1) = std::log((double) cnt / (double) ntr);
+    }
+  }
+
   for (arma::uword li = 0; li < nlam; ++li) {
     PldaFit f = plda_fit_core(x_tr, y_tr, G, K, lambda_grid(li), lambda2,
                               penalty, maxit, tol);
@@ -343,10 +355,12 @@ static void plda_cv_one_fold(const arma::mat& x, const arma::ivec& y,
     arma::mat csc = f.cmeans * f.discrim;
 
     for (int k = 1; k <= K; ++k) {
-      // Squared distance in the first k score dimensions; nearest centroid.
+      // LDA decision score = -0.5*d2 + log(prior_g) in the first k score
+      // dimensions; pick argmax (BUG-036). ties.method = "first": strict >
+      // keeps the lowest class index, matching predict.plda / max.col.
       arma::uword miscls = 0;
       for (arma::uword i = 0; i < nte; ++i) {
-        double best = arma::datum::inf;
+        double best = -arma::datum::inf;
         int bestg = 1;
         for (int g = 0; g < G; ++g) {
           double d2 = 0.0;
@@ -354,8 +368,8 @@ static void plda_cv_one_fold(const arma::mat& x, const arma::ivec& y,
             double diff = sc(i, kk) - csc(g, kk);
             d2 += diff * diff;
           }
-          // ties.method = "first": strict < keeps the lowest class index.
-          if (d2 < best) { best = d2; bestg = g + 1; }
+          double score = -0.5 * d2 + logprior(g);
+          if (score > best) { best = score; bestg = g + 1; }
         }
         if (bestg != y_te(i)) ++miscls;
       }

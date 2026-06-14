@@ -404,7 +404,7 @@ bgam.default <- function(x, y,
 
   # ---- B-spline basis construction ----------------------------------------
   # For each predictor j, build:
-  #   - knots_j : full knot vector (nknots + 2*degree values)
+  #   - knots_j : full knot vector (nknots + 2*(degree+1) values)
   #   - B_j     : n x K_j design matrix
   #   - K_j     : number of B-spline columns
   #   - range_j : c(x_min, x_max) for predict()
@@ -449,8 +449,10 @@ bgam.default <- function(x, y,
     # Interior knots at equally-spaced quantiles
     probs    <- seq(0, 1, length.out = nknots + 2L)[seq(2L, nknots + 1L)]
     int_knots <- as.numeric(stats::quantile(xj, probs = probs))
-    # Full knot vector: boundary repeats
-    full_knots <- c(rep(x_min, degree), int_knots, rep(x_max, degree))
+    # Full knot vector: clamped B-spline repeats each boundary degree+1 times,
+    # giving K = nknots + degree + 1 columns and a partition of unity that
+    # equals 1 at x_min / x_max (so components are NOT forced to 0 there).
+    full_knots <- c(rep(x_min, degree + 1L), int_knots, rep(x_max, degree + 1L))
     knots_list[[j]] <- full_knots
 
     res    <- bgam_bspline_basis_cpp(xj, full_knots, degree)
@@ -971,10 +973,13 @@ bgam.default <- function(x, y,
 
   # Keep only the non-NULL fits (failed replicates are dropped).
   surviving <- Filter(Negate(is.null), boot_fits)
-  fit$boot <- list(n.boot = n_boot, fits = surviving)
 
   # Update fitted.values and linear.predictors to reflect the bag mean.
-  # Each boot fit is evaluated at the training x to get n-length predictions.
+  # The central fit and each bag member are predicted as NON-bagged single
+  # fits (fit$boot is still NULL here, so predict.bgam takes the single-fit
+  # path). $boot is assigned ONLY AFTER the central predictions are computed,
+  # otherwise predict.bgam(fit, ...) would re-enter the bagged branch and the
+  # stored fitted values would silently exclude the central fit.
   if (length(surviving) > 0L) {
     central_preds <- as.numeric(predict.bgam(fit, newdata = x, type = "link"))
     boot_preds <- lapply(surviving, function(f) {
@@ -993,6 +998,8 @@ bgam.default <- function(x, y,
       fit$fitted.values <- mean_link
     }
   }
+
+  fit$boot <- list(n.boot = n_boot, fits = surviving)
 
   fit
 }
