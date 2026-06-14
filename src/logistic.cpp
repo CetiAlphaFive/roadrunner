@@ -141,10 +141,15 @@ Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y,
     // collinear column (independent of separation); a hard error.
     const arma::vec rdiag = arma::abs(Ri.diag());
     const double rmax = rdiag.max();
-    // Tolerance follows the LAPACK / base::qr pivoted-QR convention: it
-    // scales with the number of columns p but NOT with n, so a
-    // well-conditioned mixed-scale design is not falsely rejected at large n.
-    const double rtol = rmax * arma::datum::eps * static_cast<double>(p);
+    // Tolerance matches base::qr / lm / glm.fit (LINPACK default tol = 1e-7):
+    // a fixed RELATIVE pivot threshold, independent of n. This (a) does not
+    // falsely reject a well-conditioned mixed-scale design at large n (the old
+    // sqrt(eps)*max(n,p) bug), and (b) robustly detects genuine collinearity
+    // across platforms -- an exactly-dependent column leaves a QR pivot ~1e-13
+    // (BLAS-dependent), far below 1e-7, whereas eps*p (~1e-15) was too tight and
+    // missed it on some BLAS builds. Matching lm/glm also guarantees rank parity
+    // with the oracle.
+    const double rtol = rmax * 1e-7;
     for (arma::uword j = 0; j < p; ++j)
       if (rdiag(j) <= rtol)
         Rcpp::stop("logreg_fit_cpp: rank-deficient model matrix; "

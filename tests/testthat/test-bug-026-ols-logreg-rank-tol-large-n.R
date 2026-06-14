@@ -9,9 +9,12 @@
 # Because ols/logreg are DEFAULT meep learners, every cross-fit fold would
 # fail on big data and the ensemble silently degraded.
 #
-# Fix: drop the n-inflation (use rmax * eps * p, the LAPACK/base::qr
-# pivoted-QR convention) so the threshold does not grow with n. A genuinely
-# rank-deficient (collinear) design must still error.
+# Fix: use rmax * 1e-7, the base::qr / lm / glm.fit default tolerance -- a
+# fixed relative pivot threshold independent of n. It does not grow with n (so
+# no false rejection at large n) and robustly detects genuine collinearity
+# across BLAS builds (an exactly-dependent column leaves a QR pivot ~1e-13,
+# far below 1e-7; the interim eps*p ~ 1e-15 was too tight and missed it on
+# macOS/Windows). Matching lm/glm also guarantees rank parity with the oracle.
 
 test_that("ols() fits a large-n mixed-scale design that lm() fits", {
   set.seed(101)
