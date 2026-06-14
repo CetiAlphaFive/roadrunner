@@ -54,10 +54,6 @@
              " rows; aborting.", call. = FALSE)
     }
   }
-  # Strip column-only dimnames so single-cell extraction (x[i, j]) does not
-  # inherit the column name (a base-R quirk when rownames are NULL). The
-  # per-column medians remain captured (named) in `na_medians`.
-  if (!is.null(colnames(x)) && is.null(rownames(x))) dimnames(x) <- NULL
   list(x = x, y = y, weights = weights, na.medians = na_medians, keep = keep)
 }
 

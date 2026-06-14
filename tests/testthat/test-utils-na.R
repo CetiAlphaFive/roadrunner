@@ -4,8 +4,9 @@ test_that(".rr_na_action_x imputes column medians and stores them", {
   expect_warning(out <- .rr_na_action_x(x, y = 1:4, na.action = "impute",
                                         prefix = "t"),
                  "median-imputed")
-  expect_equal(out$x[3, 1], stats::median(c(1, 2, 4)))
+  expect_equal(unname(out$x[3, 1]), stats::median(c(1, 2, 4)))
   expect_equal(unname(out$na.medians[1]), stats::median(c(1, 2, 4)))
+  expect_identical(colnames(out$x), c("a", "b"))
   expect_false(anyNA(out$x))
   expect_length(out$y, 4L)
 })
