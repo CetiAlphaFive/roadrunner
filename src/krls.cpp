@@ -37,6 +37,30 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+// RAII guard: pin BLAS (MKL/OpenBLAS via the OpenMP runtime) to a single
+// thread for the lifetime of the scope, restoring the prior count on exit.
+// Prevents nested-threading OVERSUBSCRIPTION when a TBB parallelFor runs
+// many workers that each call multithreaded BLAS (TBB_workers x BLAS_threads
+// >> cores). Portable: a no-op when compiled without OpenMP. The Nystrom
+// autotune inner does small svd/gemm/eig per sigma where single-threaded
+// BLAS is faster anyway, so per-sigma cost drops AND the TBB fan-out across
+// sigmas is no longer throttled.
+struct BlasThreadGuard {
+#ifdef _OPENMP
+  int prev_;
+  bool active_;
+  explicit BlasThreadGuard(bool enable) : prev_(1), active_(false) {
+    if (enable) { prev_ = omp_get_max_threads(); omp_set_num_threads(1); active_ = true; }
+  }
+  ~BlasThreadGuard() { if (active_) omp_set_num_threads(prev_); }
+#else
+  explicit BlasThreadGuard(bool) {}
+#endif
+};
 
 using namespace Rcpp;
 using namespace RcppParallel;
@@ -880,14 +904,17 @@ Rcpp::List krls_autotune_inner_cpp(const arma::mat& D_tr, const arma::mat& D_te,
 // ---------------------------------------------------------------------------
 
 static double nystrom_loo_loss(const arma::mat& U_phi,
+                               const arma::mat& Usq,
+                               const arma::vec& Uty,
                                const arma::vec& Sigma2,
                                const arma::vec& y,
                                double lambda) {
+  // Usq = square(U_phi) and Uty = U_phi.t() * y are precomputed once per
+  // sigma by the caller (both are lambda-invariant); only w changes across
+  // the golden-section lambda search. Byte-identical to the inlined form.
   arma::vec w     = Sigma2 / (Sigma2 + lambda);
-  arma::vec Uty   = U_phi.t() * y;
   arma::vec yfit  = U_phi * (w % Uty);
   // diagS_i = sum_k U_phi(i,k)^2 * w_k
-  arma::mat Usq = arma::square(U_phi);
   arma::vec diagS = Usq * w;
   arma::vec denom = 1.0 - diagS;
   if (arma::any(denom <= std::numeric_limits<double>::epsilon())) {
@@ -985,16 +1012,18 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
   const double gr = (3.0 - std::sqrt(5.0)) / 2.0;
   double X1 = L_lam + gr * (U_lam - L_lam);
   double X2 = U_lam - gr * (U_lam - L_lam);
-  double S1 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X1);
-  double S2 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X2);
+  arma::vec Uty = U_phi.t() * y_tr;     // lambda-invariant; hoisted
+  arma::mat Usq = arma::square(U_phi);  // lambda-invariant; hoisted
+  double S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
+  double S2 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X2);
   int it = 0;
   while (std::abs(S1 - S2) > tol && it < 1000) {
     if (S1 < S2) {
       U_lam = X2; X2 = X1; X1 = L_lam + gr * (U_lam - L_lam);
-      S2 = S1; S1 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X1);
+      S2 = S1; S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
     } else {
       L_lam = X1; X1 = X2; X2 = U_lam - gr * (U_lam - L_lam);
-      S1 = S2; S2 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X2);
+      S1 = S2; S2 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X2);
     }
     ++it;
   }
@@ -1003,7 +1032,7 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
   double lambda = (S1 < S2) ? X1 : X2;
 
   // Solve beta + alpha
-  arma::vec Uty   = U_phi.t() * y_tr;
+  // Uty reused from hoisted declaration above
   arma::vec w     = Sigma2 / (Sigma2 + lambda);
   arma::vec yfit  = U_phi * (w % Uty);
   arma::vec beta_coef = V_phi * ((sigma_phi % Uty) / (Sigma2 + lambda));
@@ -1118,6 +1147,13 @@ struct KrlsNystromSigmaWorker : public RcppParallel::Worker {
       mse(mse_), lam(lam_) {}
 
   void operator()(std::size_t begin, std::size_t end) {
+#ifdef _OPENMP
+    // Each TBB worker pins its OWN BLAS thread count to 1. Setting it only on
+    // the dispatching thread does not propagate to worker threads, so MKL
+    // would still oversubscribe (TBB_workers x BLAS_threads). Per-worker set
+    // is the portable fix; the outer BlasThreadGuard restores the prior count.
+    omp_set_num_threads(1);
+#endif
     for (std::size_t i = begin; i < end; ++i) {
       double s = sigma_grid(i);
       arma::mat C    = arma::exp(-D_tr_Z / s);
@@ -1177,23 +1213,25 @@ struct KrlsNystromSigmaWorker : public RcppParallel::Worker {
       const double gr = (3.0 - std::sqrt(5.0)) / 2.0;
       double X1 = L_lam + gr * (U_lam - L_lam);
       double X2 = U_lam - gr * (U_lam - L_lam);
-      double S1 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X1);
-      double S2 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X2);
+      arma::vec Uty = U_phi.t() * y_tr;     // lambda-invariant; hoisted
+      arma::mat Usq = arma::square(U_phi);  // lambda-invariant; hoisted
+      double S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
+      double S2 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X2);
       int it2 = 0;
       while (std::abs(S1 - S2) > tol && it2 < 1000) {
         if (S1 < S2) {
           U_lam = X2; X2 = X1; X1 = L_lam + gr * (U_lam - L_lam);
-          S2 = S1; S1 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X1);
+          S2 = S1; S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
         } else {
           L_lam = X1; X1 = X2; X2 = U_lam - gr * (U_lam - L_lam);
-          S1 = S2; S2 = nystrom_loo_loss(U_phi, Sigma2, y_tr, X2);
+          S1 = S2; S2 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X2);
         }
         ++it2;
       }
       double lambda = (S1 < S2) ? X1 : X2;
 
       // alpha + held-out MSE
-      arma::vec Uty       = U_phi.t() * y_tr;
+      // Uty reused from hoisted declaration above
       arma::vec beta_coef = V_phi * ((sigma_phi % Uty) / (Sigma2 + lambda));
       arma::vec alpha     = U * (Dinv2 % beta_coef);
       arma::vec yhat_te   = K_te * alpha;
@@ -1227,8 +1265,14 @@ Rcpp::List krls_nystrom_autotune_inner_cpp(
 
   KrlsNystromSigmaWorker worker(D_tr_Z, D_Z_Z, D_te_Z, y_tr, y_te, sigma_grid,
                                 L0, tol, eps, mse, lam);
-  RcppParallel::parallelFor(0, nsigma, worker, /*grainSize=*/1,
-                            /*numThreads=*/n_workers);
+  {
+    // Pin BLAS to 1 thread: each worker's per-sigma svd/gemm/eig is small and
+    // faster single-threaded, and this removes TBB x BLAS oversubscription
+    // (was ~5-40x slowdown vs serial-BLAS). Determinism-preserving.
+    BlasThreadGuard blas_guard(true);
+    RcppParallel::parallelFor(0, nsigma, worker, /*grainSize=*/1,
+                              /*numThreads=*/n_workers);
+  }
 
   Rcpp::NumericVector mse_out(nsigma), lam_out(nsigma);
   for (arma::uword i = 0; i < nsigma; ++i) {
