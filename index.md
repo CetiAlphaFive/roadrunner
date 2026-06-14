@@ -198,8 +198,8 @@ data.frame(
   meep_oof_r2 = c(r2(m$y_hat_oof, Y),  r2(m$d_hat_oof, D))
 )
 #>  nuisance grf_oob_r2 meep_oof_r2
-#>    E[Y|X]      0.179       0.198
-#>    E[D|X]      0.162       0.180
+#>    E[Y|X]      0.179       0.203
+#>    E[D|X]      0.162       0.199
 ```
 
 Add random-forest and BART learners to the stack with `extra.learners`
