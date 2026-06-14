@@ -120,9 +120,9 @@ fit_at <- ares(mpg ~ ., data = mtcars, autotune = TRUE,
 fit_at$autotune$degree
 #> [1] 1
 fit_at$autotune$penalty
-#> [1] 1
+#> [1] 2
 fit_at$autotune$nk
-#> [1] 42
+#> [1] 21
 ```
 
 ## Classification via `family = "binomial"`

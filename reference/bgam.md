@@ -335,19 +335,19 @@ print(fit)
 #>   nknots = 20   degree = 3   dpen = 2   df_target = 4 
 #> 
 #> Top-5 predictors by selection frequency:
-#>    V2           : 0.58 
-#>    V1           : 0.27 
-#>    V3           : 0.1 
-#>    V4           : 0.05 
+#>    V2           : 0.71 
+#>    V1           : 0.28 
+#>    V3           : 0.01 
+#>    V4           : 0 
 #> 
-#> Residual sigma: 0.6854 
+#> Residual sigma: 0.5455 
 predict(fit, x[1:3, ])
-#> [1] -0.3831642  1.6732858  0.7409848
+#> [1] -0.4533377  1.7714279  0.7107242
 
 # Formula interface
 df <- data.frame(y = y, x)
 fit2 <- bgam(y ~ ., data = df, mstop = 50, autotune = FALSE)
 head(fit2$selection_frequency)
-#>  X1  X2  X3  X4 
-#> 0.4 0.6 0.0 0.0 
+#>   X1   X2   X3   X4 
+#> 0.36 0.64 0.00 0.00 
 ```
