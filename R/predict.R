@@ -293,29 +293,9 @@ predict.ares <- function(object, newdata = NULL,
   # the C++ basis call, fill the offending cells with 0 so the C++ pass
   # doesn't propagate NaN/Inf into the basis, and re-impose NA on those
   # rows immediately after the linear-predictor compute below.
-  na_rows_mask <- logical(nrow(xnew))
-  if (any(is.na(xnew))) {
-    nrow_aff <- sum(rowSums(is.na(xnew)) > 0L)
-    if (!is.null(object$na.medians)) {
-      for (j in seq_len(ncol(xnew))) {
-        na_j <- is.na(xnew[, j])
-        if (any(na_j)) xnew[na_j, j] <- object$na.medians[j]
-      }
-      warning("Missing values in newdata: median-imputed ", nrow_aff,
-              " row(s) using the column medians stored from training.",
-              call. = FALSE)
-    } else {
-      # na.action = "omit" path: no medians stored. Remember the rows so
-      # we can NA them out post-basis-evaluation, and zero-fill the
-      # source cells so the C++ engine sees finite input.
-      na_rows_mask <- rowSums(is.na(xnew)) > 0L
-      xnew[is.na(xnew)] <- 0
-      warning("Missing values in newdata but no medians stored",
-              " (training used na.action='omit'); the affected ",
-              nrow_aff, " row(s) will return NA predictions.",
-              call. = FALSE)
-    }
-  }
+  imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ares")
+  xnew <- imp$x
+  na_rows_mask <- imp$na_rows_mask
 
   bx_new <- mars_basis_cpp(xnew, object$dirs, object$cuts, object$selected.terms)
   eta_central <- drop(bx_new %*% object$coefficients)
