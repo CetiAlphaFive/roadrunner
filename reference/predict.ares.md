@@ -41,7 +41,10 @@ predict(
     means for poisson and gamma, fitted values for gaussian.
 
   - `"link"`: the linear predictor. Coincides with `"response"` for
-    gaussian fits.
+    gaussian fits. For non-gaussian families the linear predictor is
+    clamped to the same bounds used at fit time (binomial +/-30, poisson
+    +/-50, gamma +/-20) so the `newdata` and `newdata = NULL` paths
+    agree.
 
 - se.fit:
 

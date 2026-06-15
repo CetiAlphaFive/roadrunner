@@ -17,7 +17,7 @@ logreg(
   x,
   data = NULL,
   subset = NULL,
-  na.action = stats::na.omit,
+  na.action = c("impute", "omit"),
   weights = NULL,
   ...,
   y = NULL
@@ -32,7 +32,8 @@ logreg(
   n.boot = 0L,
   seed = NULL,
   maxit = 25L,
-  tol = 1e-08,
+  tol = 0.00000001,
+  na.action = c("impute", "omit"),
   ...
 )
 ```
@@ -61,12 +62,18 @@ logreg(
 
 - na.action:
 
-  Strategy for missing values, passed to
-  [`stats::model.frame()`](https://rdrr.io/r/stats/model.frame.html) for
-  the formula method. Default
-  [`stats::na.omit()`](https://rdrr.io/r/stats/na.fail.html). For the
-  default method, rows with any `NA` in `x` or `y` are dropped with a
-  warning.
+  Strategy for missing values in the predictors `x`. `"impute"`
+  (default) replaces each `NA` with that column's median (the medians
+  are stored on the fit and reapplied at
+  [`predict()`](https://rdrr.io/r/stats/predict.html)); `"omit"` drops
+  rows with any `NA` in `x`. Either way a warning is emitted. `NaN` /
+  `Inf` in `x` are always a hard error, and a missing response `y`
+  always hard-stops (`y` is never imputed). For the formula method the
+  model frame is built with `na.action = na.pass` and this rule is
+  applied downstream. When `x` carries factor / character columns, `NA`s
+  in those columns are imputed on the *expanded* indicator scale (median
+  of the 0/1 dummies), not on the original level; pass
+  `na.action = "omit"` to drop such rows if that matters.
 
 - weights:
 

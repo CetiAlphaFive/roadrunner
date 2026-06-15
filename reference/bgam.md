@@ -21,7 +21,7 @@ bgam(
   x,
   data = NULL,
   subset = NULL,
-  na.action = stats::na.omit,
+  na.action = c("impute", "omit"),
   weights = NULL,
   ...,
   y = NULL
@@ -47,6 +47,7 @@ bgam(
   unpenalized = NULL,
   intercept = TRUE,
   weights = NULL,
+  na.action = c("impute", "omit"),
   n.boot = 0L,
   seed = NULL,
   nthreads = 1L,
@@ -78,11 +79,17 @@ bgam(
 
 - na.action:
 
-  NA-handling function passed to
-  [`stats::model.frame()`](https://rdrr.io/r/stats/model.frame.html).
-  Default [`stats::na.omit()`](https://rdrr.io/r/stats/na.fail.html).
-  The default method drops rows with any `NA` in `x` and emits a
-  warning; rows with `NA` in `y` are always rejected.
+  Strategy for missing values in `x`. `"impute"` (default) replaces each
+  column's `NA`s with that column's training median and stores the
+  medians for [`predict()`](https://rdrr.io/r/stats/predict.html) to
+  reuse. `"omit"` drops rows with any `NA`. Either action warns. Missing
+  values in `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected.
+  For the formula method the model frame is built with
+  `na.action = na.pass` and this rule is applied downstream. When `x`
+  carries factor / character columns, `NA`s in those columns are imputed
+  on the *expanded* indicator scale (median of the 0/1 dummies), not on
+  the original level; pass `na.action = "omit"` to drop such rows if
+  that matters.
 
 - weights:
 

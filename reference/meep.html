@@ -78,6 +78,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 <span>  family <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  treatment_family <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  tune <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"once"</span>, <span class="st">"per_fold"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
+<span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
 <span>  calibrate <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"isotonic"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  calibrate_bounds <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.001</span>, <span class="fl">1</span> <span class="op">-</span> <span class="fl">0.001</span><span class="op">)</span>,</span>
 <span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -180,6 +181,19 @@ auto-detects.</p></dd>
 
 <dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>
 <dd><p>One of <code>"once"</code>, <code>"per_fold"</code>, <code>"none"</code>. See <em>Tuning</em>.</p></dd>
+
+
+<dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
+<dd><p>Missing-value strategy for the predictors <code>X</code>, threaded
+into the <strong>built-in</strong> learners (<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>bgam</code>,
+<code>plda</code>). One of <code>"impute"</code> (default; median fill) or <code>"omit"</code> (drop rows
+with non-finite predictors). A per-learner <code>*_args</code> entry (e.g.
+<code>ols_args = list(na.action = "omit")</code>) overrides this value for that
+learner. The external <code>extra.learners</code> (<code>"forest"</code>, <code>"BART"</code>) handle
+missing values natively and are <strong>not</strong> passed <code>na.action</code>. For the
+expand-first learners (<code>ols</code>, <code>logreg</code>, <code>bgam</code>, <code>plda</code>), <code>NA</code>s in
+factor / character predictor columns are imputed on the expanded
+indicator scale under <code>"impute"</code>; use <code>"omit"</code> to drop such rows.</p></dd>
 
 
 <dt id="arg-calibrate">calibrate<a class="anchor" aria-label="anchor" href="#arg-calibrate"></a></dt>

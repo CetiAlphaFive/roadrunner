@@ -21,7 +21,8 @@ plda(
   nfold = 5L,
   lambda_grid = NULL,
   maxit = 100L,
-  tol = 1e-06,
+  tol = 0.000001,
+  na.action = c("impute", "omit"),
   nthreads = 0L,
   ...
 )
@@ -34,7 +35,10 @@ plda(formula, data = NULL, ...)
 
 - x:
 
-  Numeric predictor matrix, or a formula for the formula interface.
+  Numeric predictor matrix or a data frame (factor / character columns
+  are expanded to a numeric model matrix via `model.matrix(~ ., x)`,
+  with the intercept column dropped), or a formula for the formula
+  interface.
 
 - ...:
 
@@ -81,6 +85,22 @@ plda(formula, data = NULL, ...)
 - tol:
 
   MM solver convergence tolerance.
+
+- na.action:
+
+  Strategy for missing values in the predictors `x`. `"impute"`
+  (default) replaces each `NA` with that column's median (the medians
+  are stored on the fit and reapplied at
+  [`predict()`](https://rdrr.io/r/stats/predict.html)); `"omit"` drops
+  rows with any `NA` in `x` (subsetting `y` to match). Either way a
+  warning is emitted. `NaN` / `Inf` in `x` are always a hard error, and
+  a missing class label `y` always hard-stops (`y` is never imputed or
+  dropped). For the formula method the model frame is built with
+  `na.action = na.pass` and this rule is applied downstream. When `x`
+  carries factor / character columns, `NA`s in those columns are imputed
+  on the *expanded* indicator scale (median of the 0/1 dummies), not on
+  the original level; pass `na.action = "omit"` to drop such rows if
+  that matters.
 
 - nthreads:
 

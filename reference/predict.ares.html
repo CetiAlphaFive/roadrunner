@@ -86,7 +86,10 @@ prediction intervals.</p>
 <dd><p>Prediction scale.</p><ul><li><p><code>"response"</code> (default): probabilities for binomial, response-scale
 means for poisson and gamma, fitted values for gaussian.</p></li>
 <li><p><code>"link"</code>: the linear predictor. Coincides with <code>"response"</code> for
-gaussian fits.</p></li>
+gaussian fits. For non-gaussian families the linear predictor is
+clamped to the same bounds used at fit time (binomial +/-30,
+poisson +/-50, gamma +/-20) so the <code>newdata</code> and <code>newdata = NULL</code>
+paths agree.</p></li>
 </ul></dd>
 
 

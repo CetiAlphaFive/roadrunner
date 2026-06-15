@@ -33,6 +33,7 @@ meep(
   family = NULL,
   treatment_family = NULL,
   tune = c("once", "per_fold", "none"),
+  na.action = c("impute", "omit"),
   calibrate = c("isotonic", "none"),
   calibrate_bounds = c(0.001, 1 - 0.001),
   cluster = NULL,
@@ -132,6 +133,19 @@ meep(
 - tune:
 
   One of `"once"`, `"per_fold"`, `"none"`. See *Tuning*.
+
+- na.action:
+
+  Missing-value strategy for the predictors `X`, threaded into the
+  **built-in** learners (`ares`, `krls`, `ols`, `logreg`, `bgam`,
+  `plda`). One of `"impute"` (default; median fill) or `"omit"` (drop
+  rows with non-finite predictors). A per-learner `*_args` entry (e.g.
+  `ols_args = list(na.action = "omit")`) overrides this value for that
+  learner. The external `extra.learners` (`"forest"`, `"BART"`) handle
+  missing values natively and are **not** passed `na.action`. For the
+  expand-first learners (`ols`, `logreg`, `bgam`, `plda`), `NA`s in
+  factor / character predictor columns are imputed on the expanded
+  indicator scale under `"impute"`; use `"omit"` to drop such rows.
 
 - calibrate:
 

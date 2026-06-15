@@ -58,7 +58,7 @@ than silently dropping columns.</p>
 <span>  <span class="va">x</span>,</span>
 <span>  data <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  subset <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  na.action <span class="op">=</span> <span class="fu">stats</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.omit</a></span>,</span>
+<span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span>,</span>
 <span>  y <span class="op">=</span> <span class="cn">NULL</span></span>
@@ -73,6 +73,7 @@ than silently dropping columns.</p>
 <span>  n.boot <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  varmod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"none"</span>, <span class="st">"const"</span>, <span class="st">"lm"</span><span class="op">)</span>,</span>
+<span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -101,10 +102,18 @@ formula when calling the formula method.</p></dd>
 
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
-<dd><p>Strategy for missing values, passed to
-<code><a href="https://rdrr.io/r/stats/model.frame.html" class="external-link">stats::model.frame()</a></code> for the formula method. Default
-<code><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">stats::na.omit()</a></code>. For the default method, rows with any <code>NA</code> in
-<code>x</code> or <code>y</code> are dropped with a warning.</p></dd>
+<dd><p>Strategy for missing values in the predictors <code>x</code>.
+<code>"impute"</code> (default) replaces each <code>NA</code> with that column's median
+(the medians are stored on the fit and reapplied at <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>);
+<code>"omit"</code> drops rows with any <code>NA</code> in <code>x</code>. Either way a warning is
+emitted. <code>NaN</code> / <code>Inf</code> in <code>x</code> are always a hard error, and a
+missing / non-finite response <code>y</code> always hard-stops (<code>y</code> is never
+imputed). For the formula method the model frame is built with
+<code>na.action = na.pass</code> and this rule is applied downstream. When <code>x</code>
+carries factor / character columns, <code>NA</code>s in those columns are
+imputed on the <em>expanded</em> indicator scale (median of the 0/1
+dummies), not on the original level; pass <code>na.action = "omit"</code> to
+drop such rows if that matters.</p></dd>
 
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>

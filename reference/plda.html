@@ -56,7 +56,8 @@ fused-lasso penalties, multi-class support, and built-in cross-validation.</p>
 <span>  nfold <span class="op">=</span> <span class="fl">5L</span>,</span>
 <span>  lambda_grid <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  maxit <span class="op">=</span> <span class="fl">100L</span>,</span>
-<span>  tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
+<span>  tol <span class="op">=</span> <span class="fl">0.000001</span>,</span>
+<span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
 <span>  nthreads <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
@@ -70,7 +71,9 @@ fused-lasso penalties, multi-class support, and built-in cross-validation.</p>
 
 
 <dl><dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
-<dd><p>Numeric predictor matrix, or a formula for the formula interface.</p></dd>
+<dd><p>Numeric predictor matrix or a data frame (factor / character
+columns are expanded to a numeric model matrix via <code>model.matrix(~ ., x)</code>,
+with the intercept column dropped), or a formula for the formula interface.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -117,6 +120,21 @@ fixed; if <code>NULL</code> (default), <code>K</code> is chosen by cross-validat
 
 <dt id="arg-tol">tol<a class="anchor" aria-label="anchor" href="#arg-tol"></a></dt>
 <dd><p>MM solver convergence tolerance.</p></dd>
+
+
+<dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
+<dd><p>Strategy for missing values in the predictors <code>x</code>.
+<code>"impute"</code> (default) replaces each <code>NA</code> with that column's median
+(the medians are stored on the fit and reapplied at <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>);
+<code>"omit"</code> drops rows with any <code>NA</code> in <code>x</code> (subsetting <code>y</code> to match).
+Either way a warning is emitted. <code>NaN</code> / <code>Inf</code> in <code>x</code> are always a
+hard error, and a missing class label <code>y</code> always hard-stops (<code>y</code> is
+never imputed or dropped). For the formula method the model frame is
+built with <code>na.action = na.pass</code> and this rule is applied downstream.
+When <code>x</code> carries factor / character columns, <code>NA</code>s in those columns
+are imputed on the <em>expanded</em> indicator scale (median of the 0/1
+dummies), not on the original level; pass <code>na.action = "omit"</code> to
+drop such rows if that matters.</p></dd>
 
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
