@@ -23,6 +23,8 @@ plda(
   maxit = 100L,
   tol = 0.000001,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   nthreads = 0L,
   ...
 )
@@ -101,6 +103,24 @@ plda(formula, data = NULL, ...)
   on the *expanded* indicator scale (median of the 0/1 dummies), not on
   the original level; pass `na.action = "omit"` to drop such rows if
   that matters.
+
+- encoding:
+
+  How factor / character columns in a data-frame `x` are converted to
+  numeric predictors: `"onehot"` (default) reproduces the legacy
+  `model.matrix(~ ., x)` indicator expansion exactly; `"means"`,
+  `"integer"`, and `"auto"` defer to
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md).
+  The recipe is stored on the fit and replayed at
+  [`predict()`](https://rdrr.io/r/stats/predict.html). Ignored for a
+  numeric matrix `x` or the formula interface.
+
+- encoding_spec:
+
+  Optional explicit encoding recipe passed to
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md)
+  as `spec`; when supplied the default `"onehot"` model-matrix path is
+  bypassed.
 
 - nthreads:
 

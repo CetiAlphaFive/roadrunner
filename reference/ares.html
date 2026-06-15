@@ -13,7 +13,7 @@ minimising the GCV criterion (or a K-fold CV criterion if requested)."></head><b
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9066</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9070</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -79,6 +79,8 @@ minimising the GCV criterion (or a K-fold CV criterion if requested).</p>
 <span>  autotune.warmstart <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  n.boot <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
+<span>  encoding <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"onehot"</span>, <span class="st">"means"</span>, <span class="st">"integer"</span>, <span class="st">"auto"</span><span class="op">)</span>,</span>
+<span>  encoding_spec <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"gaussian"</span>, <span class="st">"binomial"</span>, <span class="st">"poisson"</span>, <span class="st">"gamma"</span><span class="op">)</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  varmod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"none"</span>, <span class="st">"const"</span>, <span class="st">"lm"</span><span class="op">)</span>,</span>
@@ -253,6 +255,21 @@ each replicate reuses the central fit's chosen hyperparameters.</p></dd>
 median and stores the medians for <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> to reuse. <code>"omit"</code>
 drops rows with any <code>NA</code>. Either action warns. Missing values in
 <code>y</code>, or <code>NaN</code>/<code>Inf</code> anywhere in <code>x</code>, are always rejected.</p></dd>
+
+
+<dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>
+<dd><p>Categorical-encoding strategy for data.frame <code>x</code> with
+factor / character columns. <code>"onehot"</code> (default) reproduces the
+legacy <code>model.matrix(~ .)</code> treatment-contrast expansion byte-for-byte.
+<code>"means"</code>, <code>"integer"</code>, and <code>"auto"</code> route through
+<code><a href="rr_encode_factors.html">rr_encode_factors()</a></code> (target/integer/auto encodings). Ignored when
+<code>x</code> is already a numeric matrix or supplied via the formula interface.</p></dd>
+
+
+<dt id="arg-encoding-spec">encoding_spec<a class="anchor" aria-label="anchor" href="#arg-encoding-spec"></a></dt>
+<dd><p>Optional pre-built encoding recipe / spec passed to
+<code><a href="rr_encode_factors.html">rr_encode_factors()</a></code>. When non-<code>NULL</code>, the encoder path is used even
+if <code>encoding = "onehot"</code>. Default <code>NULL</code>.</p></dd>
 
 
 <dt id="arg-family">family<a class="anchor" aria-label="anchor" href="#arg-family"></a></dt>

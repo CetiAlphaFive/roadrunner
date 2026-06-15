@@ -15,7 +15,7 @@ the original (X, y) scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9066</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9070</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -86,6 +86,8 @@ the original <code>(X, y)</code> scale.</p>
 <span>  varmod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"none"</span>, <span class="st">"const"</span><span class="op">)</span>,</span>
 <span>  n.boot <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
+<span>  encoding <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"onehot"</span>, <span class="st">"means"</span>, <span class="st">"integer"</span>, <span class="st">"auto"</span><span class="op">)</span>,</span>
+<span>  encoding_spec <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  approx <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"exact"</span>, <span class="st">"nystrom"</span><span class="op">)</span>,</span>
 <span>  nystrom_m <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  landmarks <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -326,6 +328,20 @@ averages across <code>n.boot</code> replicate fits.</p></dd>
 (default) replaces NAs with the column median (stored on the fit
 and reapplied at <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> time). <code>"omit"</code> drops rows with any
 NA. Missing <code>y</code> is always an error.</p></dd>
+
+
+<dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>
+<dd><p>Factor/character encoding for a data.frame <code>X</code>.
+<code>"onehot"</code> (default) reproduces the legacy one-hot expansion
+byte-for-byte; <code>"means"</code>, <code>"integer"</code>, and <code>"auto"</code> route through
+the shared <code><a href="rr_encode_factors.html">rr_encode_factors()</a></code> encoder. Ignored for numeric-matrix
+and formula input.</p></dd>
+
+
+<dt id="arg-encoding-spec">encoding_spec<a class="anchor" aria-label="anchor" href="#arg-encoding-spec"></a></dt>
+<dd><p>Optional encoding recipe passed to
+<code><a href="rr_encode_factors.html">rr_encode_factors()</a></code>. When non-<code>NULL</code>, the encoder path is used even
+if <code>encoding = "onehot"</code>.</p></dd>
 
 
 <dt id="arg-approx">approx<a class="anchor" aria-label="anchor" href="#arg-approx"></a></dt>

@@ -25,7 +25,7 @@ serves as a natural importance metric."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9066</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9070</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -100,6 +100,8 @@ serves as a natural importance metric.</p>
 <span>  intercept <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
+<span>  encoding <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"onehot"</span>, <span class="st">"means"</span>, <span class="st">"integer"</span>, <span class="st">"auto"</span><span class="op">)</span>,</span>
+<span>  encoding_spec <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  n.boot <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  nthreads <span class="op">=</span> <span class="fl">1L</span>,</span>
@@ -244,6 +246,20 @@ known-linear covariates or binary dummies.</p></dd>
 <dd><p>If <code>TRUE</code> (default), initialise the additive predictor at
 <code>mean(y)</code> (gaussian) or <code>logit(clamp(mean(y), 0.001, 0.999))</code> (binomial).
 If <code>FALSE</code>, initialise at 0.</p></dd>
+
+
+<dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>
+<dd><p>Categorical-encoding strategy for data-frame <code>x</code>
+(default method only): one of <code>"onehot"</code> (default, current behavior),
+<code>"means"</code>, <code>"integer"</code>, or <code>"auto"</code>. The default <code>"onehot"</code> with
+<code>encoding_spec = NULL</code> preserves existing one-hot expansion exactly;
+any other mode (or a non-<code>NULL</code> <code>encoding_spec</code>) routes through
+<code><a href="rr_encode_factors.html">rr_encode_factors()</a></code>.</p></dd>
+
+
+<dt id="arg-encoding-spec">encoding_spec<a class="anchor" aria-label="anchor" href="#arg-encoding-spec"></a></dt>
+<dd><p>Optional pre-built encoding recipe passed to
+<code><a href="rr_encode_factors.html">rr_encode_factors()</a></code>. Default <code>NULL</code>.</p></dd>
 
 
 <dt id="arg-n-boot">n.boot<a class="anchor" aria-label="anchor" href="#arg-n-boot"></a></dt>

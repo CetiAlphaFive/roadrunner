@@ -48,6 +48,8 @@ bgam(
   intercept = TRUE,
   weights = NULL,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   n.boot = 0L,
   seed = NULL,
   nthreads = 1L,
@@ -191,6 +193,21 @@ bgam(
   If `TRUE` (default), initialise the additive predictor at `mean(y)`
   (gaussian) or `logit(clamp(mean(y), 0.001, 0.999))` (binomial). If
   `FALSE`, initialise at 0.
+
+- encoding:
+
+  Categorical-encoding strategy for data-frame `x` (default method
+  only): one of `"onehot"` (default, current behavior), `"means"`,
+  `"integer"`, or `"auto"`. The default `"onehot"` with
+  `encoding_spec = NULL` preserves existing one-hot expansion exactly;
+  any other mode (or a non-`NULL` `encoding_spec`) routes through
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md).
+
+- encoding_spec:
+
+  Optional pre-built encoding recipe passed to
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md).
+  Default `NULL`.
 
 - n.boot:
 

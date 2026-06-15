@@ -44,6 +44,8 @@ krls(
   varmod = c("none", "const"),
   n.boot = 0L,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   approx = c("exact", "nystrom"),
   nystrom_m = NULL,
   landmarks = NULL,
@@ -278,6 +280,21 @@ predict(
   with the column median (stored on the fit and reapplied at
   [`predict()`](https://rdrr.io/r/stats/predict.html) time). `"omit"`
   drops rows with any NA. Missing `y` is always an error.
+
+- encoding:
+
+  Factor/character encoding for a data.frame `X`. `"onehot"` (default)
+  reproduces the legacy one-hot expansion byte-for-byte; `"means"`,
+  `"integer"`, and `"auto"` route through the shared
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md)
+  encoder. Ignored for numeric-matrix and formula input.
+
+- encoding_spec:
+
+  Optional encoding recipe passed to
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md).
+  When non-`NULL`, the encoder path is used even if
+  `encoding = "onehot"`.
 
 - approx:
 

@@ -34,6 +34,8 @@ meep(
   treatment_family = NULL,
   tune = c("once", "per_fold", "none"),
   na.action = c("impute", "omit"),
+  encoding = c("per_learner", "onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   calibrate = c("isotonic", "none"),
   calibrate_bounds = c(0.001, 1 - 0.001),
   cluster = NULL,
@@ -146,6 +148,30 @@ meep(
   expand-first learners (`ols`, `logreg`, `bgam`, `plda`), `NA`s in
   factor / character predictor columns are imputed on the expanded
   indicator scale under `"impute"`; use `"omit"` to drop such rows.
+
+- encoding:
+
+  Factor / categorical encoding for the predictors `X`, threaded into
+  the **built-in** learners (`ares`, `krls`, `ols`, `logreg`, `bgam`,
+  `plda`). One of `"per_learner"` (default), `"onehot"`, `"means"`,
+  `"integer"`, or `"auto"`. `"per_learner"` picks a sensible default per
+  learner and per factor column: a binary factor is one-hot (0/1)
+  everywhere; a multi-level (\>=3) factor uses sufrep `"means"` for the
+  flexible learners (`krls`/`ares`/`bgam`) and `"onehot"` for the linear
+  ones (`ols`/`logreg`/`plda`), falling back to `"onehot"` when `X` has
+  no numeric covariate. This intentionally lets learners encode factors
+  differently, which decorrelates the stacked ensemble. Any other value
+  forces that single mode on all built-in learners. A per-learner
+  `*_args` entry (e.g. `ols_args = list(encoding = "means")`) overrides
+  this for that learner. The external `extra.learners` (`"forest"`,
+  `"BART"`) are **not** passed `encoding`.
+
+- encoding_spec:
+
+  Optional explicit encoding specification threaded into the built-in
+  learners alongside `encoding` (`NULL` by default). A per-learner
+  `*_args` entry overrides it; the external `extra.learners` are not
+  passed `encoding_spec`.
 
 - calibrate:
 

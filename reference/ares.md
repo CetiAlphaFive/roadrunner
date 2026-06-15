@@ -39,6 +39,8 @@ ares(
   autotune.warmstart = TRUE,
   n.boot = 0L,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   family = c("gaussian", "binomial", "poisson", "gamma"),
   weights = NULL,
   varmod = c("none", "const", "lm"),
@@ -213,6 +215,23 @@ ares(
   medians for [`predict()`](https://rdrr.io/r/stats/predict.html) to
   reuse. `"omit"` drops rows with any `NA`. Either action warns. Missing
   values in `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected.
+
+- encoding:
+
+  Categorical-encoding strategy for data.frame `x` with factor /
+  character columns. `"onehot"` (default) reproduces the legacy
+  `model.matrix(~ .)` treatment-contrast expansion byte-for-byte.
+  `"means"`, `"integer"`, and `"auto"` route through
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md)
+  (target/integer/auto encodings). Ignored when `x` is already a numeric
+  matrix or supplied via the formula interface.
+
+- encoding_spec:
+
+  Optional pre-built encoding recipe / spec passed to
+  [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md).
+  When non-`NULL`, the encoder path is used even if
+  `encoding = "onehot"`. Default `NULL`.
 
 - family:
 

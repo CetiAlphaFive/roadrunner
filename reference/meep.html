@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9066</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9070</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -79,6 +79,8 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 <span>  treatment_family <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  tune <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"once"</span>, <span class="st">"per_fold"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
+<span>  encoding <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"per_learner"</span>, <span class="st">"onehot"</span>, <span class="st">"means"</span>, <span class="st">"integer"</span>, <span class="st">"auto"</span><span class="op">)</span>,</span>
+<span>  encoding_spec <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  calibrate <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"isotonic"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  calibrate_bounds <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.001</span>, <span class="fl">1</span> <span class="op">-</span> <span class="fl">0.001</span><span class="op">)</span>,</span>
 <span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -194,6 +196,30 @@ missing values natively and are <strong>not</strong> passed <code>na.action</cod
 expand-first learners (<code>ols</code>, <code>logreg</code>, <code>bgam</code>, <code>plda</code>), <code>NA</code>s in
 factor / character predictor columns are imputed on the expanded
 indicator scale under <code>"impute"</code>; use <code>"omit"</code> to drop such rows.</p></dd>
+
+
+<dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>
+<dd><p>Factor / categorical encoding for the predictors <code>X</code>,
+threaded into the <strong>built-in</strong> learners (<code>ares</code>, <code>krls</code>, <code>ols</code>,
+<code>logreg</code>, <code>bgam</code>, <code>plda</code>). One of <code>"per_learner"</code> (default), <code>"onehot"</code>,
+<code>"means"</code>, <code>"integer"</code>, or <code>"auto"</code>. <code>"per_learner"</code> picks a sensible
+default per learner and per factor column: a binary factor is one-hot
+(0/1) everywhere; a multi-level (&gt;=3) factor uses sufrep <code>"means"</code> for the
+flexible learners (<code>krls</code>/<code>ares</code>/<code>bgam</code>) and <code>"onehot"</code> for the linear
+ones (<code>ols</code>/<code>logreg</code>/<code>plda</code>), falling back to <code>"onehot"</code> when <code>X</code> has no
+numeric covariate. This intentionally lets learners encode factors
+differently, which decorrelates the stacked ensemble. Any other value
+forces that single mode on all built-in learners. A per-learner <code>*_args</code>
+entry (e.g. <code>ols_args = list(encoding = "means")</code>) overrides this for that
+learner. The external <code>extra.learners</code> (<code>"forest"</code>, <code>"BART"</code>) are
+<strong>not</strong> passed <code>encoding</code>.</p></dd>
+
+
+<dt id="arg-encoding-spec">encoding_spec<a class="anchor" aria-label="anchor" href="#arg-encoding-spec"></a></dt>
+<dd><p>Optional explicit encoding specification threaded
+into the built-in learners alongside <code>encoding</code> (<code>NULL</code> by default). A
+per-learner <code>*_args</code> entry overrides it; the external <code>extra.learners</code>
+are not passed <code>encoding_spec</code>.</p></dd>
 
 
 <dt id="arg-calibrate">calibrate<a class="anchor" aria-label="anchor" href="#arg-calibrate"></a></dt>

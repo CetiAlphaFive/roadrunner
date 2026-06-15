@@ -34,6 +34,8 @@ logreg(
   maxit = 25L,
   tol = 0.00000001,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   ...
 )
 ```
@@ -115,6 +117,18 @@ logreg(
 
   Convergence tolerance on the relative change in deviance between IRLS
   iterations. Default `1e-8`.
+
+- encoding:
+
+  Categorical-encoding strategy for factor / character columns of a
+  data-frame `x` (default-method only): `"onehot"` (default, current
+  behavior), `"means"`, `"integer"`, or `"auto"`. Ignored for
+  numeric-matrix and formula input.
+
+- encoding_spec:
+
+  Optional pre-built encoding recipe passed to the encoder; `NULL`
+  (default) builds one from the data.
 
 ## Value
 

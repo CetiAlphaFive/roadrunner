@@ -32,6 +32,8 @@ ols(
   seed = NULL,
   varmod = c("none", "const", "lm"),
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   ...
 )
 ```
@@ -119,6 +121,18 @@ ols(
     to allow simple yhat-dependent heteroscedasticity. Shares the
     [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
     variance-model helper.
+
+- encoding:
+
+  Factor-encoding scheme for data-frame `x` in the default method:
+  `"onehot"` (default; treatment-contrast indicators, byte-identical to
+  prior behaviour), `"means"`, `"integer"`, or `"auto"`. Ignored for
+  numeric-matrix `x` and the formula interface.
+
+- encoding_spec:
+
+  Optional pre-built encoding recipe (from a prior fit) applied in place
+  of inferring one from `x`. Default `NULL`.
 
 ## Value
 

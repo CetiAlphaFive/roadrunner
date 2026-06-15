@@ -186,6 +186,16 @@ errors and bagging.
 
   Diagnostic plots for a `logreg` fit
 
+## Factor encoding
+
+Standalone factor/categorical encoders (one-hot, sufrep means, integer,
+auto, manual) with a replayable recipe for predict-time reuse.
+
+- [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md)
+  : Encode factor / categorical covariates into a numeric matrix
+- [`rr_encode_apply()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_apply.md)
+  : Replay a stored factor encoding on new data
+
 ## Package
 
 - [`roadrunner`](https://cetialphafive.github.io/roadrunner/reference/roadrunner-package.md)
