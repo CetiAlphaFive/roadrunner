@@ -31,7 +31,9 @@ and optionally computed out-of-fold via \code{folds}.
 \item \code{"auto"} -- per-factor rule: one-hot when the level count is \code{<=}
 \code{auto_onehot_max}, else means when numeric covariates exist, else integer.
 \item \code{"manual"} -- interactive per-factor menu; errors in a non-interactive
-session (pass \code{spec} instead).
+session (pass \code{spec} instead). After the prompts, a pasteable \verb{spec=}
+code block reproducing the choices is printed to the console for
+non-interactive replay.
 }}
 
 \item{spec}{Optional named list of per-column modes

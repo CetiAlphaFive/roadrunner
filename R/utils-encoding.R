@@ -86,6 +86,18 @@
   out
 }
 
+# Thin wrappers so manual-mode interactivity is mockable in tests.
+.rr_interactive <- function() interactive()
+.rr_menu <- function(choices, title = "") utils::menu(choices, title = title)
+
+# Pasteable R code reproducing the manual per-factor choices, so an interactive
+# `mode = "manual"` run can be replayed non-interactively via `spec=`.
+.rr_encode_manual_replay_code <- function(cat_modes) {
+  items <- paste0('  "', names(cat_modes), '" = "', unname(cat_modes), '"',
+                  collapse = ",\n")
+  paste0("spec = list(\n", items, "\n)")
+}
+
 #' Encode factor / categorical covariates into a numeric matrix
 #'
 #' Expands the factor / character columns of a data frame into a numeric design
@@ -107,7 +119,9 @@
 #'   * `"auto"` -- per-factor rule: one-hot when the level count is `<=`
 #'     `auto_onehot_max`, else means when numeric covariates exist, else integer.
 #'   * `"manual"` -- interactive per-factor menu; errors in a non-interactive
-#'     session (pass `spec` instead).
+#'     session (pass `spec` instead). After the prompts, a pasteable `spec=`
+#'     code block reproducing the choices is printed to the console for
+#'     non-interactive replay.
 #' @param spec Optional named list of per-column modes
 #'   (`"onehot"`/`"means"`/`"integer"`) overriding `mode` for those columns. The
 #'   deterministic, non-interactive alternative to `mode = "manual"`.
@@ -193,11 +207,11 @@ rr_encode_factors <- function(x,
         "integer"
       }
     } else {
-      if (!interactive())
+      if (!.rr_interactive())
         stop(prefix, ': mode="manual" requires an interactive session. Pass an',
              " explicit per-factor `spec=` list instead, e.g. spec=list(", cn,
              '="means").', call. = FALSE)
-      idx <- utils::menu(.rr_encode_concrete_modes,
+      idx <- .rr_menu(.rr_encode_concrete_modes,
                          title = paste0("Encoding for factor '", cn, "' (",
                                         nlevels(x[[cn]]), " levels):"))
       if (idx == 0L)
@@ -206,6 +220,11 @@ rr_encode_factors <- function(x,
     }
     cat_modes[[cn]] <- m
   }
+
+  if (identical(mode, "manual") && length(cat_names))
+    message(prefix, ": replay these manual choices non-interactively by",
+            " passing the following to rr_encode_factors():\n\n",
+            .rr_encode_manual_replay_code(cat_modes), "\n")
 
   if (any(cat_modes == "means") && length(num_names) == 0L)
     stop(prefix, ': mode="means" needs >= 1 numeric covariate to average; none',

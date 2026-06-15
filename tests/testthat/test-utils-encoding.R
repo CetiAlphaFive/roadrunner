@@ -203,3 +203,21 @@ test_that("encoding is invariant to row order", {
   back <- e2$x[order(perm), ]
   expect_equal(unname(e1$x), unname(back))
 })
+
+# 16. manual mode emits pasteable replay code -------------------------------
+test_that(".rr_encode_manual_replay_code builds a pasteable spec= block", {
+  cm <- c(f1 = "means", f2 = "onehot")
+  code <- .rr_encode_manual_replay_code(cm)
+  expect_true(grepl("spec = list\\(", code))
+  expect_true(grepl('"f1" = "means"', code))
+  expect_true(grepl('"f2" = "onehot"', code))
+})
+
+# 17. manual mode prints the replay message (mocked interactive) -------------
+test_that("manual mode prints replay code in an interactive session", {
+  df <- make_factor_df()
+  testthat::local_mocked_bindings(.rr_interactive = function() TRUE)
+  testthat::local_mocked_bindings(.rr_menu = function(choices, title = "") 2L)
+  expect_message(rr_encode_factors(df, mode = "manual"), "spec = list")
+  expect_message(rr_encode_factors(df, mode = "manual"), '"f1" = "means"')
+})
