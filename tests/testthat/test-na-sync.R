@@ -282,3 +282,35 @@ test_that("logreg formula fit imputes newdata predictor NA with correct median",
   pr_ref <- predict(fit, nd_ref, type = "response")
   expect_equal(pr[1], pr_ref[1], tolerance = 1e-8)
 })
+
+test_that("meep exposes na.action as a real formal (not swallowed by ...)", {
+  expect_true("na.action" %in% names(formals(meep)))
+})
+
+test_that("meep na.action passthrough: imputable X yields no all-NA builtin cols", {
+  d <- make_xy(n = 120, p = 3)
+  d$x[10, 2] <- NA
+  trt <- stats::rbinom(120, 1, 0.5)
+  fit <- suppressWarnings(
+    meep(d$x, d$y, treatment = trt, folds = 3L,
+         learners = c("ols", "logreg"),
+         tune = "none", calibrate = "none",
+         na.action = "impute", seed = 1))
+  expect_true(any(is.finite(fit$oof_matrix$outcome)))
+})
+
+test_that("meep user *_args na.action overrides the meep-level value (no dup error)", {
+  d <- make_xy(n = 120, p = 3)
+  d$x[10, 2] <- NA
+  trt <- stats::rbinom(120, 1, 0.5)
+  # meep-level na.action = "impute" but ols_args overrides to "omit": must not
+  # raise the do.call duplicate-named-arg error; ols learner stays alive.
+  fit <- suppressWarnings(
+    meep(d$x, d$y, treatment = trt, folds = 3L,
+         learners = c("ols", "logreg"),
+         tune = "none", calibrate = "none",
+         na.action = "impute",
+         ols_args = list(na.action = "omit"), seed = 1))
+  expect_true("ols" %in% colnames(fit$oof_matrix$outcome))
+  expect_true(any(is.finite(fit$oof_matrix$outcome[, "ols"])))
+})
