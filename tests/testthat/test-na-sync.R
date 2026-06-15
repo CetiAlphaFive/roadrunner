@@ -287,16 +287,34 @@ test_that("meep exposes na.action as a real formal (not swallowed by ...)", {
   expect_true("na.action" %in% names(formals(meep)))
 })
 
-test_that("meep na.action passthrough: imputable X yields no all-NA builtin cols", {
-  d <- make_xy(n = 120, p = 3)
+test_that("meep na.action actually reaches learners: impute vs omit OOF differs", {
+  # Genuine guard (not a smoke test): one X row carries an NA. meep cross-fits,
+  # so the NA row sits in some fold's *training* set. Under na.action="omit"
+  # that fold drops the row (smaller n -> different coefficients -> different
+  # OOF predictions for every row scored by that fold's model); under "impute"
+  # the row is kept (median-filled). If meep stopped forwarding na.action both
+  # branches would fall back to the default "impute" and the two OOF outcome
+  # matrices would be byte-identical -- making this assertion fail. Verified
+  # empirically: removing the passthrough makes the matrices identical.
+  d <- make_xy(n = 60, p = 3)
   d$x[10, 2] <- NA
-  trt <- stats::rbinom(120, 1, 0.5)
-  fit <- suppressWarnings(
-    meep(d$x, d$y, treatment = trt, folds = 3L,
-         learners = c("ols", "logreg"),
-         tune = "none", calibrate = "none",
-         na.action = "impute", seed = 1))
-  expect_true(any(is.finite(fit$oof_matrix$outcome)))
+  set.seed(99)
+  trt <- stats::rbinom(60, 1, 0.5)
+  common <- list(treatment = trt, folds = 3L,
+                 learners = c("ols", "logreg"),
+                 tune = "none", calibrate = "none", seed = 1)
+  fit_imp <- suppressWarnings(
+    do.call(meep, c(list(d$x, d$y), common, list(na.action = "impute"))))
+  fit_omit <- suppressWarnings(
+    do.call(meep, c(list(d$x, d$y), common, list(na.action = "omit"))))
+
+  oi <- fit_imp$oof_matrix$outcome[, "ols"]
+  oo <- fit_omit$oof_matrix$outcome[, "ols"]
+  shared <- is.finite(oi) & is.finite(oo)
+  # OOF outcome predictions must materially differ between strategies.
+  expect_gt(max(abs(oi[shared] - oo[shared])), 1e-6)
+  expect_false(isTRUE(all.equal(fit_imp$oof_matrix$outcome,
+                                fit_omit$oof_matrix$outcome)))
 })
 
 test_that("meep user *_args na.action overrides the meep-level value (no dup error)", {
