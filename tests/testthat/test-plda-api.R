@@ -39,10 +39,15 @@ test_that("plda errors on zero lambda", {
                "lambda.*positive|positive.*lambda")
 })
 
-test_that("plda errors when x contains NA", {
+test_that("plda median-imputes NA in x (na.action default), no longer errors", {
+  # Was a hard NA-reject before the NA-sync feature (Task 7); plda now follows
+  # the ares/ols/logreg/bgam standard: NA in x is median-imputed by default
+  # (na.action = "impute") with a warning, or dropped under na.action = "omit".
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
   x[1, 1] <- NA
-  expect_error(plda(x, y, lambda = 0.1, autotune = FALSE), "NA")
+  expect_warning(fit <- plda(x, y, lambda = 0.1, autotune = FALSE),
+                 "median-imputed")
+  expect_false(is.null(fit$na.medians))
 })
 
 test_that("plda.formula works when data is omitted and vars are in calling env", {

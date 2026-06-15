@@ -111,3 +111,41 @@ test_that("bgam predict preserves newdata length (impute fit)", {
   expect_length(pr, 5L)
   expect_false(anyNA(pr))
 })
+
+# ---- plda (Task 7) ---------------------------------------------------------
+
+make_xy_cls <- function(n = 90, p = 4, seed = 3) {
+  set.seed(seed)
+  g <- rep(1:3, length.out = n)
+  x <- matrix(stats::rnorm(n * p), n, p,
+              dimnames = list(NULL, paste0("v", seq_len(p))))
+  x <- x + g * 0.6
+  list(x = x, y = factor(g))
+}
+
+test_that("plda no longer hard-rejects NA in x; imputes by default", {
+  d <- make_xy_cls(); d$x[8, 2] <- NA
+  expect_warning(fit <- plda(d$x, d$y, autotune = FALSE, lambda = 0.1),
+                 "median-imputed")
+  expect_false(is.null(fit$na.medians))
+})
+
+test_that("plda omit drops rows; NaN/Inf x and NA y still hard-stop", {
+  d <- make_xy_cls(); d$x[8, 2] <- NA
+  expect_warning(fit <- plda(d$x, d$y, autotune = FALSE, lambda = 0.1,
+                             na.action = "omit"), "dropped 1")
+  d2 <- make_xy_cls(); d2$x[8, 2] <- Inf
+  expect_error(plda(d2$x, d2$y, autotune = FALSE, lambda = 0.1),
+               "NaN or \\+/-Inf")
+  d3 <- make_xy_cls(); d3$y[8] <- NA
+  expect_error(plda(d3$x, d3$y, autotune = FALSE, lambda = 0.1),
+               "missing class labels")
+})
+
+test_that("plda predict preserves newdata length (impute fit)", {
+  d <- make_xy_cls(); d$x[8, 2] <- NA
+  fit <- suppressWarnings(plda(d$x, d$y, autotune = FALSE, lambda = 0.1))
+  nd <- d$x[1:6, , drop = FALSE]; nd[1, 1] <- NA
+  pr <- suppressWarnings(predict(fit, nd, type = "class"))
+  expect_length(pr, 6L)
+})

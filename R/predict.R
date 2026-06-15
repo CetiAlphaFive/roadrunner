@@ -460,10 +460,20 @@ predict.plda <- function(object, newdata,
       stop(sprintf("plda: newdata has %d column(s); model expects %d.",
                    ncol(x), nrow(object$discrim)), call. = FALSE)
   }
+  # All three branches above converge on a numeric matrix `x`. Re-impute any
+  # newdata NA with the column medians stored at fit time (na.action="impute"),
+  # or (omit-fit) zero-fill and flag the affected rows so their predictions
+  # come back NA. Length is always preserved.
+  imp <- .rr_na_impute_newdata(as.matrix(x), object$na.medians, prefix = "plda")
+  x <- imp$x
+  plda_na_mask <- imp$na_rows_mask
   scores  <- plda_project_cpp(x, object$mu, object$sdw, object$discrim)
   colnames(scores) <- paste0("Discriminant ", seq_len(ncol(scores)))
   cscores <- object$cmeans %*% object$discrim   # G x K centroid projections
-  if (type == "projection") return(scores)
+  if (type == "projection") {
+    if (any(plda_na_mask)) scores[plda_na_mask, ] <- NA_real_
+    return(scores)
+  }
   d2 <- outer(rowSums(scores^2), rowSums(cscores^2), `+`) -
     2 * scores %*% t(cscores)
   # LDA decision score = -0.5*d2_g + log(prior_g) (BUG-036). Matches
@@ -481,10 +491,13 @@ predict.plda <- function(object, newdata,
     e <- exp(m)
     p <- e / rowSums(e)
     colnames(p) <- object$classes
+    if (any(plda_na_mask)) p[plda_na_mask, ] <- NA_real_
     return(p)
   }
-  factor(object$classes[max.col(scoremat, ties.method = "first")],
-         levels = object$classes)
+  out <- factor(object$classes[max.col(scoremat, ties.method = "first")],
+                levels = object$classes)
+  if (any(plda_na_mask)) out[plda_na_mask] <- NA
+  out
 }
 
 # Tiny null-coalescing operator (mirrors the one in ares.R).
