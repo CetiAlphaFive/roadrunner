@@ -840,16 +840,24 @@ predict.logreg <- function(object, newdata = NULL,
   # already stored; with no SE / class request we can return them
   # directly. For a bagged fit, or when SEs are needed, re-route through
   # the design path so the bag mean / vcov can be computed.
+  lr_na_mask <- logical(0)
   if (is.null(newdata)) {
     if (is.null(object$boot) && !isTRUE(se.fit) && type != "class") {
       if (type == "link") return(object$linear.predictors)
       return(object$fitted.values)              # type == "response".
     }
     xnew <- object$X
+    storage.mode(xnew) <- "double"
   } else {
     xnew <- .logreg_newdata_matrix(object, newdata)
+    storage.mode(xnew) <- "double"
+    # Reapply training NA-handling to newdata: impute with stored medians,
+    # or (omit-fit) zero-fill and flag NA rows so their predictions are
+    # length-preserving NA rather than silently numeric.
+    imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "logreg")
+    xnew <- imp$x
+    lr_na_mask <- imp$na_rows_mask
   }
-  storage.mode(xnew) <- "double"
 
   # ---- Linear predictor ---------------------------------------------------
   # Single fit: the central-fit log-odds. Bagged fit: the bag mean is
@@ -888,6 +896,16 @@ predict.logreg <- function(object, newdata = NULL,
     }
   }
 
+  # NA-out rows whose newdata carried missing values an omit-fit cannot
+  # impute (length-preserving: the row stays, but the prediction is NA).
+  has_na_rows <- length(lr_na_mask) && any(lr_na_mask)
+  if (has_na_rows) {
+    eta[lr_na_mask] <- NA_real_
+    prob[lr_na_mask] <- NA_real_
+    if (!is.null(se_link)) se_link[lr_na_mask] <- NA_real_
+    if (!is.null(se_resp)) se_resp[lr_na_mask] <- NA_real_
+  }
+
   # ---- Assemble the requested scale --------------------------------------
   if (type == "link") {
     out <- eta
@@ -904,6 +922,7 @@ predict.logreg <- function(object, newdata = NULL,
   cls <- as.integer(prob > threshold)
   if (!is.null(object$y.levels))
     cls <- factor(object$y.levels[cls + 1L], levels = object$y.levels)
+  if (has_na_rows) cls[lr_na_mask] <- NA
   cls
 }
 

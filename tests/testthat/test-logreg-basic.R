@@ -134,19 +134,19 @@ test_that("logreg warns on perfect separation (non-convergence)", {
   expect_false(fit$converged)
 })
 
-test_that("logreg default interface drops rows with NA", {
+test_that("logreg default interface drops rows with NA (na.action='omit')", {
   x <- as.matrix(mtcars[, c("wt", "hp")])
   y <- as.integer(mtcars$am)
   x[3, 1] <- NA
-  expect_warning(fit <- logreg(x, y), "dropped")
+  expect_warning(fit <- logreg(x, y, na.action = "omit"), "dropped")
   g <- glm(y[-3] ~ x[-3, ], family = binomial())
   expect_equal(unname(coef(fit)), unname(coef(g)), tolerance = 1e-7)
 })
 
-test_that("logreg formula path handles NA via na.action", {
+test_that("logreg formula path handles NA via na.action='omit'", {
   df <- data.frame(y = as.integer(mtcars$am), mtcars[c("wt", "hp")])
   df$wt[5] <- NA
-  fit <- logreg(y ~ wt + hp, data = df)
+  fit <- suppressWarnings(logreg(y ~ wt + hp, data = df, na.action = "omit"))
   g <- glm(y ~ wt + hp, data = df, family = binomial())
   expect_equal(unname(coef(fit)), unname(coef(g)), tolerance = 1e-7)
 })

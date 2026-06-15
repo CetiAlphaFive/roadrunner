@@ -52,10 +52,14 @@
 #' @param subset Optional row-subsetting vector for the formula method
 #'   (integer indices or logical), passed through to
 #'   [stats::model.frame()]. Ignored by the default method.
-#' @param na.action Strategy for missing values, passed to
-#'   [stats::model.frame()] for the formula method. Default
-#'   [stats::na.omit()]. For the default method, rows with any `NA` in
-#'   `x` or `y` are dropped with a warning.
+#' @param na.action Strategy for missing values in the predictors `x`.
+#'   `"impute"` (default) replaces each `NA` with that column's median
+#'   (the medians are stored on the fit and reapplied at `predict()`);
+#'   `"omit"` drops rows with any `NA` in `x`. Either way a warning is
+#'   emitted. `NaN` / `Inf` in `x` are always a hard error, and a
+#'   missing response `y` always hard-stops (`y` is never imputed). For
+#'   the formula method the model frame is built with
+#'   `na.action = na.pass` and this rule is applied downstream.
 #' @param weights Optional non-negative numeric vector of length
 #'   `nrow(x)` of prior weights for weighted logistic regression. Default
 #'   `NULL` (unweighted). Negative, `NA`, `NaN`, or `Inf` weights are
@@ -100,8 +104,9 @@ logreg <- function(x, ...) UseMethod("logreg")
 #' @rdname logreg
 #' @export
 logreg.formula <- function(x, data = NULL, subset = NULL,
-                           na.action = stats::na.omit, weights = NULL, ...,
-                           y = NULL) {
+                           na.action = c("impute", "omit"), weights = NULL,
+                           ..., y = NULL) {
+  na.action <- match.arg(na.action)
   formula <- x
   if (is.null(data)) data <- environment(formula)
   cl <- match.call()
@@ -115,15 +120,18 @@ logreg.formula <- function(x, data = NULL, subset = NULL,
          "logreg() if needed.", call. = FALSE)
   }
 
-  # Build the model frame. Weights pass through model.frame so the
+  # Build the model frame. We pass weights through model.frame so the
   # lm()-style match.call() trick resolves `subset` and `weights` against
-  # the caller's environment, and so na.action drops weights in lockstep
-  # with the rows it removes.
+  # the caller's environment. We force `na.action = na.pass` so model.frame
+  # does not drop NA rows; X-missingness is then handled by logreg.default
+  # per its own `na.action` (median-impute or omit). A missing response
+  # still hard-stops in logreg.default, which is correct.
   mfcall <- match.call(expand.dots = FALSE)
   mfcall$y <- NULL
   mfcall[[1L]] <- quote(stats::model.frame)
   names(mfcall)[names(mfcall) == "x"] <- "formula"
   mfcall$`...` <- NULL
+  mfcall$na.action <- quote(stats::na.pass)
   mf <- eval(mfcall, parent.frame())
   yv <- stats::model.response(mf)
   if (is.null(yv))
@@ -132,7 +140,7 @@ logreg.formula <- function(x, data = NULL, subset = NULL,
   mm <- stats::model.matrix(formula, mf)
 
   out <- logreg.default(x = mm, y = yv, weights = w,
-                        intercept = FALSE, ...)
+                        intercept = FALSE, na.action = na.action, ...)
   out$call <- cl
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
@@ -148,8 +156,10 @@ logreg.formula <- function(x, data = NULL, subset = NULL,
 #' @export
 logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
                            n.boot = 0L, seed = NULL,
-                           maxit = 25L, tol = 1e-8, ...) {
+                           maxit = 25L, tol = 1e-8,
+                           na.action = c("impute", "omit"), ...) {
   cl <- match.call()
+  na.action <- match.arg(na.action)
 
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
@@ -224,20 +234,20 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   }
 
   # ---- Missing-value handling (default method) ----------------------------
-  # The default method drops any row with NA in x, y, or weights. The
-  # formula method already applies its own na.action upstream.
-  na_mask <- !stats::complete.cases(x) | is.na(y)
-  if (!is.null(weights)) na_mask <- na_mask | is.na(weights)
-  if (any(na_mask)) {
-    warning("logreg: dropped ", sum(na_mask),
-            " row(s) with missing values.", call. = FALSE)
-    keep <- !na_mask
-    x <- x[keep, , drop = FALSE]
-    y <- y[keep]
-    if (!is.null(weights)) weights <- weights[keep]
-  }
-  if (any(!is.finite(x)))
-    stop("logreg: x contains NaN / Inf values; aborting fit.")
+  # X-missingness is governed by `na.action` ("impute" = per-column median,
+  # "omit" = drop incomplete rows) via the shared helper. y is NEVER
+  # imputed: a missing response hard-stops up front (the message must read
+  # "y contains" so callers can detect it). NA weights also hard-error
+  # (validated above); they are not row-dropped.
+  if (anyNA(y))
+    stop("logreg: y contains NA values; aborting fit.", call. = FALSE)
+  na_res <- .rr_na_action_x(x, y = y, weights = weights,
+                            na.action = na.action, prefix = "logreg",
+                            min_rows = 3L)
+  x <- na_res$x
+  y <- na_res$y
+  weights <- na_res$weights
+  na_medians <- na_res$na.medians
 
   # Re-check the response is genuinely binary after NA removal: a column
   # that collapses to a single class carries no logistic information.
@@ -351,7 +361,9 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     maxit             = maxit,
     tol               = tol,
     call              = cl,
-    factor_info       = factor_info
+    factor_info       = factor_info,
+    na.medians        = na_medians,
+    na.action         = na.action
   )
   dimnames(out$vcov) <- list(colnames(x), colnames(x))
   dimnames(out$XtWXinv) <- list(colnames(x), colnames(x))
