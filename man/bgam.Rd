@@ -38,6 +38,8 @@ bgam(x, ...)
   intercept = TRUE,
   weights = NULL,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   n.boot = 0L,
   seed = NULL,
   nthreads = 1L,
@@ -135,6 +137,16 @@ known-linear covariates or binary dummies.}
 \item{intercept}{If \code{TRUE} (default), initialise the additive predictor at
 \code{mean(y)} (gaussian) or \code{logit(clamp(mean(y), 0.001, 0.999))} (binomial).
 If \code{FALSE}, initialise at 0.}
+
+\item{encoding}{Categorical-encoding strategy for data-frame \code{x}
+(default method only): one of \code{"onehot"} (default, current behavior),
+\code{"means"}, \code{"integer"}, or \code{"auto"}. The default \code{"onehot"} with
+\code{encoding_spec = NULL} preserves existing one-hot expansion exactly;
+any other mode (or a non-\code{NULL} \code{encoding_spec}) routes through
+\code{rr_encode_factors()}.}
+
+\item{encoding_spec}{Optional pre-built encoding recipe passed to
+\code{rr_encode_factors()}. Default \code{NULL}.}
 
 \item{n.boot}{Number of bootstrap replicates for bagging.  Default \code{0L}
 (no bagging).  When \verb{> 0}, \code{predict()} returns the bag mean across the

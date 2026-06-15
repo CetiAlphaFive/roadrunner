@@ -21,6 +21,8 @@ plda(x, ...)
   maxit = 100L,
   tol = 0.000001,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   nthreads = 0L,
   ...
 )
@@ -68,6 +70,17 @@ When \code{x} carries factor / character columns, \code{NA}s in those columns
 are imputed on the \emph{expanded} indicator scale (median of the 0/1
 dummies), not on the original level; pass \code{na.action = "omit"} to
 drop such rows if that matters.}
+
+\item{encoding}{How factor / character columns in a data-frame \code{x} are
+converted to numeric predictors: \code{"onehot"} (default) reproduces the
+legacy \code{model.matrix(~ ., x)} indicator expansion exactly; \code{"means"},
+\code{"integer"}, and \code{"auto"} defer to \code{\link[=rr_encode_factors]{rr_encode_factors()}}. The recipe is
+stored on the fit and replayed at \code{predict()}. Ignored for a numeric
+matrix \code{x} or the formula interface.}
+
+\item{encoding_spec}{Optional explicit encoding recipe passed to
+\code{\link[=rr_encode_factors]{rr_encode_factors()}} as \code{spec}; when supplied the default \code{"onehot"}
+model-matrix path is bypassed.}
 
 \item{nthreads}{Integer. Number of worker threads for the cross-validation
 autotune (\code{autotune = TRUE}). \code{0} (the default, taken from

@@ -27,6 +27,8 @@ ols(x, ...)
   seed = NULL,
   varmod = c("none", "const", "lm"),
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   ...
 )
 }
@@ -86,6 +88,14 @@ fitted residual standard error directly.
 values to allow simple yhat-dependent heteroscedasticity. Shares
 the \code{ares()} variance-model helper.
 }}
+
+\item{encoding}{Factor-encoding scheme for data-frame \code{x} in the
+default method: \code{"onehot"} (default; treatment-contrast indicators,
+byte-identical to prior behaviour), \code{"means"}, \code{"integer"}, or
+\code{"auto"}. Ignored for numeric-matrix \code{x} and the formula interface.}
+
+\item{encoding_spec}{Optional pre-built encoding recipe (from a prior
+fit) applied in place of inferring one from \code{x}. Default \code{NULL}.}
 }
 \value{
 An object of class \code{"ols"}: a list with the fitted

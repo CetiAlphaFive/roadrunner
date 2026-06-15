@@ -64,6 +64,12 @@
 #'   imputed on the *expanded* indicator scale (median of the 0/1
 #'   dummies), not on the original level; pass `na.action = "omit"` to
 #'   drop such rows if that matters.
+#' @param encoding Categorical-encoding strategy for factor / character
+#'   columns of a data-frame `x` (default-method only): `"onehot"`
+#'   (default, current behavior), `"means"`, `"integer"`, or `"auto"`.
+#'   Ignored for numeric-matrix and formula input.
+#' @param encoding_spec Optional pre-built encoding recipe passed to the
+#'   encoder; `NULL` (default) builds one from the data.
 #' @param weights Optional non-negative numeric vector of length
 #'   `nrow(x)` of prior weights for weighted logistic regression. Default
 #'   `NULL` (unweighted). Negative, `NA`, `NaN`, or `Inf` weights are
@@ -161,37 +167,52 @@ logreg.formula <- function(x, data = NULL, subset = NULL,
 logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
                            n.boot = 0L, seed = NULL,
                            maxit = 25L, tol = 1e-8,
-                           na.action = c("impute", "omit"), ...) {
+                           na.action = c("impute", "omit"),
+                           encoding = c("onehot", "means", "integer", "auto"),
+                           encoding_spec = NULL, ...) {
   cl <- match.call()
   na.action <- match.arg(na.action)
+  encoding <- match.arg(encoding)
 
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
   # model matrix via model.matrix(~ ., x); an intercept column is then
   # dropped here so the `intercept` argument below controls it uniformly.
   factor_info <- NULL
+  encoding_info <- NULL
   if (is.data.frame(x)) {
-    is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
-    if (any(is_cat)) {
-      for (j in which(is_cat))
-        if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
-      xlevels <- lapply(x[is_cat], levels)
-      # Build with na.action = na.pass so incomplete rows SURVIVE into the
-      # expanded matrix; the shared `.rr_na_action_x` helper below then
-      # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
-      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-      xmm <- stats::model.matrix(stats::terms(mf), mf)
-      if ("(Intercept)" %in% colnames(xmm))
-        xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
-      factor_info <- list(xlevels = xlevels, orig_names = names(x),
-                          is_cat = is_cat,
-                          expanded_names = colnames(xmm))
-      x <- xmm
+    if (identical(encoding, "onehot") && is.null(encoding_spec)) {
+      is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
+      if (any(is_cat)) {
+        for (j in which(is_cat))
+          if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
+        xlevels <- lapply(x[is_cat], levels)
+        # Build with na.action = na.pass so incomplete rows SURVIVE into the
+        # expanded matrix; the shared `.rr_na_action_x` helper below then
+        # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
+        mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+        xmm <- stats::model.matrix(stats::terms(mf), mf)
+        if ("(Intercept)" %in% colnames(xmm))
+          xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
+        factor_info <- list(xlevels = xlevels, orig_names = names(x),
+                            is_cat = is_cat,
+                            expanded_names = colnames(xmm))
+        x <- xmm
+      } else {
+        nm <- names(x)
+        x <- as.matrix(x)
+        storage.mode(x) <- "double"
+        colnames(x) <- nm
+      }
     } else {
-      nm <- names(x)
-      x <- as.matrix(x)
-      storage.mode(x) <- "double"
-      colnames(x) <- nm
+      # Alternative categorical encoders (means / integer / auto, or an
+      # explicit recipe). Converge to the same numeric-matrix path below; the
+      # encoder returns a de-intercepted numeric design and a replay recipe.
+      enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
+                               prefix = "logreg")
+      x <- enc$x
+      encoding_info <- enc$encoding_info
+      factor_info <- NULL
     }
   }
   if (!is.matrix(x) || !is.numeric(x))
@@ -376,6 +397,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     tol               = tol,
     call              = cl,
     factor_info       = factor_info,
+    encoding_info     = encoding_info,
     na.medians        = na_medians,
     na.action         = na.action
   )

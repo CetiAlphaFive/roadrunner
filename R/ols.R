@@ -77,6 +77,12 @@
 #'   - `"lm"`: fits a small linear model of `|resid|` on the fitted
 #'     values to allow simple yhat-dependent heteroscedasticity. Shares
 #'     the `ares()` variance-model helper.
+#' @param encoding Factor-encoding scheme for data-frame `x` in the
+#'   default method: `"onehot"` (default; treatment-contrast indicators,
+#'   byte-identical to prior behaviour), `"means"`, `"integer"`, or
+#'   `"auto"`. Ignored for numeric-matrix `x` and the formula interface.
+#' @param encoding_spec Optional pre-built encoding recipe (from a prior
+#'   fit) applied in place of inferring one from `x`. Default `NULL`.
 #' @param ... Currently ignored.
 #' @return An object of class `"ols"`: a list with the fitted
 #'   `coefficients`, `fitted.values`, `residuals`, `sigma2` and `sigma`,
@@ -151,17 +157,31 @@ ols.formula <- function(x, data = NULL, subset = NULL,
 ols.default <- function(x, y, weights = NULL, intercept = TRUE,
                         n.boot = 0L, seed = NULL,
                         varmod = c("none", "const", "lm"),
-                        na.action = c("impute", "omit"), ...) {
+                        na.action = c("impute", "omit"),
+                        encoding = c("onehot", "means", "integer", "auto"),
+                        encoding_spec = NULL, ...) {
   cl <- match.call()
   varmod <- match.arg(varmod)
   na.action <- match.arg(na.action)
+  encoding <- match.arg(encoding)
 
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
   # model matrix via model.matrix(~ ., x); an intercept column is then
   # dropped here so the `intercept` argument below controls it uniformly.
   factor_info <- NULL
-  if (is.data.frame(x)) {
+  encoding_info <- NULL
+  if (is.data.frame(x) && !(identical(encoding, "onehot") && is.null(encoding_spec))) {
+    # New encoding mode (or an explicit spec): delegate to the shared
+    # encoder, which returns a de-intercepted numeric design matrix and a
+    # reusable recipe. This converges to the same downstream numeric-matrix
+    # path (`.rr_na_action_x` + engine) the onehot default uses.
+    enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
+                             prefix = "ols")
+    x <- enc$x
+    encoding_info <- enc$encoding_info
+    factor_info <- NULL
+  } else if (is.data.frame(x)) {
     is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
     if (any(is_cat)) {
       for (j in which(is_cat))
@@ -285,6 +305,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
     p             = p,
     call          = cl,
     factor_info   = factor_info,
+    encoding_info = encoding_info,
     na.medians    = na_medians,
     na.action     = na.action
   )

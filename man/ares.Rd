@@ -35,6 +35,8 @@ ares(x, ...)
   autotune.warmstart = TRUE,
   n.boot = 0L,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   family = c("gaussian", "binomial", "poisson", "gamma"),
   weights = NULL,
   varmod = c("none", "const", "lm"),
@@ -156,6 +158,17 @@ each replicate reuses the central fit's chosen hyperparameters.}
 median and stores the medians for \code{predict()} to reuse. \code{"omit"}
 drops rows with any \code{NA}. Either action warns. Missing values in
 \code{y}, or \code{NaN}/\code{Inf} anywhere in \code{x}, are always rejected.}
+
+\item{encoding}{Categorical-encoding strategy for data.frame \code{x} with
+factor / character columns. \code{"onehot"} (default) reproduces the
+legacy \code{model.matrix(~ .)} treatment-contrast expansion byte-for-byte.
+\code{"means"}, \code{"integer"}, and \code{"auto"} route through
+\code{\link[=rr_encode_factors]{rr_encode_factors()}} (target/integer/auto encodings). Ignored when
+\code{x} is already a numeric matrix or supplied via the formula interface.}
+
+\item{encoding_spec}{Optional pre-built encoding recipe / spec passed to
+\code{\link[=rr_encode_factors]{rr_encode_factors()}}. When non-\code{NULL}, the encoder path is used even
+if \code{encoding = "onehot"}. Default \code{NULL}.}
 
 \item{family}{Response family for the final coefficient fit.
 \itemize{

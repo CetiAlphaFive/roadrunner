@@ -28,6 +28,8 @@ logreg(x, ...)
   maxit = 25L,
   tol = 0.00000001,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   ...
 )
 }
@@ -82,6 +84,14 @@ seed is supplied.}
 
 \item{tol}{Convergence tolerance on the relative change in deviance
 between IRLS iterations. Default \code{1e-8}.}
+
+\item{encoding}{Categorical-encoding strategy for factor / character
+columns of a data-frame \code{x} (default-method only): \code{"onehot"}
+(default, current behavior), \code{"means"}, \code{"integer"}, or \code{"auto"}.
+Ignored for numeric-matrix and formula input.}
+
+\item{encoding_spec}{Optional pre-built encoding recipe passed to the
+encoder; \code{NULL} (default) builds one from the data.}
 }
 \value{
 An object of class \code{"logreg"}: a list with the fitted

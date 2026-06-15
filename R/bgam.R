@@ -77,6 +77,14 @@
 #'   *expanded* indicator scale (median of the 0/1 dummies), not on the
 #'   original level; pass `na.action = "omit"` to drop such rows if that
 #'   matters.
+#' @param encoding Categorical-encoding strategy for data-frame `x`
+#'   (default method only): one of `"onehot"` (default, current behavior),
+#'   `"means"`, `"integer"`, or `"auto"`. The default `"onehot"` with
+#'   `encoding_spec = NULL` preserves existing one-hot expansion exactly;
+#'   any other mode (or a non-`NULL` `encoding_spec`) routes through
+#'   `rr_encode_factors()`.
+#' @param encoding_spec Optional pre-built encoding recipe passed to
+#'   `rr_encode_factors()`. Default `NULL`.
 #' @param weights Optional strictly positive numeric weight vector of length
 #'   `nrow(x)`.  For `"gaussian"`, weights scale the pseudo-residual sum of
 #'   squares used for base-learner selection and the Cholesky prefactor.  For
@@ -277,6 +285,8 @@ bgam.default <- function(x, y,
                          intercept     = TRUE,
                          weights       = NULL,
                          na.action     = c("impute", "omit"),
+                         encoding      = c("onehot", "means", "integer", "auto"),
+                         encoding_spec = NULL,
                          n.boot        = 0L,
                          seed          = NULL,
                          nthreads      = 1L,
@@ -291,25 +301,35 @@ bgam.default <- function(x, y,
   family        <- match.arg(family)
   lambda_method <- match.arg(lambda_method)
   na.action     <- match.arg(na.action)
+  encoding      <- match.arg(encoding)
 
   # ---- Coerce x to numeric matrix -----------------------------------------
+  encoding_info <- NULL
   if (is.data.frame(x)) {
-    nm_orig <- names(x)
-    is_cat <- vapply(x, function(z) is.factor(z) || is.character(z), logical(1L))
-    if (any(is_cat)) {
-      for (j in which(is_cat))
-        if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
-      # Build with na.action = na.pass so incomplete rows SURVIVE into the
-      # expanded matrix; the shared `.rr_na_action_x` helper below then
-      # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
-      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-      xmm <- stats::model.matrix(stats::terms(mf), mf)
-      if ("(Intercept)" %in% colnames(xmm))
-        xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
-      x <- xmm
+    if (identical(encoding, "onehot") && is.null(encoding_spec)) {
+      nm_orig <- names(x)
+      is_cat <- vapply(x, function(z) is.factor(z) || is.character(z), logical(1L))
+      if (any(is_cat)) {
+        for (j in which(is_cat))
+          if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
+        # Build with na.action = na.pass so incomplete rows SURVIVE into the
+        # expanded matrix; the shared `.rr_na_action_x` helper below then
+        # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
+        mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+        xmm <- stats::model.matrix(stats::terms(mf), mf)
+        if ("(Intercept)" %in% colnames(xmm))
+          xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
+        x <- xmm
+      } else {
+        x <- as.matrix(x)
+        colnames(x) <- nm_orig
+      }
+      encoding_info <- NULL
     } else {
-      x <- as.matrix(x)
-      colnames(x) <- nm_orig
+      enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
+                               prefix = "bgam")
+      x <- enc$x
+      encoding_info <- enc$encoding_info
     }
   }
   if (!is.matrix(x) || !is.numeric(x))
@@ -664,6 +684,7 @@ bgam.default <- function(x, y,
     na.dropped          = na_idx,
     na.action           = na.action,
     na.medians          = na_medians,
+    encoding_info       = encoding_info,
     x                   = x   # stored for bagged-predict NULL path (like ares)
   )
 

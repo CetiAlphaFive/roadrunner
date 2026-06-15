@@ -114,6 +114,15 @@
 #'   median and stores the medians for `predict()` to reuse. `"omit"`
 #'   drops rows with any `NA`. Either action warns. Missing values in
 #'   `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected.
+#' @param encoding Categorical-encoding strategy for data.frame `x` with
+#'   factor / character columns. `"onehot"` (default) reproduces the
+#'   legacy `model.matrix(~ .)` treatment-contrast expansion byte-for-byte.
+#'   `"means"`, `"integer"`, and `"auto"` route through
+#'   [rr_encode_factors()] (target/integer/auto encodings). Ignored when
+#'   `x` is already a numeric matrix or supplied via the formula interface.
+#' @param encoding_spec Optional pre-built encoding recipe / spec passed to
+#'   [rr_encode_factors()]. When non-`NULL`, the encoder path is used even
+#'   if `encoding = "onehot"`. Default `NULL`.
 #' @param family Response family for the final coefficient fit.
 #'   - `"gaussian"` (default): identity link, OLS.
 #'   - `"binomial"`: logit link. `y` may be 0/1 numeric, logical, or a
@@ -271,6 +280,8 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
                          autotune.warmstart = TRUE,
                          n.boot = 0L,
                          na.action = c("impute", "omit"),
+                         encoding = c("onehot", "means", "integer", "auto"),
+                         encoding_spec = NULL,
                          family = c("gaussian", "binomial",
                                     "poisson", "gamma"),
                          weights = NULL,
@@ -280,6 +291,7 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   pmethod <- match.arg(pmethod)
   autotune_speed <- match.arg(autotune.speed)
   na.action <- match.arg(na.action)
+  encoding <- match.arg(encoding)
   family <- match.arg(family)
   varmod <- match.arg(varmod)
   # ---- Response coercion for `family` --------------------------------------
@@ -445,9 +457,28 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   # Levels are stashed on `$factor_info` so predict.ares() can replay the
   # same expansion on newdata.
   factor_info <- NULL
+  encoding_info <- NULL     # non-NULL only on the new-mode encoder path
+                            # (rr_encode_factors); NULL for numeric-matrix
+                            # input, the formula interface, and the legacy
+                            # onehot-default data.frame expansion.
   pre_na_medians <- NULL    # numeric-column medians captured BEFORE factor
                             # expansion (so we can replay them at predict
                             # time, before model.matrix runs there too).
+  legacy_onehot <- identical(encoding, "onehot") && is.null(encoding_spec)
+  if (is.data.frame(x) && !legacy_onehot) {
+    # ---- New-mode encoder path ------------------------------------------
+    # Encode factor / character columns FIRST (means / integer / auto, or
+    # any explicit encoding_spec), yielding a plain numeric design matrix.
+    # We deliberately skip the pre-expansion `.rr_na_df_x` here: the encoded
+    # matrix joins the standard numeric-matrix `.rr_na_action_x` NA handling
+    # below (same path as ols/logreg/plda), so numeric-column NAs are imputed
+    # post-encoding rather than pre-expansion.
+    enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
+                             prefix = "ares")
+    x <- enc$x
+    encoding_info <- enc$encoding_info
+    factor_info <- NULL
+  }
   if (is.data.frame(x)) {
     is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
     is_num <- vapply(x, is.numeric, logical(1L))
@@ -753,6 +784,10 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   # matrix (or a data.frame with no factor/character columns). When set,
   # predict.ares() replays the same model.matrix expansion on newdata.
   out$factor_info <- factor_info
+  # Encoder recipe (rr_encode_factors). NULL on numeric-matrix input, the
+  # formula interface, and the legacy onehot-default data.frame path;
+  # non-NULL only when encoding != "onehot" or an encoding_spec was given.
+  out$encoding_info <- encoding_info
 
   # ---- family bookkeeping --------------------------------------------------
   out$family <- family

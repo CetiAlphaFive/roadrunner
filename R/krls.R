@@ -202,6 +202,14 @@
 #'   (default) replaces NAs with the column median (stored on the fit
 #'   and reapplied at `predict()` time). `"omit"` drops rows with any
 #'   NA. Missing `y` is always an error.
+#' @param encoding Factor/character encoding for a data.frame `X`.
+#'   `"onehot"` (default) reproduces the legacy one-hot expansion
+#'   byte-for-byte; `"means"`, `"integer"`, and `"auto"` route through
+#'   the shared `rr_encode_factors()` encoder. Ignored for numeric-matrix
+#'   and formula input.
+#' @param encoding_spec Optional encoding recipe passed to
+#'   `rr_encode_factors()`. When non-`NULL`, the encoder path is used even
+#'   if `encoding = "onehot"`.
 #' @param trace Integer. `0` is silent, `> 0` enables progress
 #'   diagnostics (currently: prints chosen lambda when `> 1`,
 #'   golden-section progress when `> 2`). Replaces `print.level`.
@@ -456,6 +464,8 @@ krls.default <- function(X, y,
                          varmod = c("none", "const"),
                          n.boot = 0L,
                          na.action = c("impute", "omit"),
+                         encoding = c("onehot", "means", "integer", "auto"),
+                         encoding_spec = NULL,
                          approx = c("exact", "nystrom"),
                          nystrom_m = NULL,
                          landmarks = NULL,
@@ -474,6 +484,7 @@ krls.default <- function(X, y,
                          print.level = NULL, ...) {
   cl <- match.call()
   na.action <- match.arg(na.action)
+  encoding <- match.arg(encoding)
   lambda.method <- match.arg(lambda.method)
   varmod <- match.arg(varmod)
   loss <- match.arg(loss)
@@ -643,45 +654,58 @@ krls.default <- function(X, y,
 
   ## --- data.frame factor / character expansion ---------------------
   factor_info <- NULL
+  encoding_info <- NULL
   pre_na_medians <- NULL
   if (is.data.frame(X)) {
-    is_cat <- vapply(X, function(z) is.factor(z) || is.character(z),
-                     logical(1L))
-    is_num <- vapply(X, is.numeric, logical(1L))
+    if (identical(encoding, "onehot") && is.null(encoding_spec)) {
+      ## Legacy pre-expansion onehot path (byte-identical back-compat).
+      is_cat <- vapply(X, function(z) is.factor(z) || is.character(z),
+                       logical(1L))
+      is_num <- vapply(X, is.numeric, logical(1L))
 
-    # Numeric-column NA handling BEFORE model.matrix (which would drop
-    # rows under its default na.action). Mirrors ares.default.
-    df_res <- .rr_na_df_x(X, na.action = na.action, prefix = "krls",
-                          min_rows = 3L)
-    X <- df_res$df
-    pre_na_medians <- df_res$na.medians
-    if (!is.null(df_res$keep)) {
-      y <- y[df_res$keep]
-      if (!is.null(weights)) weights <- weights[df_res$keep]
-    }
-
-    if (any(is_cat)) {
-      for (j in which(is_cat)) {
-        if (is.character(X[[j]])) X[[j]] <- factor(X[[j]])
+      # Numeric-column NA handling BEFORE model.matrix (which would drop
+      # rows under its default na.action). Mirrors ares.default.
+      df_res <- .rr_na_df_x(X, na.action = na.action, prefix = "krls",
+                            min_rows = 3L)
+      X <- df_res$df
+      pre_na_medians <- df_res$na.medians
+      if (!is.null(df_res$keep)) {
+        y <- y[df_res$keep]
+        if (!is.null(weights)) weights <- weights[df_res$keep]
       }
-      xlevels <- lapply(X[is_cat], levels)
-      xmm <- stats::model.matrix(~ ., data = X)
-      if ("(Intercept)" %in% colnames(xmm))
-        xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
-      factor_info <- list(
-        xlevels       = xlevels,
-        orig_names    = names(X),
-        is_cat        = is_cat,
-        is_num        = is_num,
-        expanded_names = colnames(xmm),
-        num_medians   = pre_na_medians
-      )
-      X <- xmm
+
+      if (any(is_cat)) {
+        for (j in which(is_cat)) {
+          if (is.character(X[[j]])) X[[j]] <- factor(X[[j]])
+        }
+        xlevels <- lapply(X[is_cat], levels)
+        xmm <- stats::model.matrix(~ ., data = X)
+        if ("(Intercept)" %in% colnames(xmm))
+          xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
+        factor_info <- list(
+          xlevels       = xlevels,
+          orig_names    = names(X),
+          is_cat        = is_cat,
+          is_num        = is_num,
+          expanded_names = colnames(xmm),
+          num_medians   = pre_na_medians
+        )
+        X <- xmm
+      } else {
+        nm <- names(X)
+        X <- as.matrix(X)
+        storage.mode(X) <- "double"
+        colnames(X) <- nm
+      }
     } else {
-      nm <- names(X)
-      X <- as.matrix(X)
-      storage.mode(X) <- "double"
-      colnames(X) <- nm
+      ## New-mode encoder path: encode first to a numeric design matrix,
+      ## then flow into the standard numeric-matrix `.rr_na_action_x`
+      ## handling below (NOT `.rr_na_df_x`).
+      enc <- rr_encode_factors(X, mode = encoding, spec = encoding_spec,
+                               prefix = "krls")
+      X <- enc$x
+      encoding_info <- enc$encoding_info
+      factor_info <- NULL
     }
   }
 
@@ -1192,6 +1216,7 @@ krls.default <- function(X, y,
     fit$na.action    <- na.action
     fit$na.medians   <- na_medians
     fit$factor_info  <- factor_info
+    fit$encoding_info <- encoding_info
     class(fit) <- c("krls_rr", "krls")
     return(fit)
   }
@@ -1467,6 +1492,7 @@ krls.default <- function(X, y,
     fit$na.action    <- na.action
     fit$na.medians   <- na_medians
     fit$factor_info  <- factor_info
+    fit$encoding_info <- encoding_info
 
     class(fit) <- c("krls_rr", "krls")
     return(fit)
@@ -1496,7 +1522,8 @@ krls.default <- function(X, y,
       w_norm = w_norm, autotune_info = autotune_info,
       ard_state = ard_state,
       n = n, d = d, trace = trace, na.action = na.action,
-      na.medians = na_medians, factor_info = factor_info, cl = cl,
+      na.medians = na_medians, factor_info = factor_info,
+      encoding_info = encoding_info, cl = cl,
       y = y
     )
     ## Bagging (logistic) below the main return path; reuse same loop.
@@ -1896,6 +1923,7 @@ krls.default <- function(X, y,
   out$na.action <- na.action
   out$na.medians <- na_medians
   out$factor_info <- factor_info
+  out$encoding_info <- encoding_info
   out$weights <- if (!is.null(w_norm)) w_norm else NULL
   if (!is.null(cv_diag)) out$cv <- cv_diag
   if (!is.null(autotune_info)) out$autotune <- autotune_info
@@ -2538,6 +2566,10 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
 # stored factor / terms / column metadata. Ports BUG-004 (OOV factor),
 # BUG-010 (factor NA), and BUG-012 (derived terms) from predict.ares.
 .krls_build_design <- function(object, newdata) {
+  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "krls")$x
+    return(as.matrix(xnew))
+  }
   if (is.data.frame(newdata)) {
     if (!is.null(object$factor_info)) {
       fi <- object$factor_info
@@ -2839,7 +2871,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                      cv.1se, vcov, derivative, binary,
                                      w_norm, autotune_info, ard_state,
                                      n, d, trace, na.action, na.medians,
-                                     factor_info, cl, y) {
+                                     factor_info, encoding_info, cl, y) {
   yvec <- as.numeric(y.init)
   w_obs_pass <- if (!is.null(w_norm)) as.numeric(w_norm) else NULL
 
@@ -3126,6 +3158,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   out$na.action <- na.action
   out$na.medians <- na.medians
   out$factor_info <- factor_info
+  out$encoding_info <- encoding_info
   out$weights <- if (!is.null(w_norm)) w_norm else NULL
   if (!is.null(cv_diag)) out$cv <- cv_diag
   if (!is.null(autotune_info)) out$autotune <- autotune_info

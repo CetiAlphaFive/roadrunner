@@ -246,7 +246,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                                 ols_args = list(), logreg_args = list(),
                                 bgam_args = list(), plda_args = list(),
                                 forest_args = list(), bart_args = list(),
-                                na.action = "impute") {
+                                na.action = "impute",
+                                encoding = "onehot", encoding_spec = NULL) {
   list(
     ares = list(
       fit = function(X, y, family, weights, hp) {
@@ -255,6 +256,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                        # (added only when the user did not supply their own).
                        if (!("na.action" %in% names(ares_args)))
                          list(na.action = na.action),
+                       # meep-level encoding; user `ares_args` overrides it.
+                       if (!("encoding" %in% names(ares_args)))
+                         list(encoding = encoding),
+                       if (!("encoding_spec" %in% names(ares_args)))
+                         list(encoding_spec = encoding_spec),
                        if (!is.null(weights)) list(weights = weights))
         # BUG-031 (M4): frozen hp must win over user `ares_args` on a key
         # collision (e.g. ares_args = list(degree = 2) + frozen degree).
@@ -299,6 +305,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                        # meep-level na.action; user `krls_args` overrides it.
                        if (!("na.action" %in% names(krls_args_resolved)))
                          list(na.action = na.action),
+                       # meep-level encoding; user `krls_args` overrides it.
+                       if (!("encoding" %in% names(krls_args_resolved)))
+                         list(encoding = encoding),
+                       if (!("encoding_spec" %in% names(krls_args_resolved)))
+                         list(encoding_spec = encoding_spec),
                        if (!is.null(weights)) list(weights = weights))
         args <- c(base_args,
                   krls_args_resolved[setdiff(names(krls_args_resolved),
@@ -326,6 +337,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                   # meep-level na.action; user `ols_args` overrides it.
                   if (!("na.action" %in% names(ols_args)))
                     list(na.action = na.action),
+                  # meep-level encoding; user `ols_args` overrides it.
+                  if (!("encoding" %in% names(ols_args)))
+                    list(encoding = encoding),
+                  if (!("encoding_spec" %in% names(ols_args)))
+                    list(encoding_spec = encoding_spec),
                   if (!is.null(weights)) list(weights = weights),
                   ols_args)
         do.call(ols, args)
@@ -345,6 +361,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                   # meep-level na.action; user `logreg_args` overrides it.
                   if (!("na.action" %in% names(logreg_args)))
                     list(na.action = na.action),
+                  # meep-level encoding; user `logreg_args` overrides it.
+                  if (!("encoding" %in% names(logreg_args)))
+                    list(encoding = encoding),
+                  if (!("encoding_spec" %in% names(logreg_args)))
+                    list(encoding_spec = encoding_spec),
                   if (!is.null(weights)) list(weights = weights),
                   logreg_args)
         do.call(logreg, args)
@@ -365,7 +386,12 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
         base_args <- c(list(x = X, y = yf),
                        # meep-level na.action; user `plda_args` overrides it.
                        if (!("na.action" %in% names(plda_args)))
-                         list(na.action = na.action))
+                         list(na.action = na.action),
+                       # meep-level encoding; user `plda_args` overrides it.
+                       if (!("encoding" %in% names(plda_args)))
+                         list(encoding = encoding),
+                       if (!("encoding_spec" %in% names(plda_args)))
+                         list(encoding_spec = encoding_spec))
         # plda has no `family` or `weights` argument; never pass them.
         extra <- plda_args[setdiff(names(plda_args), names(base_args))]
         args <- c(base_args, extra, hp)
@@ -386,6 +412,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
           # meep-level na.action; user `bgam_args` overrides it.
           if (!("na.action" %in% names(bgam_args)))
             list(na.action = na.action),
+          # meep-level encoding; user `bgam_args` overrides it.
+          if (!("encoding" %in% names(bgam_args)))
+            list(encoding = encoding),
+          if (!("encoding_spec" %in% names(bgam_args)))
+            list(encoding_spec = encoding_spec),
           if (!is.null(weights)) list(weights = weights)
         )
         # BUG-031 (M4): frozen hp (mstop/nu/nknots/degree/dpen) must win over
@@ -714,6 +745,17 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   expand-first learners (`ols`, `logreg`, `bgam`, `plda`), `NA`s in
 #'   factor / character predictor columns are imputed on the expanded
 #'   indicator scale under `"impute"`; use `"omit"` to drop such rows.
+#' @param encoding Factor / categorical encoding for the predictors `X`,
+#'   threaded into the **built-in** learners (`ares`, `krls`, `ols`,
+#'   `logreg`, `bgam`, `plda`). One of `"onehot"` (default), `"means"`,
+#'   `"integer"`, or `"auto"`. A per-learner `*_args` entry (e.g.
+#'   `ols_args = list(encoding = "means")`) overrides this value for that
+#'   learner. The external `extra.learners` (`"forest"`, `"BART"`) are
+#'   **not** passed `encoding`.
+#' @param encoding_spec Optional explicit encoding specification threaded
+#'   into the built-in learners alongside `encoding` (`NULL` by default). A
+#'   per-learner `*_args` entry overrides it; the external `extra.learners`
+#'   are not passed `encoding_spec`.
 #' @param calibrate One of `"isotonic"` (default) or `"none"`. `"isotonic"`
 #'   post-processes each cross-fitted *binomial* nuisance (the propensity
 #'   \eqn{\hat E[D\mid X]} and any binary-outcome nuisance) through pooled
@@ -794,6 +836,8 @@ meep <- function(X, y, treatment = NULL,
                  treatment_family = NULL,
                  tune = c("once", "per_fold", "none"),
                  na.action = c("impute", "omit"),
+                 encoding = c("onehot", "means", "integer", "auto"),
+                 encoding_spec = NULL,
                  calibrate = c("isotonic", "none"),
                  calibrate_bounds = c(1e-3, 1 - 1e-3),
                  cluster = NULL,
@@ -813,6 +857,7 @@ meep <- function(X, y, treatment = NULL,
   arm_models <- match.arg(arm_models)
   tune       <- match.arg(tune)
   na.action  <- match.arg(na.action)
+  encoding   <- match.arg(encoding)
   calibrate  <- match.arg(calibrate)
   if (!is.numeric(calibrate_bounds) || length(calibrate_bounds) != 2L ||
       anyNA(calibrate_bounds) || calibrate_bounds[1] >= calibrate_bounds[2] ||
@@ -892,7 +937,9 @@ meep <- function(X, y, treatment = NULL,
     all_specs <- .meep_learner_specs(ares_args, krls_args,
                                      ols_args, logreg_args, bgam_args,
                                      plda_args, forest_args, bart_args,
-                                     na.action = na.action)
+                                     na.action = na.action,
+                                     encoding = encoding,
+                                     encoding_spec = encoding_spec)
     # Append the opt-in external learners (deduped, extras after built-ins).
     learner_names <- unique(c(learners, extra_resolved))
     learner_specs <- all_specs[learner_names]

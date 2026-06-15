@@ -17,6 +17,8 @@ meep(
   treatment_family = NULL,
   tune = c("once", "per_fold", "none"),
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   calibrate = c("isotonic", "none"),
   calibrate_bounds = c(0.001, 1 - 0.001),
   cluster = NULL,
@@ -105,6 +107,19 @@ missing values natively and are \strong{not} passed \code{na.action}. For the
 expand-first learners (\code{ols}, \code{logreg}, \code{bgam}, \code{plda}), \code{NA}s in
 factor / character predictor columns are imputed on the expanded
 indicator scale under \code{"impute"}; use \code{"omit"} to drop such rows.}
+
+\item{encoding}{Factor / categorical encoding for the predictors \code{X},
+threaded into the \strong{built-in} learners (\code{ares}, \code{krls}, \code{ols},
+\code{logreg}, \code{bgam}, \code{plda}). One of \code{"onehot"} (default), \code{"means"},
+\code{"integer"}, or \code{"auto"}. A per-learner \verb{*_args} entry (e.g.
+\code{ols_args = list(encoding = "means")}) overrides this value for that
+learner. The external \code{extra.learners} (\code{"forest"}, \code{"BART"}) are
+\strong{not} passed \code{encoding}.}
+
+\item{encoding_spec}{Optional explicit encoding specification threaded
+into the built-in learners alongside \code{encoding} (\code{NULL} by default). A
+per-learner \verb{*_args} entry overrides it; the external \code{extra.learners}
+are not passed \code{encoding_spec}.}
 
 \item{calibrate}{One of \code{"isotonic"} (default) or \code{"none"}. \code{"isotonic"}
 post-processes each cross-fitted \emph{binomial} nuisance (the propensity

@@ -40,6 +40,8 @@ krls(X, ...)
   varmod = c("none", "const"),
   n.boot = 0L,
   na.action = c("impute", "omit"),
+  encoding = c("onehot", "means", "integer", "auto"),
+  encoding_spec = NULL,
   approx = c("exact", "nystrom"),
   nystrom_m = NULL,
   landmarks = NULL,
@@ -220,6 +222,16 @@ averages across \code{n.boot} replicate fits.}
 (default) replaces NAs with the column median (stored on the fit
 and reapplied at \code{predict()} time). \code{"omit"} drops rows with any
 NA. Missing \code{y} is always an error.}
+
+\item{encoding}{Factor/character encoding for a data.frame \code{X}.
+\code{"onehot"} (default) reproduces the legacy one-hot expansion
+byte-for-byte; \code{"means"}, \code{"integer"}, and \code{"auto"} route through
+the shared \code{rr_encode_factors()} encoder. Ignored for numeric-matrix
+and formula input.}
+
+\item{encoding_spec}{Optional encoding recipe passed to
+\code{rr_encode_factors()}. When non-\code{NULL}, the encoder path is used even
+if \code{encoding = "onehot"}.}
 
 \item{approx}{Either \code{"exact"} (default) or \code{"nystrom"}. The exact
 path runs the original O(n^3) eigendecomposition on the full kernel.

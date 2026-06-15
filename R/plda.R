@@ -37,6 +37,15 @@ plda <- function(x, ...) UseMethod("plda")
 #'   are imputed on the *expanded* indicator scale (median of the 0/1
 #'   dummies), not on the original level; pass `na.action = "omit"` to
 #'   drop such rows if that matters.
+#' @param encoding How factor / character columns in a data-frame `x` are
+#'   converted to numeric predictors: `"onehot"` (default) reproduces the
+#'   legacy `model.matrix(~ ., x)` indicator expansion exactly; `"means"`,
+#'   `"integer"`, and `"auto"` defer to [rr_encode_factors()]. The recipe is
+#'   stored on the fit and replayed at `predict()`. Ignored for a numeric
+#'   matrix `x` or the formula interface.
+#' @param encoding_spec Optional explicit encoding recipe passed to
+#'   [rr_encode_factors()] as `spec`; when supplied the default `"onehot"`
+#'   model-matrix path is bypassed.
 #' @param nthreads Integer. Number of worker threads for the cross-validation
 #'   autotune (`autotune = TRUE`). `0` (the default, taken from
 #'   `getOption("roadrunner.nthreads")` when set) uses
@@ -51,6 +60,8 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                          autotune = TRUE, nfold = 5L, lambda_grid = NULL,
                          maxit = 100L, tol = 1e-6,
                          na.action = c("impute", "omit"),
+                         encoding = c("onehot", "means", "integer", "auto"),
+                         encoding_spec = NULL,
                          nthreads = 0L, ...) {
   # Save and restore the global RNG state so plda() does not leave .Random.seed
   # behind when the caller had none — every Rcpp export (plda_wcsd_cpp,
@@ -63,6 +74,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   }
   penalty <- match.arg(penalty)
   na.action <- match.arg(na.action)
+  encoding <- match.arg(encoding)
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
   # model matrix via model.matrix(~ ., x). plda has no intercept concept (it
@@ -77,9 +89,11 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # expanded numeric matrix. This keeps `na.medians` aligned with the expanded
   # column order so predict.plda's positional re-impute is correct.
   factor_info <- NULL
+  encoding_info <- NULL
   if (is.data.frame(x)) {
     is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
-    if (any(is_cat)) {
+    use_onehot_default <- identical(encoding, "onehot") && is.null(encoding_spec)
+    if (any(is_cat) && use_onehot_default) {
       for (j in which(is_cat))
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       xlevels <- lapply(x[is_cat], levels)
@@ -91,6 +105,11 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                           is_cat = is_cat,
                           expanded_names = colnames(xmm))
       x <- xmm
+    } else if (any(is_cat)) {
+      enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
+                               prefix = "plda")
+      x <- enc$x
+      encoding_info <- enc$encoding_info
     } else {
       nm <- names(x)
       x <- as.matrix(x)
@@ -220,7 +239,8 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                  cmeans = eng$cmeans, classes = classes, prior = prior,
                  K = K, lambda = lambda, lambda2 = lam2, penalty = penalty,
                  cv = cv, nthreads_used = nthreads_used,
-                 factor_info = factor_info, na.medians = na_medians,
+                 factor_info = factor_info, encoding_info = encoding_info,
+                 na.medians = na_medians,
                  na.action = na.action, call = match.call()),
             class = "plda")
 }

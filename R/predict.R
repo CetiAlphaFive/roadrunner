@@ -88,7 +88,12 @@ predict.ares <- function(object, newdata = NULL,
     }
     return(yhat)
   }
-  if (is.data.frame(newdata)) {
+  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+    # Non-default factor encoding: replay the stored recipe. Returns the full
+    # post-expansion numeric matrix in stored `expanded_names` order, joining
+    # the same post-expansion `.rr_na_impute_newdata` convergence point below.
+    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "ares")$x
+  } else if (is.data.frame(newdata)) {
     # When the training fit expanded factor / character columns through
     # `model.matrix`, replay that expansion here using the stored
     # `$factor_info$xlevels`. The result is a numeric matrix whose
@@ -426,7 +431,11 @@ predict.ares <- function(object, newdata = NULL,
 predict.plda <- function(object, newdata,
                          type = c("class", "posterior", "projection"), ...) {
   type <- match.arg(type)
-  if (!is.null(object$terms)) {
+  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+    # Non-default factor encoding: replay the stored recipe to produce the
+    # numeric matrix `x`, converging on the shared `.rr_na_impute_newdata` call.
+    x <- rr_encode_apply(newdata, object$encoding_info, prefix = "plda")$x
+  } else if (!is.null(object$terms)) {
     trms <- stats::delete.response(object$terms)
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` (length-
     # preserving impute / NA-mask) rather than being dropped by model.frame.
@@ -710,7 +719,12 @@ predict.ols <- function(object, newdata = NULL,
   cn <- colnames(object$X)
   has_int <- isTRUE(object$intercept) ||
     (!is.null(cn) && "(Intercept)" %in% cn)
-  if (!is.null(object$terms)) {
+  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+    # Non-default factor encoding: replay the stored recipe to produce the
+    # predictor-only matrix in stored order, then fall through to the shared
+    # intercept-prepend tail (so the downstream impute / split-off aligns).
+    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "ols")$x
+  } else if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
@@ -725,8 +739,7 @@ predict.ols <- function(object, newdata = NULL,
       mm <- mm[, cn, drop = FALSE]
     }
     return(mm)
-  }
-  if (is.data.frame(newdata) && !is.null(object$factor_info)) {
+  } else if (is.data.frame(newdata) && !is.null(object$factor_info)) {
     fi <- object$factor_info
     if (!all(fi$orig_names %in% colnames(newdata)))
       stop("ols: newdata is missing columns: ",
@@ -980,7 +993,12 @@ predict.logreg <- function(object, newdata = NULL,
   cn <- colnames(object$X)
   has_int <- isTRUE(object$intercept) ||
     (!is.null(cn) && "(Intercept)" %in% cn)
-  if (!is.null(object$terms)) {
+  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+    # Non-default factor encoding: replay the stored recipe to produce the
+    # predictor-only matrix in stored order, then fall through to the shared
+    # intercept-prepend tail (so the downstream impute / split-off aligns).
+    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "logreg")$x
+  } else if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
@@ -995,8 +1013,7 @@ predict.logreg <- function(object, newdata = NULL,
       mm <- mm[, cn, drop = FALSE]
     }
     return(mm)
-  }
-  if (is.data.frame(newdata) && !is.null(object$factor_info)) {
+  } else if (is.data.frame(newdata) && !is.null(object$factor_info)) {
     fi <- object$factor_info
     if (!all(fi$orig_names %in% colnames(newdata)))
       stop("logreg: newdata is missing columns: ",
@@ -1184,7 +1201,11 @@ predict.bgam <- function(object, newdata = NULL,
   }
 
   # ---- Coerce newdata to matrix -------------------------------------------
-  if (is.data.frame(newdata)) {
+  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+    # Non-default factor encoding: replay the stored recipe to produce the
+    # numeric design, converging on the shared `.rr_na_impute_newdata` call.
+    newdata <- rr_encode_apply(newdata, object$encoding_info, prefix = "bgam")$x
+  } else if (is.data.frame(newdata)) {
     if (!is.null(object$terms)) {
       # Formula path: reconstruct model matrix respecting factor levels
       tt <- stats::delete.response(object$terms)
