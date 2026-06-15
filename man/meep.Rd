@@ -17,7 +17,7 @@ meep(
   treatment_family = NULL,
   tune = c("once", "per_fold", "none"),
   na.action = c("impute", "omit"),
-  encoding = c("onehot", "means", "integer", "auto"),
+  encoding = c("per_learner", "onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   calibrate = c("isotonic", "none"),
   calibrate_bounds = c(0.001, 1 - 0.001),
@@ -110,9 +110,16 @@ indicator scale under \code{"impute"}; use \code{"omit"} to drop such rows.}
 
 \item{encoding}{Factor / categorical encoding for the predictors \code{X},
 threaded into the \strong{built-in} learners (\code{ares}, \code{krls}, \code{ols},
-\code{logreg}, \code{bgam}, \code{plda}). One of \code{"onehot"} (default), \code{"means"},
-\code{"integer"}, or \code{"auto"}. A per-learner \verb{*_args} entry (e.g.
-\code{ols_args = list(encoding = "means")}) overrides this value for that
+\code{logreg}, \code{bgam}, \code{plda}). One of \code{"per_learner"} (default), \code{"onehot"},
+\code{"means"}, \code{"integer"}, or \code{"auto"}. \code{"per_learner"} picks a sensible
+default per learner and per factor column: a binary factor is one-hot
+(0/1) everywhere; a multi-level (>=3) factor uses sufrep \code{"means"} for the
+flexible learners (\code{krls}/\code{ares}/\code{bgam}) and \code{"onehot"} for the linear
+ones (\code{ols}/\code{logreg}/\code{plda}), falling back to \code{"onehot"} when \code{X} has no
+numeric covariate. This intentionally lets learners encode factors
+differently, which decorrelates the stacked ensemble. Any other value
+forces that single mode on all built-in learners. A per-learner \verb{*_args}
+entry (e.g. \code{ols_args = list(encoding = "means")}) overrides this for that
 learner. The external \code{extra.learners} (\code{"forest"}, \code{"BART"}) are
 \strong{not} passed \code{encoding}.}
 
