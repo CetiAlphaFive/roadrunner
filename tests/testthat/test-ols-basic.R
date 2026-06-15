@@ -86,19 +86,19 @@ test_that("ols rejects mismatched lengths and bad weights", {
                "strictly positive")
 })
 
-test_that("ols default interface drops rows with NA", {
+test_that("ols default interface drops rows with NA (na.action = omit)", {
   x <- as.matrix(mtcars[, c("wt", "hp")])
   y <- mtcars$mpg
   x[3, 1] <- NA
-  expect_warning(fit <- ols(x, y), "dropped")
+  expect_warning(fit <- ols(x, y, na.action = "omit"), "dropped")
   lm0 <- lm(y[-3] ~ x[-3, ])
   expect_equal(unname(coef(fit)), unname(coef(lm0)))
 })
 
-test_that("ols formula path handles NA via na.action", {
+test_that("ols formula path handles NA via na.action (omit)", {
   df <- mtcars
   df$wt[5] <- NA
-  fit <- ols(mpg ~ wt + hp, data = df)
+  fit <- suppressWarnings(ols(mpg ~ wt + hp, data = df, na.action = "omit"))
   lm0 <- lm(mpg ~ wt + hp, data = df)
   expect_equal(unname(coef(fit)), unname(coef(lm0)))
 })

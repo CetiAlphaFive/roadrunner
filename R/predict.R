@@ -581,6 +581,7 @@ predict.ols <- function(object, newdata = NULL,
   # For a single (non-bagged) fit, predict(object) is just $fitted.values.
   # For a bagged fit it must be the bag mean (matching predict(object,
   # x_train)); we re-route through the bag path using the stored design.
+  ols_na_mask <- logical(0)
   if (is.null(newdata)) {
     if (is.null(object$boot)) {
       yhat <- object$fitted.values
@@ -589,10 +590,17 @@ predict.ols <- function(object, newdata = NULL,
     } else {
       xnew <- object$X
     }
+    storage.mode(xnew) <- "double"
   } else {
     xnew <- .ols_newdata_matrix(object, newdata)
+    storage.mode(xnew) <- "double"
+    # Reapply training NA-handling to newdata: impute with stored medians,
+    # or (omit-fit) zero-fill and flag NA rows so their predictions are
+    # length-preserving NA rather than silently dropped or numeric.
+    imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ols")
+    xnew <- imp$x
+    ols_na_mask <- imp$na_rows_mask
   }
-  storage.mode(xnew) <- "double"
 
   # ---- Point estimate -----------------------------------------------------
   # Single fit: the central-fit linear predictor. Bagged fit: the mean over
@@ -628,6 +636,14 @@ predict.ols <- function(object, newdata = NULL,
     }
   }
 
+  # NA-out rows whose newdata carried missing values an omit-fit cannot
+  # impute (length-preserving: the row stays, but the prediction is NA).
+  has_na_rows <- length(ols_na_mask) && any(ols_na_mask)
+  if (has_na_rows) {
+    yhat[ols_na_mask] <- NA_real_
+    if (!is.null(se_mean)) se_mean[ols_na_mask] <- NA_real_
+  }
+
   if (isTRUE(se.fit)) attr(yhat, "se.fit") <- se_mean
   if (interval == "none") return(yhat)
 
@@ -649,6 +665,7 @@ predict.ols <- function(object, newdata = NULL,
     }
   }
   out <- cbind(fit = yhat, lwr = yhat - half, upr = yhat + half)
+  if (has_na_rows) out[ols_na_mask, ] <- NA_real_
   if (isTRUE(se.fit)) attr(out, "se.fit") <- se_mean
   out
 }
