@@ -150,21 +150,40 @@ test_that("plda predict preserves newdata length (impute fit)", {
   expect_length(pr, 6L)
 })
 
-test_that("plda predict imputes numeric newdata col correctly with factor-df fit", {
+test_that("plda factor-df fit with training NA: predict medians align (not misindexed)", {
   set.seed(7)
-  n <- 90
+  n <- 120
   g <- rep(1:3, length.out = n)
   df <- data.frame(
     f = factor(sample(c("a", "b"), n, replace = TRUE)),  # factor BEFORE numeric
     z = rnorm(n) + g * 0.5,
     y = factor(g)
   )
+  df$z[5] <- NA   # TRAINING NA in the numeric column -> medians get stored
   fit <- suppressWarnings(
     plda(df[, c("f", "z")], df$y, autotune = FALSE, lambda = 0.1))
-  # newdata with NA in the numeric column z
+  expect_false(is.null(fit$na.medians))             # medians stored (training had NA)
+  # predict newdata with NA in the numeric column z
   nd <- df[1:6, c("f", "z")]
   nd$z[1] <- NA
   pr <- suppressWarnings(predict(fit, nd, type = "class"))
   expect_length(pr, 6L)
-  expect_false(is.na(pr[1]))   # row 1 must be imputed, not silently NA
+  expect_false(is.na(pr[1]))   # imputed via the correctly-aligned median, not NA/garbage
+})
+
+test_that("plda factor-df fit WITHOUT training NA matches other learners (predict NA-outs newdata NA)", {
+  set.seed(8)
+  n <- 120
+  g <- rep(1:3, length.out = n)
+  df <- data.frame(
+    f = factor(sample(c("a", "b"), n, replace = TRUE)),
+    z = rnorm(n) + g * 0.5,
+    y = factor(g)
+  )
+  fit <- plda(df[, c("f", "z")], df$y, autotune = FALSE, lambda = 0.1)
+  expect_null(fit$na.medians)                       # no training NA -> no medians
+  nd <- df[1:6, c("f", "z")]; nd$z[1] <- NA
+  pr <- suppressWarnings(predict(fit, nd, type = "class"))
+  expect_length(pr, 6L)
+  expect_true(is.na(pr[1]))                         # NA-out, consistent with ols/logreg
 })

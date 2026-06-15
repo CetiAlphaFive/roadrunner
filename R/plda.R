@@ -112,18 +112,10 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                             prefix = "plda", min_rows = 3L)
   x <- na_res$x
   y <- na_res$y
+  # `na.medians` comes SOLELY from the shared helper, which returns NULL when
+  # training X had no NA. This keeps plda consistent with ares/krls/ols/logreg/
+  # bgam: no training NA -> no stored medians -> predict NA-outs newdata NAs.
   na_medians <- na_res$na.medians
-  # When training X had no NA the helper returns NULL medians. Under
-  # na.action = "impute" we still record per-column medians from the (now
-  # complete) expanded matrix so predict.plda can impute newdata NAs that did
-  # not occur in training. Keyed in expanded-column order for positional
-  # re-impute. (na.action = "omit" intentionally stores no medians: omit-fit
-  # newdata NAs are NA-masked, matching the other learners.)
-  if (is.null(na_medians) && na.action == "impute") {
-    na_medians <- vapply(seq_len(ncol(x)),
-                         function(j) stats::median(x[, j]), numeric(1L))
-    names(na_medians) <- colnames(x)
-  }
   y <- droplevels(y)
   if (nrow(x) != length(y)) stop("plda: nrow(x) must equal length(y).", call. = FALSE)
   classes <- levels(y)
