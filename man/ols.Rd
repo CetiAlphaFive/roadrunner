@@ -12,7 +12,7 @@ ols(x, ...)
   x,
   data = NULL,
   subset = NULL,
-  na.action = stats::na.omit,
+  na.action = c("impute", "omit"),
   weights = NULL,
   ...,
   y = NULL
@@ -26,6 +26,7 @@ ols(x, ...)
   n.boot = 0L,
   seed = NULL,
   varmod = c("none", "const", "lm"),
+  na.action = c("impute", "omit"),
   ...
 )
 }
@@ -41,10 +42,18 @@ formula when calling the formula method.}
 (integer indices or logical), passed through to
 \code{\link[stats:model.frame]{stats::model.frame()}}. Ignored by the default method.}
 
-\item{na.action}{Strategy for missing values, passed to
-\code{\link[stats:model.frame]{stats::model.frame()}} for the formula method. Default
-\code{\link[stats:na.omit]{stats::na.omit()}}. For the default method, rows with any \code{NA} in
-\code{x} or \code{y} are dropped with a warning.}
+\item{na.action}{Strategy for missing values in the predictors \code{x}.
+\code{"impute"} (default) replaces each \code{NA} with that column's median
+(the medians are stored on the fit and reapplied at \code{predict()});
+\code{"omit"} drops rows with any \code{NA} in \code{x}. Either way a warning is
+emitted. \code{NaN} / \code{Inf} in \code{x} are always a hard error, and a
+missing / non-finite response \code{y} always hard-stops (\code{y} is never
+imputed). For the formula method the model frame is built with
+\code{na.action = na.pass} and this rule is applied downstream. When \code{x}
+carries factor / character columns, \code{NA}s in those columns are
+imputed on the \emph{expanded} indicator scale (median of the 0/1
+dummies), not on the original level; pass \code{na.action = "omit"} to
+drop such rows if that matters.}
 
 \item{weights}{Optional non-negative numeric vector of length
 \code{nrow(x)} for weighted least squares. Default \code{NULL} (unweighted).

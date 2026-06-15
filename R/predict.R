@@ -293,29 +293,9 @@ predict.ares <- function(object, newdata = NULL,
   # the C++ basis call, fill the offending cells with 0 so the C++ pass
   # doesn't propagate NaN/Inf into the basis, and re-impose NA on those
   # rows immediately after the linear-predictor compute below.
-  na_rows_mask <- logical(nrow(xnew))
-  if (any(is.na(xnew))) {
-    nrow_aff <- sum(rowSums(is.na(xnew)) > 0L)
-    if (!is.null(object$na.medians)) {
-      for (j in seq_len(ncol(xnew))) {
-        na_j <- is.na(xnew[, j])
-        if (any(na_j)) xnew[na_j, j] <- object$na.medians[j]
-      }
-      warning("Missing values in newdata: median-imputed ", nrow_aff,
-              " row(s) using the column medians stored from training.",
-              call. = FALSE)
-    } else {
-      # na.action = "omit" path: no medians stored. Remember the rows so
-      # we can NA them out post-basis-evaluation, and zero-fill the
-      # source cells so the C++ engine sees finite input.
-      na_rows_mask <- rowSums(is.na(xnew)) > 0L
-      xnew[is.na(xnew)] <- 0
-      warning("Missing values in newdata but no medians stored",
-              " (training used na.action='omit'); the affected ",
-              nrow_aff, " row(s) will return NA predictions.",
-              call. = FALSE)
-    }
-  }
+  imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ares")
+  xnew <- imp$x
+  na_rows_mask <- imp$na_rows_mask
 
   bx_new <- mars_basis_cpp(xnew, object$dirs, object$cuts, object$selected.terms)
   eta_central <- drop(bx_new %*% object$coefficients)
@@ -448,8 +428,11 @@ predict.plda <- function(object, newdata,
   type <- match.arg(type)
   if (!is.null(object$terms)) {
     trms <- stats::delete.response(object$terms)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` (length-
+    # preserving impute / NA-mask) rather than being dropped by model.frame.
     mf <- stats::model.frame(trms, as.data.frame(newdata),
-                             xlev = object$xlevels)
+                             xlev = object$xlevels,
+                             na.action = stats::na.pass)
     x <- stats::model.matrix(trms, mf)
     icpt <- match("(Intercept)", colnames(x), nomatch = 0L)
     if (icpt > 0L) x <- x[, -icpt, drop = FALSE]
@@ -470,7 +453,11 @@ predict.plda <- function(object, newdata,
              jn, ".", call. = FALSE)
       nd[[jn]] <- factor(col, levels = tr_lev)
     }
-    x <- stats::model.matrix(~ ., data = nd)
+    # na.pass so rows with NA (numeric or factor) survive into the expanded
+    # matrix; the positional `.rr_na_impute_newdata` below then re-imputes them
+    # with the stored expanded-column medians (matching the fit-side expansion).
+    mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+    x <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(x))
       x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
     x <- x[, fi$expanded_names, drop = FALSE]
@@ -480,10 +467,20 @@ predict.plda <- function(object, newdata,
       stop(sprintf("plda: newdata has %d column(s); model expects %d.",
                    ncol(x), nrow(object$discrim)), call. = FALSE)
   }
+  # All three branches above converge on a numeric matrix `x`. Re-impute any
+  # newdata NA with the column medians stored at fit time (na.action="impute"),
+  # or (omit-fit) zero-fill and flag the affected rows so their predictions
+  # come back NA. Length is always preserved.
+  imp <- .rr_na_impute_newdata(as.matrix(x), object$na.medians, prefix = "plda")
+  x <- imp$x
+  plda_na_mask <- imp$na_rows_mask
   scores  <- plda_project_cpp(x, object$mu, object$sdw, object$discrim)
   colnames(scores) <- paste0("Discriminant ", seq_len(ncol(scores)))
   cscores <- object$cmeans %*% object$discrim   # G x K centroid projections
-  if (type == "projection") return(scores)
+  if (type == "projection") {
+    if (any(plda_na_mask)) scores[plda_na_mask, ] <- NA_real_
+    return(scores)
+  }
   d2 <- outer(rowSums(scores^2), rowSums(cscores^2), `+`) -
     2 * scores %*% t(cscores)
   # LDA decision score = -0.5*d2_g + log(prior_g) (BUG-036). Matches
@@ -501,10 +498,13 @@ predict.plda <- function(object, newdata,
     e <- exp(m)
     p <- e / rowSums(e)
     colnames(p) <- object$classes
+    if (any(plda_na_mask)) p[plda_na_mask, ] <- NA_real_
     return(p)
   }
-  factor(object$classes[max.col(scoremat, ties.method = "first")],
-         levels = object$classes)
+  out <- factor(object$classes[max.col(scoremat, ties.method = "first")],
+                levels = object$classes)
+  if (any(plda_na_mask)) out[plda_na_mask] <- NA
+  out
 }
 
 # Tiny null-coalescing operator (mirrors the one in ares.R).
@@ -601,6 +601,7 @@ predict.ols <- function(object, newdata = NULL,
   # For a single (non-bagged) fit, predict(object) is just $fitted.values.
   # For a bagged fit it must be the bag mean (matching predict(object,
   # x_train)); we re-route through the bag path using the stored design.
+  ols_na_mask <- logical(0)
   if (is.null(newdata)) {
     if (is.null(object$boot)) {
       yhat <- object$fitted.values
@@ -609,10 +610,27 @@ predict.ols <- function(object, newdata = NULL,
     } else {
       xnew <- object$X
     }
+    storage.mode(xnew) <- "double"
   } else {
     xnew <- .ols_newdata_matrix(object, newdata)
+    storage.mode(xnew) <- "double"
+    # Reapply training NA-handling to newdata: impute with stored medians,
+    # or (omit-fit) zero-fill and flag NA rows so their predictions are
+    # length-preserving NA rather than silently dropped or numeric. The
+    # intercept column (never NA, not in `na.medians`) is split off first so
+    # the positional impute aligns with the predictor-only `na.medians`.
+    icol <- match("(Intercept)", colnames(xnew), nomatch = 0L)
+    if (icol > 0L) {
+      icpt <- xnew[, icol, drop = FALSE]
+      xpred <- xnew[, -icol, drop = FALSE]
+      imp <- .rr_na_impute_newdata(xpred, object$na.medians, prefix = "ols")
+      xnew <- cbind(icpt, imp$x)
+    } else {
+      imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ols")
+      xnew <- imp$x
+    }
+    ols_na_mask <- imp$na_rows_mask
   }
-  storage.mode(xnew) <- "double"
 
   # ---- Point estimate -----------------------------------------------------
   # Single fit: the central-fit linear predictor. Bagged fit: the mean over
@@ -648,6 +666,14 @@ predict.ols <- function(object, newdata = NULL,
     }
   }
 
+  # NA-out rows whose newdata carried missing values an omit-fit cannot
+  # impute (length-preserving: the row stays, but the prediction is NA).
+  has_na_rows <- length(ols_na_mask) && any(ols_na_mask)
+  if (has_na_rows) {
+    yhat[ols_na_mask] <- NA_real_
+    if (!is.null(se_mean)) se_mean[ols_na_mask] <- NA_real_
+  }
+
   if (isTRUE(se.fit)) attr(yhat, "se.fit") <- se_mean
   if (interval == "none") return(yhat)
 
@@ -669,6 +695,7 @@ predict.ols <- function(object, newdata = NULL,
     }
   }
   out <- cbind(fit = yhat, lwr = yhat - half, upr = yhat + half)
+  if (has_na_rows) out[ols_na_mask, ] <- NA_real_
   if (isTRUE(se.fit)) attr(out, "se.fit") <- se_mean
   out
 }
@@ -685,8 +712,10 @@ predict.ols <- function(object, newdata = NULL,
     (!is.null(cn) && "(Intercept)" %in% cn)
   if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
-                             xlev = object$xlevels)
+                             xlev = object$xlevels,
+                             na.action = stats::na.pass)
     mm <- stats::model.matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
@@ -713,7 +742,9 @@ predict.ols <- function(object, newdata = NULL,
              jn, ".", call. = FALSE)
       nd[[jn]] <- factor(col, levels = tr_lev)
     }
-    xnew <- stats::model.matrix(~ ., data = nd)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
+    mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+    xnew <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(xnew))
       xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
     xnew <- xnew[, fi$expanded_names, drop = FALSE]
@@ -843,16 +874,34 @@ predict.logreg <- function(object, newdata = NULL,
   # already stored; with no SE / class request we can return them
   # directly. For a bagged fit, or when SEs are needed, re-route through
   # the design path so the bag mean / vcov can be computed.
+  lr_na_mask <- logical(0)
   if (is.null(newdata)) {
     if (is.null(object$boot) && !isTRUE(se.fit) && type != "class") {
       if (type == "link") return(object$linear.predictors)
       return(object$fitted.values)              # type == "response".
     }
     xnew <- object$X
+    storage.mode(xnew) <- "double"
   } else {
     xnew <- .logreg_newdata_matrix(object, newdata)
+    storage.mode(xnew) <- "double"
+    # Reapply training NA-handling to newdata: impute with stored medians,
+    # or (omit-fit) zero-fill and flag NA rows so their predictions are
+    # length-preserving NA rather than silently numeric. The intercept column
+    # (never NA, not in `na.medians`) is split off first so the positional
+    # impute aligns with the predictor-only `na.medians`.
+    icol <- match("(Intercept)", colnames(xnew), nomatch = 0L)
+    if (icol > 0L) {
+      icpt <- xnew[, icol, drop = FALSE]
+      xpred <- xnew[, -icol, drop = FALSE]
+      imp <- .rr_na_impute_newdata(xpred, object$na.medians, prefix = "logreg")
+      xnew <- cbind(icpt, imp$x)
+    } else {
+      imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "logreg")
+      xnew <- imp$x
+    }
+    lr_na_mask <- imp$na_rows_mask
   }
-  storage.mode(xnew) <- "double"
 
   # ---- Linear predictor ---------------------------------------------------
   # Single fit: the central-fit log-odds. Bagged fit: the bag mean is
@@ -891,6 +940,16 @@ predict.logreg <- function(object, newdata = NULL,
     }
   }
 
+  # NA-out rows whose newdata carried missing values an omit-fit cannot
+  # impute (length-preserving: the row stays, but the prediction is NA).
+  has_na_rows <- length(lr_na_mask) && any(lr_na_mask)
+  if (has_na_rows) {
+    eta[lr_na_mask] <- NA_real_
+    prob[lr_na_mask] <- NA_real_
+    if (!is.null(se_link)) se_link[lr_na_mask] <- NA_real_
+    if (!is.null(se_resp)) se_resp[lr_na_mask] <- NA_real_
+  }
+
   # ---- Assemble the requested scale --------------------------------------
   if (type == "link") {
     out <- eta
@@ -907,6 +966,7 @@ predict.logreg <- function(object, newdata = NULL,
   cls <- as.integer(prob > threshold)
   if (!is.null(object$y.levels))
     cls <- factor(object$y.levels[cls + 1L], levels = object$y.levels)
+  if (has_na_rows) cls[lr_na_mask] <- NA
   cls
 }
 
@@ -922,8 +982,10 @@ predict.logreg <- function(object, newdata = NULL,
     (!is.null(cn) && "(Intercept)" %in% cn)
   if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
-                             xlev = object$xlevels)
+                             xlev = object$xlevels,
+                             na.action = stats::na.pass)
     mm <- stats::model.matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
@@ -950,7 +1012,9 @@ predict.logreg <- function(object, newdata = NULL,
              "column ", jn, ".", call. = FALSE)
       nd[[jn]] <- factor(col, levels = tr_lev)
     }
-    xnew <- stats::model.matrix(~ ., data = nd)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
+    mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+    xnew <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(xnew))
       xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
     xnew <- xnew[, fi$expanded_names, drop = FALSE]
@@ -1069,6 +1133,7 @@ predict.bgam <- function(object, newdata = NULL,
                          level  = 0.95,
                          ...) {
   type <- match.arg(type)
+  bgam_na_mask <- logical(0)
 
   # ---- NULL newdata: return stored or bag-mean -----------------------------
   if (is.null(newdata)) {
@@ -1135,8 +1200,10 @@ predict.bgam <- function(object, newdata = NULL,
           }
         }
       }
+      # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
       mf <- stats::model.frame(tt, newdata,
-                                xlev = object$xlevels %||% list())
+                                xlev = object$xlevels %||% list(),
+                                na.action = stats::na.pass)
       mm <- stats::model.matrix(tt, mf)
       if ("(Intercept)" %in% colnames(mm))
         mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
@@ -1155,6 +1222,13 @@ predict.bgam <- function(object, newdata = NULL,
     stop("bgam: newdata must be a numeric matrix or data frame.",
          call. = FALSE)
   storage.mode(newdata) <- "double"
+
+  # Reapply training NA-handling to newdata: impute with the stored column
+  # medians (na.action = "impute"), or (omit-fit) zero-fill and flag NA rows so
+  # their predictions are length-preserving NA rather than silently numeric.
+  imp <- .rr_na_impute_newdata(newdata, object$na.medians, prefix = "bgam")
+  newdata <- imp$x
+  bgam_na_mask <- imp$na_rows_mask
 
   m_new <- nrow(newdata)
   p <- object$p
@@ -1181,7 +1255,10 @@ predict.bgam <- function(object, newdata = NULL,
         error = function(e) rep(NA_real_, m_new))
     })
     pred_mat <- do.call(cbind, preds)
-    return(rowMeans(pred_mat, na.rm = TRUE))
+    bag_yhat <- rowMeans(pred_mat, na.rm = TRUE)
+    if (length(bgam_na_mask) && any(bgam_na_mask))
+      bag_yhat[bgam_na_mask] <- NA_real_
+    return(bag_yhat)
   }
 
   # ---- Build new B-spline bases for each predictor ------------------------
@@ -1211,6 +1288,8 @@ predict.bgam <- function(object, newdata = NULL,
       if (any(bv != 0))
         terms_mat[, j] <- as.numeric(B_new_list[[j]] %*% bv)
     }
+    if (length(bgam_na_mask) && any(bgam_na_mask))
+      terms_mat[bgam_na_mask, ] <- NA_real_
     return(terms_mat)
   }
 
@@ -1225,6 +1304,11 @@ predict.bgam <- function(object, newdata = NULL,
     }
   }
 
+  # NA-out rows whose newdata carried missing values an omit-fit cannot
+  # impute (length-preserving: the row stays, but the prediction is NA).
+  has_na_rows <- length(bgam_na_mask) && any(bgam_na_mask)
+  if (has_na_rows) yhat[bgam_na_mask] <- NA_real_
+
   # ---- se.fit (plug-in) ---------------------------------------------------
   if (isTRUE(se.fit)) {
     se <- .bgam_se_fit(object, newdata_B_list = B_new_list)
@@ -1232,6 +1316,7 @@ predict.bgam <- function(object, newdata = NULL,
       mu_hat <- 1 / (1 + exp(-as.numeric(eta_new)))
       se <- se * mu_hat * (1 - mu_hat)
     }
+    if (has_na_rows) se[bgam_na_mask] <- NA_real_
     return(list(fit = yhat, se.fit = se))
   }
 

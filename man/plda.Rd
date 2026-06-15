@@ -19,7 +19,8 @@ plda(x, ...)
   nfold = 5L,
   lambda_grid = NULL,
   maxit = 100L,
-  tol = 1e-06,
+  tol = 0.000001,
+  na.action = c("impute", "omit"),
   nthreads = 0L,
   ...
 )
@@ -27,7 +28,9 @@ plda(x, ...)
 \method{plda}{formula}(formula, data = NULL, ...)
 }
 \arguments{
-\item{x}{Numeric predictor matrix, or a formula for the formula interface.}
+\item{x}{Numeric predictor matrix or a data frame (factor / character
+columns are expanded to a numeric model matrix via \code{model.matrix(~ ., x)},
+with the intercept column dropped), or a formula for the formula interface.}
 
 \item{...}{Passed to methods.}
 
@@ -52,6 +55,19 @@ fixed; if \code{NULL} (default), \code{K} is chosen by cross-validation along wi
 \item{maxit}{MM solver maximum iterations.}
 
 \item{tol}{MM solver convergence tolerance.}
+
+\item{na.action}{Strategy for missing values in the predictors \code{x}.
+\code{"impute"} (default) replaces each \code{NA} with that column's median
+(the medians are stored on the fit and reapplied at \code{predict()});
+\code{"omit"} drops rows with any \code{NA} in \code{x} (subsetting \code{y} to match).
+Either way a warning is emitted. \code{NaN} / \code{Inf} in \code{x} are always a
+hard error, and a missing class label \code{y} always hard-stops (\code{y} is
+never imputed or dropped). For the formula method the model frame is
+built with \code{na.action = na.pass} and this rule is applied downstream.
+When \code{x} carries factor / character columns, \code{NA}s in those columns
+are imputed on the \emph{expanded} indicator scale (median of the 0/1
+dummies), not on the original level; pass \code{na.action = "omit"} to
+drop such rows if that matters.}
 
 \item{nthreads}{Integer. Number of worker threads for the cross-validation
 autotune (\code{autotune = TRUE}). \code{0} (the default, taken from

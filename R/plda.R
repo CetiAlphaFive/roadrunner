@@ -25,6 +25,18 @@ plda <- function(x, ...) UseMethod("plda")
 #' @param lambda_grid Optional CV grid.
 #' @param maxit MM solver maximum iterations.
 #' @param tol MM solver convergence tolerance.
+#' @param na.action Strategy for missing values in the predictors `x`.
+#'   `"impute"` (default) replaces each `NA` with that column's median
+#'   (the medians are stored on the fit and reapplied at `predict()`);
+#'   `"omit"` drops rows with any `NA` in `x` (subsetting `y` to match).
+#'   Either way a warning is emitted. `NaN` / `Inf` in `x` are always a
+#'   hard error, and a missing class label `y` always hard-stops (`y` is
+#'   never imputed or dropped). For the formula method the model frame is
+#'   built with `na.action = na.pass` and this rule is applied downstream.
+#'   When `x` carries factor / character columns, `NA`s in those columns
+#'   are imputed on the *expanded* indicator scale (median of the 0/1
+#'   dummies), not on the original level; pass `na.action = "omit"` to
+#'   drop such rows if that matters.
 #' @param nthreads Integer. Number of worker threads for the cross-validation
 #'   autotune (`autotune = TRUE`). `0` (the default, taken from
 #'   `getOption("roadrunner.nthreads")` when set) uses
@@ -38,6 +50,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                          penalty = c("L1", "fused"), lambda2 = NULL,
                          autotune = TRUE, nfold = 5L, lambda_grid = NULL,
                          maxit = 100L, tol = 1e-6,
+                         na.action = c("impute", "omit"),
                          nthreads = 0L, ...) {
   # Save and restore the global RNG state so plda() does not leave .Random.seed
   # behind when the caller had none — every Rcpp export (plda_wcsd_cpp,
@@ -49,6 +62,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
     on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
   }
   penalty <- match.arg(penalty)
+  na.action <- match.arg(na.action)
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
   # model matrix via model.matrix(~ ., x). plda has no intercept concept (it
@@ -56,6 +70,12 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # dropped outright -- the remaining dummy + numeric columns become `x`.
   # factor_info is stored on the fit so predict.plda can replay the same
   # expansion; it stays NULL for an already-numeric matrix (back-compat).
+  #
+  # NA handling matches ols/logreg: expand FIRST (passing NA through with
+  # na.action = na.pass so incomplete rows survive into the expanded matrix),
+  # THEN let the shared `.rr_na_action_x` helper below impute/omit on the full
+  # expanded numeric matrix. This keeps `na.medians` aligned with the expanded
+  # column order so predict.plda's positional re-impute is correct.
   factor_info <- NULL
   if (is.data.frame(x)) {
     is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
@@ -63,7 +83,8 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
       for (j in which(is_cat))
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       xlevels <- lapply(x[is_cat], levels)
-      xmm <- stats::model.matrix(~ ., data = x)
+      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+      xmm <- stats::model.matrix(stats::terms(mf), mf)
       if ("(Intercept)" %in% colnames(xmm))
         xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
       factor_info <- list(xlevels = xlevels, orig_names = names(x),
@@ -78,11 +99,28 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   }
   x <- as.matrix(x)
   if (!is.numeric(x)) stop("plda: `x` must be numeric.", call. = FALSE)
-  if (anyNA(x)) stop("plda: `x` contains missing values (NA). Remove or impute before fitting.", call. = FALSE)
   if (ncol(x) < 1L) stop("plda: `x` must have at least one column.", call. = FALSE)
-  y <- droplevels(as.factor(y))
+  # y (class labels) is NEVER imputed or omit-tolerated: a missing label is a
+  # hard error. Validate it before the X-missingness helper (which may subset y
+  # under na.action = "omit"). Coerce to factor first so anyNA() catches NA.
+  y <- as.factor(y)
   if (anyNA(y))
     stop("plda: `y` contains missing class labels (NA). Remove rows with missing labels before fitting.", call. = FALSE)
+  # X-missingness on the full expanded numeric matrix is governed by
+  # `na.action`: "impute" stores per-column medians (spanning every expanded
+  # column, in column order) and reapplies them; "omit" drops incomplete rows
+  # and subsets y. NaN / Inf and entirely-NA columns hard-error inside the
+  # helper. This single call is the sole source of `na.medians` so predict's
+  # positional re-impute aligns for both numeric-matrix and factor-df fits.
+  na_res <- .rr_na_action_x(x, y = y, na.action = na.action,
+                            prefix = "plda", min_rows = 3L)
+  x <- na_res$x
+  y <- na_res$y
+  # `na.medians` comes SOLELY from the shared helper, which returns NULL when
+  # training X had no NA. This keeps plda consistent with ares/krls/ols/logreg/
+  # bgam: no training NA -> no stored medians -> predict NA-outs newdata NAs.
+  na_medians <- na_res$na.medians
+  y <- droplevels(y)
   if (nrow(x) != length(y)) stop("plda: nrow(x) must equal length(y).", call. = FALSE)
   classes <- levels(y)
   G <- length(classes)
@@ -182,7 +220,8 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                  cmeans = eng$cmeans, classes = classes, prior = prior,
                  K = K, lambda = lambda, lambda2 = lam2, penalty = penalty,
                  cv = cv, nthreads_used = nthreads_used,
-                 factor_info = factor_info, call = match.call()),
+                 factor_info = factor_info, na.medians = na_medians,
+                 na.action = na.action, call = match.call()),
             class = "plda")
 }
 
@@ -278,7 +317,10 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 #' @export
 plda.formula <- function(formula, data = NULL, ...) {
   if (is.null(data)) data <- environment(formula)
-  mf <- stats::model.frame(formula, data)
+  # Build the model frame with na.pass so NA in predictors flows through to
+  # plda.default(), which applies its own na.action (median-impute or omit).
+  # The response (class label) is validated downstream and never imputed.
+  mf <- stats::model.frame(formula, data, na.action = stats::na.pass)
   y <- stats::model.response(mf)
   x <- stats::model.matrix(attr(mf, "terms"), mf)
   icpt <- match("(Intercept)", colnames(x), nomatch = 0L)

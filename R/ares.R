@@ -461,42 +461,13 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
     # (which already errors loudly; rare enough that the strict path is
     # the right default).
     if (any(is_num)) {
-      num_names <- names(x)[is_num]
-      df_na_mask <- vapply(num_names, \(jn) anyNA(x[[jn]]), logical(1L))
-      if (any(df_na_mask)) {
-        rows_aff <- sum(rowSums(is.na(as.matrix(x[, num_names, drop = FALSE]))) > 0L)
-        cols_aff <- sum(df_na_mask)
-        if (na.action == "impute") {
-          pre_na_medians <- vapply(num_names,
-                                   \(jn) stats::median(x[[jn]], na.rm = TRUE),
-                                   numeric(1L))
-          names(pre_na_medians) <- num_names
-          if (any(!is.finite(pre_na_medians)))
-            stop("ares: na.action='impute' but at least one numeric column",
-                 " is entirely NA; cannot compute median. Drop the column",
-                 " or pass na.action='omit'.")
-          for (jn in num_names) {
-            na_j <- is.na(x[[jn]])
-            if (any(na_j)) x[[jn]][na_j] <- pre_na_medians[[jn]]
-          }
-          warning("Missing values in X: median-imputed ", sum(df_na_mask),
-                  " numeric column(s) across ", rows_aff, " row(s).",
-                  " Column medians are stored on the fit and reapplied at",
-                  " predict() time. Pass `na.action='omit'` to drop",
-                  " incomplete rows instead.", call. = FALSE)
-        } else { # "omit"
-          keep <- stats::complete.cases(x[, num_names, drop = FALSE])
-          dropped <- sum(!keep)
-          warning("Missing values in X: dropped ", dropped,
-                  " incomplete row(s) (across ", cols_aff,
-                  " numeric column(s) with NA). Pass `na.action='impute'`",
-                  " to median-impute instead.", call. = FALSE)
-          x <- x[keep, , drop = FALSE]
-          y <- y[keep]
-          if (!is.null(weights)) weights <- weights[keep]
-          if (length(y) < 3L)
-            stop("ares: na.action='omit' left fewer than 3 rows; aborting.")
-        }
+      df_res <- .rr_na_df_x(x, na.action = na.action, prefix = "ares",
+                            min_rows = 3L)
+      x <- df_res$df
+      pre_na_medians <- df_res$na.medians
+      if (!is.null(df_res$keep)) {
+        y <- y[df_res$keep]
+        if (!is.null(weights)) weights <- weights[df_res$keep]
       }
     }
 
@@ -553,47 +524,13 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   #     the same imputation to future newdata.
   #   - "omit": drop every row that has any NA in x.
   # Either action emits a warning summarising what happened.
-  na_medians <- NULL
-  if (any(is.nan(x)) || any(is.infinite(x)))
-    stop("ares: x contains NaN or +/-Inf values; aborting fit.",
-         " (NA is handled via `na.action`; NaN / Inf are not.)")
-  na_x <- is.na(x)
-  if (any(na_x)) {
-    rows_aff <- sum(rowSums(na_x) > 0L)
-    cols_aff <- sum(colSums(na_x) > 0L)
-    if (na.action == "impute") {
-      na_medians <- vapply(seq_len(ncol(x)),
-                           \(j) stats::median(x[, j], na.rm = TRUE),
-                           numeric(1L))
-      names(na_medians) <- colnames(x)
-      if (any(!is.finite(na_medians)))
-        stop("ares: na.action='impute' but at least one x column is",
-             " entirely NA; cannot compute median. Drop the column or",
-             " pass na.action='omit'.")
-      for (j in seq_len(ncol(x))) {
-        na_j <- na_x[, j]
-        if (any(na_j)) x[na_j, j] <- na_medians[j]
-      }
-      warning("Missing values in X: median-imputed ",
-              sum(na_x), " NA value(s) across ", rows_aff,
-              " row(s) and ", cols_aff, " column(s). Column medians are",
-              " stored on the fit and reapplied at predict() time.",
-              " Pass `na.action='omit'` to drop incomplete rows instead.",
-              call. = FALSE)
-    } else { # "omit"
-      keep <- rowSums(na_x) == 0L
-      dropped <- sum(!keep)
-      warning("Missing values in X: dropped ", dropped,
-              " incomplete row(s) (across ", cols_aff,
-              " column(s) with NA). Pass `na.action='impute'` to",
-              " median-impute instead.", call. = FALSE)
-      x <- x[keep, , drop = FALSE]
-      y <- y[keep]
-      if (!is.null(weights)) weights <- weights[keep]
-      if (length(y) < 3L)
-        stop("ares: na.action='omit' left fewer than 3 rows; aborting.")
-    }
-  }
+  na_res <- .rr_na_action_x(x, y = y, weights = weights,
+                            na.action = na.action, prefix = "ares",
+                            min_rows = 3L)
+  x <- na_res$x
+  y <- na_res$y
+  weights <- na_res$weights
+  na_medians <- na_res$na.medians
   if (!is.numeric(degree) || length(degree) != 1L || degree < 1)
     stop("ares: degree must be a single integer >= 1.")
   degree <- as.integer(degree)

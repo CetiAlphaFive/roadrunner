@@ -651,46 +651,13 @@ krls.default <- function(X, y,
 
     # Numeric-column NA handling BEFORE model.matrix (which would drop
     # rows under its default na.action). Mirrors ares.default.
-    if (any(is_num)) {
-      num_names <- names(X)[is_num]
-      df_na_mask <- vapply(num_names,
-                           function(jn) anyNA(X[[jn]]), logical(1L))
-      if (any(df_na_mask)) {
-        rows_aff <- sum(rowSums(is.na(
-          as.matrix(X[, num_names, drop = FALSE]))) > 0L)
-        cols_aff <- sum(df_na_mask)
-        if (na.action == "impute") {
-          pre_na_medians <- vapply(
-            num_names,
-            function(jn) stats::median(X[[jn]], na.rm = TRUE),
-            numeric(1L))
-          names(pre_na_medians) <- num_names
-          if (any(!is.finite(pre_na_medians)))
-            stop("krls: na.action='impute' but at least one numeric column",
-                 " is entirely NA; cannot compute median.",
-                 " Drop the column or pass na.action='omit'.")
-          for (jn in num_names) {
-            na_j <- is.na(X[[jn]])
-            if (any(na_j)) X[[jn]][na_j] <- pre_na_medians[[jn]]
-          }
-          warning("krls: median-imputed ", sum(df_na_mask),
-                  " numeric column(s) across ", rows_aff,
-                  " row(s). Column medians are stored on the fit.",
-                  call. = FALSE)
-        } else {
-          keep <- stats::complete.cases(X[, num_names, drop = FALSE])
-          dropped <- sum(!keep)
-          warning("krls: dropped ", dropped,
-                  " incomplete row(s) across ", cols_aff,
-                  " numeric column(s). Pass na.action='impute' to",
-                  " median-impute instead.", call. = FALSE)
-          X <- X[keep, , drop = FALSE]
-          y <- y[keep]
-          if (!is.null(weights)) weights <- weights[keep]
-          if (length(y) < 3L)
-            stop("krls: na.action='omit' left fewer than 3 rows; aborting.")
-        }
-      }
+    df_res <- .rr_na_df_x(X, na.action = na.action, prefix = "krls",
+                          min_rows = 3L)
+    X <- df_res$df
+    pre_na_medians <- df_res$na.medians
+    if (!is.null(df_res$keep)) {
+      y <- y[df_res$keep]
+      if (!is.null(weights)) weights <- weights[df_res$keep]
     }
 
     if (any(is_cat)) {
@@ -731,41 +698,13 @@ krls.default <- function(X, y,
   if (anyNA(y))      stop("krls: y contains missing data")
 
   ## --- na.action on numeric matrix ---------------------------------
-  na_medians <- NULL
-  if (any(is.nan(X)) || any(is.infinite(X)))
-    stop("krls: X contains NaN or +/-Inf values; aborting fit.",
-         " (NA is handled via `na.action`; NaN / Inf are not.)")
-  na_x <- is.na(X)
-  if (any(na_x)) {
-    rows_aff <- sum(rowSums(na_x) > 0L)
-    cols_aff <- sum(colSums(na_x) > 0L)
-    if (na.action == "impute") {
-      na_medians <- vapply(seq_len(ncol(X)),
-                           function(j) stats::median(X[, j], na.rm = TRUE),
-                           numeric(1L))
-      names(na_medians) <- colnames(X)
-      if (any(!is.finite(na_medians)))
-        stop("krls: na.action='impute' but at least one X column is",
-             " entirely NA; cannot compute median.")
-      for (j in seq_len(ncol(X))) {
-        na_j <- na_x[, j]
-        if (any(na_j)) X[na_j, j] <- na_medians[j]
-      }
-      warning("krls: median-imputed ", sum(na_x), " NA value(s) across ",
-              rows_aff, " row(s) and ", cols_aff, " column(s).",
-              " Column medians stored on fit.", call. = FALSE)
-    } else {
-      keep <- rowSums(na_x) == 0L
-      dropped <- sum(!keep)
-      warning("krls: dropped ", dropped, " incomplete row(s) across ",
-              cols_aff, " column(s).", call. = FALSE)
-      X <- X[keep, , drop = FALSE]
-      y <- y[keep, , drop = FALSE]
-      if (!is.null(weights)) weights <- weights[keep]
-      if (length(y) < 3L)
-        stop("krls: na.action='omit' left fewer than 3 rows; aborting.")
-    }
-  }
+  na_res <- .rr_na_action_x(X, y = y, weights = weights,
+                            na.action = na.action, prefix = "krls",
+                            min_rows = 3L)
+  X <- na_res$x
+  y <- as.matrix(na_res$y)
+  weights <- na_res$weights
+  na_medians <- na_res$na.medians
 
   if (var(as.vector(y)) == 0) stop("y is a constant (does not vary)")
   ## Phase Q5: logistic loss requires y in {0, 1}.
@@ -2199,21 +2138,9 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
            ") differs from ncol(X) from fitted krls object (",
            ncol(object$X), ")")
     }
-    if (any(is.na(xnew))) {
-      if (!is.null(object$na.medians)) {
-        for (j in seq_len(ncol(xnew))) {
-          na_j <- is.na(xnew[, j])
-          if (any(na_j)) xnew[na_j, j] <- object$na.medians[j]
-        }
-        warning("krls: median-imputed ", sum(is.na(xnew)),
-                " missing value(s) in newdata using stored training medians.",
-                call. = FALSE)
-      } else {
-        stop("krls: newdata has NA values but the fit has no stored medians",
-             " (training used na.action='omit'). Drop or impute the rows",
-             " yourself before calling predict().")
-      }
-    }
+    imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "krls")
+    xnew <- imp$x
+    na_rows_mask <- imp$na_rows_mask
     Xn_std <- scale(xnew, center = object$X_means, scale = object$X_sds)
     attr(Xn_std, "scaled:center") <- NULL
     attr(Xn_std, "scaled:scale")  <- NULL
@@ -2223,6 +2150,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
     ))
     yhat <- yhat_std * object$y_sd + object$y_mean
     if (identical(type, "prob")) yhat <- stats::plogis(as.numeric(yhat))
+    if (any(na_rows_mask)) yhat[na_rows_mask] <- NA_real_
     return(list(fit = matrix(yhat, ncol = 1L),
                 se.fit = NULL, vcov.fit = NULL,
                 newdata = Xn_std, newdataK = NULL))
@@ -2291,21 +2219,9 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
 
   # Re-impute NAs in newdata using stored medians (matrix path only;
   # the data-frame / formula path imputed inside .krls_build_design).
-  if (any(is.na(xnew))) {
-    if (!is.null(object$na.medians)) {
-      for (j in seq_len(ncol(xnew))) {
-        na_j <- is.na(xnew[, j])
-        if (any(na_j)) xnew[na_j, j] <- object$na.medians[j]
-      }
-      warning("krls: median-imputed ", sum(is.na(xnew)),
-              " missing value(s) in newdata using stored training medians.",
-              call. = FALSE)
-    } else {
-      stop("krls: newdata has NA values but the fit has no stored medians",
-           " (training used na.action='omit'). Drop or impute the rows",
-           " yourself before calling predict().")
-    }
-  }
+  imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "krls")
+  xnew <- imp$x
+  na_rows_mask <- imp$na_rows_mask
 
   # Column-name handling for the bare-matrix path (only applies when
   # no factor_info / terms drove the rebuild above).
@@ -2433,6 +2349,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
     pi_mat <- cbind(fit = as.numeric(yhat),
                     lwr = as.numeric(yhat) - half,
                     upr = as.numeric(yhat) + half)
+    if (any(na_rows_mask)) pi_mat[na_rows_mask, ] <- NA_real_
     return(pi_mat)
   }
   ## Phase Q2: GP posterior variance branch.
@@ -2442,6 +2359,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                        poly_c      = obj_poly_c,
                                        pred_sigma_vec = pred_sigma_vec,
                                        unscale = unscale)
+    if (any(na_rows_mask)) var_obj[na_rows_mask] <- NA_real_
     return(var_obj)
   }
   ## Phase Q5: logistic predict transforms.
@@ -2455,6 +2373,10 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       ## "response" or "prob": probabilities.
       yhat <- matrix(stats::plogis(eta_out), ncol = 1L)
     }
+    if (any(na_rows_mask)) {
+      yhat[na_rows_mask] <- NA_real_
+      if (!is.null(se.fit.out)) se.fit.out[na_rows_mask] <- NA_real_
+    }
     return(list(fit = yhat, se.fit = se.fit.out, vcov.fit = vcov.fit,
                 newdata = Xn, newdataK = Knew,
                 bag_sd = bag_sd))
@@ -2466,6 +2388,10 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   if (identical(type, "class")) {
     ## Binary LS class predictions via plogis-on-LS shortcut.
     yhat <- matrix(as.integer(stats::plogis(as.numeric(yhat)) > 0.5), ncol = 1L)
+  }
+  if (any(na_rows_mask)) {
+    yhat[na_rows_mask] <- NA_real_
+    if (!is.null(se.fit.out)) se.fit.out[na_rows_mask] <- NA_real_
   }
   list(fit = yhat, se.fit = se.fit.out, vcov.fit = vcov.fit,
        newdata = Xn, newdataK = Knew,

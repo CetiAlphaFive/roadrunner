@@ -245,11 +245,16 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 .meep_learner_specs <- function(ares_args = list(), krls_args = list(),
                                 ols_args = list(), logreg_args = list(),
                                 bgam_args = list(), plda_args = list(),
-                                forest_args = list(), bart_args = list()) {
+                                forest_args = list(), bart_args = list(),
+                                na.action = "impute") {
   list(
     ares = list(
       fit = function(X, y, family, weights, hp) {
         base_args <- c(list(x = X, y = y, family = family),
+                       # meep-level na.action; user `ares_args` overrides it
+                       # (added only when the user did not supply their own).
+                       if (!("na.action" %in% names(ares_args)))
+                         list(na.action = na.action),
                        if (!is.null(weights)) list(weights = weights))
         # BUG-031 (M4): frozen hp must win over user `ares_args` on a key
         # collision (e.g. ares_args = list(degree = 2) + frozen degree).
@@ -291,6 +296,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
           krls_args_resolved$ard <- NULL
         krls_args_resolved <- utils::modifyList(krls_args_resolved, hp)
         base_args <- c(list(X = X, y = y, loss = loss),
+                       # meep-level na.action; user `krls_args` overrides it.
+                       if (!("na.action" %in% names(krls_args_resolved)))
+                         list(na.action = na.action),
                        if (!is.null(weights)) list(weights = weights))
         args <- c(base_args,
                   krls_args_resolved[setdiff(names(krls_args_resolved),
@@ -315,6 +323,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                "use 'logreg' for binary outcomes/treatments.",
                call. = FALSE)
         args <- c(list(x = X, y = y),
+                  # meep-level na.action; user `ols_args` overrides it.
+                  if (!("na.action" %in% names(ols_args)))
+                    list(na.action = na.action),
                   if (!is.null(weights)) list(weights = weights),
                   ols_args)
         do.call(ols, args)
@@ -331,6 +342,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                "use 'ols' for a continuous outcome/treatment.",
                call. = FALSE)
         args <- c(list(x = X, y = y),
+                  # meep-level na.action; user `logreg_args` overrides it.
+                  if (!("na.action" %in% names(logreg_args)))
+                    list(na.action = na.action),
                   if (!is.null(weights)) list(weights = weights),
                   logreg_args)
         do.call(logreg, args)
@@ -348,7 +362,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                "use 'ols' for a continuous outcome/treatment.",
                call. = FALSE)
         yf <- factor(y, levels = sort(unique(y)))
-        base_args <- list(x = X, y = yf)
+        base_args <- c(list(x = X, y = yf),
+                       # meep-level na.action; user `plda_args` overrides it.
+                       if (!("na.action" %in% names(plda_args)))
+                         list(na.action = na.action))
         # plda has no `family` or `weights` argument; never pass them.
         extra <- plda_args[setdiff(names(plda_args), names(base_args))]
         args <- c(base_args, extra, hp)
@@ -366,6 +383,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
       fit = function(X, y, family, weights, hp) {
         base_args <- c(
           list(x = X, y = y, family = family, autotune = FALSE),
+          # meep-level na.action; user `bgam_args` overrides it.
+          if (!("na.action" %in% names(bgam_args)))
+            list(na.action = na.action),
           if (!is.null(weights)) list(weights = weights)
         )
         # BUG-031 (M4): frozen hp (mstop/nu/nknots/degree/dpen) must win over
@@ -684,6 +704,16 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param treatment_family Treatment family, `"gaussian"` or `"binomial"`.
 #'   `NULL` auto-detects.
 #' @param tune One of `"once"`, `"per_fold"`, `"none"`. See *Tuning*.
+#' @param na.action Missing-value strategy for the predictors `X`, threaded
+#'   into the **built-in** learners (`ares`, `krls`, `ols`, `logreg`, `bgam`,
+#'   `plda`). One of `"impute"` (default; median fill) or `"omit"` (drop rows
+#'   with non-finite predictors). A per-learner `*_args` entry (e.g.
+#'   `ols_args = list(na.action = "omit")`) overrides this value for that
+#'   learner. The external `extra.learners` (`"forest"`, `"BART"`) handle
+#'   missing values natively and are **not** passed `na.action`. For the
+#'   expand-first learners (`ols`, `logreg`, `bgam`, `plda`), `NA`s in
+#'   factor / character predictor columns are imputed on the expanded
+#'   indicator scale under `"impute"`; use `"omit"` to drop such rows.
 #' @param calibrate One of `"isotonic"` (default) or `"none"`. `"isotonic"`
 #'   post-processes each cross-fitted *binomial* nuisance (the propensity
 #'   \eqn{\hat E[D\mid X]} and any binary-outcome nuisance) through pooled
@@ -763,6 +793,7 @@ meep <- function(X, y, treatment = NULL,
                  family = NULL,
                  treatment_family = NULL,
                  tune = c("once", "per_fold", "none"),
+                 na.action = c("impute", "omit"),
                  calibrate = c("isotonic", "none"),
                  calibrate_bounds = c(1e-3, 1 - 1e-3),
                  cluster = NULL,
@@ -781,6 +812,7 @@ meep <- function(X, y, treatment = NULL,
   ensemble   <- match.arg(ensemble)
   arm_models <- match.arg(arm_models)
   tune       <- match.arg(tune)
+  na.action  <- match.arg(na.action)
   calibrate  <- match.arg(calibrate)
   if (!is.numeric(calibrate_bounds) || length(calibrate_bounds) != 2L ||
       anyNA(calibrate_bounds) || calibrate_bounds[1] >= calibrate_bounds[2] ||
@@ -859,7 +891,8 @@ meep <- function(X, y, treatment = NULL,
     learners <- unique(learners)
     all_specs <- .meep_learner_specs(ares_args, krls_args,
                                      ols_args, logreg_args, bgam_args,
-                                     plda_args, forest_args, bart_args)
+                                     plda_args, forest_args, bart_args,
+                                     na.action = na.action)
     # Append the opt-in external learners (deduped, extras after built-ins).
     learner_names <- unique(c(learners, extra_resolved))
     learner_specs <- all_specs[learner_names]

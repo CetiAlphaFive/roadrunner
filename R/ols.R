@@ -42,10 +42,18 @@
 #' @param subset Optional row-subsetting vector for the formula method
 #'   (integer indices or logical), passed through to
 #'   [stats::model.frame()]. Ignored by the default method.
-#' @param na.action Strategy for missing values, passed to
-#'   [stats::model.frame()] for the formula method. Default
-#'   [stats::na.omit()]. For the default method, rows with any `NA` in
-#'   `x` or `y` are dropped with a warning.
+#' @param na.action Strategy for missing values in the predictors `x`.
+#'   `"impute"` (default) replaces each `NA` with that column's median
+#'   (the medians are stored on the fit and reapplied at `predict()`);
+#'   `"omit"` drops rows with any `NA` in `x`. Either way a warning is
+#'   emitted. `NaN` / `Inf` in `x` are always a hard error, and a
+#'   missing / non-finite response `y` always hard-stops (`y` is never
+#'   imputed). For the formula method the model frame is built with
+#'   `na.action = na.pass` and this rule is applied downstream. When `x`
+#'   carries factor / character columns, `NA`s in those columns are
+#'   imputed on the *expanded* indicator scale (median of the 0/1
+#'   dummies), not on the original level; pass `na.action = "omit"` to
+#'   drop such rows if that matters.
 #' @param weights Optional non-negative numeric vector of length
 #'   `nrow(x)` for weighted least squares. Default `NULL` (unweighted).
 #'   Negative, `NA`, `NaN`, or `Inf` weights are rejected; zero weights
@@ -90,8 +98,9 @@ ols <- function(x, ...) UseMethod("ols")
 #' @rdname ols
 #' @export
 ols.formula <- function(x, data = NULL, subset = NULL,
-                        na.action = stats::na.omit, weights = NULL, ...,
+                        na.action = c("impute", "omit"), weights = NULL, ...,
                         y = NULL) {
+  na.action <- match.arg(na.action)
   formula <- x
   if (is.null(data)) data <- environment(formula)
   cl <- match.call()
@@ -107,13 +116,16 @@ ols.formula <- function(x, data = NULL, subset = NULL,
 
   # Build the model frame. We pass weights through model.frame so the
   # lm()-style match.call() trick resolves `subset` and `weights` against
-  # the caller's environment, and so na.action drops weights in lockstep
-  # with the rows it removes.
+  # the caller's environment. We force `na.action = na.pass` so model.frame
+  # does not drop NA rows; X-missingness is then handled by ols.default per
+  # its own `na.action` (median-impute or omit). A missing/non-finite
+  # response still hard-stops in ols.default, which is correct.
   mfcall <- match.call(expand.dots = FALSE)
   mfcall$y <- NULL
   mfcall[[1L]] <- quote(stats::model.frame)
   names(mfcall)[names(mfcall) == "x"] <- "formula"
   mfcall$`...` <- NULL
+  mfcall$na.action <- quote(stats::na.pass)
   mf <- eval(mfcall, parent.frame())
   yv <- stats::model.response(mf)
   if (is.null(yv))
@@ -122,7 +134,7 @@ ols.formula <- function(x, data = NULL, subset = NULL,
   mm <- stats::model.matrix(formula, mf)
 
   out <- ols.default(x = mm, y = as.numeric(yv), weights = w,
-                     intercept = FALSE, ...)
+                     intercept = FALSE, na.action = na.action, ...)
   out$call <- cl
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
@@ -138,9 +150,11 @@ ols.formula <- function(x, data = NULL, subset = NULL,
 #' @export
 ols.default <- function(x, y, weights = NULL, intercept = TRUE,
                         n.boot = 0L, seed = NULL,
-                        varmod = c("none", "const", "lm"), ...) {
+                        varmod = c("none", "const", "lm"),
+                        na.action = c("impute", "omit"), ...) {
   cl <- match.call()
   varmod <- match.arg(varmod)
+  na.action <- match.arg(na.action)
 
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
@@ -153,7 +167,11 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
       for (j in which(is_cat))
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       xlevels <- lapply(x[is_cat], levels)
-      xmm <- stats::model.matrix(~ ., data = x)
+      # Build with na.action = na.pass so incomplete rows SURVIVE into the
+      # expanded matrix; the shared `.rr_na_action_x` helper below then
+      # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
+      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+      xmm <- stats::model.matrix(stats::terms(mf), mf)
       if ("(Intercept)" %in% colnames(xmm))
         xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
       factor_info <- list(xlevels = xlevels, orig_names = names(x),
@@ -189,22 +207,26 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   }
 
   # ---- Missing-value handling (default method) ----------------------------
-  # The default method drops any row with NA in x, y, or weights. The
-  # formula method already applies its own na.action upstream.
-  na_mask <- !stats::complete.cases(x) | is.na(y)
-  if (!is.null(weights)) na_mask <- na_mask | is.na(weights)
-  if (any(na_mask)) {
-    warning("ols: dropped ", sum(na_mask),
-            " row(s) with missing values.", call. = FALSE)
-    keep <- !na_mask
-    x <- x[keep, , drop = FALSE]
-    y <- y[keep]
-    if (!is.null(weights)) weights <- weights[keep]
-  }
+  # X-missingness is governed by `na.action` ("impute" = per-column median,
+  # "omit" = drop incomplete rows) via the shared helper. y is NEVER
+  # imputed: a non-finite response hard-stops up front. NA weights also
+  # hard-error (validated above); they are not row-dropped.
   if (any(!is.finite(y)))
-    stop("ols: y contains NaN / Inf values; aborting fit.")
-  if (any(!is.finite(x)))
-    stop("ols: x contains NaN / Inf values; aborting fit.")
+    stop("ols: y contains NA, NaN, or Inf values; aborting fit.",
+         call. = FALSE)
+  na_res <- .rr_na_action_x(x, y = y, weights = weights,
+                            na.action = na.action, prefix = "ols",
+                            min_rows = 3L)
+  x <- na_res$x
+  y <- na_res$y
+  weights <- na_res$weights
+  na_medians <- na_res$na.medians
+  # Formula fits pass an intercept-bearing design into `.default`, so the NA
+  # helper may have captured an "(Intercept)" median. Drop it so stored
+  # `na.medians` is uniformly predictors-only across default and formula paths
+  # (predict strips the intercept from newdata before positional imputation).
+  if (!is.null(na_medians))
+    na_medians <- na_medians[names(na_medians) != "(Intercept)"]
 
   # Reject non-positive weights now that NA rows are gone. Zero weights
   # would bias the (n - p) residual df, so we require strictly positive
@@ -262,7 +284,9 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
     n             = n,
     p             = p,
     call          = cl,
-    factor_info   = factor_info
+    factor_info   = factor_info,
+    na.medians    = na_medians,
+    na.action     = na.action
   )
   dimnames(out$vcov) <- list(colnames(x), colnames(x))
   dimnames(out$XtXinv) <- list(colnames(x), colnames(x))

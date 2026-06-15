@@ -66,9 +66,17 @@
 #' @param data A data frame (formula method only).
 #' @param subset Optional integer or logical row-subsetting vector passed to
 #'   [stats::model.frame()] (formula method only).
-#' @param na.action NA-handling function passed to [stats::model.frame()].
-#'   Default [stats::na.omit()].  The default method drops rows with any `NA`
-#'   in `x` and emits a warning; rows with `NA` in `y` are always rejected.
+#' @param na.action Strategy for missing values in `x`. `"impute"`
+#'   (default) replaces each column's `NA`s with that column's training
+#'   median and stores the medians for `predict()` to reuse. `"omit"`
+#'   drops rows with any `NA`. Either action warns. Missing values in
+#'   `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected. For the
+#'   formula method the model frame is built with `na.action = na.pass`
+#'   and this rule is applied downstream. When `x` carries factor /
+#'   character columns, `NA`s in those columns are imputed on the
+#'   *expanded* indicator scale (median of the 0/1 dummies), not on the
+#'   original level; pass `na.action = "omit"` to drop such rows if that
+#'   matters.
 #' @param weights Optional strictly positive numeric weight vector of length
 #'   `nrow(x)`.  For `"gaussian"`, weights scale the pseudo-residual sum of
 #'   squares used for base-learner selection and the Cholesky prefactor.  For
@@ -198,8 +206,9 @@ bgam <- function(x, ...) UseMethod("bgam")
 #' @rdname bgam
 #' @export
 bgam.formula <- function(x, data = NULL, subset = NULL,
-                         na.action = stats::na.omit, weights = NULL, ...,
+                         na.action = c("impute", "omit"), weights = NULL, ...,
                          y = NULL) {
+  na.action <- match.arg(na.action)
   formula <- x
   if (is.null(data)) data <- environment(formula)
   cl <- match.call()
@@ -219,6 +228,10 @@ bgam.formula <- function(x, data = NULL, subset = NULL,
   mfcall[[1L]] <- quote(stats::model.frame)
   names(mfcall)[names(mfcall) == "x"] <- "formula"
   mfcall$`...` <- NULL
+  # Force na.action = na.pass so model.frame does not drop NA rows; X-missingness
+  # is then handled by bgam.default per its own `na.action` (median-impute or
+  # omit). A missing/non-finite response still hard-stops in bgam.default.
+  mfcall$na.action <- quote(stats::na.pass)
   mf <- eval(mfcall, parent.frame())
   yv <- stats::model.response(mf)
   if (is.null(yv))
@@ -231,7 +244,8 @@ bgam.formula <- function(x, data = NULL, subset = NULL,
     mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
 
   out <- bgam.default(x = mm, y = yv, weights = w,
-                      intercept = has_intercept_formula, ...)
+                      intercept = has_intercept_formula,
+                      na.action = na.action, ...)
   out$call <- cl
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
@@ -262,6 +276,7 @@ bgam.default <- function(x, y,
                          unpenalized   = NULL,
                          intercept     = TRUE,
                          weights       = NULL,
+                         na.action     = c("impute", "omit"),
                          n.boot        = 0L,
                          seed          = NULL,
                          nthreads      = 1L,
@@ -275,6 +290,7 @@ bgam.default <- function(x, y,
   }
   family        <- match.arg(family)
   lambda_method <- match.arg(lambda_method)
+  na.action     <- match.arg(na.action)
 
   # ---- Coerce x to numeric matrix -----------------------------------------
   if (is.data.frame(x)) {
@@ -283,7 +299,11 @@ bgam.default <- function(x, y,
     if (any(is_cat)) {
       for (j in which(is_cat))
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
-      xmm <- stats::model.matrix(~ ., data = x)
+      # Build with na.action = na.pass so incomplete rows SURVIVE into the
+      # expanded matrix; the shared `.rr_na_action_x` helper below then
+      # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
+      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+      xmm <- stats::model.matrix(stats::terms(mf), mf)
       if ("(Intercept)" %in% colnames(xmm))
         xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
       x <- xmm
@@ -335,18 +355,19 @@ bgam.default <- function(x, y,
   if (any(!is.finite(y)))
     stop("bgam: Non-finite values in y are not allowed.", call. = FALSE)
 
-  # ---- NA handling in x (drop rows with warning) --------------------------
-  na_mask <- !stats::complete.cases(x)
-  na_idx <- NULL
-  if (any(na_mask)) {
-    warning("bgam: dropped ", sum(na_mask),
-            " row(s) with NA in x.", call. = FALSE)
-    na_idx <- which(na_mask)
-    keep <- !na_mask
-    x <- x[keep, , drop = FALSE]
-    y <- y[keep]
-    if (!is.null(weights)) weights <- weights[keep]
-  }
+  # ---- NA handling in x (impute or omit) ----------------------------------
+  # y is NEVER imputed: a missing / non-finite response hard-stops above.
+  # X-missingness is governed by `na.action` ("impute" = per-column median,
+  # "omit" = drop incomplete rows) via the shared helper. NaN / Inf in x are
+  # always a hard error.
+  na_res <- .rr_na_action_x(x, y = y, weights = weights,
+                            na.action = na.action, prefix = "bgam",
+                            min_rows = 3L)
+  x <- na_res$x
+  y <- na_res$y
+  weights <- na_res$weights
+  na_medians <- na_res$na.medians
+  na_idx <- if (!is.null(na_res$keep)) which(!na_res$keep) else NULL
 
   n <- nrow(x)
   p_raw <- ncol(x)
@@ -640,7 +661,9 @@ bgam.default <- function(x, y,
     call                = cl,
     terms               = NULL,
     xlevels             = NULL,
-    na.action           = na_idx,
+    na.dropped          = na_idx,
+    na.action           = na.action,
+    na.medians          = na_medians,
     x                   = x   # stored for bagged-predict NULL path (like ares)
   )
 
