@@ -33,6 +33,10 @@ plda <- function(x, ...) UseMethod("plda")
 #'   hard error, and a missing class label `y` always hard-stops (`y` is
 #'   never imputed or dropped). For the formula method the model frame is
 #'   built with `na.action = na.pass` and this rule is applied downstream.
+#'   When `x` carries factor / character columns, `NA`s in those columns
+#'   are imputed on the *expanded* indicator scale (median of the 0/1
+#'   dummies), not on the original level; pass `na.action = "omit"` to
+#'   drop such rows if that matters.
 #' @param nthreads Integer. Number of worker threads for the cross-validation
 #'   autotune (`autotune = TRUE`). `0` (the default, taken from
 #'   `getOption("roadrunner.nthreads")` when set) uses

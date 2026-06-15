@@ -25,7 +25,10 @@
 \item \code{"response"} (default): probabilities for binomial, response-scale
 means for poisson and gamma, fitted values for gaussian.
 \item \code{"link"}: the linear predictor. Coincides with \code{"response"} for
-gaussian fits.
+gaussian fits. For non-gaussian families the linear predictor is
+clamped to the same bounds used at fit time (binomial +/-30,
+poisson +/-50, gamma +/-20) so the \code{newdata} and \code{newdata = NULL}
+paths agree.
 }}
 
 \item{se.fit}{If \code{TRUE} and the fit was built with \code{n.boot > 0}, the

@@ -49,7 +49,11 @@ formula when calling the formula method.}
 emitted. \code{NaN} / \code{Inf} in \code{x} are always a hard error, and a
 missing / non-finite response \code{y} always hard-stops (\code{y} is never
 imputed). For the formula method the model frame is built with
-\code{na.action = na.pass} and this rule is applied downstream.}
+\code{na.action = na.pass} and this rule is applied downstream. When \code{x}
+carries factor / character columns, \code{NA}s in those columns are
+imputed on the \emph{expanded} indicator scale (median of the 0/1
+dummies), not on the original level; pass \code{na.action = "omit"} to
+drop such rows if that matters.}
 
 \item{weights}{Optional non-negative numeric vector of length
 \code{nrow(x)} for weighted least squares. Default \code{NULL} (unweighted).

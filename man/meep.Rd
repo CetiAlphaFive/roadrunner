@@ -16,6 +16,7 @@ meep(
   family = NULL,
   treatment_family = NULL,
   tune = c("once", "per_fold", "none"),
+  na.action = c("impute", "omit"),
   calibrate = c("isotonic", "none"),
   calibrate_bounds = c(0.001, 1 - 0.001),
   cluster = NULL,
@@ -93,6 +94,17 @@ auto-detects.}
 \code{NULL} auto-detects.}
 
 \item{tune}{One of \code{"once"}, \code{"per_fold"}, \code{"none"}. See \emph{Tuning}.}
+
+\item{na.action}{Missing-value strategy for the predictors \code{X}, threaded
+into the \strong{built-in} learners (\code{ares}, \code{krls}, \code{ols}, \code{logreg}, \code{bgam},
+\code{plda}). One of \code{"impute"} (default; median fill) or \code{"omit"} (drop rows
+with non-finite predictors). A per-learner \verb{*_args} entry (e.g.
+\code{ols_args = list(na.action = "omit")}) overrides this value for that
+learner. The external \code{extra.learners} (\code{"forest"}, \code{"BART"}) handle
+missing values natively and are \strong{not} passed \code{na.action}. For the
+expand-first learners (\code{ols}, \code{logreg}, \code{bgam}, \code{plda}), \code{NA}s in
+factor / character predictor columns are imputed on the expanded
+indicator scale under \code{"impute"}; use \code{"omit"} to drop such rows.}
 
 \item{calibrate}{One of \code{"isotonic"} (default) or \code{"none"}. \code{"isotonic"}
 post-processes each cross-fitted \emph{binomial} nuisance (the propensity

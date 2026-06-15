@@ -710,7 +710,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   with non-finite predictors). A per-learner `*_args` entry (e.g.
 #'   `ols_args = list(na.action = "omit")`) overrides this value for that
 #'   learner. The external `extra.learners` (`"forest"`, `"BART"`) handle
-#'   missing values natively and are **not** passed `na.action`.
+#'   missing values natively and are **not** passed `na.action`. For the
+#'   expand-first learners (`ols`, `logreg`, `bgam`, `plda`), `NA`s in
+#'   factor / character predictor columns are imputed on the expanded
+#'   indicator scale under `"impute"`; use `"omit"` to drop such rows.
 #' @param calibrate One of `"isotonic"` (default) or `"none"`. `"isotonic"`
 #'   post-processes each cross-fitted *binomial* nuisance (the propensity
 #'   \eqn{\hat E[D\mid X]} and any binary-outcome nuisance) through pooled

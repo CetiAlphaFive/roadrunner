@@ -72,7 +72,11 @@
 #'   drops rows with any `NA`. Either action warns. Missing values in
 #'   `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected. For the
 #'   formula method the model frame is built with `na.action = na.pass`
-#'   and this rule is applied downstream.
+#'   and this rule is applied downstream. When `x` carries factor /
+#'   character columns, `NA`s in those columns are imputed on the
+#'   *expanded* indicator scale (median of the 0/1 dummies), not on the
+#'   original level; pass `na.action = "omit"` to drop such rows if that
+#'   matters.
 #' @param weights Optional strictly positive numeric weight vector of length
 #'   `nrow(x)`.  For `"gaussian"`, weights scale the pseudo-residual sum of
 #'   squares used for base-learner selection and the Cholesky prefactor.  For

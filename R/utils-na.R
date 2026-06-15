@@ -99,6 +99,12 @@
   list(df = df, na.medians = na_medians, keep = keep)
 }
 
+# POSITIONAL CONTRACT: na.medians is aligned to xnew BY POSITION (column
+# order), not by name -- column j of xnew is filled with na.medians[j].
+# Callers MUST therefore pass an xnew whose columns match the stored
+# medians' order exactly: no intercept column, and the same factor /
+# data.frame expansion order used at fit time. Mis-ordered columns will
+# impute with the wrong medians silently (this caused two prior bugs).
 .rr_na_impute_newdata <- function(xnew, na.medians = NULL,
                                   prefix = "predict") {
   na_rows_mask <- logical(nrow(xnew))

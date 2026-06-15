@@ -59,7 +59,11 @@
 #'   emitted. `NaN` / `Inf` in `x` are always a hard error, and a
 #'   missing response `y` always hard-stops (`y` is never imputed). For
 #'   the formula method the model frame is built with
-#'   `na.action = na.pass` and this rule is applied downstream.
+#'   `na.action = na.pass` and this rule is applied downstream. When `x`
+#'   carries factor / character columns, `NA`s in those columns are
+#'   imputed on the *expanded* indicator scale (median of the 0/1
+#'   dummies), not on the original level; pass `na.action = "omit"` to
+#'   drop such rows if that matters.
 #' @param weights Optional non-negative numeric vector of length
 #'   `nrow(x)` of prior weights for weighted logistic regression. Default
 #'   `NULL` (unweighted). Negative, `NA`, `NaN`, or `Inf` weights are
