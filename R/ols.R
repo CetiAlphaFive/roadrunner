@@ -217,6 +217,12 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   y <- na_res$y
   weights <- na_res$weights
   na_medians <- na_res$na.medians
+  # Formula fits pass an intercept-bearing design into `.default`, so the NA
+  # helper may have captured an "(Intercept)" median. Drop it so stored
+  # `na.medians` is uniformly predictors-only across default and formula paths
+  # (predict strips the intercept from newdata before positional imputation).
+  if (!is.null(na_medians))
+    na_medians <- na_medians[names(na_medians) != "(Intercept)"]
 
   # Reject non-positive weights now that NA rows are gone. Zero weights
   # would bias the (n - p) residual df, so we require strictly positive

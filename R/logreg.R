@@ -252,6 +252,12 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   y <- na_res$y
   weights <- na_res$weights
   na_medians <- na_res$na.medians
+  # Formula fits pass an intercept-bearing design into `.default`, so the NA
+  # helper may have captured an "(Intercept)" median. Drop it so stored
+  # `na.medians` is uniformly predictors-only across default and formula paths
+  # (predict strips the intercept from newdata before positional imputation).
+  if (!is.null(na_medians))
+    na_medians <- na_medians[names(na_medians) != "(Intercept)"]
 
   # Re-check the response is genuinely binary after NA removal: a column
   # that collapses to a single class carries no logistic information.

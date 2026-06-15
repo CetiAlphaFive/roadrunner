@@ -246,3 +246,39 @@ test_that("plda formula newdata with NA preserves length (na.pass in terms branc
   pr <- suppressWarnings(predict(fit, nd, type = "class"))
   expect_length(pr, 6L)
 })
+
+test_that("ols formula fit imputes newdata predictor NA with correct median (not intercept)", {
+  set.seed(21)
+  n <- 80
+  a <- rnorm(n, mean = 10, sd = 2)
+  b <- rnorm(n)
+  y <- 1 + 0.5 * a - b + rnorm(n)
+  a[5] <- NA                      # training NA in predictor a
+  df <- data.frame(y = y, a = a, b = b)
+  fit <- suppressWarnings(ols(y ~ a + b, data = df, na.action = "impute"))
+  med_a <- stats::median(df$a, na.rm = TRUE)
+  # newdata: row 1 has NA in a -> must be imputed with med_a, NOT 1.0 (intercept)
+  nd <- data.frame(a = c(NA, 12), b = c(0.3, -0.4))
+  pr <- suppressWarnings(predict(fit, nd))
+  # reference: predict with a manually set to med_a
+  nd_ref <- data.frame(a = c(med_a, 12), b = c(0.3, -0.4))
+  pr_ref <- predict(fit, nd_ref)
+  expect_equal(pr[1], pr_ref[1], tolerance = 1e-8)
+})
+
+test_that("logreg formula fit imputes newdata predictor NA with correct median", {
+  set.seed(22)
+  n <- 100
+  a <- rnorm(n, mean = 10, sd = 2)
+  b <- rnorm(n)
+  yb <- rbinom(n, 1, stats::plogis(0.4 * (a - 10) - b))
+  a[5] <- NA
+  df <- data.frame(y = yb, a = a, b = b)
+  fit <- suppressWarnings(logreg(y ~ a + b, data = df, na.action = "impute"))
+  med_a <- stats::median(df$a, na.rm = TRUE)
+  nd <- data.frame(a = c(NA, 12), b = c(0.3, -0.4))
+  pr <- suppressWarnings(predict(fit, nd, type = "response"))
+  nd_ref <- data.frame(a = c(med_a, 12), b = c(0.3, -0.4))
+  pr_ref <- predict(fit, nd_ref, type = "response")
+  expect_equal(pr[1], pr_ref[1], tolerance = 1e-8)
+})
