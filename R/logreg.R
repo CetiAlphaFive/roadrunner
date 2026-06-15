@@ -172,7 +172,11 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
       for (j in which(is_cat))
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       xlevels <- lapply(x[is_cat], levels)
-      xmm <- stats::model.matrix(~ ., data = x)
+      # Build with na.action = na.pass so incomplete rows SURVIVE into the
+      # expanded matrix; the shared `.rr_na_action_x` helper below then
+      # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
+      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+      xmm <- stats::model.matrix(stats::terms(mf), mf)
       if ("(Intercept)" %in% colnames(xmm))
         xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
       factor_info <- list(xlevels = xlevels, orig_names = names(x),

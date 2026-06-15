@@ -428,8 +428,11 @@ predict.plda <- function(object, newdata,
   type <- match.arg(type)
   if (!is.null(object$terms)) {
     trms <- stats::delete.response(object$terms)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` (length-
+    # preserving impute / NA-mask) rather than being dropped by model.frame.
     mf <- stats::model.frame(trms, as.data.frame(newdata),
-                             xlev = object$xlevels)
+                             xlev = object$xlevels,
+                             na.action = stats::na.pass)
     x <- stats::model.matrix(trms, mf)
     icpt <- match("(Intercept)", colnames(x), nomatch = 0L)
     if (icpt > 0L) x <- x[, -icpt, drop = FALSE]
@@ -613,9 +616,19 @@ predict.ols <- function(object, newdata = NULL,
     storage.mode(xnew) <- "double"
     # Reapply training NA-handling to newdata: impute with stored medians,
     # or (omit-fit) zero-fill and flag NA rows so their predictions are
-    # length-preserving NA rather than silently dropped or numeric.
-    imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ols")
-    xnew <- imp$x
+    # length-preserving NA rather than silently dropped or numeric. The
+    # intercept column (never NA, not in `na.medians`) is split off first so
+    # the positional impute aligns with the predictor-only `na.medians`.
+    icol <- match("(Intercept)", colnames(xnew), nomatch = 0L)
+    if (icol > 0L) {
+      icpt <- xnew[, icol, drop = FALSE]
+      xpred <- xnew[, -icol, drop = FALSE]
+      imp <- .rr_na_impute_newdata(xpred, object$na.medians, prefix = "ols")
+      xnew <- cbind(icpt, imp$x)
+    } else {
+      imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ols")
+      xnew <- imp$x
+    }
     ols_na_mask <- imp$na_rows_mask
   }
 
@@ -699,8 +712,10 @@ predict.ols <- function(object, newdata = NULL,
     (!is.null(cn) && "(Intercept)" %in% cn)
   if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
-                             xlev = object$xlevels)
+                             xlev = object$xlevels,
+                             na.action = stats::na.pass)
     mm <- stats::model.matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
@@ -727,7 +742,9 @@ predict.ols <- function(object, newdata = NULL,
              jn, ".", call. = FALSE)
       nd[[jn]] <- factor(col, levels = tr_lev)
     }
-    xnew <- stats::model.matrix(~ ., data = nd)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
+    mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+    xnew <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(xnew))
       xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
     xnew <- xnew[, fi$expanded_names, drop = FALSE]
@@ -870,9 +887,19 @@ predict.logreg <- function(object, newdata = NULL,
     storage.mode(xnew) <- "double"
     # Reapply training NA-handling to newdata: impute with stored medians,
     # or (omit-fit) zero-fill and flag NA rows so their predictions are
-    # length-preserving NA rather than silently numeric.
-    imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "logreg")
-    xnew <- imp$x
+    # length-preserving NA rather than silently numeric. The intercept column
+    # (never NA, not in `na.medians`) is split off first so the positional
+    # impute aligns with the predictor-only `na.medians`.
+    icol <- match("(Intercept)", colnames(xnew), nomatch = 0L)
+    if (icol > 0L) {
+      icpt <- xnew[, icol, drop = FALSE]
+      xpred <- xnew[, -icol, drop = FALSE]
+      imp <- .rr_na_impute_newdata(xpred, object$na.medians, prefix = "logreg")
+      xnew <- cbind(icpt, imp$x)
+    } else {
+      imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "logreg")
+      xnew <- imp$x
+    }
     lr_na_mask <- imp$na_rows_mask
   }
 
@@ -955,8 +982,10 @@ predict.logreg <- function(object, newdata = NULL,
     (!is.null(cn) && "(Intercept)" %in% cn)
   if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
-                             xlev = object$xlevels)
+                             xlev = object$xlevels,
+                             na.action = stats::na.pass)
     mm <- stats::model.matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
@@ -983,7 +1012,9 @@ predict.logreg <- function(object, newdata = NULL,
              "column ", jn, ".", call. = FALSE)
       nd[[jn]] <- factor(col, levels = tr_lev)
     }
-    xnew <- stats::model.matrix(~ ., data = nd)
+    # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
+    mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+    xnew <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(xnew))
       xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
     xnew <- xnew[, fi$expanded_names, drop = FALSE]
@@ -1169,8 +1200,10 @@ predict.bgam <- function(object, newdata = NULL,
           }
         }
       }
+      # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
       mf <- stats::model.frame(tt, newdata,
-                                xlev = object$xlevels %||% list())
+                                xlev = object$xlevels %||% list(),
+                                na.action = stats::na.pass)
       mm <- stats::model.matrix(tt, mf)
       if ("(Intercept)" %in% colnames(mm))
         mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]

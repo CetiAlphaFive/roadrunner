@@ -187,3 +187,62 @@ test_that("plda factor-df fit WITHOUT training NA matches other learners (predic
   expect_length(pr, 6L)
   expect_true(is.na(pr[1]))                         # NA-out, consistent with ols/logreg
 })
+
+# ---------------------------------------------------------------------------
+# ols / logreg / bgam factor-df + training-NA expansion (na.pass fix)
+# ---------------------------------------------------------------------------
+
+make_fdf <- function(n = 90, seed = 11) {
+  set.seed(seed)
+  g <- rep(1:3, length.out = n)
+  data.frame(
+    f = factor(sample(c("a", "b"), n, replace = TRUE)),  # factor before numeric
+    z = rnorm(n) + g * 0.4,
+    gnum = g
+  )
+}
+
+test_that("ols factor-df with training NA: impute fits, predict length preserved", {
+  df <- make_fdf(); df$z[5] <- NA
+  fit <- suppressWarnings(ols(df[, c("f", "z")], df$gnum, na.action = "impute"))
+  expect_false(is.null(fit$na.medians))
+  nd <- df[1:6, c("f", "z")]; nd$z[1] <- NA
+  pr <- suppressWarnings(predict(fit, nd))
+  expect_length(pr, 6L)
+  expect_false(is.na(pr[1]))
+})
+
+test_that("ols factor-df omit drops the NA row (y subset, no length error)", {
+  df <- make_fdf(); df$z[5] <- NA
+  fit <- suppressWarnings(ols(df[, c("f", "z")], df$gnum, na.action = "omit"))
+  expect_equal(fit$n, 89L)
+})
+
+test_that("logreg factor-df with training NA: impute fits", {
+  df <- make_fdf(); df$z[5] <- NA
+  yb <- as.integer(df$gnum > 1)
+  fit <- suppressWarnings(logreg(df[, c("f", "z")], yb, na.action = "impute"))
+  expect_false(is.null(fit$na.medians))
+})
+
+test_that("bgam factor-df with training NA: impute fits", {
+  df <- make_fdf(); df$z[5] <- NA
+  fit <- suppressWarnings(bgam(df[, c("f", "z")], df$gnum, autotune = FALSE,
+                               mstop = 30L, na.action = "impute"))
+  expect_false(is.null(fit$na.medians))
+})
+
+test_that("plda formula newdata with NA preserves length (na.pass in terms branch)", {
+  set.seed(31)
+  n <- 120
+  g <- rep(1:3, length.out = n)
+  df <- data.frame(
+    f = factor(sample(c("a", "b"), n, replace = TRUE)),
+    z = rnorm(n) + g * 0.5,
+    y = factor(g)
+  )
+  fit <- plda(y ~ f + z, data = df, autotune = FALSE, lambda = 0.1)
+  nd <- df[1:6, c("f", "z")]; nd$z[1] <- NA
+  pr <- suppressWarnings(predict(fit, nd, type = "class"))
+  expect_length(pr, 6L)
+})
