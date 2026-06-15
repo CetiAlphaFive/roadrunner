@@ -59,10 +59,6 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   }
   penalty <- match.arg(penalty)
   na.action <- match.arg(na.action)
-  # `na_medians` is assigned by whichever X path runs (data.frame numeric-col
-  # handling, or the numeric-matrix helper) and stashed on the fit so
-  # predict.plda can re-impute newdata.
-  na_medians <- NULL
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
   # model matrix via model.matrix(~ ., x). plda has no intercept concept (it
@@ -70,24 +66,21 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # dropped outright -- the remaining dummy + numeric columns become `x`.
   # factor_info is stored on the fit so predict.plda can replay the same
   # expansion; it stays NULL for an already-numeric matrix (back-compat).
+  #
+  # NA handling matches ols/logreg: expand FIRST (passing NA through with
+  # na.action = na.pass so incomplete rows survive into the expanded matrix),
+  # THEN let the shared `.rr_na_action_x` helper below impute/omit on the full
+  # expanded numeric matrix. This keeps `na.medians` aligned with the expanded
+  # column order so predict.plda's positional re-impute is correct.
   factor_info <- NULL
   if (is.data.frame(x)) {
-    # X-missingness in numeric columns is governed by `na.action` BEFORE the
-    # factor expansion: under "impute" each NA gets that column's median (the
-    # medians are stored and reapplied at predict); under "omit" incomplete
-    # rows are dropped and y is subset to match. (Factor/character columns are
-    # not imputed here.)
-    df_res <- .rr_na_df_x(x, na.action = na.action, prefix = "plda",
-                          min_rows = 3L)
-    x <- df_res$df
-    na_medians <- df_res$na.medians
-    if (!is.null(df_res$keep)) y <- y[df_res$keep]
     is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
     if (any(is_cat)) {
       for (j in which(is_cat))
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       xlevels <- lapply(x[is_cat], levels)
-      xmm <- stats::model.matrix(~ ., data = x)
+      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+      xmm <- stats::model.matrix(stats::terms(mf), mf)
       if ("(Intercept)" %in% colnames(xmm))
         xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
       factor_info <- list(xlevels = xlevels, orig_names = names(x),
@@ -109,15 +102,28 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   y <- as.factor(y)
   if (anyNA(y))
     stop("plda: `y` contains missing class labels (NA). Remove rows with missing labels before fitting.", call. = FALSE)
-  # X-missingness on the numeric matrix is governed by `na.action`. For a
-  # data.frame fit the numeric columns were already handled above; this catches
-  # numeric-matrix fits and any residual numeric NA. NaN / Inf and
-  # entirely-NA columns hard-error inside the helper.
+  # X-missingness on the full expanded numeric matrix is governed by
+  # `na.action`: "impute" stores per-column medians (spanning every expanded
+  # column, in column order) and reapplies them; "omit" drops incomplete rows
+  # and subsets y. NaN / Inf and entirely-NA columns hard-error inside the
+  # helper. This single call is the sole source of `na.medians` so predict's
+  # positional re-impute aligns for both numeric-matrix and factor-df fits.
   na_res <- .rr_na_action_x(x, y = y, na.action = na.action,
                             prefix = "plda", min_rows = 3L)
   x <- na_res$x
   y <- na_res$y
-  if (is.null(na_medians)) na_medians <- na_res$na.medians
+  na_medians <- na_res$na.medians
+  # When training X had no NA the helper returns NULL medians. Under
+  # na.action = "impute" we still record per-column medians from the (now
+  # complete) expanded matrix so predict.plda can impute newdata NAs that did
+  # not occur in training. Keyed in expanded-column order for positional
+  # re-impute. (na.action = "omit" intentionally stores no medians: omit-fit
+  # newdata NAs are NA-masked, matching the other learners.)
+  if (is.null(na_medians) && na.action == "impute") {
+    na_medians <- vapply(seq_len(ncol(x)),
+                         function(j) stats::median(x[, j]), numeric(1L))
+    names(na_medians) <- colnames(x)
+  }
   y <- droplevels(y)
   if (nrow(x) != length(y)) stop("plda: nrow(x) must equal length(y).", call. = FALSE)
   classes <- levels(y)

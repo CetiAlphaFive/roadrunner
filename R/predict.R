@@ -450,7 +450,11 @@ predict.plda <- function(object, newdata,
              jn, ".", call. = FALSE)
       nd[[jn]] <- factor(col, levels = tr_lev)
     }
-    x <- stats::model.matrix(~ ., data = nd)
+    # na.pass so rows with NA (numeric or factor) survive into the expanded
+    # matrix; the positional `.rr_na_impute_newdata` below then re-imputes them
+    # with the stored expanded-column medians (matching the fit-side expansion).
+    mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+    x <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(x))
       x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
     x <- x[, fi$expanded_names, drop = FALSE]
