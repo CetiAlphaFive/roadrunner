@@ -87,3 +87,27 @@ test_that("logreg predict NA-outs omit-fit rows with NA newdata", {
   expect_length(pr, 5L)
   expect_true(is.na(pr[2]))
 })
+
+test_that("bgam impute fills median; omit drops; y/x finite enforced", {
+  d <- make_xy(n = 80); d$x[6, 2] <- NA
+  expect_warning(fit <- bgam(d$x, d$y, autotune = FALSE, mstop = 50L,
+                             na.action = "impute"), "median-imputed")
+  expect_false(is.null(fit$na.medians))
+  d2 <- make_xy(n = 80); d2$x[6, 2] <- NA
+  expect_warning(fit2 <- bgam(d2$x, d2$y, autotune = FALSE, mstop = 50L,
+                              na.action = "omit"), "dropped 1")
+  expect_equal(fit2$n, 79L)
+  d3 <- make_xy(n = 80); d3$x[6, 2] <- Inf
+  expect_error(bgam(d3$x, d3$y, autotune = FALSE, mstop = 50L),
+               "NaN or \\+/-Inf")
+})
+
+test_that("bgam predict preserves newdata length (impute fit)", {
+  d <- make_xy(n = 80); d$x[6, 2] <- NA
+  fit <- suppressWarnings(bgam(d$x, d$y, autotune = FALSE, mstop = 50L,
+                               na.action = "impute"))
+  nd <- d$x[1:5, , drop = FALSE]; nd[1, 1] <- NA
+  pr <- suppressWarnings(predict(fit, nd))
+  expect_length(pr, 5L)
+  expect_false(anyNA(pr))
+})

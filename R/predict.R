@@ -1085,6 +1085,7 @@ predict.bgam <- function(object, newdata = NULL,
                          level  = 0.95,
                          ...) {
   type <- match.arg(type)
+  bgam_na_mask <- logical(0)
 
   # ---- NULL newdata: return stored or bag-mean -----------------------------
   if (is.null(newdata)) {
@@ -1172,6 +1173,13 @@ predict.bgam <- function(object, newdata = NULL,
          call. = FALSE)
   storage.mode(newdata) <- "double"
 
+  # Reapply training NA-handling to newdata: impute with the stored column
+  # medians (na.action = "impute"), or (omit-fit) zero-fill and flag NA rows so
+  # their predictions are length-preserving NA rather than silently numeric.
+  imp <- .rr_na_impute_newdata(newdata, object$na.medians, prefix = "bgam")
+  newdata <- imp$x
+  bgam_na_mask <- imp$na_rows_mask
+
   m_new <- nrow(newdata)
   p <- object$p
 
@@ -1197,7 +1205,10 @@ predict.bgam <- function(object, newdata = NULL,
         error = function(e) rep(NA_real_, m_new))
     })
     pred_mat <- do.call(cbind, preds)
-    return(rowMeans(pred_mat, na.rm = TRUE))
+    bag_yhat <- rowMeans(pred_mat, na.rm = TRUE)
+    if (length(bgam_na_mask) && any(bgam_na_mask))
+      bag_yhat[bgam_na_mask] <- NA_real_
+    return(bag_yhat)
   }
 
   # ---- Build new B-spline bases for each predictor ------------------------
@@ -1227,6 +1238,8 @@ predict.bgam <- function(object, newdata = NULL,
       if (any(bv != 0))
         terms_mat[, j] <- as.numeric(B_new_list[[j]] %*% bv)
     }
+    if (length(bgam_na_mask) && any(bgam_na_mask))
+      terms_mat[bgam_na_mask, ] <- NA_real_
     return(terms_mat)
   }
 
@@ -1241,6 +1254,11 @@ predict.bgam <- function(object, newdata = NULL,
     }
   }
 
+  # NA-out rows whose newdata carried missing values an omit-fit cannot
+  # impute (length-preserving: the row stays, but the prediction is NA).
+  has_na_rows <- length(bgam_na_mask) && any(bgam_na_mask)
+  if (has_na_rows) yhat[bgam_na_mask] <- NA_real_
+
   # ---- se.fit (plug-in) ---------------------------------------------------
   if (isTRUE(se.fit)) {
     se <- .bgam_se_fit(object, newdata_B_list = B_new_list)
@@ -1248,6 +1266,7 @@ predict.bgam <- function(object, newdata = NULL,
       mu_hat <- 1 / (1 + exp(-as.numeric(eta_new)))
       se <- se * mu_hat * (1 - mu_hat)
     }
+    if (has_na_rows) se[bgam_na_mask] <- NA_real_
     return(list(fit = yhat, se.fit = se))
   }
 
