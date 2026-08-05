@@ -5,7 +5,7 @@ Useful for causal plug-ins (e.g., nuisance fits in DML) or simple
 predictive applications.
 
 `roadrunner` ships C++ backed implementations of classical ML algorithms
-with thin, base-R-style interfaces. Six core fitters today:
+with thin, base-R-style interfaces. For the moment, six algorithms:
 
 - **[`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)**
   – Multivariate Adaptive Regression Splines (MARS).
