@@ -8,7 +8,7 @@
 
 Fast, low-dependency, underutilized machine learning algorithms in R. Useful for causal plug-ins (e.g., nuisance fits in DML) or simple predictive applications. 
 
-`roadrunner` ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. Six core fitters today:
+`roadrunner` ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. For the moment, six algorithms:
 
 - **`ares()`** -- Multivariate Adaptive Regression Splines (MARS).
 - **`krls()`** -- Kernel Regularized Least Squares (KRLS).
