@@ -297,6 +297,39 @@ struct BestResult {
 };
 
 // ============================================================================
+// BgamMat: address and dimensions of one numeric matrix held in an R list.
+//
+// The workers below run on TBB threads, which must not call the R API.
+// Rcpp::as<arma::mat>() on a list element PROTECTs on R's protect stack,
+// which is not thread-safe: concurrent calls corrupt it ("R_Reprotect: only
+// -6 protected items", segfaults). bgam_mat_refs() therefore reads every
+// list element on the main thread before a parallel region, and the workers
+// copy the data with copy(), which returns the same arma::mat as
+// Rcpp::as<arma::mat>() did.
+// ============================================================================
+
+struct BgamMat {
+  const double* mem;
+  arma::uword   n_rows;
+  arma::uword   n_cols;
+
+  arma::mat copy() const { return arma::mat(mem, n_rows, n_cols); }
+};
+
+static std::vector<BgamMat> bgam_mat_refs(const Rcpp::List& lst) {
+  std::vector<BgamMat> out(lst.size());
+  for (R_xlen_t j = 0; j < lst.size(); ++j) {
+    SEXP x = lst[j];
+    if (TYPEOF(x) != REALSXP || !Rf_isMatrix(x))
+      Rcpp::stop("bgam_boost_cpp: list element %d is not a numeric matrix.",
+                 (int)j + 1);
+    out[j] = BgamMat{REAL(x), (arma::uword)Rf_nrows(x),
+                     (arma::uword)Rf_ncols(x)};
+  }
+  return out;
+}
+
+// ============================================================================
 // GaussianBoostWorker: RcppParallel::Worker for gaussian boosting step.
 // Uses cached Cholesky factors (A_j does not change across steps).
 //
@@ -305,16 +338,16 @@ struct BestResult {
 // ============================================================================
 
 struct GaussianBoostWorker : public RcppParallel::Worker {
-  const Rcpp::List& B_list;
-  const Rcpp::List& Bt_list;
-  const Rcpp::List& chol_list;
+  const std::vector<BgamMat>& B_list;
+  const std::vector<BgamMat>& Bt_list;
+  const std::vector<BgamMat>& chol_list;
   const arma::vec&  u;
   const arma::vec&  w_prior;   // prior weights (unit weights = unweighted)
   BestResult        result;
 
-  GaussianBoostWorker(const Rcpp::List& B_list_,
-                      const Rcpp::List& Bt_list_,
-                      const Rcpp::List& chol_list_,
+  GaussianBoostWorker(const std::vector<BgamMat>& B_list_,
+                      const std::vector<BgamMat>& Bt_list_,
+                      const std::vector<BgamMat>& chol_list_,
                       const arma::vec&  u_,
                       const arma::vec&  w_prior_)
     : B_list(B_list_), Bt_list(Bt_list_), chol_list(chol_list_), u(u_),
@@ -328,9 +361,9 @@ struct GaussianBoostWorker : public RcppParallel::Worker {
 
   void operator()(std::size_t begin, std::size_t end) {
     for (std::size_t j = begin; j < end; ++j) {
-      const arma::mat& Bt_j = Rcpp::as<arma::mat>(Bt_list[j]);
-      const arma::mat& B_j  = Rcpp::as<arma::mat>(B_list[j]);
-      const arma::mat& L_j  = Rcpp::as<arma::mat>(chol_list[j]);
+      const arma::mat Bt_j = Bt_list[j].copy();
+      const arma::mat B_j  = B_list[j].copy();
+      const arma::mat L_j  = chol_list[j].copy();
 
       // w_prior is always a valid vector (unit weights if no prior weights).
       arma::vec rhs    = Bt_j * (w_prior % u);
@@ -356,16 +389,16 @@ struct GaussianBoostWorker : public RcppParallel::Worker {
 // ============================================================================
 
 struct BinomialBoostWorker : public RcppParallel::Worker {
-  const Rcpp::List& B_list;
-  const Rcpp::List& DtD_list;
+  const std::vector<BgamMat>& B_list;
+  const std::vector<BgamMat>& DtD_list;
   const arma::vec&  lambda_vec;
   const arma::vec&  u;
   const arma::vec&  w;
   BestResult        result;
   std::vector<int>  chol_failures;
 
-  BinomialBoostWorker(const Rcpp::List& B_list_,
-                      const Rcpp::List& DtD_list_,
+  BinomialBoostWorker(const std::vector<BgamMat>& B_list_,
+                      const std::vector<BgamMat>& DtD_list_,
                       const arma::vec&  lambda_vec_,
                       const arma::vec&  u_,
                       const arma::vec&  w_)
@@ -380,8 +413,8 @@ struct BinomialBoostWorker : public RcppParallel::Worker {
   void operator()(std::size_t begin, std::size_t end) {
     arma::vec sw = arma::sqrt(w);   // sqrt(working weights)
     for (std::size_t j = begin; j < end; ++j) {
-      const arma::mat& B_j   = Rcpp::as<arma::mat>(B_list[j]);
-      const arma::mat& DtD_j = Rcpp::as<arma::mat>(DtD_list[j]);
+      const arma::mat B_j    = B_list[j].copy();
+      const arma::mat DtD_j  = DtD_list[j].copy();
       double lambda_j        = lambda_vec[j];
 
       // A_j^(w) = (sqrt(w) B_j)' (sqrt(w) B_j) + lambda_j P_j
@@ -482,6 +515,19 @@ Rcpp::List bgam_boost_cpp(
   Rcpp::IntegerVector selection_path(mstop);
   Rcpp::NumericVector loss_path(mstop);
 
+  // Matrices for the parallel workers, read here on the main thread (see
+  // BgamMat). The serial path reads the lists directly.
+  std::vector<BgamMat> B_ref, Bt_ref, chol_ref, DtD_ref;
+  if (nthreads != 1) {
+    B_ref = bgam_mat_refs(B_list);
+    if (family == 0) {
+      Bt_ref   = bgam_mat_refs(Bt_list);
+      chol_ref = bgam_mat_refs(chol_list);
+    } else {
+      DtD_ref  = bgam_mat_refs(DtD_list);
+    }
+  }
+
   for (int m = 0; m < mstop; ++m) {
     int       jstar = -1;
     arma::vec beta_star;
@@ -512,7 +558,7 @@ Rcpp::List bgam_boost_cpp(
         }
       } else {
         // Parallel path: parallelReduce with join()-level tie-break.
-        GaussianBoostWorker worker(B_list, Bt_list, chol_list, u, wp);
+        GaussianBoostWorker worker(B_ref, Bt_ref, chol_ref, u, wp);
         RcppParallel::parallelReduce(0, (std::size_t)p, worker,
                                      /*grainSize=*/1, nthreads);
         jstar     = worker.result.best_j;
@@ -552,7 +598,7 @@ Rcpp::List bgam_boost_cpp(
           }
         }
       } else {
-        BinomialBoostWorker worker(B_list, DtD_list, lambda_vec, u, w);
+        BinomialBoostWorker worker(B_ref, DtD_ref, lambda_vec, u, w);
         RcppParallel::parallelReduce(0, (std::size_t)p, worker,
                                      /*grainSize=*/1, nthreads);
         if (!worker.chol_failures.empty()) {

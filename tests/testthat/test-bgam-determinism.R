@@ -1,5 +1,5 @@
 # test-bgam-determinism.R
-# T-DET-01 through T-DET-03: thread-identical results
+# T-DET-01 through T-DET-04: thread-identical results
 # Derived from test-spec.md Section 3.5
 
 library(testthat)
@@ -42,5 +42,21 @@ test_that("T-DET-03: autotune CV is thread-identical", {
   fit_t4 <- bgam(X, y, autotune = TRUE, mstop_max = 50, seed.cv = 5,
                  nu = 0.1, nthreads = 4)
   expect_identical(fit_t1$mstop_opt, fit_t4$mstop_opt)
+  expect_identical(fit_t1$fitted.values, fit_t4$fitted.values)
+})
+
+test_that("T-DET-04: bagged fit is thread-identical (no R API in workers)", {
+  # The threaded predictor scan used to call the R API from TBB workers,
+  # which corrupted R's protect stack: replicates failed and were dropped
+  # from $boot$fits, or the session crashed.
+  set.seed(7)
+  n <- 150
+  X <- matrix(runif(n * 6, -1, 1), n, 6)
+  y <- sin(2 * pi * X[, 1]) + 0.8 * X[, 2]^2 + rnorm(n, 0, 0.4)
+  fit_t1 <- bgam(X, y, autotune = FALSE, mstop = 60, n.boot = 4L, seed = 1,
+                 nthreads = 1)
+  fit_t4 <- bgam(X, y, autotune = FALSE, mstop = 60, n.boot = 4L, seed = 1,
+                 nthreads = 4)
+  expect_length(fit_t4$boot$fits, 4L)
   expect_identical(fit_t1$fitted.values, fit_t4$fitted.values)
 })
