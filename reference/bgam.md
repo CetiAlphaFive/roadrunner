@@ -81,17 +81,15 @@ bgam(
 
 - na.action:
 
-  Strategy for missing values in `x`. `"impute"` (default) replaces each
-  column's `NA`s with that column's training median and stores the
-  medians for [`predict()`](https://rdrr.io/r/stats/predict.html) to
-  reuse. `"omit"` drops rows with any `NA`. Either action warns. Missing
-  values in `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected.
-  For the formula method the model frame is built with
-  `na.action = na.pass` and this rule is applied downstream. When `x`
-  carries factor / character columns, `NA`s in those columns are imputed
-  on the *expanded* indicator scale (median of the 0/1 dummies), not on
-  the original level; pass `na.action = "omit"` to drop such rows if
-  that matters.
+  How missing predictor values are handled. `"impute"` (default)
+  replaces a missing numeric value with its column median and a missing
+  factor, character or logical value with the column's most frequent
+  level; `"omit"` drops the incomplete rows. Either way a warning is
+  given. A fit that imputed stores a fill value for every predictor and
+  [`predict()`](https://rdrr.io/r/stats/predict.html) reapplies them to
+  `newdata`; after any other fit a row of `newdata` with a missing value
+  gets an `NA` prediction. `NaN` and infinite values are an error, and
+  so is a missing response.
 
 - weights:
 

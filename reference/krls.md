@@ -51,7 +51,7 @@ krls(
   landmarks = NULL,
   landmark_method = c("random", "kmeans"),
   landmark_seed = NULL,
-  nystrom_eps = 0.000000001,
+  nystrom_eps = 1e-09,
   ard = c("none", "cheap"),
   ard.alpha = 1,
   ard.cap = 100,
@@ -276,10 +276,19 @@ predict(
 
 - na.action:
 
-  How to handle missing values in `X`. `"impute"` (default) replaces NAs
-  with the column median (stored on the fit and reapplied at
-  [`predict()`](https://rdrr.io/r/stats/predict.html) time). `"omit"`
-  drops rows with any NA. Missing `y` is always an error.
+  How to handle missing values in the predictors, in both the formula
+  and the matrix / data-frame interface. `"impute"` (default) fills a
+  missing numeric value with the column's training median and a missing
+  factor, character or logical value with the column's most frequent
+  level (ties go to the first level); categorical values are filled
+  before the factor columns are expanded. If anything was filled, the
+  fit stores a fill value for every predictor (`$na.medians`,
+  `$na.modes`) and [`predict()`](https://rdrr.io/r/stats/predict.html)
+  fills missing values in `newdata` the same way. `"omit"` drops the
+  rows with any missing predictor, together with their `y` and
+  `weights`. A fit that stored no fill values returns `NA`, with a
+  warning, for each `newdata` row that has a missing value. Missing `y`
+  is always an error.
 
 - encoding:
 
@@ -465,9 +474,10 @@ An object of S3 class `c("krls_rr", "krls")` with components mirroring
 [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html): `K`, `coeffs`,
 `Looe`, `fitted`, `X`, `y`, `sigma`, `lambda`, `R2`, `derivatives`,
 `avgderivatives`, `var.avgderivatives`, `vcov.c`, `vcov.fitted`,
-`binaryindicator`. Formula-method fits additionally carry `call`,
-`terms`, `xlevels`, `factor_info`, `na.action`, and `na.medians` for
-downstream [`predict()`](https://rdrr.io/r/stats/predict.html),
+`binaryindicator`. Fits also carry `call`, `factor_info` (data-frame
+input), `na.action`, `na.medians` and `na.modes`, and formula-method
+fits `terms` and `xlevels`, for downstream
+[`predict()`](https://rdrr.io/r/stats/predict.html),
 [`update()`](https://rdrr.io/r/stats/update.html), and
 [`model.matrix()`](https://rdrr.io/r/stats/model.matrix.html) support.
 

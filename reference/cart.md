@@ -85,8 +85,15 @@ cart(
 
 - na.action:
 
-  Handling of missing predictor values: `"impute"` (default) or
-  `"omit"`; see Details.
+  How missing predictor values are handled. `"impute"` (default)
+  replaces a missing numeric value with its column median and a missing
+  factor, character or logical value with the column's most frequent
+  level; `"omit"` drops the incomplete rows. Either way a warning is
+  given. A fit that imputed stores a fill value for every predictor and
+  [`predict()`](https://rdrr.io/r/stats/predict.html) reapplies them to
+  `newdata`; after any other fit a row of `newdata` with a missing value
+  gets an `NA` prediction. `NaN` and infinite values are an error, and
+  so is a missing response.
 
 - nthreads:
 

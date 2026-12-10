@@ -32,7 +32,7 @@ logreg(
   n.boot = 0L,
   seed = NULL,
   maxit = 25L,
-  tol = 0.00000001,
+  tol = 1e-08,
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
@@ -64,18 +64,15 @@ logreg(
 
 - na.action:
 
-  Strategy for missing values in the predictors `x`. `"impute"`
-  (default) replaces each `NA` with that column's median (the medians
-  are stored on the fit and reapplied at
-  [`predict()`](https://rdrr.io/r/stats/predict.html)); `"omit"` drops
-  rows with any `NA` in `x`. Either way a warning is emitted. `NaN` /
-  `Inf` in `x` are always a hard error, and a missing response `y`
-  always hard-stops (`y` is never imputed). For the formula method the
-  model frame is built with `na.action = na.pass` and this rule is
-  applied downstream. When `x` carries factor / character columns, `NA`s
-  in those columns are imputed on the *expanded* indicator scale (median
-  of the 0/1 dummies), not on the original level; pass
-  `na.action = "omit"` to drop such rows if that matters.
+  How missing predictor values are handled. `"impute"` (default)
+  replaces a missing numeric value with its column median and a missing
+  factor, character or logical value with the column's most frequent
+  level; `"omit"` drops the incomplete rows. Either way a warning is
+  given. A fit that imputed stores a fill value for every predictor and
+  [`predict()`](https://rdrr.io/r/stats/predict.html) reapplies them to
+  `newdata`; after any other fit a row of `newdata` with a missing value
+  gets an `NA` prediction. `NaN` and infinite values are an error, and
+  so is a missing response.
 
 - weights:
 

@@ -13,7 +13,7 @@ minimising the GCV criterion (or a K-fold CV criterion if requested)."></head><b
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9073</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9075</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -250,11 +250,19 @@ each replicate reuses the central fit's chosen hyperparameters.</p></dd>
 
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
-<dd><p>Strategy for missing values in <code>x</code>. <code>"impute"</code>
-(default) replaces each column's <code>NA</code>s with that column's training
-median and stores the medians for <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> to reuse. <code>"omit"</code>
-drops rows with any <code>NA</code>. Either action warns. Missing values in
-<code>y</code>, or <code>NaN</code>/<code>Inf</code> anywhere in <code>x</code>, are always rejected.</p></dd>
+<dd><p>Strategy for missing values in the predictors, in
+both the formula and the matrix / data-frame interface. <code>"impute"</code>
+(default) fills a missing numeric value with the column's training
+median and a missing factor, character or logical value with the
+column's most frequent level (ties go to the first level); categorical
+values are filled before the factor columns are expanded. If anything
+was filled, the fit stores a fill value for every predictor
+(<code>$na.medians</code>, <code>$na.modes</code>) and <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> fills missing values in
+<code>newdata</code> the same way. <code>"omit"</code> drops the rows with any missing
+predictor, together with their <code>y</code> and <code>weights</code>. Either action warns.
+A fit that stored no fill values returns <code>NA</code>, with a warning, for
+each <code>newdata</code> row that has a missing value. Missing values in <code>y</code>,
+or <code>NaN</code>/<code>Inf</code> anywhere in <code>x</code>, are always rejected.</p></dd>
 
 
 <dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>

@@ -210,11 +210,20 @@ ares(
 
 - na.action:
 
-  Strategy for missing values in `x`. `"impute"` (default) replaces each
-  column's `NA`s with that column's training median and stores the
-  medians for [`predict()`](https://rdrr.io/r/stats/predict.html) to
-  reuse. `"omit"` drops rows with any `NA`. Either action warns. Missing
-  values in `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected.
+  Strategy for missing values in the predictors, in both the formula and
+  the matrix / data-frame interface. `"impute"` (default) fills a
+  missing numeric value with the column's training median and a missing
+  factor, character or logical value with the column's most frequent
+  level (ties go to the first level); categorical values are filled
+  before the factor columns are expanded. If anything was filled, the
+  fit stores a fill value for every predictor (`$na.medians`,
+  `$na.modes`) and [`predict()`](https://rdrr.io/r/stats/predict.html)
+  fills missing values in `newdata` the same way. `"omit"` drops the
+  rows with any missing predictor, together with their `y` and
+  `weights`. Either action warns. A fit that stored no fill values
+  returns `NA`, with a warning, for each `newdata` row that has a
+  missing value. Missing values in `y`, or `NaN`/`Inf` anywhere in `x`,
+  are always rejected.
 
 - encoding:
 

@@ -15,7 +15,7 @@ the original (X, y) scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9073</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9075</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -93,7 +93,7 @@ the original <code>(X, y)</code> scale.</p>
 <span>  landmarks <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  landmark_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"random"</span>, <span class="st">"kmeans"</span><span class="op">)</span>,</span>
 <span>  landmark_seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  nystrom_eps <span class="op">=</span> <span class="fl">0.000000001</span>,</span>
+<span>  nystrom_eps <span class="op">=</span> <span class="fl">1e-09</span>,</span>
 <span>  ard <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"none"</span>, <span class="st">"cheap"</span><span class="op">)</span>,</span>
 <span>  ard.alpha <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  ard.cap <span class="op">=</span> <span class="fl">100</span>,</span>
@@ -324,10 +324,18 @@ averages across <code>n.boot</code> replicate fits.</p></dd>
 
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
-<dd><p>How to handle missing values in <code>X</code>. <code>"impute"</code>
-(default) replaces NAs with the column median (stored on the fit
-and reapplied at <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> time). <code>"omit"</code> drops rows with any
-NA. Missing <code>y</code> is always an error.</p></dd>
+<dd><p>How to handle missing values in the predictors, in
+both the formula and the matrix / data-frame interface. <code>"impute"</code>
+(default) fills a missing numeric value with the column's training
+median and a missing factor, character or logical value with the
+column's most frequent level (ties go to the first level); categorical
+values are filled before the factor columns are expanded. If anything
+was filled, the fit stores a fill value for every predictor
+(<code>$na.medians</code>, <code>$na.modes</code>) and <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> fills missing values in
+<code>newdata</code> the same way. <code>"omit"</code> drops the rows with any missing
+predictor, together with their <code>y</code> and <code>weights</code>. A fit that stored no
+fill values returns <code>NA</code>, with a warning, for each <code>newdata</code> row that
+has a missing value. Missing <code>y</code> is always an error.</p></dd>
 
 
 <dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>
@@ -521,9 +529,10 @@ standardised-scale variance.</p></dd>
 mirroring <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code>: <code>K</code>, <code>coeffs</code>, <code>Looe</code>, <code>fitted</code>, <code>X</code>,
 <code>y</code>, <code>sigma</code>, <code>lambda</code>, <code>R2</code>, <code>derivatives</code>, <code>avgderivatives</code>,
 <code>var.avgderivatives</code>, <code>vcov.c</code>, <code>vcov.fitted</code>, <code>binaryindicator</code>.
-Formula-method fits additionally carry <code>call</code>, <code>terms</code>, <code>xlevels</code>,
-<code>factor_info</code>, <code>na.action</code>, and <code>na.medians</code> for downstream
-<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code>, and <code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">model.matrix()</a></code> support.</p>
+Fits also carry <code>call</code>, <code>factor_info</code> (data-frame input),
+<code>na.action</code>, <code>na.medians</code> and <code>na.modes</code>, and formula-method fits
+<code>terms</code> and <code>xlevels</code>, for downstream <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code>, and
+<code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">model.matrix()</a></code> support.</p>
 <p><code>Looe</code> follows the <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code> scale convention: it is the sum
 of squared leave-one-out residuals on the <em>standardised</em> <code>y</code> scale
 multiplied by <code>sd(y)</code>, so its units are <code>[y^2 / sd_y] = [y]</code>.  This

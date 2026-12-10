@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9073</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9075</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,29 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9075" id="roadrunner-0009075">roadrunner 0.0.0.9075<a class="anchor" aria-label="anchor" href="#roadrunner-0009075"></a></h2>
+<div class="section level3">
+<h3 id="class-probabilities-from-ferns-0-0-0-9075">Class probabilities from <code>ferns()</code>
+<a class="anchor" aria-label="anchor" href="#class-probabilities-from-ferns-0-0-0-9075"></a></h3>
+<p><code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> for a <code><a href="../reference/ferns.html">ferns()</a></code> fit gains <code>type = "prob"</code>. Fern scores are log ratios, and turning them into probabilities directly gives values pressed against 0 and 1, so the scores are calibrated on the out-of-bag scores of the training rows: <code>calibration = "logistic"</code> (the default) fits a logistic curve, <code>"isotonic"</code> a non-decreasing step function. The fit is unchanged and nothing is added to it; <code>type = "class"</code> and <code>type = "scores"</code> return what they did.</p>
+</div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9074" id="roadrunner-0009074">roadrunner 0.0.0.9074<a class="anchor" aria-label="anchor" href="#roadrunner-0009074"></a></h2>
+<div class="section level3">
+<h3 id="missing-values-and-factors-follow-one-set-of-rules-0-0-0-9074">Missing values and factors follow one set of rules<a class="anchor" aria-label="anchor" href="#missing-values-and-factors-follow-one-set-of-rules-0-0-0-9074"></a></h3>
+<p><code><a href="../reference/ares.html">ares()</a></code>, <code><a href="../reference/krls.html">krls()</a></code>, <code><a href="../reference/ols.html">ols()</a></code>, <code><a href="../reference/logreg.html">logreg()</a></code>, <code><a href="../reference/bgam.html">bgam()</a></code>, <code><a href="../reference/plda.html">plda()</a></code>, <code><a href="../reference/enet.html">enet()</a></code>, <code><a href="../reference/lda.html">lda()</a></code>, <code><a href="../reference/qda.html">qda()</a></code> and <code><a href="../reference/cart.html">cart()</a></code> share <code>na.action = c("impute", "omit")</code>, and now behave the same way through the formula and the data-frame interface. (<code><a href="../reference/frf.html">frf()</a></code> and <code><a href="../reference/ferns.html">ferns()</a></code> use missing values and factors natively and are unchanged.)</p>
+<ul><li>
+<code>"impute"</code> fills a missing numeric value with its column median and a missing factor, character or logical value with the column’s most frequent level. Before, a missing factor value was filled indicator column by indicator column, which gave the most frequent level only when that level covered more than half the rows, and the reference level otherwise. Fits on data with missing factor values therefore change.</li>
+<li>A fit that imputed anything stores a fill value for every predictor, so <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> fills any missing value in <code>newdata</code>. After any other fit, a row of <code>newdata</code> with a missing value gets an <code>NA</code> prediction. No fitter stops with an error for a missing value in <code>newdata</code> any more.</li>
+<li>
+<code>"omit"</code> drops rows with a missing factor value under every <code>encoding</code>, including <code>"means"</code>.</li>
+<li>
+<code><a href="../reference/ares.html">ares()</a></code> and <code><a href="../reference/krls.html">krls()</a></code> accept a data frame with missing factor values; <code><a href="../reference/krls.html">krls()</a></code> formula fits predict on <code>newdata</code> with missing numeric values; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> works on a data frame for a <code><a href="../reference/bgam.html">bgam()</a></code> fit on a data frame with factor columns.</li>
+</ul><p>Fits and predictions on data without missing factor values are identical to those of 0.0.0.9073.</p>
+</div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9073" id="roadrunner-0009073">roadrunner 0.0.0.9073<a class="anchor" aria-label="anchor" href="#roadrunner-0009073"></a></h2>
 <div class="section level3">

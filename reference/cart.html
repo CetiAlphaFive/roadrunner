@@ -27,7 +27,7 @@ Details."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9073</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9075</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -140,8 +140,14 @@ at most 30. Default <code>30</code>.</p></dd>
 
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
-<dd><p>Handling of missing predictor values: <code>"impute"</code>
-(default) or <code>"omit"</code>; see Details.</p></dd>
+<dd><p>How missing predictor values are handled. <code>"impute"</code>
+(default) replaces a missing numeric value with its column median and a
+missing factor, character or logical value with the column's most
+frequent level; <code>"omit"</code> drops the incomplete rows. Either way a warning
+is given. A fit that imputed stores a fill value for every predictor and
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> reapplies them to <code>newdata</code>; after any other fit a row of
+<code>newdata</code> with a missing value gets an <code>NA</code> prediction. <code>NaN</code> and
+infinite values are an error, and so is a missing response.</p></dd>
 
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
