@@ -16,7 +16,7 @@ Fast, low-dependency, underutilized machine learning algorithms in R. Useful for
 - **`ols()`** -- Ordinary and weighted least squares.
 - **`logreg()`** -- Binary logistic regression by IRLS.
 - **`bgam()`** -- Component-wise P-spline gradient boosting.
-- **`frf()`** -- Random forests with the options of `ranger` and `grf`'s non-causal forests (classification, regression, probability, quantile, survival, local linear, multi-output, boosted).
+- **`frf()`** -- Random forests in the style of `ranger` and `grf` (classification, regression, probability, quantile, survival).
 - **`ferns()`** -- Random ferns.
 - **`enet()`** -- Elastic-net logistic regression with a cross-validated penalty.
 - **`cart()`** -- A single classification tree (CART).
@@ -155,7 +155,7 @@ plot(fit)                             # smooth partial-effect curves
 
 ### Random forests via `frf()`
 
-`frf()` grows random forests with the interface of `ranger` and the options of `grf`'s regression and probability forests: honest trees, clusters, sample weights, missing values learned at each split, native factors. `probability_frf()`, `quantile_frf()`, `survival_frf()`, `multi_regression_frf()`, `ll_regression_frf()` and `boosted_regression_frf()` are the `grf`-style fitters, and the introspection tools (`get_forest_weights()`, `treeInfo()`, `variable_importance()`, ...) come with them. A forest grown from a given seed is the same for any number of threads.
+`frf()` has the interface of `ranger` and the non-causal options of `grf`: honest trees, clusters, sample weights, missing values, native factors. `probability_frf()`, `quantile_frf()` and `survival_frf()` are the `grf`-style fitters.
 
 ```r
 rf <- frf(Species ~ ., data = iris, probability = TRUE, seed = 1)
@@ -167,7 +167,7 @@ variable_importance(hf)
 
 ### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
 
-Small, fast classifiers for work that refits many times (permutation tests, cross-fitting). Each is checked against a reference implementation (`rFerns`, `glmnet`, `rpart`, `MASS`), which stays an optional test dependency.
+Small, fast classifiers for work that refits many times (permutation tests, cross-fitting).
 
 ```r
 fe <- ferns(Species ~ ., data = iris, seed = 1)       # out-of-bag scores come with the fit
