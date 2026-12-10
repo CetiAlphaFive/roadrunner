@@ -96,3 +96,18 @@ test_that("the fit is not changed by asking for probabilities", {
   expect_identical(fit, before)
   expect_identical(names(fit), names(ferns(d$x, d$y, ferns = 50, seed = 4, nthreads = 1)))
 })
+
+test_that("neither calibration reverses the order of the scores", {
+  set.seed(6)
+  m <- rnorm(400)
+  pos <- stats::runif(400) < stats::plogis(-1.5 * m)     # scores that point the wrong way
+  m_new <- seq(-2, 2, length.out = 9)
+  pl <- .ferns_cal_logistic(m, pos, m_new)
+  expect_equal(pl, rep(pl[1], 9))
+  expect_equal(pl[1], mean(pos), tolerance = 0.01)
+  pi <- .ferns_cal_isotonic(m, pos, m_new)
+  expect_false(is.unsorted(pi))
+  pos2 <- stats::runif(400) < stats::plogis(1.5 * m)
+  pl2 <- .ferns_cal_logistic(m, pos2, m_new)
+  expect_true(all(diff(pl2) > 0))
+})

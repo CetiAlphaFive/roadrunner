@@ -304,7 +304,9 @@ ferns.formula <- function(formula, data = NULL, ...) {
 #' 1999); `"isotonic"` fits a non-decreasing step function (Zadrozny and Elkan
 #' 2002), which follows the data more closely, needs more rows, and is
 #' interpolated linearly between its steps. Both stay strictly between 0 and
-#' 1.
+#' 1, and neither reverses the order of the scores: the logistic slope is
+#' held at zero or above, so out-of-bag scores that point the wrong way give
+#' the class share for every row, not a reversed curve.
 #'
 #' The scores remove each class's share of the sample and the calibration puts
 #' it back, so with unbalanced classes the most probable class can differ from
@@ -387,7 +389,8 @@ predict.ferns <- function(object, newdata = NULL, type = c("class", "scores", "p
 
 # Platt scaling: logistic regression of the class indicator on the margin,
 # with Platt's smoothed targets, so that perfectly separated margins still
-# give a finite fit. Newton steps with halving on two parameters.
+# give a finite fit, and with the slope held at zero or above. Newton steps
+# with halving on two parameters.
 .ferns_cal_logistic <- function(m, pos, m_new) {
   n1 <- sum(pos)
   n0 <- length(pos) - n1
@@ -422,6 +425,11 @@ predict.ferns <- function(object, newdata = NULL, type = c("class", "scores", "p
     f <- f_new
     if (done) break
   }
+  # A calibration never reverses the order of the scores: when the fitted
+  # slope is negative (out-of-bag scores that point the wrong way, which
+  # happens about half the time when there is no signal), the best
+  # non-decreasing fit is the constant one.
+  if (b[2L] < 0) b <- c(stats::qlogis(mean(t)), 0)
   stats::plogis(b[1L] + b[2L] * (m_new - ctr) / sc)
 }
 
