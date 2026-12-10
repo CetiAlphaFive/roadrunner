@@ -38,6 +38,17 @@ any number of threads.
 Small problems run on one thread whatever `nthreads` is, so asking for
 more threads is never slower than asking for one.
 
+On Windows,
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),
+[`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md),
+[`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)
+and
+[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)
+now give the same result for any number of threads there too: worker
+threads take over the floating-point settings of the calling thread,
+which the C library’s [`exp()`](https://rdrr.io/r/base/Log.html) and
+`pow()` depend on in the last bit.
+
 ## roadrunner 0.0.0.9072
 
 ### `ferns()` — random ferns

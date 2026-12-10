@@ -46,6 +46,7 @@
 <li>
 <code><a href="../reference/ferns.html">ferns()</a></code>: fits are 1.1 to 1.2 times faster on a few hundred to a few thousand rows, and predictions for new rows now use <code>nthreads</code> at small sizes too.</li>
 </ul><p>Small problems run on one thread whatever <code>nthreads</code> is, so asking for more threads is never slower than asking for one.</p>
+<p>On Windows, <code><a href="../reference/enet.html">enet()</a></code>, <code><a href="../reference/lda.html">lda()</a></code>, <code><a href="../reference/qda.html">qda()</a></code> and <code><a href="../reference/ferns.html">ferns()</a></code> now give the same result for any number of threads there too: worker threads take over the floating-point settings of the calling thread, which the C library’s <code><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp()</a></code> and <code>pow()</code> depend on in the last bit.</p>
 </div>
 </div>
     <div class="section level2">
