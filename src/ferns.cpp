@@ -35,6 +35,7 @@
 
 #include <Rcpp.h>
 #include <RcppParallel.h>
+#include "rr_fpenv.h"
 // [[Rcpp::depends(RcppParallel)]]
 
 #include <algorithm>
@@ -283,6 +284,7 @@ constexpr double kSerialWork = 30000.0;
 
 // ---------------------------------------------------------------- fit ----
 struct FernFit : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   const std::vector<Col>& m_cols;
   const int* m_kind;     // per column
   const int* m_nlev;     // per column (levels for subset columns)
@@ -317,6 +319,7 @@ struct FernFit : public RcppParallel::Worker {
       m_oob_n(oob_n), m_oob_leaf(oob_leaf), m_small(small), m_K(K) {}
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     // Local copies, so stores through the int outputs cannot alias them.
     const std::vector<Col>& cols = m_cols;
     const std::size_t n = m_n;
@@ -525,6 +528,7 @@ inline void add_rows(const double* sk, const T* ol, const std::uint32_t* idx, st
 // task; each row adds its ferns in ascending order, as the direct path does.
 template <typename T>
 struct OobSum : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   const T* m_buf;
   const double* m_score;
   std::size_t m_n, m_K, m_LC;
@@ -538,6 +542,7 @@ struct OobSum : public RcppParallel::Worker {
       m_oob_n(oob_n) {}
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     const T* const buf = m_buf;
     const double* const score = m_score;
     const std::size_t n = m_n, K = m_K, LC = m_LC;
@@ -775,6 +780,7 @@ Rcpp::List ferns_fit_cpp(SEXP x, Rcpp::IntegerVector kind, Rcpp::IntegerVector n
 namespace {
 
 struct FernPredict : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   const std::vector<Col>& m_cols;
   const int* m_kind;     // per column
   const int* m_var;      // D x K, 1-based
@@ -794,6 +800,7 @@ struct FernPredict : public RcppParallel::Worker {
       m_n(n), m_K(K), m_C(C), m_D(D), m_out(out), m_block(block) {}
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     const std::vector<Col>& cols = m_cols;
     const std::size_t n = m_n, K = m_K, block = m_block;
     const int C = m_C, D = m_D;

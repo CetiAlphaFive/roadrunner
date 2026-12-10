@@ -30,6 +30,7 @@
 
 #include <Rcpp.h>
 #include <RcppParallel.h>
+#include "rr_fpenv.h"
 // [[Rcpp::depends(RcppParallel)]]
 
 #include <algorithm>
@@ -685,10 +686,12 @@ class PathFitter {
 };
 
 struct PathWorker : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   const std::vector<PathSpec>& specs;
   std::vector<PathOut>& outs;
   PathWorker(const std::vector<PathSpec>& s, std::vector<PathOut>& o) : specs(s), outs(o) {}
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     for (std::size_t t = begin; t < end; ++t) {
       try {
         PathFitter f(specs[t]);
@@ -704,6 +707,7 @@ struct PathWorker : public RcppParallel::Worker {
 // interpolated linearly in lambda (constant beyond its ends), as glmnet's
 // predict does for a lambda between two fitted values.
 struct FoldScore : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   const double* x; int ldx, p;
   const double* y; const double* w;
   const std::vector<std::vector<int>>& test;
@@ -719,6 +723,7 @@ struct FoldScore : public RcppParallel::Worker {
       wfold(wf), failed(fl) {}
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     for (std::size_t k = begin; k < end; ++k) {
       try {
         score(k);

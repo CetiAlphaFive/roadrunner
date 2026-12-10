@@ -16,6 +16,7 @@
 
 #include <Rcpp.h>
 #include <RcppParallel.h>
+#include "rr_fpenv.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -151,6 +152,7 @@ std::vector<double> class_means(const double* x, int n, int p, const int* y,
 // remaining columns one by one. Each column receives the same arithmetic in
 // the same order whichever unit, thread or batch it is in.
 struct ReflectorUpdate : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   double* A;
   int m, c, k;
   double tau;
@@ -195,6 +197,7 @@ struct ReflectorUpdate : public RcppParallel::Worker {
   }
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     for (std::size_t u = begin; u < end; ++u) unit(static_cast<int>(u));
   }
 };
@@ -388,6 +391,7 @@ int resolve_workers(int nthreads, int nblocks) {
 // ---------------------------------------------------------------- lda ----
 
 struct LdaPredictWorker : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   const double* x;
   std::size_t n;
   int p, q, K;
@@ -434,6 +438,7 @@ struct LdaPredictWorker : public RcppParallel::Worker {
   }
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     for (std::size_t b = begin; b < end; ++b) block(b);
   }
 };
@@ -465,6 +470,7 @@ inline void tri_norm2_tile(const double* D, int ld, const double* S, int p, doub
 }
 
 struct QdaFitWorker : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   double* work;                         // per-class centred blocks, stacked
   const std::vector<std::size_t>& off;  // offset of class g in work
   const std::vector<int>& counts;
@@ -502,11 +508,13 @@ struct QdaFitWorker : public RcppParallel::Worker {
   }
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     for (std::size_t g = begin; g < end; ++g) fit_class(static_cast<int>(g));
   }
 };
 
 struct QdaPredictWorker : public RcppParallel::Worker {
+  rr::FpEnv fp;  // the calling thread's floating-point settings
   const double* x;
   std::size_t n;
   int p, K;
@@ -552,6 +560,7 @@ struct QdaPredictWorker : public RcppParallel::Worker {
   }
 
   void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
     for (std::size_t b = begin; b < end; ++b) block(b);
   }
 };

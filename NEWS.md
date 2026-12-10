@@ -20,6 +20,10 @@ those of 0.0.0.9072, for any number of threads.
 Small problems run on one thread whatever `nthreads` is, so asking for more threads is
 never slower than asking for one.
 
+On Windows, `enet()`, `lda()`, `qda()` and `ferns()` now give the same result for any
+number of threads there too: worker threads take over the floating-point settings of
+the calling thread, which the C library's `exp()` and `pow()` depend on in the last bit.
+
 # roadrunner 0.0.0.9072
 
 ## `ferns()` — random ferns
