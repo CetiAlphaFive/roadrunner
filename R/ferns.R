@@ -277,23 +277,63 @@ ferns.formula <- function(formula, data = NULL, ...) {
 #'   level not seen in training is an error. Missing values are allowed and
 #'   fail every test (see [ferns()]). `NULL` (the default) returns the
 #'   out-of-bag predictions for the training rows, computed during the fit.
-#' @param type `"class"` for a factor of predicted classes, or `"scores"` for
-#'   an `n` x `C` matrix of class scores with columns in class order. For new
+#' @param type `"class"` for a factor of predicted classes, `"scores"` for
+#'   an `n` x `C` matrix of class scores with columns in class order, or
+#'   `"prob"` for an `n` x `C` matrix of class probabilities. For new
 #'   rows the scores are means over all ferns; out-of-bag scores are sums over
 #'   the ferns for which the row was out of bag (`NA` for a row never out of
 #'   bag). See [ferns()].
+#' @param calibration For `type = "prob"`, how scores become probabilities:
+#'   `"logistic"` (the default) or `"isotonic"`. See the Probabilities section.
 #' @param ... Ignored.
-#' @return A factor of classes, or a numeric matrix of scores.
+#' @return A factor of classes, or a numeric matrix of scores or of
+#'   probabilities.
+#' @section Probabilities:
+#' Fern scores are log ratios, not probabilities, and exponentiating them
+#' treats the ferns as independent, which gives probabilities very close to 0
+#' and 1. `type = "prob"` calibrates the scores instead, on the out-of-bag
+#' scores of the training rows (divided by the number of ferns behind each, to
+#' put them on the scale of new-row scores), which come from ferns that did
+#' not see the row. Nothing is added to the fit: the calibration is computed
+#' from `oob_scores`, `oob_n` and `y` when `predict()` is called.
+#'
+#' With two classes the difference of the two scores is calibrated against
+#' the class. With more, each class's score minus the largest of the others is
+#' calibrated against that class and the rows are rescaled to sum to one.
+#' `"logistic"` fits a logistic curve with an intercept and a slope (Platt
+#' 1999); `"isotonic"` fits a non-decreasing step function (Zadrozny and Elkan
+#' 2002), which follows the data more closely, needs more rows, and is
+#' interpolated linearly between its steps. Both stay strictly between 0 and
+#' 1.
+#'
+#' The scores remove each class's share of the sample and the calibration puts
+#' it back, so with unbalanced classes the most probable class can differ from
+#' `type = "class"`, which is the class with the largest score. Out-of-bag
+#' scores use about a third of the ferns and are noisier than new-row scores,
+#' which makes the probabilities for new rows slightly conservative. With no
+#' `newdata` the out-of-bag rows are calibrated on themselves, which matters
+#' little for `"logistic"` (two parameters) and more for `"isotonic"`; rows
+#' never out of bag get `NA`.
+#' @references
+#' Platt, J. (1999). Probabilistic outputs for support vector machines and
+#' comparisons to regularized likelihood methods. In *Advances in Large Margin
+#' Classifiers*, 61-74. MIT Press.
+#'
+#' Zadrozny, B. and Elkan, C. (2002). Transforming classifier scores into
+#' accurate multiclass probability estimates. *Proceedings of KDD*, 694-699.
 #' @details Prediction for new rows runs on the number of threads of the fit
 #'   (`object$nthreads_used`); the result does not depend on it.
 #' @examples
 #' fit <- ferns(Species ~ ., data = iris, ferns = 200, seed = 1, nthreads = 1)
 #' table(predict(fit), iris$Species)              # out of bag
 #' predict(fit, iris[1:3, ], type = "scores")
+#' predict(fit, iris[c(1, 51, 101), ], type = "prob")
 #' @export
-predict.ferns <- function(object, newdata = NULL, type = c("class", "scores"), ...) {
-  type <- if (identical(type, "scores")) "scores" else if (identical(type, c("class", "scores")))
+predict.ferns <- function(object, newdata = NULL, type = c("class", "scores", "prob"),
+                          calibration = c("logistic", "isotonic"), ...) {
+  type <- if (identical(type, "scores")) "scores" else if (identical(type, c("class", "scores", "prob")))
     "class" else match.arg(type)
+  if (type == "prob") return(.ferns_prob(object, newdata, match.arg(calibration)))
   if (is.null(newdata))
     return(if (type == "scores") object$oob_scores else object$oob_class)
   xd <- .ferns_newdata(object, newdata)
@@ -301,6 +341,103 @@ predict.ferns <- function(object, newdata = NULL, type = c("class", "scores"), .
                     object$splits$threshold, object$splits$subset,
                     object$leaf_scores, object$classes, object$nthreads_used,
                     type == "class")
+}
+
+# Class probabilities: the scores are calibrated on the out-of-bag scores of the
+# training rows, which no fern that contributes to them has seen.
+.ferns_prob <- function(object, newdata, calibration) {
+  classes <- object$classes
+  C <- length(classes)
+  oob_n <- object$oob_n
+  ok <- oob_n > 0L
+  if (!any(ok))
+    stop("ferns: type = \"prob\" needs training rows that are out of bag; this fit has none.",
+         call. = FALSE)
+  # out-of-bag scores are sums over the ferns that did not draw the row;
+  # new-row scores are means over all ferns: put both on the mean scale
+  s_oob <- object$oob_scores[ok, , drop = FALSE] / oob_n[ok]
+  y <- as.integer(object$y)[ok]
+  if (is.null(newdata)) {
+    s_new <- object$oob_scores / oob_n
+    s_new[!ok, ] <- NA_real_
+  } else {
+    s_new <- predict.ferns(object, newdata, type = "scores")
+  }
+  cal <- if (calibration == "logistic") .ferns_cal_logistic else .ferns_cal_isotonic
+  if (C == 2L) {
+    p2 <- cal(s_oob[, 2L] - s_oob[, 1L], y == 2L, s_new[, 2L] - s_new[, 1L])
+    prob <- cbind(1 - p2, p2)
+  } else {
+    m_oob <- .ferns_margin(s_oob)
+    m_new <- .ferns_margin(s_new)
+    prob <- matrix(0, nrow(s_new), C)
+    for (k in seq_len(C)) prob[, k] <- cal(m_oob[, k], y == k, m_new[, k])
+    prob <- prob / rowSums(prob)
+  }
+  dimnames(prob) <- list(rownames(s_new), classes)
+  prob
+}
+
+# Each class's score minus the largest score among the other classes.
+.ferns_margin <- function(s) {
+  m <- s
+  for (k in seq_len(ncol(s))) m[, k] <- s[, k] - do.call(pmax, as.data.frame(s[, -k, drop = FALSE]))
+  m
+}
+
+# Platt scaling: logistic regression of the class indicator on the margin,
+# with Platt's smoothed targets, so that perfectly separated margins still
+# give a finite fit. Newton steps with halving on two parameters.
+.ferns_cal_logistic <- function(m, pos, m_new) {
+  n1 <- sum(pos)
+  n0 <- length(pos) - n1
+  t <- ifelse(pos, (n1 + 1) / (n1 + 2), 1 / (n0 + 2))
+  sc <- stats::sd(m)
+  if (!is.finite(sc) || sc <= 0) return(rep(mean(t), length(m_new)) + 0 * m_new)
+  ctr <- mean(m)
+  z <- (m - ctr) / sc
+  nll <- function(b) {
+    eta <- b[1L] + b[2L] * z
+    sum(log1p(exp(-abs(eta))) + pmax(eta, 0) - t * eta)
+  }
+  b <- c(stats::qlogis(mean(t)), 0)
+  f <- nll(b)
+  for (it in seq_len(100L)) {
+    p <- stats::plogis(b[1L] + b[2L] * z)
+    w <- pmax(p * (1 - p), 1e-12)
+    g <- c(sum(p - t), sum((p - t) * z))
+    h <- matrix(c(sum(w), sum(w * z), sum(w * z), sum(w * z * z)), 2L)
+    step <- tryCatch(solve(h, g), error = function(e) g / max(h[1L, 1L], h[2L, 2L]))
+    lam <- 1
+    repeat {
+      b_new <- b - lam * step
+      f_new <- nll(b_new)
+      if (is.finite(f_new) && f_new <= f) break
+      lam <- lam / 2
+      if (lam < 1e-10) break
+    }
+    if (lam < 1e-10) break
+    done <- f - f_new < 1e-10 * (abs(f) + 1e-10)
+    b <- b_new
+    f <- f_new
+    if (done) break
+  }
+  stats::plogis(b[1L] + b[2L] * (m_new - ctr) / sc)
+}
+
+# Isotonic regression of the class indicator on the margin (pool adjacent
+# violators), linear between the fitted points and constant beyond them. The
+# result is kept inside Platt's target bounds so that it is never exactly 0 or 1.
+.ferns_cal_isotonic <- function(m, pos, m_new) {
+  n1 <- sum(pos)
+  n0 <- length(pos) - n1
+  lo <- 1 / (n0 + 2)
+  hi <- (n1 + 1) / (n1 + 2)
+  o <- order(m)
+  yf <- stats::isoreg(m[o], as.numeric(pos[o]))$yf
+  p <- if (m[o[1L]] == m[o[length(o)]]) rep(mean(yf), length(m_new)) + 0 * m_new else
+    stats::approx(m[o], yf, xout = m_new, rule = 2, ties = mean)$y
+  pmin(pmax(p, lo), hi)
 }
 
 # Bring newdata into the training column order and coding.

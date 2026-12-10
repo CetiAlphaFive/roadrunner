@@ -48,7 +48,7 @@ test_that("a fit that imputed fills a factor NA in newdata with the stored level
   df2$grp[1] <- NA
   df_fill <- df2
   df_fill$grp[1] <- top
-  p <- predict(fit, df2)
+  expect_warning(p <- predict(fit, df2), "levels stored from training")
   expect_false(anyNA(p))
   expect_equal(p, predict(fit, df_fill))
 })

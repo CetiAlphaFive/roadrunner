@@ -4,7 +4,13 @@
 \alias{predict.ferns}
 \title{Predict with a random ferns fit}
 \usage{
-\method{predict}{ferns}(object, newdata = NULL, type = c("class", "scores"), ...)
+\method{predict}{ferns}(
+  object,
+  newdata = NULL,
+  type = c("class", "scores", "prob"),
+  calibration = c("logistic", "isotonic"),
+  ...
+)
 }
 \arguments{
 \item{object}{A \code{"ferns"} fit.}
@@ -16,16 +22,21 @@ level not seen in training is an error. Missing values are allowed and
 fail every test (see \code{\link[=ferns]{ferns()}}). \code{NULL} (the default) returns the
 out-of-bag predictions for the training rows, computed during the fit.}
 
-\item{type}{\code{"class"} for a factor of predicted classes, or \code{"scores"} for
-an \code{n} x \code{C} matrix of class scores with columns in class order. For new
+\item{type}{\code{"class"} for a factor of predicted classes, \code{"scores"} for
+an \code{n} x \code{C} matrix of class scores with columns in class order, or
+\code{"prob"} for an \code{n} x \code{C} matrix of class probabilities. For new
 rows the scores are means over all ferns; out-of-bag scores are sums over
 the ferns for which the row was out of bag (\code{NA} for a row never out of
 bag). See \code{\link[=ferns]{ferns()}}.}
 
+\item{calibration}{For \code{type = "prob"}, how scores become probabilities:
+\code{"logistic"} (the default) or \code{"isotonic"}. See the Probabilities section.}
+
 \item{...}{Ignored.}
 }
 \value{
-A factor of classes, or a numeric matrix of scores.
+A factor of classes, or a numeric matrix of scores or of
+probabilities.
 }
 \description{
 Predict with a random ferns fit
@@ -34,8 +45,46 @@ Predict with a random ferns fit
 Prediction for new rows runs on the number of threads of the fit
 (\code{object$nthreads_used}); the result does not depend on it.
 }
+\section{Probabilities}{
+
+Fern scores are log ratios, not probabilities, and exponentiating them
+treats the ferns as independent, which gives probabilities very close to 0
+and 1. \code{type = "prob"} calibrates the scores instead, on the out-of-bag
+scores of the training rows (divided by the number of ferns behind each, to
+put them on the scale of new-row scores), which come from ferns that did
+not see the row. Nothing is added to the fit: the calibration is computed
+from \code{oob_scores}, \code{oob_n} and \code{y} when \code{predict()} is called.
+
+With two classes the difference of the two scores is calibrated against
+the class. With more, each class's score minus the largest of the others is
+calibrated against that class and the rows are rescaled to sum to one.
+\code{"logistic"} fits a logistic curve with an intercept and a slope (Platt
+1999); \code{"isotonic"} fits a non-decreasing step function (Zadrozny and Elkan
+2002), which follows the data more closely, needs more rows, and is
+interpolated linearly between its steps. Both stay strictly between 0 and
+1.
+
+The scores remove each class's share of the sample and the calibration puts
+it back, so with unbalanced classes the most probable class can differ from
+\code{type = "class"}, which is the class with the largest score. Out-of-bag
+scores use about a third of the ferns and are noisier than new-row scores,
+which makes the probabilities for new rows slightly conservative. With no
+\code{newdata} the out-of-bag rows are calibrated on themselves, which matters
+little for \code{"logistic"} (two parameters) and more for \code{"isotonic"}; rows
+never out of bag get \code{NA}.
+}
+
 \examples{
 fit <- ferns(Species ~ ., data = iris, ferns = 200, seed = 1, nthreads = 1)
 table(predict(fit), iris$Species)              # out of bag
 predict(fit, iris[1:3, ], type = "scores")
+predict(fit, iris[c(1, 51, 101), ], type = "prob")
+}
+\references{
+Platt, J. (1999). Probabilistic outputs for support vector machines and
+comparisons to regularized likelihood methods. In \emph{Advances in Large Margin
+Classifiers}, 61-74. MIT Press.
+
+Zadrozny, B. and Elkan, C. (2002). Transforming classifier scores into
+accurate multiclass probability estimates. \emph{Proceedings of KDD}, 694-699.
 }
