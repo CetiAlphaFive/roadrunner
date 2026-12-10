@@ -1,0 +1,65 @@
+"task","fitter","what","package","version","n_train","p","threads","threaded","reps","fit_s","predict_s","metric","value"
+"ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9073",10000,10,1,TRUE,3,0.068,0.00168,"MSE",1.0939
+"ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9073",10000,10,8,TRUE,3,0.02464,0.001679,"MSE",1.0939
+"ares","ares()","MARS regression, degree 2","earth","5.3.6",10000,10,1,FALSE,3,0.35,0.004547,"MSE",1.1342
+"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9073",1500,5,1,TRUE,3,0.525,0.02464,"MSE",0.47133
+"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9073",1500,5,8,TRUE,3,0.504,0.006378,"MSE",0.47133
+"krls","krls()","kernel regularised least squares, exact","KRLS","1.7.1",1500,5,1,FALSE,3,3.85,0.1456,"MSE",0.40815
+"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9073",2000,500,1,TRUE,3,0.01168,0.00887,"misclassification",0.1886
+"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9073",2000,500,8,TRUE,3,0.01186,0.008804,"misclassification",0.1886
+"plda","plda()","penalised LDA, L1, K = 2","penalizedLDA","1.1",2000,500,1,FALSE,3,0.0541,0.06937,"misclassification",0.1886
+"ols","ols()","least squares, formula","roadrunner","0.0.0.9073",200000,20,1,FALSE,3,0.1444,0.00305,"MSE",1.3477
+"ols","ols()","least squares, formula","stats","4.6.1",200000,20,1,FALSE,3,0.06981,0.001794,"MSE",1.3477
+"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9073",200000,20,1,FALSE,3,0.547,0.003186,"misclassification",0.25185
+"logreg","logreg()","logistic regression, formula","stats","4.6.1",200000,20,1,FALSE,3,0.543,0.00189,"misclassification",0.25185
+"bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9073",5000,6,1,TRUE,3,0.235,0.02866,"MSE",2.8749
+"bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9073",5000,6,8,TRUE,3,0.152,0.02759,"MSE",2.8749
+"bgam","bgam()","P-spline boosting, 200 steps","mboost","2.9.14",5000,6,1,FALSE,3,0.1717,0.4263,"MSE",2.8764
+"frf classification","frf()","forest, classification","roadrunner","0.0.0.9073",20000,20,1,TRUE,3,4.302,0.2787,"misclassification",0.32635
+"frf classification","frf()","forest, classification","roadrunner","0.0.0.9073",20000,20,8,TRUE,3,0.566,0.03865,"misclassification",0.32635
+"frf classification","frf()","forest, classification","ranger","0.18.0",20000,20,1,TRUE,3,26.91,2.264,"misclassification",0.3271
+"frf classification","frf()","forest, classification","ranger","0.18.0",20000,20,8,TRUE,3,3.674,0.377,"misclassification",0.3268
+"frf regression","frf()","forest, regression","roadrunner","0.0.0.9073",20000,20,1,TRUE,3,6.249,0.3023,"MSE",1.3906
+"frf regression","frf()","forest, regression","roadrunner","0.0.0.9073",20000,20,8,TRUE,3,0.839,0.04212,"MSE",1.3906
+"frf regression","frf()","forest, regression","ranger","0.18.0",20000,20,1,TRUE,3,28.07,2.232,"MSE",1.4389
+"frf regression","frf()","forest, regression","ranger","0.18.0",20000,20,8,TRUE,3,3.688,0.4087,"MSE",1.4389
+"frf probability","frf()","forest, class probabilities","roadrunner","0.0.0.9073",20000,20,1,TRUE,3,4.074,0.3093,"Brier score",0.42461
+"frf probability","frf()","forest, class probabilities","roadrunner","0.0.0.9073",20000,20,8,TRUE,3,0.547,0.04225,"Brier score",0.42461
+"frf probability","frf()","forest, class probabilities","ranger","0.18.0",20000,20,1,TRUE,3,26.28,3.037,"Brier score",0.42444
+"frf probability","frf()","forest, class probabilities","ranger","0.18.0",20000,20,8,TRUE,3,3.647,0.565,"Brier score",0.42444
+"frf survival","frf()","forest, survival","roadrunner","0.0.0.9073",5000,20,1,TRUE,3,28.21,0.648,"C-index",0.69794
+"frf survival","frf()","forest, survival","roadrunner","0.0.0.9073",5000,20,8,TRUE,3,3.579,0.1391,"C-index",0.69794
+"frf survival","frf()","forest, survival","ranger","0.18.0",5000,20,1,TRUE,3,409.6,28.89,"C-index",0.69825
+"frf survival","frf()","forest, survival","ranger","0.18.0",5000,20,8,TRUE,3,123.2,4.331,"C-index",0.69825
+"frf honest regression","frf()","honest forest, regression","roadrunner","0.0.0.9073",20000,20,1,TRUE,3,5.245,0.2026,"MSE",1.4344
+"frf honest regression","frf()","honest forest, regression","roadrunner","0.0.0.9073",20000,20,8,TRUE,3,0.68,0.02729,"MSE",1.4344
+"frf honest regression","frf()","honest forest, regression","grf","2.6.1",20000,20,1,TRUE,3,24.34,2.12,"MSE",1.4339
+"frf honest regression","frf()","honest forest, regression","grf","2.6.1",20000,20,8,TRUE,3,3.253,0.4957,"MSE",1.4339
+"quantile_frf","quantile_frf()","forest, quantiles","roadrunner","0.0.0.9073",20000,20,1,TRUE,3,22.82,2.26,"pinball loss",0.30826
+"quantile_frf","quantile_frf()","forest, quantiles","roadrunner","0.0.0.9073",20000,20,8,TRUE,3,2.903,0.3108,"pinball loss",0.30826
+"quantile_frf","quantile_frf()","forest, quantiles","grf","2.6.1",20000,20,1,TRUE,3,23.36,3.094,"pinball loss",0.30848
+"quantile_frf","quantile_frf()","forest, quantiles","grf","2.6.1",20000,20,8,TRUE,3,3.055,0.511,"pinball loss",0.30848
+"probability_frf","probability_frf()","honest forest, class probabilities","roadrunner","0.0.0.9073",20000,20,1,TRUE,3,9.006,0.2845,"Brier score",0.421
+"probability_frf","probability_frf()","honest forest, class probabilities","roadrunner","0.0.0.9073",20000,20,8,TRUE,3,1.164,0.03927,"Brier score",0.421
+"probability_frf","probability_frf()","honest forest, class probabilities","grf","2.6.1",20000,20,1,TRUE,3,32.94,2.901,"Brier score",0.42137
+"probability_frf","probability_frf()","honest forest, class probabilities","grf","2.6.1",20000,20,8,TRUE,3,4.631,0.672,"Brier score",0.42137
+"survival_frf","survival_frf()","honest forest, survival","roadrunner","0.0.0.9073",5000,20,1,TRUE,3,14.35,1.737,"C-index",0.70132
+"survival_frf","survival_frf()","honest forest, survival","roadrunner","0.0.0.9073",5000,20,8,TRUE,3,1.83,0.2338,"C-index",0.70132
+"survival_frf","survival_frf()","honest forest, survival","grf","2.6.1",5000,20,1,TRUE,3,14.69,1.768,"C-index",0.70112
+"survival_frf","survival_frf()","honest forest, survival","grf","2.6.1",5000,20,8,TRUE,3,1.891,0.2655,"C-index",0.70112
+"ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9073",20000,20,1,TRUE,3,0.04046,0.01858,"misclassification",0.34395
+"ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9073",20000,20,8,TRUE,3,0.00992,0.002593,"misclassification",0.34395
+"ferns","ferns()","random ferns, 500 of depth 5","rFerns","6.0.0",20000,20,1,TRUE,3,0.1007,0.02968,"misclassification",0.349
+"ferns","ferns()","random ferns, 500 of depth 5","rFerns","6.0.0",20000,20,8,TRUE,3,0.01533,0.0298,"misclassification",0.349
+"enet","enet()","elastic-net logistic, 5-fold CV","roadrunner","0.0.0.9073",20000,50,1,TRUE,3,0.633,0.000546,"log loss",0.50952
+"enet","enet()","elastic-net logistic, 5-fold CV","roadrunner","0.0.0.9073",20000,50,8,TRUE,3,0.194,0.000547,"log loss",0.50952
+"enet","enet()","elastic-net logistic, 5-fold CV","glmnet","5.2",20000,50,1,FALSE,3,0.801,0.002802,"log loss",0.50952
+"cart","cart()","classification tree","roadrunner","0.0.0.9073",20000,20,1,TRUE,5,0.02428,0.000839,"misclassification",0.3893
+"cart","cart()","classification tree","roadrunner","0.0.0.9073",20000,20,8,TRUE,5,0.009495,0.000614,"misclassification",0.3893
+"cart","cart()","classification tree","rpart","4.1.27",20000,20,1,FALSE,5,0.08908,0.005545,"misclassification",0.3893
+"lda","lda()","linear discriminant analysis","roadrunner","0.0.0.9073",20000,50,1,TRUE,3,0.01469,0.001395,"misclassification",0.31435
+"lda","lda()","linear discriminant analysis","roadrunner","0.0.0.9073",20000,50,8,TRUE,3,0.006566,0.000571,"misclassification",0.31435
+"lda","lda()","linear discriminant analysis","MASS","7.3.66",20000,50,1,FALSE,3,0.07521,0.02635,"misclassification",0.31435
+"qda","qda()","quadratic discriminant analysis","roadrunner","0.0.0.9073",20000,50,1,TRUE,3,0.01478,0.02025,"misclassification",0.32195
+"qda","qda()","quadratic discriminant analysis","roadrunner","0.0.0.9073",20000,50,8,TRUE,3,0.007343,0.00292,"misclassification",0.32195
+"qda","qda()","quadratic discriminant analysis","MASS","7.3.66",20000,50,1,FALSE,3,0.04655,0.03406,"misclassification",0.32195
