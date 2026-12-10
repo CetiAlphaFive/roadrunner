@@ -5,7 +5,7 @@
 ## Needs the reference packages (earth, KRLS, penalizedLDA, mboost, ranger, grf, rFerns,
 ## glmnet, rpart, MASS, survival); a task whose reference is not installed is skipped.
 ## Writes dev/bench/readme_bench.csv (one row per task, package and thread count);
-## dev/bench/readme_table.R turns it into the README table and chart.
+## dev/bench/readme_table.R turns it into the README table and figure.
 ##
 ## Simulated data, one seed. Each fit, and each prediction on the test rows, is timed
 ## REPS times (default 3) at each thread count; the CSV holds the median elapsed seconds.
