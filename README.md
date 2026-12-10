@@ -104,8 +104,8 @@ exceptions, made so that both sides do the same work:
   splits, none of which `cart()` computes. With rpart's defaults the same fit took
   835 ms.
 - `plda()` and `PenalizedLDA()` use `lambda = 0.1` and `K = 2` with no tuning;
-  `bgam()` and `gamboost()` take 200 steps with `nu = 0.1` on the same P-spline
-  base-learners with no tuning; `enet()` and `cv.glmnet()` use `alpha = 0.5` and the
+  `bgam()` and `gamboost()` take 200 steps with `nu = 0.1` and matching P-spline
+  settings (20 knots, cubic, second-order difference penalty), with no tuning; `enet()` and `cv.glmnet()` use `alpha = 0.5` and the
   same five folds; both ferns models have 500 ferns of depth 5.
 - Forests have 500 trees and `seed = 1`. Against ranger both sides run at their
   defaults, which differ in places (in regression `frf()` tries 6 variables per
@@ -122,7 +122,8 @@ Core i7-10700K, the job pinned to the 8 physical cores with nothing else running
 R 4.6.1 with Intel MKL as BLAS, held to one thread; GCC 16.2. roadrunner 0.0.0.9073
 and every reference package (earth 5.3.6, KRLS 1.7-1, penalizedLDA 1.1, mboost
 2.9-14, ranger 0.18.0, grf 2.6.1, rFerns 6.0.0, glmnet 5.2, rpart 4.1.27, MASS
-7.3-66) were built from source with `-O2`. The script is
+7.3-66) were built from source with `-O2`; penalizedLDA is archived on CRAN and came
+from the CRAN archive. The script is
 [`dev/bench/readme_bench.R`](https://github.com/CetiAlphaFive/roadrunner/blob/main/dev/bench/readme_bench.R),
 the results are in
 [`dev/bench/readme_bench.csv`](https://github.com/CetiAlphaFive/roadrunner/blob/main/dev/bench/readme_bench.csv),
