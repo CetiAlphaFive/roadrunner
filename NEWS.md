@@ -1,3 +1,135 @@
+# roadrunner 0.0.0.9073
+
+## Faster classifiers
+
+`ferns()`, `enet()`, `cart()`, `lda()` and `qda()` fit and predict faster. Their
+interfaces are unchanged and so are their results: fits and predictions are identical to
+those of 0.0.0.9072, for any number of threads.
+
+- `lda()` and `qda()`: a formula fit with its predictions is about 2 to 3 times faster on
+  a few hundred to a few thousand rows, and a matrix fit about 1.3 times. Large fits now
+  use `nthreads` as well as `predict()`.
+- `cart()`: a formula fit with its predictions is about twice as fast on a few hundred
+  rows and 1.2 to 1.4 times faster on a few thousand; `predict()` alone is 2 to 3 times
+  faster.
+- `enet()`: fits are 1.2 to 1.35 times faster at every size tried, and `predict()` up to
+  3 times faster on wide paths.
+- `ferns()`: fits are 1.1 to 1.2 times faster on a few hundred to a few thousand rows,
+  and predictions for new rows now use `nthreads` at small sizes too.
+
+Small problems run on one thread whatever `nthreads` is, so asking for more threads is
+never slower than asking for one.
+
+# roadrunner 0.0.0.9072
+
+## `ferns()` — random ferns
+
+`ferns()` fits random ferns classifiers (Özuysal et al. 2010) in the general-purpose
+form of Kursa (2014): random threshold and level-subset tests, bootstrap samples, and
+smoothed log-ratio leaf scores on the score scale of the rFerns package. Out-of-bag
+scores and errors are computed during the fit, and `predict()` returns classes or
+scores for new rows or out of bag. Numeric, integer, factor and ordered predictors are
+used directly, with no encoding step. Ordered factors are split by random level
+subsets, as rFerns does, or by thresholds on the level order with
+`ordered = "threshold"`. A missing predictor value fails every test, and thresholds
+are drawn from the observed values, so missing data need no imputation; a missing
+class is an error. A fit with a given seed is identical for any number of threads.
+
+## `enet()` — elastic-net logistic regression
+
+`enet()` fits the elastic-net penalised logistic regression path by coordinate descent
+(Friedman, Hastie and Tibshirani 2010) with sequential strong rules (Tibshirani et al.
+2012) and chooses `lambda` by K-fold cross-validation of the binomial deviance. It follows
+`glmnet::cv.glmnet(family = "binomial")`: the same `lambda` sequence and stopping rules,
+the same per-fold paths and CV curve, and the same `lambda.min` and `lambda.1se`; given the
+same `foldid` and a tight convergence threshold the two agree to about 1e-7 in predicted
+probabilities. The full-data path and the folds are fitted in parallel, and a fit is
+identical for any number of threads; with `seed = NULL` the folds come from R's random
+number stream, so `set.seed()` reproduces a fit. `predict()` returns probabilities,
+log-odds or classes at `lambda.min` (the default), `lambda.1se` or any `lambda`, and
+`coef()`, `print()` and `summary()` methods come with it. Matrix, data-frame and formula
+interfaces, observation weights, and the package's `na.action` and `encoding` handling.
+
+## `cart()` — classification trees
+
+`cart()` grows a single classification tree (CART; Breiman, Friedman, Olshen and
+Stone 1984) with the rules of `rpart(method = "class")`: Gini splits with the class
+frequencies as priors, the complexity parameter `cp`, `minsplit`, `minbucket` and
+`maxdepth`. On complete data it grows the same tree as rpart with the same controls,
+apart from rare exact ties between equally good splits. Numeric, ordered and unordered
+factor predictors are split natively (level subsets for factors). Missing predictor
+values are imputed or the rows omitted (`na.action`); surrogate splits are not
+implemented. `predict()` gives class probabilities or classes, `print()` the tree and
+`summary()` the split variables. The tree is identical for any number of threads, and a
+fit takes a fraction of rpart's time.
+
+## `lda()` and `qda()` — discriminant analysis
+
+`lda()` and `qda()` fit linear and quadratic discriminant analysis with plug-in
+estimates (Venables and Ripley 2002), with x / y and formula interfaces and
+`predict()` returning posterior probabilities or classes. Posteriors equal
+`MASS::lda()` / `MASS::qda()` to about 1e-14 (1e-12 for nearly collinear
+predictors), with MASS's outcomes on constant, collinear and too-small inputs.
+The engine is plain C++ without BLAS, so fits and predictions are bitwise
+reproducible and do not depend on `nthreads`, and they are several times faster
+than MASS at n = 300 to 5000. The fit classes are `"lda_rr"` and `"qda_rr"`.
+
+# roadrunner 0.0.0.9071
+
+## `frf()` — random forests
+
+`frf()` grows random forests (Breiman 2001) with the interface and options of
+the ranger package (Wright and Ziegler 2017) and of grf's regression and
+probability forests (Athey, Tibshirani and Wager 2019): classification,
+regression, probability, quantile regression and survival forests; extremely
+randomized trees and ranger's other split rules; honest trees, sample weights,
+clusters, little-bag variance estimates and parameter tuning; impurity,
+corrected impurity and permutation importance; class-wise sampling and ranger's
+other options. Predictors may be numeric, factor, ordered or character and may
+contain missing values, which are learned at each split. A forest grown with a
+given seed is identical for any number of threads.
+
+It runs the engine of the frf package, included in the package, and a fit is
+identical to `frf::frf()`'s for the same arguments. The forest keeps frf's and
+ranger's interface (`num.threads`, `na.action = "na.learn"`, ranger's field
+names), so code written for those packages only needs the package name changed.
+`predict()` covers all of frf's prediction types (class, probability,
+terminal nodes, per-tree predictions, quantiles, standard errors, little-bag
+variance, local linear correction); `importance()`, `predictions()`,
+`timepoints()` and `as.data.frame()` for predictions come along.
+
+grf's other forest types come with it, each identical to frf's:
+`probability_frf()`, `quantile_frf()`, `survival_frf()`,
+`multi_regression_frf()` (several outcomes at once), `ll_regression_frf()`
+(local linear forests, Friedberg et al. 2021) and `boosted_regression_frf()`
+(boosted forests, Ghosal and Hooker 2021), each with `predict()` and `print()`
+methods.
+`deforest()` removes trees from the multi-output and local linear forests.
+
+The tools for looking inside a forest come from frf too, with identical results:
+forest weights (`get_forest_weights()`); single trees (`get_tree()`,
+`get_leaf_node()`, `treeInfo()`, `getTerminalNodeIDs()`); split counts and grf's
+split-count importance (`split_frequencies()`, `variable_importance()`);
+`deforest()` and `merge_forests()`; tree plots and Graphviz export (`plot()` of
+a tree, `plot_treeinfo()`, `export_graphviz()`); importance p-values by the
+methods of Janitza et al. and Altmann et al. (`importance_pvalues()`); and
+ranger's `holdoutRF()`, `csrf()` and `hshrink()`.
+
+## Licence
+
+roadrunner is now licensed under GPL-3 (it was MIT). Some of the random forest
+code derives from the ranger and grf packages, both GPL-3; we thank their
+authors.
+
+## Bug fixes
+
+* `bgam()` with `nthreads` other than 1 no longer crashes or drops bootstrap
+  replicates. The threaded predictor scan read its basis matrices through the
+  R API from worker threads, which corrupted R's protect stack: fits failed
+  with "R_Reprotect: only -6 protected items" or a segfault, and with
+  `n.boot > 0` failed replicates were silently left out of `$boot$fits`.
+  Results for a given seed are unchanged and identical for any `nthreads`.
+
 # roadrunner 0.0.0.9063
 
 ## `meep()` — isotonic propensity calibration (on by default)

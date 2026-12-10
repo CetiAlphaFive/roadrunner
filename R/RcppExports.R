@@ -33,6 +33,170 @@ bgam_predict_cpp <- function(B_new_list, beta_list, F0_scalar) {
     .Call(`_roadrunner_bgam_predict_cpp`, B_new_list, beta_list, F0_scalar)
 }
 
+cart_fit_cpp <- function(xs, type, nlev, y, K, cp, minsplit, minbucket, maxdepth, nthreads, names, levels, classes, seen) {
+    .Call(`_roadrunner_cart_fit_cpp`, xs, type, nlev, y, K, cp, minsplit, minbucket, maxdepth, nthreads, names, levels, classes, seen)
+}
+
+cart_predict_cpp <- function(tree, xs, type, nlev, n, nthreads) {
+    .Call(`_roadrunner_cart_predict_cpp`, tree, xs, type, nlev, n, nthreads)
+}
+
+cart_predict_df_cpp <- function(tree, cols, type, nlev, levels, nthreads) {
+    .Call(`_roadrunner_cart_predict_df_cpp`, tree, cols, type, nlev, levels, nthreads)
+}
+
+cart_prep_cpp <- function(x) {
+    .Call(`_roadrunner_cart_prep_cpp`, x)
+}
+
+cart_mfclass_cpp <- function(cols) {
+    .Call(`_roadrunner_cart_mfclass_cpp`, cols)
+}
+
+enet_folds_cpp <- function(n, nfolds, seed) {
+    .Call(`_roadrunner_enet_folds_cpp`, n, nfolds, seed)
+}
+
+enet_cv_cpp <- function(x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads) {
+    .Call(`_roadrunner_enet_cv_cpp`, x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads)
+}
+
+enet_link_cpp <- function(x, a0, beta) {
+    .Call(`_roadrunner_enet_link_cpp`, x, a0, beta)
+}
+
+ferns_describe_cpp <- function(x) {
+    .Call(`_roadrunner_ferns_describe_cpp`, x)
+}
+
+ferns_fit_cpp <- function(x, kind, nlev, na, y, classes, ferns, depth, seed, nthreads, keep_inbag) {
+    .Call(`_roadrunner_ferns_fit_cpp`, x, kind, nlev, na, y, classes, ferns, depth, seed, nthreads, keep_inbag)
+}
+
+ferns_predict_cpp <- function(x, kind, var, thr, subset, scores, classes, nthreads, want_class) {
+    .Call(`_roadrunner_ferns_predict_cpp`, x, kind, var, thr, subset, scores, classes, nthreads, want_class)
+}
+
+ferns_newdata_ok_cpp <- function(x, levels) {
+    .Call(`_roadrunner_ferns_newdata_ok_cpp`, x, levels)
+}
+
+frf_cpp_codes <- function(x, max_bins, num_threads, fac_k) {
+    .Call(`_roadrunner_frf_cpp_codes`, x, max_bins, num_threads, fac_k)
+}
+
+frf_cpp_train <- function(x, y, classification, K, mtry, min_node_size, min_bucket, max_depth, replace, n_sample, num_trees, seed, keep_inbag, debug, oob, split_path, max_bins, num_threads, fail_tree, fac_k, importance, honesty, honesty_fraction, honesty_prune, alpha, imbalance, poisson_mtry, sample_weights, clusters, spc, ci_group, debiased_error, write_forest, extratrees, num_random_splits, probability, min_node_class, opts) {
+    .Call(`_roadrunner_frf_cpp_train`, x, y, classification, K, mtry, min_node_size, min_bucket, max_depth, replace, n_sample, num_trees, seed, keep_inbag, debug, oob, split_path, max_bins, num_threads, fail_tree, fac_k, importance, honesty, honesty_fraction, honesty_prune, alpha, imbalance, poisson_mtry, sample_weights, clusters, spc, ci_group, debiased_error, write_forest, extratrees, num_random_splits, probability, min_node_class, opts)
+}
+
+frf_cpp_predict <- function(x, forest, classification, K, num_trees, seed, num_threads, has_na, honest) {
+    .Call(`_roadrunner_frf_cpp_predict`, x, forest, classification, K, num_trees, seed, num_threads, has_na, honest)
+}
+
+frf_cpp_reg_predict <- function(x, forest, num_trees, ci_group, variance, num_threads, has_na) {
+    .Call(`_roadrunner_frf_cpp_reg_predict`, x, forest, num_trees, ci_group, variance, num_threads, has_na)
+}
+
+frf_cpp_reg_predict_oob <- function(x, forest, num_trees, ci_group, variance, num_threads, has_na, oobw, y) {
+    .Call(`_roadrunner_frf_cpp_reg_predict_oob`, x, forest, num_trees, ci_group, variance, num_threads, has_na, oobw, y)
+}
+
+frf_cpp_prob_predict <- function(x, forest, K, num_trees, ci_group, variance, seed, num_threads, has_na) {
+    .Call(`_roadrunner_frf_cpp_prob_predict`, x, forest, K, num_trees, ci_group, variance, seed, num_threads, has_na)
+}
+
+frf_cpp_hardware_threads <- function() {
+    .Call(`_roadrunner_frf_cpp_hardware_threads`)
+}
+
+frf_cpp_prof_dump <- function(reset) {
+    .Call(`_roadrunner_frf_cpp_prof_dump`, reset)
+}
+
+frf_cpp_tune_uniforms <- function(seed, count) {
+    .Call(`_roadrunner_frf_cpp_tune_uniforms`, seed, count)
+}
+
+frf_cpp_fit_extras <- function(y, oob, lev, pe) {
+    .Call(`_roadrunner_frf_cpp_fit_extras`, y, oob, lev, pe)
+}
+
+frf_cpp_grf_train <- function(x, mode, y, w, z, K, M, gw, rfw, mtry, min_node_size, max_depth, n_sample, num_trees, ci_group, seed, max_bins, num_threads, fac_k, honesty, honesty_fraction, honesty_prune, alpha, imbalance, stabilize, poisson_mtry, sample_weights, clusters, spc) {
+    .Call(`_roadrunner_frf_cpp_grf_train`, x, mode, y, w, z, K, M, gw, rfw, mtry, min_node_size, max_depth, n_sample, num_trees, ci_group, seed, max_bins, num_threads, fac_k, honesty, honesty_fraction, honesty_prune, alpha, imbalance, stabilize, poisson_mtry, sample_weights, clusters, spc)
+}
+
+frf_cpp_llf_train <- function(x, y, llx, ll_lambda, ll_weight_penalty, ll_cutoff, beta, mtry, min_node_size, max_depth, n_sample, num_trees, ci_group, seed, max_bins, num_threads, fac_k, honesty, honesty_fraction, honesty_prune, alpha, imbalance, poisson_mtry, clusters, spc) {
+    .Call(`_roadrunner_frf_cpp_llf_train`, x, y, llx, ll_lambda, ll_weight_penalty, ll_cutoff, beta, mtry, min_node_size, max_depth, n_sample, num_trees, ci_group, seed, max_bins, num_threads, fac_k, honesty, honesty_fraction, honesty_prune, alpha, imbalance, poisson_mtry, clusters, spc)
+}
+
+frf_cpp_grf_predict <- function(x, forest, mode, K_, M_, num_trees, ci_group, oob, seed, n_sample, variance, num_threads, has_na, clusters, spc, yt, zt, oob_words) {
+    .Call(`_roadrunner_frf_cpp_grf_predict`, x, forest, mode, K_, M_, num_trees, ci_group, oob, seed, n_sample, variance, num_threads, has_na, clusters, spc, yt, zt, oob_words)
+}
+
+frf_cpp_leaves <- function(x, forest, num_trees, num_threads, has_na) {
+    .Call(`_roadrunner_frf_cpp_leaves`, x, forest, num_trees, num_threads, has_na)
+}
+
+frf_cpp_forest_weights <- function(xq, xtrain, forest, num_trees, spec, origin, oob, num_threads, q_na, train_na) {
+    .Call(`_roadrunner_frf_cpp_forest_weights`, xq, xtrain, forest, num_trees, spec, origin, oob, num_threads, q_na, train_na)
+}
+
+frf_cpp_oob_words <- function(spec, origin, num_trees, num_threads) {
+    .Call(`_roadrunner_frf_cpp_oob_words`, spec, origin, num_trees, num_threads)
+}
+
+frf_cpp_tree_sample <- function(spec, seed, index) {
+    .Call(`_roadrunner_frf_cpp_tree_sample`, spec, seed, index)
+}
+
+frf_cpp_oob_frf <- function(x, forest, num_trees, classification, K, seed, oobw, num_threads, has_na) {
+    .Call(`_roadrunner_frf_cpp_oob_frf`, x, forest, num_trees, classification, K, seed, oobw, num_threads, has_na)
+}
+
+frf_cpp_ll_predict <- function(xq, xtrain, forest, num_trees, spec, origin, oob, num_threads, q_na, train_na, y, ctrain, ctest, lambdas, weight_penalty, variance, ci_group, w) {
+    .Call(`_roadrunner_frf_cpp_ll_predict`, xq, xtrain, forest, num_trees, spec, origin, oob, num_threads, q_na, train_na, y, ctrain, ctest, lambdas, weight_penalty, variance, ci_group, w)
+}
+
+frf_cpp_altmann_perm <- function(seed, i, n) {
+    .Call(`_roadrunner_frf_cpp_altmann_perm`, seed, i, n)
+}
+
+frf_cpp_holdout_halves <- function(seed, n) {
+    .Call(`_roadrunner_frf_cpp_holdout_halves`, seed, n)
+}
+
+frf_cpp_quantile_predict <- function(xq, xtrain, y, forest, num_trees, spec, origin, oob, quantiles, num_threads, q_na, train_na) {
+    .Call(`_roadrunner_frf_cpp_quantile_predict`, xq, xtrain, y, forest, num_trees, spec, origin, oob, quantiles, num_threads, q_na, train_na)
+}
+
+frf_cpp_quantreg_prepare <- function(xtrain, y, forest, num_trees, spec, origin, seed, want_oob, num_threads, train_na) {
+    .Call(`_roadrunner_frf_cpp_quantreg_prepare`, xtrain, y, forest, num_trees, spec, origin, seed, want_oob, num_threads, train_na)
+}
+
+frf_cpp_quantile_type7 <- function(v, quantiles, num_threads) {
+    .Call(`_roadrunner_frf_cpp_quantile_type7`, v, quantiles, num_threads)
+}
+
+frf_cpp_surv_train <- function(x, tix, status, time, D, mode, rule, mtry, min_node_size, min_bucket, max_depth, replace, n_sample, num_trees, seed, keep_inbag, oob, max_bins, num_threads, fac_k, importance, honesty, honesty_fraction, honesty_prune, poisson_mtry, num_random_splits, write_forest, alpha, clusters, spc, opts) {
+    .Call(`_roadrunner_frf_cpp_surv_train`, x, tix, status, time, D, mode, rule, mtry, min_node_size, min_bucket, max_depth, replace, n_sample, num_trees, seed, keep_inbag, oob, max_bins, num_threads, fac_k, importance, honesty, honesty_fraction, honesty_prune, poisson_mtry, num_random_splits, write_forest, alpha, clusters, spc, opts)
+}
+
+frf_cpp_surv_predict <- function(x, forest, num_trees, D, oob_words, predict_all, num_threads, has_na) {
+    .Call(`_roadrunner_frf_cpp_surv_predict`, x, forest, num_trees, D, oob_words, predict_all, num_threads, has_na)
+}
+
+frf_cpp_harrell_c <- function(time, status, risk) {
+    .Call(`_roadrunner_frf_cpp_harrell_c`, time, status, risk)
+}
+
+frf_cpp_surv_grf_predict <- function(xq, xtrain, yrel, status, sw, forest, num_trees, spec, origin, oob, D, ptype, num_threads, q_na, train_na) {
+    .Call(`_roadrunner_frf_cpp_surv_grf_predict`, xq, xtrain, yrel, status, sw, forest, num_trees, spec, origin, oob, D, ptype, num_threads, q_na, train_na)
+}
+
+frf_cpp_w4_perm <- function(seed, which, c, n) {
+    .Call(`_roadrunner_frf_cpp_w4_perm`, seed, which, c, n)
+}
+
 krls_kernel_cpp <- function(X, sigma_vec, kernel_type = 0L, kernel_c = 1.0) {
     .Call(`_roadrunner_krls_kernel_cpp`, X, sigma_vec, kernel_type, kernel_c)
 }
@@ -99,6 +263,26 @@ krls_irls_logistic_cpp <- function(K, y, lambda, w_obs = NULL, tol = 1e-6, max_i
 
 krls_logistic_loo_loss_cpp <- function(eta, y, p, W, H_diag) {
     .Call(`_roadrunner_krls_logistic_loo_loss_cpp`, eta, y, p, W, H_diag)
+}
+
+lda_fit_cpp <- function(x, y, K, prior, tol, nthreads) {
+    .Call(`_roadrunner_lda_fit_cpp`, x, y, K, prior, tol, nthreads)
+}
+
+lda_predict_cpp <- function(x, xbar, scaling, zmeans, logprior, nthreads) {
+    .Call(`_roadrunner_lda_predict_cpp`, x, xbar, scaling, zmeans, logprior, nthreads)
+}
+
+qda_fit_cpp <- function(x, y, K, nthreads) {
+    .Call(`_roadrunner_qda_fit_cpp`, x, y, K, nthreads)
+}
+
+qda_predict_cpp <- function(x, means, scaling, ldet, logprior, nthreads) {
+    .Call(`_roadrunner_qda_predict_cpp`, x, means, scaling, ldet, logprior, nthreads)
+}
+
+da_bind_cpp <- function(cols, n, nm) {
+    .Call(`_roadrunner_da_bind_cpp`, cols, n, nm)
 }
 
 logreg_fit_cpp <- function(X, y, w, maxit, tol, has_intercept = TRUE) {

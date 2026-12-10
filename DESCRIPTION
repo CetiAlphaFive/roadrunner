@@ -1,6 +1,6 @@
 Package: roadrunner
 Title: Fast, Low-Dependency Machine Learning Algorithms
-Version: 0.0.0.9070
+Version: 0.0.0.9073
 Authors@R:
     person(c("Jack", "T."), "Rametta", , "jtrametta@gmail.com",
            role = c("aut", "cre"),
@@ -12,8 +12,14 @@ Description: A collection of fast, low-dependency implementations of
     parallelized knot search built on 'Rcpp' and 'RcppParallel'; and
     'krls()', a Kernel Regularized Least Squares fitter
     (Hainmueller and Hazlett 2014) with a parallelized Gaussian-kernel
-    construction and marginal-effect computation.
-License: MIT + file LICENSE
+    construction and marginal-effect computation. 'frf()' grows random
+    forests (Breiman 2001 <doi:10.1023/A:1010933404324>) with the options
+    of the 'ranger' and 'grf' packages; a forest grown from a given seed
+    does not depend on the number of threads. Some of the forest code
+    derives from 'ranger' (Wright and Ziegler 2017
+    <doi:10.18637/jss.v077.i01>) and 'grf' (Athey, Tibshirani and Wager
+    2019 <doi:10.1214/18-AOS1709>); we thank their authors.
+License: GPL-3
 URL: https://cetialphafive.github.io/roadrunner/, https://github.com/CetiAlphaFive/roadrunner
 BugReports: https://github.com/CetiAlphaFive/roadrunner/issues
 Encoding: UTF-8
@@ -35,9 +41,14 @@ Suggests:
     grf,
     KRLS,
     knitr,
+    MASS,
+    Matrix,
     mboost,
     ranger,
+    rFerns,
+    rpart,
     rmarkdown,
+    survival,
     testthat (>= 3.0.0)
 VignetteBuilder: knitr
 Config/testthat/edition: 3

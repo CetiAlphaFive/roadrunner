@@ -151,6 +151,740 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cart_fit_cpp
+Rcpp::List cart_fit_cpp(SEXP xs, Rcpp::IntegerVector type, Rcpp::IntegerVector nlev, Rcpp::IntegerVector y, int K, double cp, int minsplit, int minbucket, int maxdepth, int nthreads, Rcpp::CharacterVector names, Rcpp::List levels, Rcpp::CharacterVector classes, Rcpp::IntegerVector seen);
+RcppExport SEXP _roadrunner_cart_fit_cpp(SEXP xsSEXP, SEXP typeSEXP, SEXP nlevSEXP, SEXP ySEXP, SEXP KSEXP, SEXP cpSEXP, SEXP minsplitSEXP, SEXP minbucketSEXP, SEXP maxdepthSEXP, SEXP nthreadsSEXP, SEXP namesSEXP, SEXP levelsSEXP, SEXP classesSEXP, SEXP seenSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type xs(xsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type nlev(nlevSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< int >::type K(KSEXP);
+    Rcpp::traits::input_parameter< double >::type cp(cpSEXP);
+    Rcpp::traits::input_parameter< int >::type minsplit(minsplitSEXP);
+    Rcpp::traits::input_parameter< int >::type minbucket(minbucketSEXP);
+    Rcpp::traits::input_parameter< int >::type maxdepth(maxdepthSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type names(namesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type levels(levelsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type classes(classesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type seen(seenSEXP);
+    rcpp_result_gen = Rcpp::wrap(cart_fit_cpp(xs, type, nlev, y, K, cp, minsplit, minbucket, maxdepth, nthreads, names, levels, classes, seen));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cart_predict_cpp
+Rcpp::IntegerVector cart_predict_cpp(Rcpp::List tree, SEXP xs, Rcpp::IntegerVector type, Rcpp::IntegerVector nlev, int n, int nthreads);
+RcppExport SEXP _roadrunner_cart_predict_cpp(SEXP treeSEXP, SEXP xsSEXP, SEXP typeSEXP, SEXP nlevSEXP, SEXP nSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type tree(treeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type xs(xsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type nlev(nlevSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cart_predict_cpp(tree, xs, type, nlev, n, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cart_predict_df_cpp
+SEXP cart_predict_df_cpp(Rcpp::List tree, Rcpp::List cols, Rcpp::IntegerVector type, Rcpp::IntegerVector nlev, Rcpp::List levels, int nthreads);
+RcppExport SEXP _roadrunner_cart_predict_df_cpp(SEXP treeSEXP, SEXP colsSEXP, SEXP typeSEXP, SEXP nlevSEXP, SEXP levelsSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type tree(treeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type cols(colsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type nlev(nlevSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type levels(levelsSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cart_predict_df_cpp(tree, cols, type, nlev, levels, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cart_prep_cpp
+SEXP cart_prep_cpp(Rcpp::List x);
+RcppExport SEXP _roadrunner_cart_prep_cpp(SEXP xSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type x(xSEXP);
+    rcpp_result_gen = Rcpp::wrap(cart_prep_cpp(x));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cart_mfclass_cpp
+Rcpp::CharacterVector cart_mfclass_cpp(Rcpp::List cols);
+RcppExport SEXP _roadrunner_cart_mfclass_cpp(SEXP colsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type cols(colsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cart_mfclass_cpp(cols));
+    return rcpp_result_gen;
+END_RCPP
+}
+// enet_folds_cpp
+Rcpp::IntegerVector enet_folds_cpp(int n, int nfolds, double seed);
+RcppExport SEXP _roadrunner_enet_folds_cpp(SEXP nSEXP, SEXP nfoldsSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type nfolds(nfoldsSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(enet_folds_cpp(n, nfolds, seed));
+    return rcpp_result_gen;
+END_RCPP
+}
+// enet_cv_cpp
+Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::NumericVector w, Rcpp::IntegerVector foldid, int nfolds, double alpha, Rcpp::NumericVector lambda, int nlambda, bool standardize, bool intercept, double thresh, double maxit, int nthreads);
+RcppExport SEXP _roadrunner_enet_cv_cpp(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP foldidSEXP, SEXP nfoldsSEXP, SEXP alphaSEXP, SEXP lambdaSEXP, SEXP nlambdaSEXP, SEXP standardizeSEXP, SEXP interceptSEXP, SEXP threshSEXP, SEXP maxitSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type w(wSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type foldid(foldidSEXP);
+    Rcpp::traits::input_parameter< int >::type nfolds(nfoldsSEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type lambda(lambdaSEXP);
+    Rcpp::traits::input_parameter< int >::type nlambda(nlambdaSEXP);
+    Rcpp::traits::input_parameter< bool >::type standardize(standardizeSEXP);
+    Rcpp::traits::input_parameter< bool >::type intercept(interceptSEXP);
+    Rcpp::traits::input_parameter< double >::type thresh(threshSEXP);
+    Rcpp::traits::input_parameter< double >::type maxit(maxitSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(enet_cv_cpp(x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// enet_link_cpp
+Rcpp::NumericMatrix enet_link_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector a0, Rcpp::NumericMatrix beta);
+RcppExport SEXP _roadrunner_enet_link_cpp(SEXP xSEXP, SEXP a0SEXP, SEXP betaSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type a0(a0SEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type beta(betaSEXP);
+    rcpp_result_gen = Rcpp::wrap(enet_link_cpp(x, a0, beta));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ferns_describe_cpp
+Rcpp::List ferns_describe_cpp(SEXP x);
+RcppExport SEXP _roadrunner_ferns_describe_cpp(SEXP xSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    rcpp_result_gen = Rcpp::wrap(ferns_describe_cpp(x));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ferns_fit_cpp
+Rcpp::List ferns_fit_cpp(SEXP x, Rcpp::IntegerVector kind, Rcpp::IntegerVector nlev, Rcpp::LogicalVector na, Rcpp::IntegerVector y, Rcpp::CharacterVector classes, int ferns, int depth, double seed, int nthreads, bool keep_inbag);
+RcppExport SEXP _roadrunner_ferns_fit_cpp(SEXP xSEXP, SEXP kindSEXP, SEXP nlevSEXP, SEXP naSEXP, SEXP ySEXP, SEXP classesSEXP, SEXP fernsSEXP, SEXP depthSEXP, SEXP seedSEXP, SEXP nthreadsSEXP, SEXP keep_inbagSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type kind(kindSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type nlev(nlevSEXP);
+    Rcpp::traits::input_parameter< Rcpp::LogicalVector >::type na(naSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type classes(classesSEXP);
+    Rcpp::traits::input_parameter< int >::type ferns(fernsSEXP);
+    Rcpp::traits::input_parameter< int >::type depth(depthSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    Rcpp::traits::input_parameter< bool >::type keep_inbag(keep_inbagSEXP);
+    rcpp_result_gen = Rcpp::wrap(ferns_fit_cpp(x, kind, nlev, na, y, classes, ferns, depth, seed, nthreads, keep_inbag));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ferns_predict_cpp
+SEXP ferns_predict_cpp(SEXP x, Rcpp::IntegerVector kind, Rcpp::IntegerMatrix var, Rcpp::NumericMatrix thr, Rcpp::IntegerMatrix subset, Rcpp::NumericVector scores, Rcpp::CharacterVector classes, int nthreads, bool want_class);
+RcppExport SEXP _roadrunner_ferns_predict_cpp(SEXP xSEXP, SEXP kindSEXP, SEXP varSEXP, SEXP thrSEXP, SEXP subsetSEXP, SEXP scoresSEXP, SEXP classesSEXP, SEXP nthreadsSEXP, SEXP want_classSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type kind(kindSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerMatrix >::type var(varSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type thr(thrSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerMatrix >::type subset(subsetSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type scores(scoresSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type classes(classesSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    Rcpp::traits::input_parameter< bool >::type want_class(want_classSEXP);
+    rcpp_result_gen = Rcpp::wrap(ferns_predict_cpp(x, kind, var, thr, subset, scores, classes, nthreads, want_class));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ferns_newdata_ok_cpp
+bool ferns_newdata_ok_cpp(SEXP x, Rcpp::List levels);
+RcppExport SEXP _roadrunner_ferns_newdata_ok_cpp(SEXP xSEXP, SEXP levelsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type levels(levelsSEXP);
+    rcpp_result_gen = Rcpp::wrap(ferns_newdata_ok_cpp(x, levels));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_codes
+SEXP frf_cpp_codes(SEXP x, SEXP max_bins, SEXP num_threads, SEXP fac_k);
+RcppExport SEXP _roadrunner_frf_cpp_codes(SEXP xSEXP, SEXP max_binsSEXP, SEXP num_threadsSEXP, SEXP fac_kSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_bins(max_binsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type fac_k(fac_kSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_codes(x, max_bins, num_threads, fac_k));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_train
+SEXP frf_cpp_train(SEXP x, SEXP y, SEXP classification, SEXP K, SEXP mtry, SEXP min_node_size, SEXP min_bucket, SEXP max_depth, SEXP replace, SEXP n_sample, SEXP num_trees, SEXP seed, SEXP keep_inbag, SEXP debug, SEXP oob, SEXP split_path, SEXP max_bins, SEXP num_threads, SEXP fail_tree, SEXP fac_k, SEXP importance, SEXP honesty, SEXP honesty_fraction, SEXP honesty_prune, SEXP alpha, SEXP imbalance, SEXP poisson_mtry, SEXP sample_weights, SEXP clusters, SEXP spc, SEXP ci_group, SEXP debiased_error, SEXP write_forest, SEXP extratrees, SEXP num_random_splits, SEXP probability, SEXP min_node_class, SEXP opts);
+RcppExport SEXP _roadrunner_frf_cpp_train(SEXP xSEXP, SEXP ySEXP, SEXP classificationSEXP, SEXP KSEXP, SEXP mtrySEXP, SEXP min_node_sizeSEXP, SEXP min_bucketSEXP, SEXP max_depthSEXP, SEXP replaceSEXP, SEXP n_sampleSEXP, SEXP num_treesSEXP, SEXP seedSEXP, SEXP keep_inbagSEXP, SEXP debugSEXP, SEXP oobSEXP, SEXP split_pathSEXP, SEXP max_binsSEXP, SEXP num_threadsSEXP, SEXP fail_treeSEXP, SEXP fac_kSEXP, SEXP importanceSEXP, SEXP honestySEXP, SEXP honesty_fractionSEXP, SEXP honesty_pruneSEXP, SEXP alphaSEXP, SEXP imbalanceSEXP, SEXP poisson_mtrySEXP, SEXP sample_weightsSEXP, SEXP clustersSEXP, SEXP spcSEXP, SEXP ci_groupSEXP, SEXP debiased_errorSEXP, SEXP write_forestSEXP, SEXP extratreesSEXP, SEXP num_random_splitsSEXP, SEXP probabilitySEXP, SEXP min_node_classSEXP, SEXP optsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type classification(classificationSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type K(KSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type mtry(mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_node_size(min_node_sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_bucket(min_bucketSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_depth(max_depthSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type replace(replaceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n_sample(n_sampleSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type keep_inbag(keep_inbagSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type debug(debugSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type split_path(split_pathSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_bins(max_binsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type fail_tree(fail_treeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type fac_k(fac_kSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type importance(importanceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty(honestySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_fraction(honesty_fractionSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_prune(honesty_pruneSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type imbalance(imbalanceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type poisson_mtry(poisson_mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type sample_weights(sample_weightsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spc(spcSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type debiased_error(debiased_errorSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type write_forest(write_forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type extratrees(extratreesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_random_splits(num_random_splitsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type probability(probabilitySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_node_class(min_node_classSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type opts(optsSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_train(x, y, classification, K, mtry, min_node_size, min_bucket, max_depth, replace, n_sample, num_trees, seed, keep_inbag, debug, oob, split_path, max_bins, num_threads, fail_tree, fac_k, importance, honesty, honesty_fraction, honesty_prune, alpha, imbalance, poisson_mtry, sample_weights, clusters, spc, ci_group, debiased_error, write_forest, extratrees, num_random_splits, probability, min_node_class, opts));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_predict
+SEXP frf_cpp_predict(SEXP x, SEXP forest, SEXP classification, SEXP K, SEXP num_trees, SEXP seed, SEXP num_threads, SEXP has_na, SEXP honest);
+RcppExport SEXP _roadrunner_frf_cpp_predict(SEXP xSEXP, SEXP forestSEXP, SEXP classificationSEXP, SEXP KSEXP, SEXP num_treesSEXP, SEXP seedSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP, SEXP honestSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type classification(classificationSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type K(KSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honest(honestSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_predict(x, forest, classification, K, num_trees, seed, num_threads, has_na, honest));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_reg_predict
+SEXP frf_cpp_reg_predict(SEXP x, SEXP forest, SEXP num_trees, SEXP ci_group, SEXP variance, SEXP num_threads, SEXP has_na);
+RcppExport SEXP _roadrunner_frf_cpp_reg_predict(SEXP xSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP ci_groupSEXP, SEXP varianceSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type variance(varianceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_reg_predict(x, forest, num_trees, ci_group, variance, num_threads, has_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_reg_predict_oob
+SEXP frf_cpp_reg_predict_oob(SEXP x, SEXP forest, SEXP num_trees, SEXP ci_group, SEXP variance, SEXP num_threads, SEXP has_na, SEXP oobw, SEXP y);
+RcppExport SEXP _roadrunner_frf_cpp_reg_predict_oob(SEXP xSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP ci_groupSEXP, SEXP varianceSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP, SEXP oobwSEXP, SEXP ySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type variance(varianceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oobw(oobwSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_reg_predict_oob(x, forest, num_trees, ci_group, variance, num_threads, has_na, oobw, y));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_prob_predict
+SEXP frf_cpp_prob_predict(SEXP x, SEXP forest, SEXP K, SEXP num_trees, SEXP ci_group, SEXP variance, SEXP seed, SEXP num_threads, SEXP has_na);
+RcppExport SEXP _roadrunner_frf_cpp_prob_predict(SEXP xSEXP, SEXP forestSEXP, SEXP KSEXP, SEXP num_treesSEXP, SEXP ci_groupSEXP, SEXP varianceSEXP, SEXP seedSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type K(KSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type variance(varianceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_prob_predict(x, forest, K, num_trees, ci_group, variance, seed, num_threads, has_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_hardware_threads
+SEXP frf_cpp_hardware_threads();
+RcppExport SEXP _roadrunner_frf_cpp_hardware_threads() {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_hardware_threads());
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_prof_dump
+SEXP frf_cpp_prof_dump(SEXP reset);
+RcppExport SEXP _roadrunner_frf_cpp_prof_dump(SEXP resetSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type reset(resetSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_prof_dump(reset));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_tune_uniforms
+SEXP frf_cpp_tune_uniforms(SEXP seed, SEXP count);
+RcppExport SEXP _roadrunner_frf_cpp_tune_uniforms(SEXP seedSEXP, SEXP countSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type count(countSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_tune_uniforms(seed, count));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_fit_extras
+SEXP frf_cpp_fit_extras(SEXP y, SEXP oob, SEXP lev, SEXP pe);
+RcppExport SEXP _roadrunner_frf_cpp_fit_extras(SEXP ySEXP, SEXP oobSEXP, SEXP levSEXP, SEXP peSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type lev(levSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type pe(peSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_fit_extras(y, oob, lev, pe));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_grf_train
+SEXP frf_cpp_grf_train(SEXP x, SEXP mode, SEXP y, SEXP w, SEXP z, SEXP K, SEXP M, SEXP gw, SEXP rfw, SEXP mtry, SEXP min_node_size, SEXP max_depth, SEXP n_sample, SEXP num_trees, SEXP ci_group, SEXP seed, SEXP max_bins, SEXP num_threads, SEXP fac_k, SEXP honesty, SEXP honesty_fraction, SEXP honesty_prune, SEXP alpha, SEXP imbalance, SEXP stabilize, SEXP poisson_mtry, SEXP sample_weights, SEXP clusters, SEXP spc);
+RcppExport SEXP _roadrunner_frf_cpp_grf_train(SEXP xSEXP, SEXP modeSEXP, SEXP ySEXP, SEXP wSEXP, SEXP zSEXP, SEXP KSEXP, SEXP MSEXP, SEXP gwSEXP, SEXP rfwSEXP, SEXP mtrySEXP, SEXP min_node_sizeSEXP, SEXP max_depthSEXP, SEXP n_sampleSEXP, SEXP num_treesSEXP, SEXP ci_groupSEXP, SEXP seedSEXP, SEXP max_binsSEXP, SEXP num_threadsSEXP, SEXP fac_kSEXP, SEXP honestySEXP, SEXP honesty_fractionSEXP, SEXP honesty_pruneSEXP, SEXP alphaSEXP, SEXP imbalanceSEXP, SEXP stabilizeSEXP, SEXP poisson_mtrySEXP, SEXP sample_weightsSEXP, SEXP clustersSEXP, SEXP spcSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type mode(modeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type w(wSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type z(zSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type K(KSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type M(MSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type gw(gwSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type rfw(rfwSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type mtry(mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_node_size(min_node_sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_depth(max_depthSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n_sample(n_sampleSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_bins(max_binsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type fac_k(fac_kSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty(honestySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_fraction(honesty_fractionSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_prune(honesty_pruneSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type imbalance(imbalanceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type stabilize(stabilizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type poisson_mtry(poisson_mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type sample_weights(sample_weightsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spc(spcSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_grf_train(x, mode, y, w, z, K, M, gw, rfw, mtry, min_node_size, max_depth, n_sample, num_trees, ci_group, seed, max_bins, num_threads, fac_k, honesty, honesty_fraction, honesty_prune, alpha, imbalance, stabilize, poisson_mtry, sample_weights, clusters, spc));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_llf_train
+SEXP frf_cpp_llf_train(SEXP x, SEXP y, SEXP llx, SEXP ll_lambda, SEXP ll_weight_penalty, SEXP ll_cutoff, SEXP beta, SEXP mtry, SEXP min_node_size, SEXP max_depth, SEXP n_sample, SEXP num_trees, SEXP ci_group, SEXP seed, SEXP max_bins, SEXP num_threads, SEXP fac_k, SEXP honesty, SEXP honesty_fraction, SEXP honesty_prune, SEXP alpha, SEXP imbalance, SEXP poisson_mtry, SEXP clusters, SEXP spc);
+RcppExport SEXP _roadrunner_frf_cpp_llf_train(SEXP xSEXP, SEXP ySEXP, SEXP llxSEXP, SEXP ll_lambdaSEXP, SEXP ll_weight_penaltySEXP, SEXP ll_cutoffSEXP, SEXP betaSEXP, SEXP mtrySEXP, SEXP min_node_sizeSEXP, SEXP max_depthSEXP, SEXP n_sampleSEXP, SEXP num_treesSEXP, SEXP ci_groupSEXP, SEXP seedSEXP, SEXP max_binsSEXP, SEXP num_threadsSEXP, SEXP fac_kSEXP, SEXP honestySEXP, SEXP honesty_fractionSEXP, SEXP honesty_pruneSEXP, SEXP alphaSEXP, SEXP imbalanceSEXP, SEXP poisson_mtrySEXP, SEXP clustersSEXP, SEXP spcSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type llx(llxSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ll_lambda(ll_lambdaSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ll_weight_penalty(ll_weight_penaltySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ll_cutoff(ll_cutoffSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type beta(betaSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type mtry(mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_node_size(min_node_sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_depth(max_depthSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n_sample(n_sampleSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_bins(max_binsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type fac_k(fac_kSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty(honestySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_fraction(honesty_fractionSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_prune(honesty_pruneSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type imbalance(imbalanceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type poisson_mtry(poisson_mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spc(spcSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_llf_train(x, y, llx, ll_lambda, ll_weight_penalty, ll_cutoff, beta, mtry, min_node_size, max_depth, n_sample, num_trees, ci_group, seed, max_bins, num_threads, fac_k, honesty, honesty_fraction, honesty_prune, alpha, imbalance, poisson_mtry, clusters, spc));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_grf_predict
+SEXP frf_cpp_grf_predict(SEXP x, SEXP forest, SEXP mode, SEXP K_, SEXP M_, SEXP num_trees, SEXP ci_group, SEXP oob, SEXP seed, SEXP n_sample, SEXP variance, SEXP num_threads, SEXP has_na, SEXP clusters, SEXP spc, SEXP yt, SEXP zt, SEXP oob_words);
+RcppExport SEXP _roadrunner_frf_cpp_grf_predict(SEXP xSEXP, SEXP forestSEXP, SEXP modeSEXP, SEXP K_SEXP, SEXP M_SEXP, SEXP num_treesSEXP, SEXP ci_groupSEXP, SEXP oobSEXP, SEXP seedSEXP, SEXP n_sampleSEXP, SEXP varianceSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP, SEXP clustersSEXP, SEXP spcSEXP, SEXP ytSEXP, SEXP ztSEXP, SEXP oob_wordsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type mode(modeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type K_(K_SEXP);
+    Rcpp::traits::input_parameter< SEXP >::type M_(M_SEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n_sample(n_sampleSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type variance(varianceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spc(spcSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type yt(ytSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type zt(ztSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob_words(oob_wordsSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_grf_predict(x, forest, mode, K_, M_, num_trees, ci_group, oob, seed, n_sample, variance, num_threads, has_na, clusters, spc, yt, zt, oob_words));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_leaves
+SEXP frf_cpp_leaves(SEXP x, SEXP forest, SEXP num_trees, SEXP num_threads, SEXP has_na);
+RcppExport SEXP _roadrunner_frf_cpp_leaves(SEXP xSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_leaves(x, forest, num_trees, num_threads, has_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_forest_weights
+SEXP frf_cpp_forest_weights(SEXP xq, SEXP xtrain, SEXP forest, SEXP num_trees, SEXP spec, SEXP origin, SEXP oob, SEXP num_threads, SEXP q_na, SEXP train_na);
+RcppExport SEXP _roadrunner_frf_cpp_forest_weights(SEXP xqSEXP, SEXP xtrainSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP specSEXP, SEXP originSEXP, SEXP oobSEXP, SEXP num_threadsSEXP, SEXP q_naSEXP, SEXP train_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type xq(xqSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type xtrain(xtrainSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type origin(originSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type q_na(q_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type train_na(train_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_forest_weights(xq, xtrain, forest, num_trees, spec, origin, oob, num_threads, q_na, train_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_oob_words
+SEXP frf_cpp_oob_words(SEXP spec, SEXP origin, SEXP num_trees, SEXP num_threads);
+RcppExport SEXP _roadrunner_frf_cpp_oob_words(SEXP specSEXP, SEXP originSEXP, SEXP num_treesSEXP, SEXP num_threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type origin(originSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_oob_words(spec, origin, num_trees, num_threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_tree_sample
+SEXP frf_cpp_tree_sample(SEXP spec, SEXP seed, SEXP index);
+RcppExport SEXP _roadrunner_frf_cpp_tree_sample(SEXP specSEXP, SEXP seedSEXP, SEXP indexSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type index(indexSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_tree_sample(spec, seed, index));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_oob_frf
+SEXP frf_cpp_oob_frf(SEXP x, SEXP forest, SEXP num_trees, SEXP classification, SEXP K, SEXP seed, SEXP oobw, SEXP num_threads, SEXP has_na);
+RcppExport SEXP _roadrunner_frf_cpp_oob_frf(SEXP xSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP classificationSEXP, SEXP KSEXP, SEXP seedSEXP, SEXP oobwSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type classification(classificationSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type K(KSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oobw(oobwSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_oob_frf(x, forest, num_trees, classification, K, seed, oobw, num_threads, has_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_ll_predict
+SEXP frf_cpp_ll_predict(SEXP xq, SEXP xtrain, SEXP forest, SEXP num_trees, SEXP spec, SEXP origin, SEXP oob, SEXP num_threads, SEXP q_na, SEXP train_na, SEXP y, SEXP ctrain, SEXP ctest, SEXP lambdas, SEXP weight_penalty, SEXP variance, SEXP ci_group, SEXP w);
+RcppExport SEXP _roadrunner_frf_cpp_ll_predict(SEXP xqSEXP, SEXP xtrainSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP specSEXP, SEXP originSEXP, SEXP oobSEXP, SEXP num_threadsSEXP, SEXP q_naSEXP, SEXP train_naSEXP, SEXP ySEXP, SEXP ctrainSEXP, SEXP ctestSEXP, SEXP lambdasSEXP, SEXP weight_penaltySEXP, SEXP varianceSEXP, SEXP ci_groupSEXP, SEXP wSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type xq(xqSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type xtrain(xtrainSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type origin(originSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type q_na(q_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type train_na(train_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ctrain(ctrainSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ctest(ctestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type lambdas(lambdasSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type weight_penalty(weight_penaltySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type variance(varianceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ci_group(ci_groupSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type w(wSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_ll_predict(xq, xtrain, forest, num_trees, spec, origin, oob, num_threads, q_na, train_na, y, ctrain, ctest, lambdas, weight_penalty, variance, ci_group, w));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_altmann_perm
+SEXP frf_cpp_altmann_perm(SEXP seed, SEXP i, SEXP n);
+RcppExport SEXP _roadrunner_frf_cpp_altmann_perm(SEXP seedSEXP, SEXP iSEXP, SEXP nSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type i(iSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n(nSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_altmann_perm(seed, i, n));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_holdout_halves
+SEXP frf_cpp_holdout_halves(SEXP seed, SEXP n);
+RcppExport SEXP _roadrunner_frf_cpp_holdout_halves(SEXP seedSEXP, SEXP nSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n(nSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_holdout_halves(seed, n));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_quantile_predict
+SEXP frf_cpp_quantile_predict(SEXP xq, SEXP xtrain, SEXP y, SEXP forest, SEXP num_trees, SEXP spec, SEXP origin, SEXP oob, SEXP quantiles, SEXP num_threads, SEXP q_na, SEXP train_na);
+RcppExport SEXP _roadrunner_frf_cpp_quantile_predict(SEXP xqSEXP, SEXP xtrainSEXP, SEXP ySEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP specSEXP, SEXP originSEXP, SEXP oobSEXP, SEXP quantilesSEXP, SEXP num_threadsSEXP, SEXP q_naSEXP, SEXP train_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type xq(xqSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type xtrain(xtrainSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type origin(originSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type quantiles(quantilesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type q_na(q_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type train_na(train_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_quantile_predict(xq, xtrain, y, forest, num_trees, spec, origin, oob, quantiles, num_threads, q_na, train_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_quantreg_prepare
+SEXP frf_cpp_quantreg_prepare(SEXP xtrain, SEXP y, SEXP forest, SEXP num_trees, SEXP spec, SEXP origin, SEXP seed, SEXP want_oob, SEXP num_threads, SEXP train_na);
+RcppExport SEXP _roadrunner_frf_cpp_quantreg_prepare(SEXP xtrainSEXP, SEXP ySEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP specSEXP, SEXP originSEXP, SEXP seedSEXP, SEXP want_oobSEXP, SEXP num_threadsSEXP, SEXP train_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type xtrain(xtrainSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type origin(originSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type want_oob(want_oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type train_na(train_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_quantreg_prepare(xtrain, y, forest, num_trees, spec, origin, seed, want_oob, num_threads, train_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_quantile_type7
+SEXP frf_cpp_quantile_type7(SEXP v, SEXP quantiles, SEXP num_threads);
+RcppExport SEXP _roadrunner_frf_cpp_quantile_type7(SEXP vSEXP, SEXP quantilesSEXP, SEXP num_threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type v(vSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type quantiles(quantilesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_quantile_type7(v, quantiles, num_threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_surv_train
+SEXP frf_cpp_surv_train(SEXP x, SEXP tix, SEXP status, SEXP time, SEXP D, SEXP mode, SEXP rule, SEXP mtry, SEXP min_node_size, SEXP min_bucket, SEXP max_depth, SEXP replace, SEXP n_sample, SEXP num_trees, SEXP seed, SEXP keep_inbag, SEXP oob, SEXP max_bins, SEXP num_threads, SEXP fac_k, SEXP importance, SEXP honesty, SEXP honesty_fraction, SEXP honesty_prune, SEXP poisson_mtry, SEXP num_random_splits, SEXP write_forest, SEXP alpha, SEXP clusters, SEXP spc, SEXP opts);
+RcppExport SEXP _roadrunner_frf_cpp_surv_train(SEXP xSEXP, SEXP tixSEXP, SEXP statusSEXP, SEXP timeSEXP, SEXP DSEXP, SEXP modeSEXP, SEXP ruleSEXP, SEXP mtrySEXP, SEXP min_node_sizeSEXP, SEXP min_bucketSEXP, SEXP max_depthSEXP, SEXP replaceSEXP, SEXP n_sampleSEXP, SEXP num_treesSEXP, SEXP seedSEXP, SEXP keep_inbagSEXP, SEXP oobSEXP, SEXP max_binsSEXP, SEXP num_threadsSEXP, SEXP fac_kSEXP, SEXP importanceSEXP, SEXP honestySEXP, SEXP honesty_fractionSEXP, SEXP honesty_pruneSEXP, SEXP poisson_mtrySEXP, SEXP num_random_splitsSEXP, SEXP write_forestSEXP, SEXP alphaSEXP, SEXP clustersSEXP, SEXP spcSEXP, SEXP optsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type tix(tixSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type status(statusSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type time(timeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type D(DSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type mode(modeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type rule(ruleSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type mtry(mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_node_size(min_node_sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_bucket(min_bucketSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_depth(max_depthSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type replace(replaceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n_sample(n_sampleSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type keep_inbag(keep_inbagSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type max_bins(max_binsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type fac_k(fac_kSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type importance(importanceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty(honestySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_fraction(honesty_fractionSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type honesty_prune(honesty_pruneSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type poisson_mtry(poisson_mtrySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_random_splits(num_random_splitsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type write_forest(write_forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spc(spcSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type opts(optsSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_surv_train(x, tix, status, time, D, mode, rule, mtry, min_node_size, min_bucket, max_depth, replace, n_sample, num_trees, seed, keep_inbag, oob, max_bins, num_threads, fac_k, importance, honesty, honesty_fraction, honesty_prune, poisson_mtry, num_random_splits, write_forest, alpha, clusters, spc, opts));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_surv_predict
+SEXP frf_cpp_surv_predict(SEXP x, SEXP forest, SEXP num_trees, SEXP D, SEXP oob_words, SEXP predict_all, SEXP num_threads, SEXP has_na);
+RcppExport SEXP _roadrunner_frf_cpp_surv_predict(SEXP xSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP DSEXP, SEXP oob_wordsSEXP, SEXP predict_allSEXP, SEXP num_threadsSEXP, SEXP has_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type D(DSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob_words(oob_wordsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type predict_all(predict_allSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type has_na(has_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_surv_predict(x, forest, num_trees, D, oob_words, predict_all, num_threads, has_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_harrell_c
+SEXP frf_cpp_harrell_c(SEXP time, SEXP status, SEXP risk);
+RcppExport SEXP _roadrunner_frf_cpp_harrell_c(SEXP timeSEXP, SEXP statusSEXP, SEXP riskSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type time(timeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type status(statusSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type risk(riskSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_harrell_c(time, status, risk));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_surv_grf_predict
+SEXP frf_cpp_surv_grf_predict(SEXP xq, SEXP xtrain, SEXP yrel, SEXP status, SEXP sw, SEXP forest, SEXP num_trees, SEXP spec, SEXP origin, SEXP oob, SEXP D, SEXP ptype, SEXP num_threads, SEXP q_na, SEXP train_na);
+RcppExport SEXP _roadrunner_frf_cpp_surv_grf_predict(SEXP xqSEXP, SEXP xtrainSEXP, SEXP yrelSEXP, SEXP statusSEXP, SEXP swSEXP, SEXP forestSEXP, SEXP num_treesSEXP, SEXP specSEXP, SEXP originSEXP, SEXP oobSEXP, SEXP DSEXP, SEXP ptypeSEXP, SEXP num_threadsSEXP, SEXP q_naSEXP, SEXP train_naSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type xq(xqSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type xtrain(xtrainSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type yrel(yrelSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type status(statusSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type sw(swSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type origin(originSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type oob(oobSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type D(DSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ptype(ptypeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type q_na(q_naSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type train_na(train_naSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_surv_grf_predict(xq, xtrain, yrel, status, sw, forest, num_trees, spec, origin, oob, D, ptype, num_threads, q_na, train_na));
+    return rcpp_result_gen;
+END_RCPP
+}
+// frf_cpp_w4_perm
+SEXP frf_cpp_w4_perm(SEXP seed, SEXP which, SEXP c, SEXP n);
+RcppExport SEXP _roadrunner_frf_cpp_w4_perm(SEXP seedSEXP, SEXP whichSEXP, SEXP cSEXP, SEXP nSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type which(whichSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type c(cSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type n(nSEXP);
+    rcpp_result_gen = Rcpp::wrap(frf_cpp_w4_perm(seed, which, c, n));
+    return rcpp_result_gen;
+END_RCPP
+}
 // krls_kernel_cpp
 NumericMatrix krls_kernel_cpp(const NumericMatrix& X, const NumericVector& sigma_vec, int kernel_type, double kernel_c);
 RcppExport SEXP _roadrunner_krls_kernel_cpp(SEXP XSEXP, SEXP sigma_vecSEXP, SEXP kernel_typeSEXP, SEXP kernel_cSEXP) {
@@ -412,6 +1146,76 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// lda_fit_cpp
+Rcpp::List lda_fit_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector y, int K, Rcpp::NumericVector prior, double tol, int nthreads);
+RcppExport SEXP _roadrunner_lda_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP KSEXP, SEXP priorSEXP, SEXP tolSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< int >::type K(KSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(lda_fit_cpp(x, y, K, prior, tol, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// lda_predict_cpp
+Rcpp::NumericMatrix lda_predict_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector xbar, Rcpp::NumericMatrix scaling, Rcpp::NumericMatrix zmeans, Rcpp::NumericVector logprior, int nthreads);
+RcppExport SEXP _roadrunner_lda_predict_cpp(SEXP xSEXP, SEXP xbarSEXP, SEXP scalingSEXP, SEXP zmeansSEXP, SEXP logpriorSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type xbar(xbarSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type scaling(scalingSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type zmeans(zmeansSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type logprior(logpriorSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(lda_predict_cpp(x, xbar, scaling, zmeans, logprior, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// qda_fit_cpp
+Rcpp::List qda_fit_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector y, int K, int nthreads);
+RcppExport SEXP _roadrunner_qda_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP KSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< int >::type K(KSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(qda_fit_cpp(x, y, K, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// qda_predict_cpp
+Rcpp::NumericMatrix qda_predict_cpp(Rcpp::NumericMatrix x, Rcpp::NumericMatrix means, Rcpp::NumericVector scaling, Rcpp::NumericVector ldet, Rcpp::NumericVector logprior, int nthreads);
+RcppExport SEXP _roadrunner_qda_predict_cpp(SEXP xSEXP, SEXP meansSEXP, SEXP scalingSEXP, SEXP ldetSEXP, SEXP logpriorSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type means(meansSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type scaling(scalingSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type ldet(ldetSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type logprior(logpriorSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(qda_predict_cpp(x, means, scaling, ldet, logprior, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// da_bind_cpp
+SEXP da_bind_cpp(Rcpp::List cols, int n, SEXP nm);
+RcppExport SEXP _roadrunner_da_bind_cpp(SEXP colsSEXP, SEXP nSEXP, SEXP nmSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type cols(colsSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type nm(nmSEXP);
+    rcpp_result_gen = Rcpp::wrap(da_bind_cpp(cols, n, nm));
+    return rcpp_result_gen;
+END_RCPP
+}
 // logreg_fit_cpp
 Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, int maxit, double tol, bool has_intercept);
 RcppExport SEXP _roadrunner_logreg_fit_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP maxitSEXP, SEXP tolSEXP, SEXP has_interceptSEXP) {
@@ -577,6 +1381,47 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_bgam_prefactor_cpp", (DL_FUNC) &_roadrunner_bgam_prefactor_cpp, 4},
     {"_roadrunner_bgam_boost_cpp", (DL_FUNC) &_roadrunner_bgam_boost_cpp, 12},
     {"_roadrunner_bgam_predict_cpp", (DL_FUNC) &_roadrunner_bgam_predict_cpp, 3},
+    {"_roadrunner_cart_fit_cpp", (DL_FUNC) &_roadrunner_cart_fit_cpp, 14},
+    {"_roadrunner_cart_predict_cpp", (DL_FUNC) &_roadrunner_cart_predict_cpp, 6},
+    {"_roadrunner_cart_predict_df_cpp", (DL_FUNC) &_roadrunner_cart_predict_df_cpp, 6},
+    {"_roadrunner_cart_prep_cpp", (DL_FUNC) &_roadrunner_cart_prep_cpp, 1},
+    {"_roadrunner_cart_mfclass_cpp", (DL_FUNC) &_roadrunner_cart_mfclass_cpp, 1},
+    {"_roadrunner_enet_folds_cpp", (DL_FUNC) &_roadrunner_enet_folds_cpp, 3},
+    {"_roadrunner_enet_cv_cpp", (DL_FUNC) &_roadrunner_enet_cv_cpp, 13},
+    {"_roadrunner_enet_link_cpp", (DL_FUNC) &_roadrunner_enet_link_cpp, 3},
+    {"_roadrunner_ferns_describe_cpp", (DL_FUNC) &_roadrunner_ferns_describe_cpp, 1},
+    {"_roadrunner_ferns_fit_cpp", (DL_FUNC) &_roadrunner_ferns_fit_cpp, 11},
+    {"_roadrunner_ferns_predict_cpp", (DL_FUNC) &_roadrunner_ferns_predict_cpp, 9},
+    {"_roadrunner_ferns_newdata_ok_cpp", (DL_FUNC) &_roadrunner_ferns_newdata_ok_cpp, 2},
+    {"_roadrunner_frf_cpp_codes", (DL_FUNC) &_roadrunner_frf_cpp_codes, 4},
+    {"_roadrunner_frf_cpp_train", (DL_FUNC) &_roadrunner_frf_cpp_train, 38},
+    {"_roadrunner_frf_cpp_predict", (DL_FUNC) &_roadrunner_frf_cpp_predict, 9},
+    {"_roadrunner_frf_cpp_reg_predict", (DL_FUNC) &_roadrunner_frf_cpp_reg_predict, 7},
+    {"_roadrunner_frf_cpp_reg_predict_oob", (DL_FUNC) &_roadrunner_frf_cpp_reg_predict_oob, 9},
+    {"_roadrunner_frf_cpp_prob_predict", (DL_FUNC) &_roadrunner_frf_cpp_prob_predict, 9},
+    {"_roadrunner_frf_cpp_hardware_threads", (DL_FUNC) &_roadrunner_frf_cpp_hardware_threads, 0},
+    {"_roadrunner_frf_cpp_prof_dump", (DL_FUNC) &_roadrunner_frf_cpp_prof_dump, 1},
+    {"_roadrunner_frf_cpp_tune_uniforms", (DL_FUNC) &_roadrunner_frf_cpp_tune_uniforms, 2},
+    {"_roadrunner_frf_cpp_fit_extras", (DL_FUNC) &_roadrunner_frf_cpp_fit_extras, 4},
+    {"_roadrunner_frf_cpp_grf_train", (DL_FUNC) &_roadrunner_frf_cpp_grf_train, 29},
+    {"_roadrunner_frf_cpp_llf_train", (DL_FUNC) &_roadrunner_frf_cpp_llf_train, 25},
+    {"_roadrunner_frf_cpp_grf_predict", (DL_FUNC) &_roadrunner_frf_cpp_grf_predict, 18},
+    {"_roadrunner_frf_cpp_leaves", (DL_FUNC) &_roadrunner_frf_cpp_leaves, 5},
+    {"_roadrunner_frf_cpp_forest_weights", (DL_FUNC) &_roadrunner_frf_cpp_forest_weights, 10},
+    {"_roadrunner_frf_cpp_oob_words", (DL_FUNC) &_roadrunner_frf_cpp_oob_words, 4},
+    {"_roadrunner_frf_cpp_tree_sample", (DL_FUNC) &_roadrunner_frf_cpp_tree_sample, 3},
+    {"_roadrunner_frf_cpp_oob_frf", (DL_FUNC) &_roadrunner_frf_cpp_oob_frf, 9},
+    {"_roadrunner_frf_cpp_ll_predict", (DL_FUNC) &_roadrunner_frf_cpp_ll_predict, 18},
+    {"_roadrunner_frf_cpp_altmann_perm", (DL_FUNC) &_roadrunner_frf_cpp_altmann_perm, 3},
+    {"_roadrunner_frf_cpp_holdout_halves", (DL_FUNC) &_roadrunner_frf_cpp_holdout_halves, 2},
+    {"_roadrunner_frf_cpp_quantile_predict", (DL_FUNC) &_roadrunner_frf_cpp_quantile_predict, 12},
+    {"_roadrunner_frf_cpp_quantreg_prepare", (DL_FUNC) &_roadrunner_frf_cpp_quantreg_prepare, 10},
+    {"_roadrunner_frf_cpp_quantile_type7", (DL_FUNC) &_roadrunner_frf_cpp_quantile_type7, 3},
+    {"_roadrunner_frf_cpp_surv_train", (DL_FUNC) &_roadrunner_frf_cpp_surv_train, 31},
+    {"_roadrunner_frf_cpp_surv_predict", (DL_FUNC) &_roadrunner_frf_cpp_surv_predict, 8},
+    {"_roadrunner_frf_cpp_harrell_c", (DL_FUNC) &_roadrunner_frf_cpp_harrell_c, 3},
+    {"_roadrunner_frf_cpp_surv_grf_predict", (DL_FUNC) &_roadrunner_frf_cpp_surv_grf_predict, 15},
+    {"_roadrunner_frf_cpp_w4_perm", (DL_FUNC) &_roadrunner_frf_cpp_w4_perm, 4},
     {"_roadrunner_krls_kernel_cpp", (DL_FUNC) &_roadrunner_krls_kernel_cpp, 4},
     {"_roadrunner_krls_kernel_pred_cpp", (DL_FUNC) &_roadrunner_krls_kernel_pred_cpp, 5},
     {"_roadrunner_krls_eig_cpp", (DL_FUNC) &_roadrunner_krls_eig_cpp, 1},
@@ -594,6 +1439,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_krls_nystrom_autotune_inner_cpp", (DL_FUNC) &_roadrunner_krls_nystrom_autotune_inner_cpp, 9},
     {"_roadrunner_krls_irls_logistic_cpp", (DL_FUNC) &_roadrunner_krls_irls_logistic_cpp, 8},
     {"_roadrunner_krls_logistic_loo_loss_cpp", (DL_FUNC) &_roadrunner_krls_logistic_loo_loss_cpp, 5},
+    {"_roadrunner_lda_fit_cpp", (DL_FUNC) &_roadrunner_lda_fit_cpp, 6},
+    {"_roadrunner_lda_predict_cpp", (DL_FUNC) &_roadrunner_lda_predict_cpp, 6},
+    {"_roadrunner_qda_fit_cpp", (DL_FUNC) &_roadrunner_qda_fit_cpp, 4},
+    {"_roadrunner_qda_predict_cpp", (DL_FUNC) &_roadrunner_qda_predict_cpp, 6},
+    {"_roadrunner_da_bind_cpp", (DL_FUNC) &_roadrunner_da_bind_cpp, 3},
     {"_roadrunner_logreg_fit_cpp", (DL_FUNC) &_roadrunner_logreg_fit_cpp, 6},
     {"_roadrunner_logreg_vcov_cpp", (DL_FUNC) &_roadrunner_logreg_vcov_cpp, 7},
     {"_roadrunner_ols_fit_cpp", (DL_FUNC) &_roadrunner_ols_fit_cpp, 3},

@@ -1,6 +1,6 @@
 // ares — Fast Multivariate Adaptive Regression Splines (C++ engine)
 // Author: Jack Trametta <jtrametta@gmail.com>
-// License: MIT
+// License: GPL-3
 // References:
 //   Friedman (1991), "Multivariate Adaptive Regression Splines",
 //   Annals of Statistics 19(1):1-67.

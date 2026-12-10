@@ -58,6 +58,60 @@ reference:
   - print.logreg
   - summary.logreg
   - plot.logreg
+- title: "Random forests: frf()"
+  desc: "Random forests with the options of ranger and grf's regression and probability forests; identical for any number of threads."
+  contents:
+  - frf
+  - predict.frf
+  - importance
+  - timepoints
+  - as.data.frame.frf.prediction
+  - probability_frf
+  - quantile_frf
+  - survival_frf
+  - multi_regression_frf
+  - ll_regression_frf
+  - boosted_regression_frf
+  - get_forest_weights
+  - get_tree
+  - treeInfo
+  - split_frequencies
+  - deforest
+  - merge_forests
+  - export_graphviz
+  - importance_pvalues
+  - holdoutRF
+  - csrf
+  - hshrink
+- title: "Random ferns: ferns()"
+  desc: "Random ferns classifier (Özuysal et al. 2010; Kursa 2014) with out-of-bag scores computed during the fit."
+  contents:
+  - ferns
+  - predict.ferns
+  - print.ferns
+  - summary.ferns
+- title: "Elastic-net logistic regression: enet()"
+  desc: "Elastic-net penalised logistic regression with a cross-validated lambda (Friedman, Hastie & Tibshirani 2010); folds fitted in parallel, identical for any number of threads."
+  contents:
+  - enet
+  - predict.enet
+  - coef.enet
+  - print.enet
+  - summary.enet
+- title: "Classification tree: cart()"
+  desc: "A single CART classification tree (Gini, pruning at cp) with native factor splits; the same tree as rpart(method = \"class\") on complete data."
+  contents:
+  - cart
+  - predict.cart
+  - print.cart
+  - summary.cart
+- title: "Discriminant analysis: lda(), qda()"
+  desc: "Linear and quadratic discriminant analysis with plug-in estimates; posteriors equal to MASS's, bitwise reproducible."
+  contents:
+  - lda
+  - qda
+  - predict.lda_rr
+  - lda_rr-methods
 - title: "Factor encoding"
   desc: "Standalone factor/categorical encoders (one-hot, sufrep means, integer, auto, manual) with a replayable recipe for predict-time reuse."
   contents:
