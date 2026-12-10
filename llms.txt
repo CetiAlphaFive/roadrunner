@@ -5,7 +5,7 @@ Useful for causal plug-ins (e.g., nuisance fits in DML) or simple
 predictive applications.
 
 `roadrunner` ships C++ backed implementations of classical ML algorithms
-with thin, base-R-style interfaces. For the moment, six algorithms:
+with thin, base-R-style interfaces. For the moment, twelve algorithms:
 
 - **[`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)**
   – Multivariate Adaptive Regression Splines (MARS).
@@ -19,6 +19,19 @@ with thin, base-R-style interfaces. For the moment, six algorithms:
   – Binary logistic regression by IRLS.
 - **[`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)**
   – Component-wise P-spline gradient boosting.
+- **[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)**
+  – Random forests with the options of `ranger` and `grf`’s non-causal
+  forests (classification, regression, probability, quantile, survival,
+  local linear, multi-output, boosted).
+- **[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)**
+  – Random ferns.
+- **[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)**
+  – Elastic-net logistic regression with a cross-validated penalty.
+- **[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)**
+  – A single classification tree (CART).
+- **[`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)**,
+  **[`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)**
+  – Linear and quadratic discriminant analysis.
 
 Plus
 **[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)**
@@ -148,6 +161,58 @@ predict(fit, head(mtcars))
 plot(fit)                             # smooth partial-effect curves
 ```
 
+### Random forests via `frf()`
+
+[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+grows random forests with the interface of `ranger` and the options of
+`grf`’s regression and probability forests: honest trees, clusters,
+sample weights, missing values learned at each split, native factors.
+[`probability_frf()`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md),
+[`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md),
+[`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md),
+[`multi_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md),
+[`ll_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+and
+[`boosted_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+are the `grf`-style fitters, and the introspection tools
+([`get_forest_weights()`](https://cetialphafive.github.io/roadrunner/reference/get_forest_weights.md),
+[`treeInfo()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md),
+[`variable_importance()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md),
+…) come with them. A forest grown from a given seed is the same for any
+number of threads.
+
+``` r
+
+rf <- frf(Species ~ ., data = iris, probability = TRUE, seed = 1)
+head(predict(rf, iris, type = "prob")$predictions)
+
+hf <- frf(mpg ~ ., data = mtcars, honesty = TRUE, seed = 1)   # honest regression forest
+variable_importance(hf)
+```
+
+### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
+
+Small, fast classifiers for work that refits many times (permutation
+tests, cross-fitting). Each is checked against a reference
+implementation (`rFerns`, `glmnet`, `rpart`, `MASS`), which stays an
+optional test dependency.
+
+``` r
+
+fe <- ferns(Species ~ ., data = iris, seed = 1)       # out-of-bag scores come with the fit
+head(predict(fe, type = "scores"))
+
+x  <- model.matrix(~ .^2, mtcars[c("wt", "hp", "qsec")])[, -1]
+en <- enet(x, mtcars$am, alpha = 0.5, nfolds = 5, seed = 1)
+predict(en, x[1:3, ], s = "lambda.min", type = "response")
+
+tr <- cart(Species ~ ., data = iris, cp = 0.01)
+predict(tr, iris[c(1, 51, 101), ], type = "prob")
+
+ld <- lda(Species ~ ., data = iris)
+predict(ld, iris[c(1, 51, 101), ])                    # posterior probabilities
+```
+
 ### Causal ensembles via `meep()`
 
 [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
@@ -225,25 +290,59 @@ nuisance.
 
 - Friedman, J. H. (1991). Multivariate Adaptive Regression Splines.
   *Annals of Statistics*, 19(1):1-67.
+
 - Hainmueller, J. and Hazlett, C. (2014). Kernel Regularized Least
   Squares: Reducing Misspecification Bias with a Flexible and
   Interpretable Machine Learning Approach. *Political Analysis*,
   22(2):143-168.
+
 - Witten, D. M. and Tibshirani, R. (2011). Penalized classification
   using Fisher’s linear discriminant. *Journal of the Royal Statistical
   Society, Series B*, 73(5):753-772.
+
 - Buehlmann, P. and Yu, B. (2003). Boosting with the L2 loss: Regression
   and classification. *Journal of the American Statistical Association*,
   98(462):324-339.
+
 - Eilers, P. H. C. and Marx, B. D. (1996). Flexible smoothing with
   B-splines and penalties. *Statistical Science*, 11(2):89-121.
+
 - Hofner, B., Mayr, A., Robinzonov, N. and Schmid, M. (2014).
   Model-based boosting in R: A hands-on tutorial using the R package
   mboost. *Computational Statistics*, 29(1-2):3-35.
 
+- Breiman, L. (2001). Random forests. *Machine Learning*, 45(1):5-32.
+
+- Wright, M. N. and Ziegler, A. (2017). ranger: A fast implementation of
+  random forests for high dimensional data in C++ and R. *Journal of
+  Statistical Software*, 77(1):1-17.
+
+- Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random
+  forests. *Annals of Statistics*, 47(2):1148-1178.
+
+- Özuysal, M., Calonder, M., Lepetit, V. and Fua, P. (2010). Fast
+  keypoint recognition using random ferns. *IEEE Transactions on Pattern
+  Analysis and Machine Intelligence*, 32(3):448-461.
+
+- Kursa, M. B. (2014). rFerns: An implementation of the random ferns
+  method for general-purpose machine learning. *Journal of Statistical
+  Software*, 61(10):1-13.
+
+- Friedman, J., Hastie, T. and Tibshirani, R. (2010). Regularization
+  paths for generalized linear models via coordinate descent. *Journal
+  of Statistical Software*, 33(1):1-22.
+
+- Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984).
+  *Classification and Regression Trees*. Wadsworth.
+
+- Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics
+  with S*, 4th ed. Springer.
+
 ## License
 
-MIT (c) Jack T. Rametta
+GPL-3 (c) Jack T. Rametta. Some of the random forest code derives from
+the [ranger](https://github.com/imbs-hl/ranger) and
+[grf](https://github.com/grf-labs/grf) packages; we thank their authors.
 
 # Package index
 
@@ -432,6 +531,164 @@ errors and bagging.
   :
 
   Diagnostic plots for a `logreg` fit
+
+## Random forests: frf()
+
+Random forests with the options of ranger and grf’s regression and
+probability forests; identical for any number of threads.
+
+- [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+  [`print(`*`<frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+  : Random forests for classification, regression, probability, quantile
+  and survival
+- [`predict(`*`<frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.frf.md)
+  [`print(`*`<frf.prediction>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.frf.md)
+  : Predict with an frf forest
+- [`importance()`](https://cetialphafive.github.io/roadrunner/reference/importance.md)
+  [`predictions()`](https://cetialphafive.github.io/roadrunner/reference/importance.md)
+  : Variable importance and prediction accessors
+- [`timepoints()`](https://cetialphafive.github.io/roadrunner/reference/timepoints.md)
+  : Time points of a survival forest
+- [`as.data.frame(`*`<frf.prediction>`*`)`](https://cetialphafive.github.io/roadrunner/reference/as.data.frame.frf.prediction.md)
+  [`print(`*`<frf_tuning_output>`*`)`](https://cetialphafive.github.io/roadrunner/reference/as.data.frame.frf.prediction.md)
+  : Prediction data frames and tuning output
+- [`probability_frf()`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md)
+  [`predict(`*`<probability_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md)
+  : Probability forest (grf)
+- [`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)
+  [`predict(`*`<quantile_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)
+  [`print(`*`<quantile_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)
+  : Quantile forest (grf)
+- [`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+  [`predict(`*`<survival_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+  [`print(`*`<survival_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+  : Survival forest (grf)
+- [`multi_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md)
+  [`predict(`*`<multi_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md)
+  [`print(`*`<multi_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md)
+  : Multi-output regression forest
+- [`ll_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+  [`predict(`*`<ll_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+  [`print(`*`<ll_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+  : Local linear regression forest
+- [`boosted_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+  [`predict(`*`<boosted_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+  [`print(`*`<boosted_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+  : Boosted regression forest
+- [`get_forest_weights()`](https://cetialphafive.github.io/roadrunner/reference/get_forest_weights.md)
+  : Forest weights
+- [`get_tree()`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md)
+  [`get_leaf_node()`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md)
+  [`print(`*`<frf_tree>`*`)`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md)
+  : Retrieve one tree, and the leaf of new rows in it
+- [`getTerminalNodeIDs()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md)
+  [`treeInfo()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md)
+  : Tree information in ranger's format
+- [`split_frequencies()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md)
+  [`variable_importance()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md)
+  : Split frequencies and split-count variable importance
+- [`deforest()`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.quantile_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.survival_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.multi_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.ll_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  : Remove trees from a forest
+- [`merge_forests()`](https://cetialphafive.github.io/roadrunner/reference/merge_forests.md)
+  : Merge forests
+- [`export_graphviz()`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md)
+  [`plot(`*`<frf_tree>`*`)`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md)
+  [`plot_treeinfo()`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md)
+  : Plot a tree, or export it as DOT
+- [`importance_pvalues()`](https://cetialphafive.github.io/roadrunner/reference/importance_pvalues.md)
+  : P-values for variable importance
+- [`holdoutRF()`](https://cetialphafive.github.io/roadrunner/reference/holdoutRF.md)
+  : Hold-out random forests
+- [`csrf()`](https://cetialphafive.github.io/roadrunner/reference/csrf.md)
+  : Case-specific random forests
+- [`hshrink()`](https://cetialphafive.github.io/roadrunner/reference/hshrink.md)
+  : Hierarchical shrinkage
+
+## Random ferns: ferns()
+
+Random ferns classifier (Özuysal et al. 2010; Kursa 2014) with
+out-of-bag scores computed during the fit.
+
+- [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)
+  : Random ferns classifier
+- [`predict(`*`<ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.ferns.md)
+  : Predict with a random ferns fit
+- [`print(`*`<ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/print.ferns.md)
+  : Print a random ferns fit
+- [`summary(`*`<ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.ferns.md)
+  [`print(`*`<summary.ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.ferns.md)
+  : Summarise a random ferns fit
+
+## Elastic-net logistic regression: enet()
+
+Elastic-net penalised logistic regression with a cross-validated lambda
+(Friedman, Hastie & Tibshirani 2010); folds fitted in parallel,
+identical for any number of threads.
+
+- [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+  : Elastic-net logistic regression with a cross-validated lambda
+
+- [`predict(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.enet.md)
+  :
+
+  Predict from an `enet` fit
+
+- [`coef(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/coef.enet.md)
+  :
+
+  Coefficients of an `enet` fit
+
+- [`print(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/print.enet.md)
+  :
+
+  Print an `enet` fit
+
+- [`summary(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.enet.md)
+  [`print(`*`<summary.enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.enet.md)
+  :
+
+  Summarise an `enet` fit
+
+## Classification tree: cart()
+
+A single CART classification tree (Gini, pruning at cp) with native
+factor splits; the same tree as rpart(method = “class”) on complete
+data.
+
+- [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
+  : Classification tree (CART)
+- [`predict(`*`<cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.cart.md)
+  : Predict from a classification tree
+- [`print(`*`<cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/print.cart.md)
+  : Print a classification tree
+- [`summary(`*`<cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.cart.md)
+  [`print(`*`<summary.cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.cart.md)
+  : Summarise a classification tree
+
+## Discriminant analysis: lda(), qda()
+
+Linear and quadratic discriminant analysis with plug-in estimates;
+posteriors equal to MASS’s, bitwise reproducible.
+
+- [`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)
+  : Linear discriminant analysis
+- [`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)
+  : Quadratic discriminant analysis
+- [`predict(`*`<lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.lda_rr.md)
+  [`predict(`*`<qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.lda_rr.md)
+  : Predict from a discriminant analysis fit
+- [`print(`*`<lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`print(`*`<qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`summary(`*`<lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`summary(`*`<qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`print(`*`<summary.lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`print(`*`<summary.qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  : Print and summarise discriminant analysis fits
 
 ## Factor encoding
 

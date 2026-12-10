@@ -1,5 +1,211 @@
 # Changelog
 
+## roadrunner 0.0.0.9073
+
+### Faster classifiers
+
+[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md),
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),
+[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md),
+[`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)
+and
+[`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)
+fit and predict faster. Their interfaces are unchanged and so are their
+results: fits and predictions are identical to those of 0.0.0.9072, for
+any number of threads.
+
+- [`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)
+  and
+  [`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md):
+  a formula fit with its predictions is about 2 to 3 times faster on a
+  few hundred to a few thousand rows, and a matrix fit about 1.3 times.
+  Large fits now use `nthreads` as well as
+  [`predict()`](https://rdrr.io/r/stats/predict.html).
+- [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md):
+  a formula fit with its predictions is about twice as fast on a few
+  hundred rows and 1.2 to 1.4 times faster on a few thousand;
+  [`predict()`](https://rdrr.io/r/stats/predict.html) alone is 2 to 3
+  times faster.
+- [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md):
+  fits are 1.2 to 1.35 times faster at every size tried, and
+  [`predict()`](https://rdrr.io/r/stats/predict.html) up to 3 times
+  faster on wide paths.
+- [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md):
+  fits are 1.1 to 1.2 times faster on a few hundred to a few thousand
+  rows, and predictions for new rows now use `nthreads` at small sizes
+  too.
+
+Small problems run on one thread whatever `nthreads` is, so asking for
+more threads is never slower than asking for one.
+
+## roadrunner 0.0.0.9072
+
+### `ferns()` — random ferns
+
+[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)
+fits random ferns classifiers (Özuysal et al. 2010) in the
+general-purpose form of Kursa (2014): random threshold and level-subset
+tests, bootstrap samples, and smoothed log-ratio leaf scores on the
+score scale of the rFerns package. Out-of-bag scores and errors are
+computed during the fit, and
+[`predict()`](https://rdrr.io/r/stats/predict.html) returns classes or
+scores for new rows or out of bag. Numeric, integer, factor and ordered
+predictors are used directly, with no encoding step. Ordered factors are
+split by random level subsets, as rFerns does, or by thresholds on the
+level order with `ordered = "threshold"`. A missing predictor value
+fails every test, and thresholds are drawn from the observed values, so
+missing data need no imputation; a missing class is an error. A fit with
+a given seed is identical for any number of threads.
+
+### `enet()` — elastic-net logistic regression
+
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+fits the elastic-net penalised logistic regression path by coordinate
+descent (Friedman, Hastie and Tibshirani 2010) with sequential strong
+rules (Tibshirani et al. 2012) and chooses `lambda` by K-fold
+cross-validation of the binomial deviance. It follows
+`glmnet::cv.glmnet(family = "binomial")`: the same `lambda` sequence and
+stopping rules, the same per-fold paths and CV curve, and the same
+`lambda.min` and `lambda.1se`; given the same `foldid` and a tight
+convergence threshold the two agree to about 1e-7 in predicted
+probabilities. The full-data path and the folds are fitted in parallel,
+and a fit is identical for any number of threads; with `seed = NULL` the
+folds come from R’s random number stream, so
+[`set.seed()`](https://rdrr.io/r/base/Random.html) reproduces a fit.
+[`predict()`](https://rdrr.io/r/stats/predict.html) returns
+probabilities, log-odds or classes at `lambda.min` (the default),
+`lambda.1se` or any `lambda`, and
+[`coef()`](https://rdrr.io/r/stats/coef.html),
+[`print()`](https://rdrr.io/r/base/print.html) and
+[`summary()`](https://rdrr.io/r/base/summary.html) methods come with it.
+Matrix, data-frame and formula interfaces, observation weights, and the
+package’s `na.action` and `encoding` handling.
+
+### `cart()` — classification trees
+
+[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
+grows a single classification tree (CART; Breiman, Friedman, Olshen and
+Stone 1984) with the rules of `rpart(method = "class")`: Gini splits
+with the class frequencies as priors, the complexity parameter `cp`,
+`minsplit`, `minbucket` and `maxdepth`. On complete data it grows the
+same tree as rpart with the same controls, apart from rare exact ties
+between equally good splits. Numeric, ordered and unordered factor
+predictors are split natively (level subsets for factors). Missing
+predictor values are imputed or the rows omitted (`na.action`);
+surrogate splits are not implemented.
+[`predict()`](https://rdrr.io/r/stats/predict.html) gives class
+probabilities or classes, [`print()`](https://rdrr.io/r/base/print.html)
+the tree and [`summary()`](https://rdrr.io/r/base/summary.html) the
+split variables. The tree is identical for any number of threads, and a
+fit takes a fraction of rpart’s time.
+
+### `lda()` and `qda()` — discriminant analysis
+
+[`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)
+and
+[`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)
+fit linear and quadratic discriminant analysis with plug-in estimates
+(Venables and Ripley 2002), with x / y and formula interfaces and
+[`predict()`](https://rdrr.io/r/stats/predict.html) returning posterior
+probabilities or classes. Posteriors equal
+[`MASS::lda()`](https://rdrr.io/pkg/MASS/man/lda.html) /
+[`MASS::qda()`](https://rdrr.io/pkg/MASS/man/qda.html) to about 1e-14
+(1e-12 for nearly collinear predictors), with MASS’s outcomes on
+constant, collinear and too-small inputs. The engine is plain C++
+without BLAS, so fits and predictions are bitwise reproducible and do
+not depend on `nthreads`, and they are several times faster than MASS at
+n = 300 to 5000. The fit classes are `"lda_rr"` and `"qda_rr"`.
+
+## roadrunner 0.0.0.9071
+
+### `frf()` — random forests
+
+[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+grows random forests (Breiman 2001) with the interface and options of
+the ranger package (Wright and Ziegler 2017) and of grf’s regression and
+probability forests (Athey, Tibshirani and Wager 2019): classification,
+regression, probability, quantile regression and survival forests;
+extremely randomized trees and ranger’s other split rules; honest trees,
+sample weights, clusters, little-bag variance estimates and parameter
+tuning; impurity, corrected impurity and permutation importance;
+class-wise sampling and ranger’s other options. Predictors may be
+numeric, factor, ordered or character and may contain missing values,
+which are learned at each split. A forest grown with a given seed is
+identical for any number of threads.
+
+It runs the engine of the frf package, included in the package, and a
+fit is identical to `frf::frf()`’s for the same arguments. The forest
+keeps frf’s and ranger’s interface (`num.threads`,
+`na.action = "na.learn"`, ranger’s field names), so code written for
+those packages only needs the package name changed.
+[`predict()`](https://rdrr.io/r/stats/predict.html) covers all of frf’s
+prediction types (class, probability, terminal nodes, per-tree
+predictions, quantiles, standard errors, little-bag variance, local
+linear correction);
+[`importance()`](https://cetialphafive.github.io/roadrunner/reference/importance.md),
+[`predictions()`](https://cetialphafive.github.io/roadrunner/reference/importance.md),
+[`timepoints()`](https://cetialphafive.github.io/roadrunner/reference/timepoints.md)
+and [`as.data.frame()`](https://rdrr.io/r/base/as.data.frame.html) for
+predictions come along.
+
+grf’s other forest types come with it, each identical to frf’s:
+[`probability_frf()`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md),
+[`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md),
+[`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md),
+[`multi_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md)
+(several outcomes at once),
+[`ll_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+(local linear forests, Friedberg et al. 2021) and
+[`boosted_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+(boosted forests, Ghosal and Hooker 2021), each with
+[`predict()`](https://rdrr.io/r/stats/predict.html) and
+[`print()`](https://rdrr.io/r/base/print.html) methods.
+[`deforest()`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+removes trees from the multi-output and local linear forests.
+
+The tools for looking inside a forest come from frf too, with identical
+results: forest weights
+([`get_forest_weights()`](https://cetialphafive.github.io/roadrunner/reference/get_forest_weights.md));
+single trees
+([`get_tree()`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md),
+[`get_leaf_node()`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md),
+[`treeInfo()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md),
+[`getTerminalNodeIDs()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md));
+split counts and grf’s split-count importance
+([`split_frequencies()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md),
+[`variable_importance()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md));
+[`deforest()`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+and
+[`merge_forests()`](https://cetialphafive.github.io/roadrunner/reference/merge_forests.md);
+tree plots and Graphviz export
+([`plot()`](https://rdrr.io/r/graphics/plot.default.html) of a tree,
+[`plot_treeinfo()`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md),
+[`export_graphviz()`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md));
+importance p-values by the methods of Janitza et al. and Altmann et
+al. ([`importance_pvalues()`](https://cetialphafive.github.io/roadrunner/reference/importance_pvalues.md));
+and ranger’s
+[`holdoutRF()`](https://cetialphafive.github.io/roadrunner/reference/holdoutRF.md),
+[`csrf()`](https://cetialphafive.github.io/roadrunner/reference/csrf.md)
+and
+[`hshrink()`](https://cetialphafive.github.io/roadrunner/reference/hshrink.md).
+
+### Licence
+
+roadrunner is now licensed under GPL-3 (it was MIT). Some of the random
+forest code derives from the ranger and grf packages, both GPL-3; we
+thank their authors.
+
+### Bug fixes
+
+- [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
+  with `nthreads` other than 1 no longer crashes or drops bootstrap
+  replicates. The threaded predictor scan read its basis matrices
+  through the R API from worker threads, which corrupted R’s protect
+  stack: fits failed with “R_Reprotect: only -6 protected items” or a
+  segfault, and with `n.boot > 0` failed replicates were silently left
+  out of `$boot$fits`. Results for a given seed are unchanged and
+  identical for any `nthreads`.
+
 ## roadrunner 0.0.0.9063
 
 ### `meep()` — isotonic propensity calibration (on by default)

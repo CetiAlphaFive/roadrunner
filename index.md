@@ -5,7 +5,7 @@ Useful for causal plug-ins (e.g., nuisance fits in DML) or simple
 predictive applications.
 
 `roadrunner` ships C++ backed implementations of classical ML algorithms
-with thin, base-R-style interfaces. For the moment, six algorithms:
+with thin, base-R-style interfaces. For the moment, twelve algorithms:
 
 - **[`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)**
   – Multivariate Adaptive Regression Splines (MARS).
@@ -19,6 +19,19 @@ with thin, base-R-style interfaces. For the moment, six algorithms:
   – Binary logistic regression by IRLS.
 - **[`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)**
   – Component-wise P-spline gradient boosting.
+- **[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)**
+  – Random forests with the options of `ranger` and `grf`’s non-causal
+  forests (classification, regression, probability, quantile, survival,
+  local linear, multi-output, boosted).
+- **[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)**
+  – Random ferns.
+- **[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)**
+  – Elastic-net logistic regression with a cross-validated penalty.
+- **[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)**
+  – A single classification tree (CART).
+- **[`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)**,
+  **[`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)**
+  – Linear and quadratic discriminant analysis.
 
 Plus
 **[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)**
@@ -148,6 +161,58 @@ predict(fit, head(mtcars))
 plot(fit)                             # smooth partial-effect curves
 ```
 
+### Random forests via `frf()`
+
+[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+grows random forests with the interface of `ranger` and the options of
+`grf`’s regression and probability forests: honest trees, clusters,
+sample weights, missing values learned at each split, native factors.
+[`probability_frf()`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md),
+[`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md),
+[`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md),
+[`multi_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md),
+[`ll_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+and
+[`boosted_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+are the `grf`-style fitters, and the introspection tools
+([`get_forest_weights()`](https://cetialphafive.github.io/roadrunner/reference/get_forest_weights.md),
+[`treeInfo()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md),
+[`variable_importance()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md),
+…) come with them. A forest grown from a given seed is the same for any
+number of threads.
+
+``` r
+
+rf <- frf(Species ~ ., data = iris, probability = TRUE, seed = 1)
+head(predict(rf, iris, type = "prob")$predictions)
+
+hf <- frf(mpg ~ ., data = mtcars, honesty = TRUE, seed = 1)   # honest regression forest
+variable_importance(hf)
+```
+
+### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
+
+Small, fast classifiers for work that refits many times (permutation
+tests, cross-fitting). Each is checked against a reference
+implementation (`rFerns`, `glmnet`, `rpart`, `MASS`), which stays an
+optional test dependency.
+
+``` r
+
+fe <- ferns(Species ~ ., data = iris, seed = 1)       # out-of-bag scores come with the fit
+head(predict(fe, type = "scores"))
+
+x  <- model.matrix(~ .^2, mtcars[c("wt", "hp", "qsec")])[, -1]
+en <- enet(x, mtcars$am, alpha = 0.5, nfolds = 5, seed = 1)
+predict(en, x[1:3, ], s = "lambda.min", type = "response")
+
+tr <- cart(Species ~ ., data = iris, cp = 0.01)
+predict(tr, iris[c(1, 51, 101), ], type = "prob")
+
+ld <- lda(Species ~ ., data = iris)
+predict(ld, iris[c(1, 51, 101), ])                    # posterior probabilities
+```
+
 ### Causal ensembles via `meep()`
 
 [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
@@ -225,22 +290,56 @@ nuisance.
 
 - Friedman, J. H. (1991). Multivariate Adaptive Regression Splines.
   *Annals of Statistics*, 19(1):1-67.
+
 - Hainmueller, J. and Hazlett, C. (2014). Kernel Regularized Least
   Squares: Reducing Misspecification Bias with a Flexible and
   Interpretable Machine Learning Approach. *Political Analysis*,
   22(2):143-168.
+
 - Witten, D. M. and Tibshirani, R. (2011). Penalized classification
   using Fisher’s linear discriminant. *Journal of the Royal Statistical
   Society, Series B*, 73(5):753-772.
+
 - Buehlmann, P. and Yu, B. (2003). Boosting with the L2 loss: Regression
   and classification. *Journal of the American Statistical Association*,
   98(462):324-339.
+
 - Eilers, P. H. C. and Marx, B. D. (1996). Flexible smoothing with
   B-splines and penalties. *Statistical Science*, 11(2):89-121.
+
 - Hofner, B., Mayr, A., Robinzonov, N. and Schmid, M. (2014).
   Model-based boosting in R: A hands-on tutorial using the R package
   mboost. *Computational Statistics*, 29(1-2):3-35.
 
+- Breiman, L. (2001). Random forests. *Machine Learning*, 45(1):5-32.
+
+- Wright, M. N. and Ziegler, A. (2017). ranger: A fast implementation of
+  random forests for high dimensional data in C++ and R. *Journal of
+  Statistical Software*, 77(1):1-17.
+
+- Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random
+  forests. *Annals of Statistics*, 47(2):1148-1178.
+
+- Özuysal, M., Calonder, M., Lepetit, V. and Fua, P. (2010). Fast
+  keypoint recognition using random ferns. *IEEE Transactions on Pattern
+  Analysis and Machine Intelligence*, 32(3):448-461.
+
+- Kursa, M. B. (2014). rFerns: An implementation of the random ferns
+  method for general-purpose machine learning. *Journal of Statistical
+  Software*, 61(10):1-13.
+
+- Friedman, J., Hastie, T. and Tibshirani, R. (2010). Regularization
+  paths for generalized linear models via coordinate descent. *Journal
+  of Statistical Software*, 33(1):1-22.
+
+- Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984).
+  *Classification and Regression Trees*. Wadsworth.
+
+- Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics
+  with S*, 4th ed. Springer.
+
 ## License
 
-MIT (c) Jack T. Rametta
+GPL-3 (c) Jack T. Rametta. Some of the random forest code derives from
+the [ranger](https://github.com/imbs-hl/ranger) and
+[grf](https://github.com/grf-labs/grf) packages; we thank their authors.

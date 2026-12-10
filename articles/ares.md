@@ -31,18 +31,18 @@ print(fit)
 #> ares.formula(x = mpg ~ ., data = mtcars, nthreads = 2)
 #> 
 #> MARS fit:  family = gaussian 
-#>   Selected terms: 6 of 21 forward-pass terms
-#>   RSS: 91.81 
-#>   GCV: 6.662 
+#>   Selected terms: 4 of 21 forward-pass terms
+#>   RSS: 148.8 
+#>   GCV: 7.62 
 #>   Degree: 1   Penalty: 2   nthreads: 2
 ```
 
 ``` r
 
 head(predict(fit))
-#> [1] 19.36172 20.45321 25.35910 19.52265 17.68805 19.22091
+#> [1] 19.47143 19.17671 25.31189 19.05259 17.42387 19.15672
 head(predict(fit, mtcars[1:5, ]))
-#> [1] 19.36172 20.45321 25.35910 19.52265 17.68805
+#> [1] 19.47143 19.17671 25.31189 19.05259 17.42387
 ```
 
 ## Comparing to other MARS implementations
@@ -120,9 +120,9 @@ fit_at <- ares(mpg ~ ., data = mtcars, autotune = TRUE,
 fit_at$autotune$degree
 #> [1] 1
 fit_at$autotune$penalty
-#> [1] 2
+#> [1] 0.5
 fit_at$autotune$nk
-#> [1] 21
+#> [1] 42
 ```
 
 ## Classification via `family = "binomial"`

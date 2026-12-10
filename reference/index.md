@@ -186,6 +186,164 @@ errors and bagging.
 
   Diagnostic plots for a `logreg` fit
 
+## Random forests: frf()
+
+Random forests with the options of ranger and grf’s regression and
+probability forests; identical for any number of threads.
+
+- [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+  [`print(`*`<frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+  : Random forests for classification, regression, probability, quantile
+  and survival
+- [`predict(`*`<frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.frf.md)
+  [`print(`*`<frf.prediction>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.frf.md)
+  : Predict with an frf forest
+- [`importance()`](https://cetialphafive.github.io/roadrunner/reference/importance.md)
+  [`predictions()`](https://cetialphafive.github.io/roadrunner/reference/importance.md)
+  : Variable importance and prediction accessors
+- [`timepoints()`](https://cetialphafive.github.io/roadrunner/reference/timepoints.md)
+  : Time points of a survival forest
+- [`as.data.frame(`*`<frf.prediction>`*`)`](https://cetialphafive.github.io/roadrunner/reference/as.data.frame.frf.prediction.md)
+  [`print(`*`<frf_tuning_output>`*`)`](https://cetialphafive.github.io/roadrunner/reference/as.data.frame.frf.prediction.md)
+  : Prediction data frames and tuning output
+- [`probability_frf()`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md)
+  [`predict(`*`<probability_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md)
+  : Probability forest (grf)
+- [`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)
+  [`predict(`*`<quantile_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)
+  [`print(`*`<quantile_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)
+  : Quantile forest (grf)
+- [`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+  [`predict(`*`<survival_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+  [`print(`*`<survival_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+  : Survival forest (grf)
+- [`multi_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md)
+  [`predict(`*`<multi_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md)
+  [`print(`*`<multi_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md)
+  : Multi-output regression forest
+- [`ll_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+  [`predict(`*`<ll_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+  [`print(`*`<ll_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+  : Local linear regression forest
+- [`boosted_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+  [`predict(`*`<boosted_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+  [`print(`*`<boosted_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
+  : Boosted regression forest
+- [`get_forest_weights()`](https://cetialphafive.github.io/roadrunner/reference/get_forest_weights.md)
+  : Forest weights
+- [`get_tree()`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md)
+  [`get_leaf_node()`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md)
+  [`print(`*`<frf_tree>`*`)`](https://cetialphafive.github.io/roadrunner/reference/get_tree.md)
+  : Retrieve one tree, and the leaf of new rows in it
+- [`getTerminalNodeIDs()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md)
+  [`treeInfo()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md)
+  : Tree information in ranger's format
+- [`split_frequencies()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md)
+  [`variable_importance()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md)
+  : Split frequencies and split-count variable importance
+- [`deforest()`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.quantile_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.survival_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.multi_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  [`print(`*`<deforest.ll_regression_frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/deforest.md)
+  : Remove trees from a forest
+- [`merge_forests()`](https://cetialphafive.github.io/roadrunner/reference/merge_forests.md)
+  : Merge forests
+- [`export_graphviz()`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md)
+  [`plot(`*`<frf_tree>`*`)`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md)
+  [`plot_treeinfo()`](https://cetialphafive.github.io/roadrunner/reference/export_graphviz.md)
+  : Plot a tree, or export it as DOT
+- [`importance_pvalues()`](https://cetialphafive.github.io/roadrunner/reference/importance_pvalues.md)
+  : P-values for variable importance
+- [`holdoutRF()`](https://cetialphafive.github.io/roadrunner/reference/holdoutRF.md)
+  : Hold-out random forests
+- [`csrf()`](https://cetialphafive.github.io/roadrunner/reference/csrf.md)
+  : Case-specific random forests
+- [`hshrink()`](https://cetialphafive.github.io/roadrunner/reference/hshrink.md)
+  : Hierarchical shrinkage
+
+## Random ferns: ferns()
+
+Random ferns classifier (Özuysal et al. 2010; Kursa 2014) with
+out-of-bag scores computed during the fit.
+
+- [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)
+  : Random ferns classifier
+- [`predict(`*`<ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.ferns.md)
+  : Predict with a random ferns fit
+- [`print(`*`<ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/print.ferns.md)
+  : Print a random ferns fit
+- [`summary(`*`<ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.ferns.md)
+  [`print(`*`<summary.ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.ferns.md)
+  : Summarise a random ferns fit
+
+## Elastic-net logistic regression: enet()
+
+Elastic-net penalised logistic regression with a cross-validated lambda
+(Friedman, Hastie & Tibshirani 2010); folds fitted in parallel,
+identical for any number of threads.
+
+- [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+  : Elastic-net logistic regression with a cross-validated lambda
+
+- [`predict(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.enet.md)
+  :
+
+  Predict from an `enet` fit
+
+- [`coef(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/coef.enet.md)
+  :
+
+  Coefficients of an `enet` fit
+
+- [`print(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/print.enet.md)
+  :
+
+  Print an `enet` fit
+
+- [`summary(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.enet.md)
+  [`print(`*`<summary.enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.enet.md)
+  :
+
+  Summarise an `enet` fit
+
+## Classification tree: cart()
+
+A single CART classification tree (Gini, pruning at cp) with native
+factor splits; the same tree as rpart(method = “class”) on complete
+data.
+
+- [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
+  : Classification tree (CART)
+- [`predict(`*`<cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.cart.md)
+  : Predict from a classification tree
+- [`print(`*`<cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/print.cart.md)
+  : Print a classification tree
+- [`summary(`*`<cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.cart.md)
+  [`print(`*`<summary.cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.cart.md)
+  : Summarise a classification tree
+
+## Discriminant analysis: lda(), qda()
+
+Linear and quadratic discriminant analysis with plug-in estimates;
+posteriors equal to MASS’s, bitwise reproducible.
+
+- [`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)
+  : Linear discriminant analysis
+- [`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)
+  : Quadratic discriminant analysis
+- [`predict(`*`<lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.lda_rr.md)
+  [`predict(`*`<qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.lda_rr.md)
+  : Predict from a discriminant analysis fit
+- [`print(`*`<lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`print(`*`<qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`summary(`*`<lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`summary(`*`<qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`print(`*`<summary.lda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  [`print(`*`<summary.qda_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/lda_rr-methods.md)
+  : Print and summarise discriminant analysis fits
+
 ## Factor encoding
 
 Standalone factor/categorical encoders (one-hot, sufrep means, integer,

@@ -45,8 +45,8 @@ enc <- rr_encode_factors(df, mode = "means")
 new <- data.frame(z = rnorm(3),
                   g = factor(c("a", "b", "c"), levels = c("a", "b", "c")))
 rr_encode_apply(new, enc$encoding_info)$x
-#>            z   g_mean_z
-#> 1  0.8771848  0.1867274
-#> 2  0.4537332 -0.2768466
-#> 3 -0.2324641 -0.5080400
+#>             z   g_mean_z
+#> 1 -0.69778164  0.7082566
+#> 2  1.47519067  0.1210886
+#> 3 -0.04422838 -0.3551784
 ```

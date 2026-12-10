@@ -330,9 +330,9 @@ print(fit)
 #> ares.default(x = as.matrix(mtcars[, -1]), y = mtcars$mpg, nthreads = 2)
 #> 
 #> MARS fit:  family = gaussian 
-#>   Selected terms: 6 of 21 forward-pass terms
-#>   RSS: 91.81 
-#>   GCV: 6.662 
+#>   Selected terms: 4 of 21 forward-pass terms
+#>   RSS: 148.8 
+#>   GCV: 7.62 
 #>   Degree: 1   Penalty: 2   nthreads: 2 
 p <- predict(fit, as.matrix(mtcars[, -1]))
 ```

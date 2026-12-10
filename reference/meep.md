@@ -407,12 +407,12 @@ fit
 #>   ensemble: stack  |  tune: once
 #> 
 #> Ensemble weights:
-#>   outcome  : ares=0.416  krls=0.267  ols=0.317  logreg=0.000  plda=0.000
-#>   treatment: ares=0.484  krls=0.516  ols=0.000  logreg=0.000  plda=0.000
+#>   outcome  : ares=0.239  krls=0.356  ols=0.405  logreg=0.000  plda=0.000
+#>   treatment: ares=0.312  krls=0.688  ols=0.000  logreg=0.000  plda=0.000
 #> 
 #> OOF loss (per nuisance, ensemble):
-#>   outcome  : mse = 0.3725
-#>   treatment: mse = 0.09297
+#>   outcome  : mse = 0.375
+#>   treatment: mse = 0.09409
 # Hand the honest OOF nuisances to a causal forest:
 # grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)
 # }
