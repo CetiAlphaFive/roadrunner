@@ -37,7 +37,7 @@
 <div class="section level3">
 <h3 id="class-probabilities-from-ferns-0-0-0-9075">Class probabilities from <code>ferns()</code>
 <a class="anchor" aria-label="anchor" href="#class-probabilities-from-ferns-0-0-0-9075"></a></h3>
-<p><code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> for a <code><a href="../reference/ferns.html">ferns()</a></code> fit gains <code>type = "prob"</code>. Fern scores are log ratios, and turning them into probabilities directly gives values pressed against 0 and 1, so the scores are calibrated on the out-of-bag scores of the training rows: <code>calibration = "logistic"</code> (the default) fits a logistic curve, <code>"isotonic"</code> a non-decreasing step function. The fit is unchanged and nothing is added to it; <code>type = "class"</code> and <code>type = "scores"</code> return what they did.</p>
+<p><code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> for a <code><a href="../reference/ferns.html">ferns()</a></code> fit gains <code>type = "prob"</code>. Fern scores are log ratios, and turning them into probabilities directly gives values pressed against 0 and 1, so the scores are calibrated on the out-of-bag scores of the training rows: <code>calibration = "logistic"</code> (the default) fits a logistic curve whose slope is held at zero or above, <code>"isotonic"</code> a non-decreasing step function; neither reverses the order of the scores. The fit is unchanged and nothing is added to it; <code>type = "class"</code> and <code>type = "scores"</code> return what they did.</p>
 </div>
 </div>
     <div class="section level2">

@@ -9,10 +9,11 @@
 fit gains `type = "prob"`. Fern scores are log ratios, and turning them
 into probabilities directly gives values pressed against 0 and 1, so the
 scores are calibrated on the out-of-bag scores of the training rows:
-`calibration = "logistic"` (the default) fits a logistic curve,
-`"isotonic"` a non-decreasing step function. The fit is unchanged and
-nothing is added to it; `type = "class"` and `type = "scores"` return
-what they did.
+`calibration = "logistic"` (the default) fits a logistic curve whose
+slope is held at zero or above, `"isotonic"` a non-decreasing step
+function; neither reverses the order of the scores. The fit is unchanged
+and nothing is added to it; `type = "class"` and `type = "scores"`
+return what they did.
 
 ## roadrunner 0.0.0.9074
 

@@ -78,7 +78,9 @@ one. `"logistic"` fits a logistic curve with an intercept and a slope
 (Platt 1999); `"isotonic"` fits a non-decreasing step function (Zadrozny
 and Elkan 2002), which follows the data more closely, needs more rows,
 and is interpolated linearly between its steps. Both stay strictly
-between 0 and 1.
+between 0 and 1, and neither reverses the order of the scores: the
+logistic slope is held at zero or above, so out-of-bag scores that point
+the wrong way give the class share for every row, not a reversed curve.
 
 The scores remove each class's share of the sample and the calibration
 puts it back, so with unbalanced classes the most probable class can
