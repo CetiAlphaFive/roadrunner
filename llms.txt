@@ -20,9 +20,8 @@ with thin, base-R-style interfaces. For the moment, twelve algorithms:
 - **[`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)**
   – Component-wise P-spline gradient boosting.
 - **[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)**
-  – Random forests with the options of `ranger` and `grf`’s non-causal
-  forests (classification, regression, probability, quantile, survival,
-  local linear, multi-output, boosted).
+  – Random forests in the style of `ranger` and `grf` (classification,
+  regression, probability, quantile, survival).
 - **[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)**
   – Random ferns.
 - **[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)**
@@ -204,22 +203,13 @@ plot(fit)                             # smooth partial-effect curves
 ### Random forests via `frf()`
 
 [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
-grows random forests with the interface of `ranger` and the options of
-`grf`’s regression and probability forests: honest trees, clusters,
-sample weights, missing values learned at each split, native factors.
+has the interface of `ranger` and the non-causal options of `grf`:
+honest trees, clusters, sample weights, missing values, native factors.
 [`probability_frf()`](https://cetialphafive.github.io/roadrunner/reference/probability_frf.md),
-[`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md),
-[`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md),
-[`multi_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.md),
-[`ll_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+[`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)
 and
-[`boosted_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.md)
-are the `grf`-style fitters, and the introspection tools
-([`get_forest_weights()`](https://cetialphafive.github.io/roadrunner/reference/get_forest_weights.md),
-[`treeInfo()`](https://cetialphafive.github.io/roadrunner/reference/treeInfo.md),
-[`variable_importance()`](https://cetialphafive.github.io/roadrunner/reference/split_frequencies.md),
-…) come with them. A forest grown from a given seed is the same for any
-number of threads.
+[`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+are the `grf`-style fitters.
 
 ``` r
 
@@ -233,9 +223,7 @@ variable_importance(hf)
 ### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
 
 Small, fast classifiers for work that refits many times (permutation
-tests, cross-fitting). Each is checked against a reference
-implementation (`rFerns`, `glmnet`, `rpart`, `MASS`), which stays an
-optional test dependency.
+tests, cross-fitting).
 
 ``` r
 

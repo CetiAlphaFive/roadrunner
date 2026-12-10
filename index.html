@@ -72,7 +72,7 @@
 <li>
 <strong><code><a href="reference/bgam.html">bgam()</a></code></strong> – Component-wise P-spline gradient boosting.</li>
 <li>
-<strong><code><a href="reference/frf.html">frf()</a></code></strong> – Random forests with the options of <code>ranger</code> and <code>grf</code>’s non-causal forests (classification, regression, probability, quantile, survival, local linear, multi-output, boosted).</li>
+<strong><code><a href="reference/frf.html">frf()</a></code></strong> – Random forests in the style of <code>ranger</code> and <code>grf</code> (classification, regression, probability, quantile, survival).</li>
 <li>
 <strong><code><a href="reference/ferns.html">ferns()</a></code></strong> – Random ferns.</li>
 <li>
@@ -387,7 +387,7 @@
 <h3 id="random-forests-via-frf">Random forests via <code>frf()</code>
 <a class="anchor" aria-label="anchor" href="#random-forests-via-frf"></a>
 </h3>
-<p><code><a href="reference/frf.html">frf()</a></code> grows random forests with the interface of <code>ranger</code> and the options of <code>grf</code>’s regression and probability forests: honest trees, clusters, sample weights, missing values learned at each split, native factors. <code><a href="reference/probability_frf.html">probability_frf()</a></code>, <code><a href="reference/quantile_frf.html">quantile_frf()</a></code>, <code><a href="reference/survival_frf.html">survival_frf()</a></code>, <code><a href="reference/multi_regression_frf.html">multi_regression_frf()</a></code>, <code><a href="reference/ll_regression_frf.html">ll_regression_frf()</a></code> and <code><a href="reference/boosted_regression_frf.html">boosted_regression_frf()</a></code> are the <code>grf</code>-style fitters, and the introspection tools (<code><a href="reference/get_forest_weights.html">get_forest_weights()</a></code>, <code><a href="reference/treeInfo.html">treeInfo()</a></code>, <code><a href="reference/split_frequencies.html">variable_importance()</a></code>, …) come with them. A forest grown from a given seed is the same for any number of threads.</p>
+<p><code><a href="reference/frf.html">frf()</a></code> has the interface of <code>ranger</code> and the non-causal options of <code>grf</code>: honest trees, clusters, sample weights, missing values, native factors. <code><a href="reference/probability_frf.html">probability_frf()</a></code>, <code><a href="reference/quantile_frf.html">quantile_frf()</a></code> and <code><a href="reference/survival_frf.html">survival_frf()</a></code> are the <code>grf</code>-style fitters.</p>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">rf</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/frf.html">frf</a></span><span class="op">(</span><span class="va">Species</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">iris</span>, probability <span class="op">=</span> <span class="cn">TRUE</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">rf</span>, <span class="va">iris</span>, type <span class="op">=</span> <span class="st">"prob"</span><span class="op">)</span><span class="op">$</span><span class="va">predictions</span><span class="op">)</span></span>
@@ -399,7 +399,7 @@
 <h3 id="classifiers-ferns-enet-cart-lda-qda">Classifiers: <code>ferns()</code>, <code>enet()</code>, <code>cart()</code>, <code>lda()</code>, <code>qda()</code>
 <a class="anchor" aria-label="anchor" href="#classifiers-ferns-enet-cart-lda-qda"></a>
 </h3>
-<p>Small, fast classifiers for work that refits many times (permutation tests, cross-fitting). Each is checked against a reference implementation (<code>rFerns</code>, <code>glmnet</code>, <code>rpart</code>, <code>MASS</code>), which stays an optional test dependency.</p>
+<p>Small, fast classifiers for work that refits many times (permutation tests, cross-fitting).</p>
 <div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fe</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/ferns.html">ferns</a></span><span class="op">(</span><span class="va">Species</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">iris</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span>       <span class="co"># out-of-bag scores come with the fit</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fe</span>, type <span class="op">=</span> <span class="st">"scores"</span><span class="op">)</span><span class="op">)</span></span>
