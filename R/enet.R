@@ -100,10 +100,14 @@
 #' @param maxit Maximum number of coordinate-descent passes over the data,
 #'   summed over all `lambda` values of one path. If it is reached the path is
 #'   cut at the last converged `lambda`, with a warning. Default `1e5`.
-#' @param na.action Strategy for missing values in `x`: `"impute"` (default)
-#'   replaces each `NA` with its column median (stored and reapplied by
-#'   `predict()`), `"omit"` drops incomplete rows. Either way a warning is
-#'   given. `NaN` and infinite values are an error.
+#' @param na.action How missing predictor values are handled. `"impute"`
+#'   (default) replaces a missing numeric value with its column median and a
+#'   missing factor, character or logical value with the column's most
+#'   frequent level; `"omit"` drops the incomplete rows. Either way a warning
+#'   is given. A fit that imputed stores a fill value for every predictor and
+#'   `predict()` reapplies them to `newdata`; after any other fit a row of
+#'   `newdata` with a missing value gets an `NA` prediction. `NaN` and
+#'   infinite values are an error, and so is a missing response.
 #' @param encoding How factor or character columns of a data-frame `x` are
 #'   converted: `"onehot"` (default, treatment dummies as in
 #'   [stats::model.matrix()]), `"means"`, `"integer"` or `"auto"`; see
@@ -155,13 +159,19 @@ enet.formula <- function(x, data = NULL, ...) {
   y <- stats::model.response(mf)
   if (is.null(y))
     stop("enet: the formula has no response.", call. = FALSE)
+  dots <- list(...)
+  # Missing factor values are filled here, before the indicator columns exist.
+  act <- if (is.null(dots$na.action)) "impute" else match.arg(dots$na.action, c("impute", "omit"))
+  nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = act, prefix = "enet")
+  mf <- nf$df
   xm <- stats::model.matrix(tt, mf)
   icpt <- match("(Intercept)", colnames(xm), nomatch = 0L)
   if (icpt > 0L) xm <- xm[, -icpt, drop = FALSE]
-  dots <- list(...)
+  if (nf$force) attr(xm, "rr_na_force") <- TRUE
   fit <- if (is.null(dots$intercept))
     enet.default(xm, y, intercept = attr(tt, "intercept") == 1L, ...)
   else enet.default(xm, y, ...)
+  fit$na.modes <- nf$modes
   fit$call <- match.call()
   fit$terms <- tt
   fit$xlevels <- stats::.getXlevels(tt, mf)
@@ -177,13 +187,21 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
                          na.action = c("impute", "omit"),
                          encoding = c("onehot", "means", "integer", "auto"),
                          encoding_spec = NULL, ...) {
+  na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   na.action <- if (identical(na.action, c("impute", "omit"))) "impute" else match.arg(na.action)
 
   # ---- Predictors -----------------------------------------------------------
   factor_info <- NULL
   encoding_info <- NULL
+  na_modes <- NULL
+  na_cat_rows <- NULL
   if (is.data.frame(x)) {
+    nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = "enet")
+    x <- nf$df
+    na_modes <- nf$modes
+    na_force <- nf$force
+    na_cat_rows <- nf$na_rows
     encoding <- match.arg(encoding)
     enc <- .enet_encode_df(x, encoding, encoding_spec)
     x <- enc$x
@@ -245,10 +263,11 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
 
   # ---- Missing predictor values -----------------------------------------------
   na_medians <- NULL
-  if (anyNA(x)) {
+  if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
+  if (na_force || anyNA(x)) {
     na_res <- .rr_na_action_x(x, y = y, weights = weights,
                               na.action = na.action, prefix = "enet",
-                              min_rows = 3L)
+                              min_rows = 3L, force_medians = na_force)
     if (!is.null(na_res$keep) && !is.null(foldid))
       foldid <- foldid[na_res$keep]
     x <- na_res$x
@@ -376,6 +395,7 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     factor_info   = factor_info,
     encoding_info = encoding_info,
     na.medians    = na_medians,
+    na.modes      = na_modes,
     na.action     = na.action
   )
   class(fit) <- "enet"
@@ -495,11 +515,12 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
 .enet_newdata_matrix <- function(object, newdata) {
   cn <- object$xnames
   if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
-    x <- rr_encode_apply(newdata, object$encoding_info, prefix = "enet")$x
+    x <- .rr_encode_apply_na(newdata, object, prefix = "enet")
   } else if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
     mf <- stats::model.frame(tt, as.data.frame(newdata), xlev = object$xlevels,
                              na.action = stats::na.pass)
+    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
     x <- stats::model.matrix(tt, mf)
     miss <- setdiff(cn, colnames(x))
     if (length(miss))
@@ -512,7 +533,7 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     if (length(miss))
       stop("enet: newdata lacks column(s): ", paste(miss, collapse = ", "),
            call. = FALSE)
-    nd <- newdata[, fi$orig_names, drop = FALSE]
+    nd <- .rr_na_fill_cat_new(newdata[, fi$orig_names, drop = FALSE], object$na.modes)$df
     for (jn in names(fi$xlevels)) {
       col <- as.character(nd[[jn]])
       lev <- fi$xlevels[[jn]]
@@ -529,7 +550,7 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     if (length(miss))
       stop("enet: newdata lacks column(s): ", paste(miss, collapse = ", "),
            call. = FALSE)
-    x <- as.matrix(newdata[, cn, drop = FALSE])
+    x <- as.matrix(.rr_na_fill_cat_new(newdata[, cn, drop = FALSE], object$na.modes)$df)
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
     x <- if (is.matrix(newdata)) newdata else matrix(newdata, nrow = 1L)
     if (ncol(x) != length(cn))

@@ -52,8 +52,14 @@ Default \code{round(minsplit / 3)}.}
 \item{maxdepth}{Largest depth of any node, the root counted as depth 0;
 at most 30. Default \code{30}.}
 
-\item{na.action}{Handling of missing predictor values: \code{"impute"}
-(default) or \code{"omit"}; see Details.}
+\item{na.action}{How missing predictor values are handled. \code{"impute"}
+(default) replaces a missing numeric value with its column median and a
+missing factor, character or logical value with the column's most
+frequent level; \code{"omit"} drops the incomplete rows. Either way a warning
+is given. A fit that imputed stores a fill value for every predictor and
+\code{predict()} reapplies them to \code{newdata}; after any other fit a row of
+\code{newdata} with a missing value gets an \code{NA} prediction. \code{NaN} and
+infinite values are an error, and so is a missing response.}
 
 \item{nthreads}{Maximum number of threads for the initial sort and for the split search
 and partition at large nodes (one thread per about 8 000 node cells,

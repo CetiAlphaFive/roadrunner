@@ -88,175 +88,32 @@ predict.ares <- function(object, newdata = NULL,
     }
     return(yhat)
   }
-  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
-    # Non-default factor encoding: replay the stored recipe. Returns the full
-    # post-expansion numeric matrix in stored `expanded_names` order, joining
-    # the same post-expansion `.rr_na_impute_newdata` convergence point below.
-    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "ares")$x
+  if (is.data.frame(newdata) &&
+      (!is.null(object$factor_info) || !is.null(object$encoding_info))) {
+    # Data-frame fit with factor / character columns: replay the stored
+    # expansion (model.matrix with the training levels) or encoding recipe.
+    # Missing categorical values are filled with the stored levels
+    # (`$na.modes`); rows that cannot be filled come back all NA. The result
+    # is in the stored training column order, for `.rr_na_impute_newdata`.
+    xnew <- .rr_df_design_new(object, newdata, prefix = "ares")
   } else if (is.data.frame(newdata)) {
-    # When the training fit expanded factor / character columns through
-    # `model.matrix`, replay that expansion here using the stored
-    # `$factor_info$xlevels`. The result is a numeric matrix whose
-    # columns line up with the training design.
-    if (!is.null(object$factor_info)) {
-      fi <- object$factor_info
-      # Require the original (pre-expansion) column names to be present.
-      if (!all(fi$orig_names %in% colnames(newdata)))
-        stop("ares: newdata is missing columns: ",
-             paste(setdiff(fi$orig_names, colnames(newdata)), collapse = ", "))
-      newdata <- newdata[, fi$orig_names, drop = FALSE]
-      # Pre-expansion numeric-column NA fill using the training medians
-      # captured in $factor_info$num_medians. Without this, the default
-      # `model.matrix(~ ., newdata)` drops rows with any NA in numeric
-      # columns and the result misaligns with the training expansion.
-      if (!is.null(fi$num_medians)) {
-        for (jn in names(fi$num_medians)) {
-          if (jn %in% names(newdata)) {
-            col <- newdata[[jn]]
-            if (is.numeric(col) && anyNA(col)) {
-              col[is.na(col)] <- fi$num_medians[[jn]]
-              newdata[[jn]] <- col
-            }
-          }
-        }
-      }
-      # BUG-010 (v0.0.0.9032): detect NA in factor / character columns up
-      # front. Otherwise model.matrix(~ ., newdata) with na.action=na.omit
-      # silently drops those rows and the result has fewer rows than
-      # nrow(newdata) -- the predict()-length contract gets violated. We
-      # error with a clear message naming the column(s), mirroring the
-      # BUG-004 OOV pattern. (Numeric NAs are handled upstream via
-      # num_medians or via the na.action="omit" mask in the matrix
-      # branch below.)
-      fna_report <- character(0)
-      for (jname in names(fi$xlevels)) {
-        col <- newdata[[jname]]
-        if ((is.character(col) || is.factor(col)) && anyNA(col)) {
-          bad_rows <- which(is.na(col))
-          fna_report <- c(fna_report,
-                          sprintf("  column %s: %d NA row(s) (e.g. row %d)",
-                                  jname, length(bad_rows), bad_rows[1]))
-        }
-      }
-      if (length(fna_report)) {
-        stop("ares: NA value(s) in factor/character newdata column(s); ",
-             "cannot expand to the training design matrix. Drop the ",
-             "offending row(s) or impute the categorical level(s) before ",
-             "predicting.\n",
-             paste(fna_report, collapse = "\n"), call. = FALSE)
-      }
-      # Replay character/factor handling: coerce character to factor with
-      # the *training* levels; refactor existing factor columns onto the
-      # training levels. BUG-004 (v0.0.0.9029): out-of-vocabulary levels
-      # used to become NA and then model.matrix(..., na.action=na.omit)
-      # silently dropped those ROWS from the result, so predict()
-      # returned fewer rows than nrow(newdata). We now detect OOV per
-      # column up front, collect offending row indices and level names,
-      # and stop() with a clear error -- safer than silent row drops.
-      oov_report <- list()
-      for (jname in names(fi$xlevels)) {
-        col <- newdata[[jname]]
-        if (is.character(col) || is.factor(col)) {
-          col_chr <- as.character(col)
-          tr_lev <- fi$xlevels[[jname]]
-          bad_rows <- which(!is.na(col_chr) & !(col_chr %in% tr_lev))
-          if (length(bad_rows)) {
-            bad_lev <- unique(col_chr[bad_rows])
-            oov_report[[jname]] <- list(rows = bad_rows, levels = bad_lev)
-          }
-          newdata[[jname]] <- factor(col, levels = tr_lev)
-        }
-      }
-      if (length(oov_report)) {
-        msgs <- vapply(names(oov_report), function(jn) {
-          rep <- oov_report[[jn]]
-          sprintf("  column %s: %d row(s) (e.g. row %d) with level(s) not seen at fit time: %s",
-                  jn, length(rep$rows), rep$rows[1],
-                  paste(utils::head(rep$levels, 5), collapse = ", "))
-        }, character(1L))
-        stop("ares: out-of-vocabulary factor level(s) in newdata; ",
-             "cannot expand to the training design matrix. ",
-             "Fix the offending column(s) (e.g. drop those rows or re-fit ",
-             "with the new level(s)) and retry.\n",
-             paste(msgs, collapse = "\n"), call. = FALSE)
-      }
-      # BUG-015 (v0.0.0.9055): build the model frame with
-      # na.action = na.pass so NAs in numeric columns flow through to
-      # xnew and are handled downstream (median-imputation or post-basis
-      # NA mask). model.matrix(<formula>, data = <df>) goes through
-      # model.frame with the global na.action option (default na.omit),
-      # which silently drops rows with NA -- breaking the
-      # length(predict()) == nrow(newdata) contract.
-      mf_new <- stats::model.frame(~ ., data = newdata,
-                                   na.action = stats::na.pass)
-      xnew <- stats::model.matrix(~ ., data = mf_new)
-      if ("(Intercept)" %in% colnames(xnew))
-        xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
-      # Defensive: line up to training expansion exactly.
-      if (!identical(colnames(xnew), fi$expanded_names)) {
-        missing_cols <- setdiff(fi$expanded_names, colnames(xnew))
-        if (length(missing_cols))
-          stop("ares: newdata expansion is missing columns: ",
-               paste(missing_cols, collapse = ", "),
-               " -- likely an out-of-vocabulary factor level.")
-        xnew <- xnew[, fi$expanded_names, drop = FALSE]
-      }
-    } else if (!is.null(object$terms)) {
-      # BUG-012 (v0.0.0.9032): formula-path fit with derived terms (I(x^2),
-      # poly(x, 2), log(x + 10), scale(x), splines::bs(x), ...) needs the
-      # original terms object to re-evaluate the design at predict time.
-      # The previous fallback (line up newdata columns to object$namesx)
-      # only worked when namesx referenced plain data-frame columns; it
-      # errored on any derived term whose name didn't match a column of
-      # newdata. We now drop the response side of the terms and rebuild
-      # the design via model.matrix(..., xlev = object$xlevels) so factor
-      # and character handling matches the training fit.
-      tt <- stats::delete.response(object$terms)
-      # Detect NA in factor columns referenced by the terms object before
-      # model.matrix's default na.omit silently drops rows.
-      term_vars <- all.vars(tt)
-      fna_report <- character(0)
-      for (jn in intersect(term_vars, colnames(newdata))) {
-        col <- newdata[[jn]]
-        if ((is.character(col) || is.factor(col)) && anyNA(col)) {
-          bad_rows <- which(is.na(col))
-          fna_report <- c(fna_report,
-                          sprintf("  column %s: %d NA row(s) (e.g. row %d)",
-                                  jn, length(bad_rows), bad_rows[1]))
-        }
-      }
-      if (length(fna_report)) {
-        stop("ares: NA value(s) in factor/character newdata column(s) ",
-             "referenced by the model formula; cannot build the design ",
-             "matrix. Drop the offending row(s) or impute the ",
-             "categorical level(s) before predicting.\n",
-             paste(fna_report, collapse = "\n"), call. = FALSE)
-      }
-      xlev <- if (!is.null(object$xlevels)) object$xlevels else NULL
-      # BUG-015 (v0.0.0.9055): build the model frame with na.pass so NAs
-      # in numeric columns are preserved (the default na.omit silently
-      # drops rows, breaking the predict()-length contract).
-      mf_t <- stats::model.frame(tt, data = newdata, xlev = xlev,
-                                 na.action = stats::na.pass)
-      mm <- stats::model.matrix(tt, data = mf_t, xlev = xlev)
-      if ("(Intercept)" %in% colnames(mm))
-        mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
-      # If the formula references columns we don't have, model.matrix
-      # already errors; if it produced an unexpected column set, surface
-      # a clean message and (defensively) re-order to the training set.
-      if (!identical(colnames(mm), object$namesx)) {
-        missing_cols <- setdiff(object$namesx, colnames(mm))
-        if (length(missing_cols))
-          stop("ares: newdata model-matrix expansion is missing columns: ",
-               paste(missing_cols, collapse = ", "),
-               " -- check that newdata has the same predictors used at fit time.")
-        mm <- mm[, object$namesx, drop = FALSE]
-      }
-      xnew <- mm
+    if (!is.null(object$terms)) {
+      # Formula fit: rebuild the design from the stored terms and xlevels so
+      # derived terms (I(x^2), poly(x, 2), log(x + 10), ...) and factor
+      # expansions are re-evaluated; missing values flow through (na.pass)
+      # and missing categorical values are filled with the stored levels.
+      xnew <- .rr_formula_design_new(object, newdata, cols = object$namesx,
+                                     prefix = "ares")
     } else {
       if (!all(object$namesx %in% colnames(newdata)))
         stop("ares: newdata is missing columns: ",
              paste(setdiff(object$namesx, colnames(newdata)), collapse = ", "))
+      # Logical columns of a data frame without factor columns: fill with
+      # the stored levels, if any (otherwise the row becomes NA below).
+      if (!is.null(object$na.modes))
+        newdata <- .rr_na_fill_cat_new(newdata, object$na.modes,
+                                       cols = intersect(names(object$na.modes),
+                                                        names(newdata)))$df
       xnew <- as.matrix(newdata[, object$namesx, drop = FALSE])
     }
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
@@ -434,7 +291,7 @@ predict.plda <- function(object, newdata,
   if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
     # Non-default factor encoding: replay the stored recipe to produce the
     # numeric matrix `x`, converging on the shared `.rr_na_impute_newdata` call.
-    x <- rr_encode_apply(newdata, object$encoding_info, prefix = "plda")$x
+    x <- .rr_encode_apply_na(newdata, object, prefix = "plda")
   } else if (!is.null(object$terms)) {
     trms <- stats::delete.response(object$terms)
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` (length-
@@ -442,6 +299,7 @@ predict.plda <- function(object, newdata,
     mf <- stats::model.frame(trms, as.data.frame(newdata),
                              xlev = object$xlevels,
                              na.action = stats::na.pass)
+    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
     x <- stats::model.matrix(trms, mf)
     icpt <- match("(Intercept)", colnames(x), nomatch = 0L)
     if (icpt > 0L) x <- x[, -icpt, drop = FALSE]
@@ -453,6 +311,7 @@ predict.plda <- function(object, newdata,
            paste(setdiff(fi$orig_names, colnames(newdata)),
                  collapse = ", "), call. = FALSE)
     nd <- newdata[, fi$orig_names, drop = FALSE]
+    nd <- .rr_na_fill_cat_new(nd, object$na.modes)$df
     for (jn in names(fi$xlevels)) {
       col <- nd[[jn]]
       tr_lev <- fi$xlevels[[jn]]
@@ -723,13 +582,14 @@ predict.ols <- function(object, newdata = NULL,
     # Non-default factor encoding: replay the stored recipe to produce the
     # predictor-only matrix in stored order, then fall through to the shared
     # intercept-prepend tail (so the downstream impute / split-off aligns).
-    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "ols")$x
+    xnew <- .rr_encode_apply_na(newdata, object, prefix = "ols")
   } else if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
                              xlev = object$xlevels,
                              na.action = stats::na.pass)
+    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
     mm <- stats::model.matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
@@ -746,6 +606,7 @@ predict.ols <- function(object, newdata = NULL,
            paste(setdiff(fi$orig_names, colnames(newdata)),
                  collapse = ", "), call. = FALSE)
     nd <- newdata[, fi$orig_names, drop = FALSE]
+    nd <- .rr_na_fill_cat_new(nd, object$na.modes)$df
     for (jn in names(fi$xlevels)) {
       col <- nd[[jn]]
       tr_lev <- fi$xlevels[[jn]]
@@ -767,7 +628,7 @@ predict.ols <- function(object, newdata = NULL,
       stop("ols: newdata is missing columns: ",
            paste(setdiff(pred_names, colnames(newdata)), collapse = ", "),
            call. = FALSE)
-    xnew <- as.matrix(newdata[, pred_names, drop = FALSE])
+    xnew <- as.matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df)
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
     xnew <- as.matrix(newdata)
     n_pred <- if (has_int) ncol(object$X) - 1L else ncol(object$X)
@@ -997,13 +858,14 @@ predict.logreg <- function(object, newdata = NULL,
     # Non-default factor encoding: replay the stored recipe to produce the
     # predictor-only matrix in stored order, then fall through to the shared
     # intercept-prepend tail (so the downstream impute / split-off aligns).
-    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "logreg")$x
+    xnew <- .rr_encode_apply_na(newdata, object, prefix = "logreg")
   } else if (!is.null(object$terms)) {
     tt <- stats::delete.response(object$terms)
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf <- stats::model.frame(tt, as.data.frame(newdata),
                              xlev = object$xlevels,
                              na.action = stats::na.pass)
+    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
     mm <- stats::model.matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
@@ -1020,6 +882,7 @@ predict.logreg <- function(object, newdata = NULL,
            paste(setdiff(fi$orig_names, colnames(newdata)),
                  collapse = ", "), call. = FALSE)
     nd <- newdata[, fi$orig_names, drop = FALSE]
+    nd <- .rr_na_fill_cat_new(nd, object$na.modes)$df
     for (jn in names(fi$xlevels)) {
       col <- nd[[jn]]
       tr_lev <- fi$xlevels[[jn]]
@@ -1041,7 +904,7 @@ predict.logreg <- function(object, newdata = NULL,
       stop("logreg: newdata is missing columns: ",
            paste(setdiff(pred_names, colnames(newdata)), collapse = ", "),
            call. = FALSE)
-    xnew <- as.matrix(newdata[, pred_names, drop = FALSE])
+    xnew <- as.matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df)
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
     xnew <- as.matrix(newdata)
     n_pred <- if (has_int) ncol(object$X) - 1L else ncol(object$X)
@@ -1204,7 +1067,7 @@ predict.bgam <- function(object, newdata = NULL,
   if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
     # Non-default factor encoding: replay the stored recipe to produce the
     # numeric design, converging on the shared `.rr_na_impute_newdata` call.
-    newdata <- rr_encode_apply(newdata, object$encoding_info, prefix = "bgam")$x
+    newdata <- .rr_encode_apply_na(newdata, object, prefix = "bgam")
   } else if (is.data.frame(newdata)) {
     if (!is.null(object$terms)) {
       # Formula path: reconstruct model matrix respecting factor levels
@@ -1225,10 +1088,29 @@ predict.bgam <- function(object, newdata = NULL,
       mf <- stats::model.frame(tt, newdata,
                                 xlev = object$xlevels %||% list(),
                                 na.action = stats::na.pass)
+      mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
       mm <- stats::model.matrix(tt, mf)
       if ("(Intercept)" %in% colnames(mm))
         mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
       newdata <- mm
+    } else if (!is.null(object$factor_info)) {
+      # Data-frame fit with factor columns: replay the expansion in stored order.
+      fi <- object$factor_info
+      if (!all(fi$orig_names %in% colnames(newdata)))
+        stop("bgam: newdata is missing columns: ",
+             paste(setdiff(fi$orig_names, colnames(newdata)), collapse = ", "), call. = FALSE)
+      nd <- .rr_na_fill_cat_new(newdata[, fi$orig_names, drop = FALSE], object$na.modes)$df
+      for (jn in names(fi$xlevels)) {
+        col_chr <- as.character(nd[[jn]])
+        bad <- setdiff(unique(col_chr), c(fi$xlevels[[jn]], NA_character_))
+        if (length(bad))
+          stop("bgam: newdata has factor level(s) not seen in training: ",
+               paste(bad, collapse = ", "), call. = FALSE)
+        nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]])
+      }
+      mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+      mm <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
+      newdata <- mm[, fi$expanded_names, drop = FALSE]
     } else {
       # Default path: need columns matching predictor_names
       pn <- object$predictor_names
@@ -1236,7 +1118,7 @@ predict.bgam <- function(object, newdata = NULL,
         stop("bgam: newdata is missing columns: ",
              paste(setdiff(pn, colnames(newdata)), collapse = ", "),
              call. = FALSE)
-      newdata <- as.matrix(newdata[, pn, drop = FALSE])
+      newdata <- as.matrix(.rr_na_fill_cat_new(newdata[, pn, drop = FALSE], object$na.modes)$df)
     }
   }
   if (!is.matrix(newdata) || !is.numeric(newdata))

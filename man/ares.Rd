@@ -153,11 +153,19 @@ replicates plus the central fit and (with \code{se.fit = TRUE}) returns
 a per-prediction bag standard deviation. Composes with \code{autotune}:
 each replicate reuses the central fit's chosen hyperparameters.}
 
-\item{na.action}{Strategy for missing values in \code{x}. \code{"impute"}
-(default) replaces each column's \code{NA}s with that column's training
-median and stores the medians for \code{predict()} to reuse. \code{"omit"}
-drops rows with any \code{NA}. Either action warns. Missing values in
-\code{y}, or \code{NaN}/\code{Inf} anywhere in \code{x}, are always rejected.}
+\item{na.action}{Strategy for missing values in the predictors, in
+both the formula and the matrix / data-frame interface. \code{"impute"}
+(default) fills a missing numeric value with the column's training
+median and a missing factor, character or logical value with the
+column's most frequent level (ties go to the first level); categorical
+values are filled before the factor columns are expanded. If anything
+was filled, the fit stores a fill value for every predictor
+(\verb{$na.medians}, \verb{$na.modes}) and \code{predict()} fills missing values in
+\code{newdata} the same way. \code{"omit"} drops the rows with any missing
+predictor, together with their \code{y} and \code{weights}. Either action warns.
+A fit that stored no fill values returns \code{NA}, with a warning, for
+each \code{newdata} row that has a missing value. Missing values in \code{y},
+or \code{NaN}/\code{Inf} anywhere in \code{x}, are always rejected.}
 
 \item{encoding}{Categorical-encoding strategy for data.frame \code{x} with
 factor / character columns. \code{"onehot"} (default) reproduces the

@@ -15,8 +15,8 @@
 \item{newdata}{A numeric matrix or data frame with the predictors used in
 the fit (by name for formula fits and data-frame fits with factor
 columns, otherwise by position). Missing values are filled with the
-column medians stored at fit time; a fit without stored medians returns
-\code{NA} for incomplete rows. An unseen factor level is an error.}
+values stored at fit time; a fit that stored none returns \code{NA} for
+incomplete rows. An unseen factor level is an error.}
 
 \item{type}{\code{"posterior"} (default) for the matrix of posterior
 probabilities, or \code{"class"} for the class with the largest posterior

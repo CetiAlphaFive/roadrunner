@@ -66,17 +66,14 @@
 #' @param data A data frame (formula method only).
 #' @param subset Optional integer or logical row-subsetting vector passed to
 #'   [stats::model.frame()] (formula method only).
-#' @param na.action Strategy for missing values in `x`. `"impute"`
-#'   (default) replaces each column's `NA`s with that column's training
-#'   median and stores the medians for `predict()` to reuse. `"omit"`
-#'   drops rows with any `NA`. Either action warns. Missing values in
-#'   `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected. For the
-#'   formula method the model frame is built with `na.action = na.pass`
-#'   and this rule is applied downstream. When `x` carries factor /
-#'   character columns, `NA`s in those columns are imputed on the
-#'   *expanded* indicator scale (median of the 0/1 dummies), not on the
-#'   original level; pass `na.action = "omit"` to drop such rows if that
-#'   matters.
+#' @param na.action How missing predictor values are handled. `"impute"`
+#'   (default) replaces a missing numeric value with its column median and a
+#'   missing factor, character or logical value with the column's most
+#'   frequent level; `"omit"` drops the incomplete rows. Either way a warning
+#'   is given. A fit that imputed stores a fill value for every predictor and
+#'   `predict()` reapplies them to `newdata`; after any other fit a row of
+#'   `newdata` with a missing value gets an `NA` prediction. `NaN` and
+#'   infinite values are an error, and so is a missing response.
 #' @param encoding Categorical-encoding strategy for data-frame `x`
 #'   (default method only): one of `"onehot"` (default, current behavior),
 #'   `"means"`, `"integer"`, or `"auto"`. The default `"onehot"` with
@@ -245,15 +242,20 @@ bgam.formula <- function(x, data = NULL, subset = NULL,
   if (is.null(yv))
     stop("bgam: response variable is missing from formula/data.")
   w <- stats::model.weights(mf)
+  # Missing factor values are filled here, before the indicator columns exist.
+  nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "bgam")
+  mf <- nf$df
   mm <- stats::model.matrix(formula, mf)
 
   # Drop intercept column from mm; bgam.default handles initialization
   if ("(Intercept)" %in% colnames(mm))
     mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
+  if (nf$force) attr(mm, "rr_na_force") <- TRUE
 
   out <- bgam.default(x = mm, y = yv, weights = w,
                       intercept = has_intercept_formula,
                       na.action = na.action, ...)
+  out$na.modes <- nf$modes
   out$call <- cl
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
@@ -291,6 +293,7 @@ bgam.default <- function(x, y,
                          seed          = NULL,
                          nthreads      = 1L,
                          ...) {
+  na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   # Validate family before match.arg so the error message is user-friendly.
   if (!is.null(family) && length(family) == 1L &&
@@ -305,7 +308,15 @@ bgam.default <- function(x, y,
 
   # ---- Coerce x to numeric matrix -----------------------------------------
   encoding_info <- NULL
+  factor_info <- NULL
+  na_modes <- NULL
+  na_cat_rows <- NULL
   if (is.data.frame(x)) {
+    nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = "bgam")
+    x <- nf$df
+    na_modes <- nf$modes
+    na_force <- nf$force
+    na_cat_rows <- nf$na_rows
     if (identical(encoding, "onehot") && is.null(encoding_spec)) {
       nm_orig <- names(x)
       is_cat <- vapply(x, function(z) is.factor(z) || is.character(z), logical(1L))
@@ -319,6 +330,8 @@ bgam.default <- function(x, y,
         xmm <- stats::model.matrix(stats::terms(mf), mf)
         if ("(Intercept)" %in% colnames(xmm))
           xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
+        factor_info <- list(xlevels = lapply(x[is_cat], levels), orig_names = nm_orig,
+                            expanded_names = colnames(xmm))
         x <- xmm
       } else {
         x <- as.matrix(x)
@@ -380,9 +393,10 @@ bgam.default <- function(x, y,
   # X-missingness is governed by `na.action` ("impute" = per-column median,
   # "omit" = drop incomplete rows) via the shared helper. NaN / Inf in x are
   # always a hard error.
+  if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
   na_res <- .rr_na_action_x(x, y = y, weights = weights,
                             na.action = na.action, prefix = "bgam",
-                            min_rows = 3L)
+                            min_rows = 3L, force_medians = na_force)
   x <- na_res$x
   y <- na_res$y
   weights <- na_res$weights
@@ -684,6 +698,8 @@ bgam.default <- function(x, y,
     na.dropped          = na_idx,
     na.action           = na.action,
     na.medians          = na_medians,
+    na.modes            = na_modes,
+    factor_info         = factor_info,
     encoding_info       = encoding_info,
     x                   = x   # stored for bagged-predict NULL path (like ares)
   )

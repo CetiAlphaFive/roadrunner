@@ -90,10 +90,14 @@ lda <- function(x, ...) UseMethod("lda")
 #'   deviation below `tol` stop the fit, and directions with standardised
 #'   within-class standard deviation at most `tol` are dropped. Default
 #'   `1e-4`.
-#' @param na.action Strategy for missing values in the predictors: `"impute"`
-#'   (default) replaces each `NA` with its column median (stored on the fit
-#'   and reapplied by `predict()`); `"omit"` drops incomplete rows. Either way
-#'   a warning is given. `NaN` and infinite values are an error.
+#' @param na.action How missing predictor values are handled. `"impute"`
+#'   (default) replaces a missing numeric value with its column median and a
+#'   missing factor, character or logical value with the column's most
+#'   frequent level; `"omit"` drops the incomplete rows. Either way a warning
+#'   is given. A fit that imputed stores a fill value for every predictor and
+#'   `predict()` reapplies them to `newdata`; after any other fit a row of
+#'   `newdata` with a missing value gets an `NA` prediction. `NaN` and
+#'   infinite values are an error, and so is a missing response.
 #' @param encoding How factor and character columns of a data-frame `x` become
 #'   numeric predictors: `"onehot"` (default) uses the indicator columns of
 #'   `model.matrix(~ ., x)` without the intercept; `"means"`, `"integer"` and
@@ -146,7 +150,7 @@ lda.default <- function(x, y, prior = NULL, tol = 1e-4,
               zmeans = eng$zmeans, rank = eng$rank, N = nrow(d$x),
               classes = d$classes, lev = d$lev, tol = tol,
               nthreads = d$nthreads, factor_info = d$factor_info,
-              encoding_info = d$encoding_info, na.medians = d$na.medians,
+              encoding_info = d$encoding_info, na.medians = d$na.medians, na.modes = d$na.modes,
               na.action = d$na.action, call = match.call())
   class(fit) <- "lda_rr"
   fit
@@ -246,7 +250,7 @@ qda.default <- function(x, y, prior = NULL,
               scaling = eng$scaling, ldet = eng$ldet, N = nrow(d$x),
               classes = d$classes, lev = d$lev, nthreads = d$nthreads,
               factor_info = d$factor_info, encoding_info = d$encoding_info,
-              na.medians = d$na.medians, na.action = d$na.action,
+              na.medians = d$na.medians, na.modes = d$na.modes, na.action = d$na.action,
               call = match.call())
   class(fit) <- "qda_rr"
   fit
@@ -270,8 +274,8 @@ qda.formula <- function(formula, data = NULL, ...) {
 #' @param newdata A numeric matrix or data frame with the predictors used in
 #'   the fit (by name for formula fits and data-frame fits with factor
 #'   columns, otherwise by position). Missing values are filled with the
-#'   column medians stored at fit time; a fit without stored medians returns
-#'   `NA` for incomplete rows. An unseen factor level is an error.
+#'   values stored at fit time; a fit that stored none returns `NA` for
+#'   incomplete rows. An unseen factor level is an error.
 #' @param type `"posterior"` (default) for the matrix of posterior
 #'   probabilities, or `"class"` for the class with the largest posterior
 #'   (the first such class in level order at an exact tie).
@@ -397,10 +401,18 @@ print.summary.qda_rr <- function(x, ...) {
 # 0-based index of each row's class among the classes with rows.
 .da_setup <- function(x, y, prior, na.action, encoding, encoding_spec,
                       nthreads, prefix) {
+  na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   nthreads <- .da_nthreads(nthreads, prefix)
   factor_info <- NULL
   encoding_info <- NULL
+  na_modes <- NULL
+  na_cat_rows <- NULL
   if (is.data.frame(x)) {
+    nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = prefix)
+    x <- nf$df
+    na_modes <- nf$modes
+    na_force <- nf$force
+    na_cat_rows <- nf$na_rows
     enc <- .da_encode(x, encoding, encoding_spec, prefix)
     x <- enc$x
     factor_info <- enc$factor_info
@@ -419,9 +431,10 @@ print.summary.qda_rr <- function(x, ...) {
   if (anyNA(y))
     stop(prefix, ": `y` contains missing class labels (NA).", call. = FALSE)
   na_medians <- NULL
-  if (anyNA(x)) {
+  if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
+  if (na_force || anyNA(x)) {
     na_res <- .rr_na_action_x(x, y = y, na.action = na.action,
-                              prefix = prefix, min_rows = 3L)
+                              prefix = prefix, min_rows = 3L, force_medians = na_force)
     x <- na_res$x
     y <- na_res$y
     na_medians <- na_res$na.medians
@@ -446,7 +459,7 @@ print.summary.qda_rr <- function(x, ...) {
        counts_all = counts_all, present = present, prior = prior,
        nthreads = nthreads, factor_info = factor_info,
        encoding_info = encoding_info, na.medians = na_medians,
-       na.action = na.action)
+       na.modes = na_modes, na.action = na.action)
 }
 
 .da_nthreads <- function(nthreads, prefix) {
@@ -528,10 +541,17 @@ print.summary.qda_rr <- function(x, ...) {
   mf <- stats::model.frame(formula, data, na.action = stats::na.pass)
   trms <- attr(mf, "terms")
   y <- stats::model.response(mf)
+  # Missing factor values are filled here, before the indicator columns exist.
+  act <- list(...)$na.action
+  act <- if (is.null(act)) "impute" else match.arg(act, c("impute", "omit"))
+  nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = act, prefix = "lda")
+  mf <- nf$df
   x <- .da_plain_columns(trms, mf)
   plain <- !is.null(x)
   if (!plain) x <- .da_model_matrix(trms, mf)
+  if (nf$force) attr(x, "rr_na_force") <- TRUE
   fit <- fitter(x, y, ...)
+  fit$na.modes <- nf$modes
   fit$plain_terms <- plain
   fit$terms <- trms
   fit$xlevels <- stats::.getXlevels(trms, mf)
@@ -607,19 +627,20 @@ print.summary.qda_rr <- function(x, ...) {
       trms <- stats::delete.response(object$terms)
       mf <- stats::model.frame(trms, newdata, xlev = object$xlevels,
                                na.action = stats::na.pass)
+      mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
       cl <- attr(trms, "dataClasses")
       if (!is.null(cl)) stats::.checkMFClasses(cl, mf)
       x <- .da_model_matrix(trms, mf)
     }
   } else if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
-    x <- rr_encode_apply(newdata, object$encoding_info, prefix = prefix)$x
+    x <- .rr_encode_apply_na(newdata, object, prefix = prefix)
   } else if (is.data.frame(newdata) && !is.null(object$factor_info)) {
     fi <- object$factor_info
     miss <- setdiff(fi$orig_names, names(newdata))
     if (length(miss))
       stop(prefix, ": `newdata` is missing column(s): ", paste(miss, collapse = ", "), ".",
            call. = FALSE)
-    nd <- newdata[, fi$orig_names, drop = FALSE]
+    nd <- .rr_na_fill_cat_new(newdata[, fi$orig_names, drop = FALSE], object$na.modes)$df
     for (jn in names(fi$xlevels)) {
       tr_lev <- fi$xlevels[[jn]]
       col_chr <- as.character(nd[[jn]])

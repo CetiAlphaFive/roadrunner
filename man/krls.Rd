@@ -47,7 +47,7 @@ krls(X, ...)
   landmarks = NULL,
   landmark_method = c("random", "kmeans"),
   landmark_seed = NULL,
-  nystrom_eps = 0.000000001,
+  nystrom_eps = 1e-09,
   ard = c("none", "cheap"),
   ard.alpha = 1,
   ard.cap = 100,
@@ -218,10 +218,18 @@ intervals via \code{predict(..., interval = "pint")}. \code{"none"}
 (default) disables bagging. When \code{n.boot > 0}, prediction
 averages across \code{n.boot} replicate fits.}
 
-\item{na.action}{How to handle missing values in \code{X}. \code{"impute"}
-(default) replaces NAs with the column median (stored on the fit
-and reapplied at \code{predict()} time). \code{"omit"} drops rows with any
-NA. Missing \code{y} is always an error.}
+\item{na.action}{How to handle missing values in the predictors, in
+both the formula and the matrix / data-frame interface. \code{"impute"}
+(default) fills a missing numeric value with the column's training
+median and a missing factor, character or logical value with the
+column's most frequent level (ties go to the first level); categorical
+values are filled before the factor columns are expanded. If anything
+was filled, the fit stores a fill value for every predictor
+(\verb{$na.medians}, \verb{$na.modes}) and \code{predict()} fills missing values in
+\code{newdata} the same way. \code{"omit"} drops the rows with any missing
+predictor, together with their \code{y} and \code{weights}. A fit that stored no
+fill values returns \code{NA}, with a warning, for each \code{newdata} row that
+has a missing value. Missing \code{y} is always an error.}
 
 \item{encoding}{Factor/character encoding for a data.frame \code{X}.
 \code{"onehot"} (default) reproduces the legacy one-hot expansion
@@ -363,9 +371,10 @@ An object of S3 class \code{c("krls_rr", "krls")} with components
 mirroring \code{KRLS::krls()}: \code{K}, \code{coeffs}, \code{Looe}, \code{fitted}, \code{X},
 \code{y}, \code{sigma}, \code{lambda}, \code{R2}, \code{derivatives}, \code{avgderivatives},
 \code{var.avgderivatives}, \code{vcov.c}, \code{vcov.fitted}, \code{binaryindicator}.
-Formula-method fits additionally carry \code{call}, \code{terms}, \code{xlevels},
-\code{factor_info}, \code{na.action}, and \code{na.medians} for downstream
-\code{predict()}, \code{update()}, and \code{model.matrix()} support.
+Fits also carry \code{call}, \code{factor_info} (data-frame input),
+\code{na.action}, \code{na.medians} and \code{na.modes}, and formula-method fits
+\code{terms} and \code{xlevels}, for downstream \code{predict()}, \code{update()}, and
+\code{model.matrix()} support.
 
 \code{Looe} follows the \code{KRLS::krls()} scale convention: it is the sum
 of squared leave-one-out residuals on the \emph{standardised} \code{y} scale

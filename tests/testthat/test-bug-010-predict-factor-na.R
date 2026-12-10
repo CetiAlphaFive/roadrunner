@@ -1,15 +1,12 @@
-# BUG-010 regression test (v0.0.0.9032).
+# BUG-010 regression test.
 #
-# Sister to BUG-004 (OOV factor levels). NA values in factor or character
-# columns of newdata used to fall through the OOV detector (which only
-# checked !is.na(.)), then model.matrix(~ ., newdata)'s default
-# na.action = na.omit silently dropped those rows, so
-# length(predict(fit, newdata)) < nrow(newdata).
-#
-# Fix: detect NA in factor/character newdata columns up front; error with
-# a clear message naming the column(s). Mirrors the BUG-004 OOV path.
+# NA values in factor or character columns of newdata must never drop rows
+# (length(predict(fit, newdata)) == nrow(newdata)) and are not an error.
+# A fit without missing values stores no fill values, so those rows get NA
+# predictions with a warning; a fit that imputed fills them with the stored
+# most frequent level.
 
-test_that("predict errors when newdata has NA in a factor column", {
+test_that("predict returns NA rows when newdata has NA in a factor column", {
   set.seed(1)
   df <- data.frame(num = stats::runif(50),
                    cat = factor(sample(c("a", "b"), 50, replace = TRUE)))
@@ -17,11 +14,13 @@ test_that("predict errors when newdata has NA in a factor column", {
   fit <- ares(df, yy, nthreads = 2)
   df2 <- df
   df2$cat[1:5] <- NA
-  expect_error(predict(fit, df2),
-               "NA value")
+  expect_warning(p <- predict(fit, df2), "newdata")
+  expect_length(p, nrow(df2))
+  expect_true(all(is.na(p[1:5])))
+  expect_equal(p[-(1:5)], predict(fit, df[-(1:5), ]))
 })
 
-test_that("predict errors when newdata has NA in a character column", {
+test_that("predict returns NA rows when newdata has NA in a character column", {
   set.seed(2)
   df <- data.frame(num = stats::runif(40),
                    cat = sample(c("A", "B", "C"), 40, replace = TRUE),
@@ -30,21 +29,28 @@ test_that("predict errors when newdata has NA in a character column", {
   fit <- ares(df, yy, nthreads = 2)
   df2 <- df
   df2$cat[c(2, 7, 11)] <- NA_character_
-  expect_error(predict(fit, df2),
-               "NA value")
+  expect_warning(p <- predict(fit, df2), "newdata")
+  expect_length(p, nrow(df2))
+  expect_identical(which(is.na(p)), c(2L, 7L, 11L))
 })
 
-test_that("error message names the offending column", {
+test_that("a fit that imputed fills a factor NA in newdata with the stored level", {
   set.seed(3)
   df <- data.frame(num = stats::runif(30),
                    grp = factor(sample(c("x", "y"), 30, replace = TRUE)))
   yy <- df$num + (df$grp == "y") + stats::rnorm(30, sd = 0.2)
-  fit <- ares(df, yy, nthreads = 2)
+  df_na <- df
+  df_na$grp[c(4, 9)] <- NA
+  fit <- suppressWarnings(ares(df_na, yy, nthreads = 2))
+  top <- names(which.max(table(df_na$grp)))
+  expect_identical(fit$na.modes$grp, top)
   df2 <- df
   df2$grp[1] <- NA
-  msg <- tryCatch(predict(fit, df2),
-                  error = function(e) conditionMessage(e))
-  expect_match(msg, "column grp")
+  df_fill <- df2
+  df_fill$grp[1] <- top
+  p <- predict(fit, df2)
+  expect_false(anyNA(p))
+  expect_equal(p, predict(fit, df_fill))
 })
 
 test_that("predict still works when factor columns have no NAs (no regression)", {

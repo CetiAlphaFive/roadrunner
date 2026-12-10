@@ -109,11 +109,19 @@
 #'   replicates plus the central fit and (with `se.fit = TRUE`) returns
 #'   a per-prediction bag standard deviation. Composes with `autotune`:
 #'   each replicate reuses the central fit's chosen hyperparameters.
-#' @param na.action Strategy for missing values in `x`. `"impute"`
-#'   (default) replaces each column's `NA`s with that column's training
-#'   median and stores the medians for `predict()` to reuse. `"omit"`
-#'   drops rows with any `NA`. Either action warns. Missing values in
-#'   `y`, or `NaN`/`Inf` anywhere in `x`, are always rejected.
+#' @param na.action Strategy for missing values in the predictors, in
+#'   both the formula and the matrix / data-frame interface. `"impute"`
+#'   (default) fills a missing numeric value with the column's training
+#'   median and a missing factor, character or logical value with the
+#'   column's most frequent level (ties go to the first level); categorical
+#'   values are filled before the factor columns are expanded. If anything
+#'   was filled, the fit stores a fill value for every predictor
+#'   (`$na.medians`, `$na.modes`) and `predict()` fills missing values in
+#'   `newdata` the same way. `"omit"` drops the rows with any missing
+#'   predictor, together with their `y` and `weights`. Either action warns.
+#'   A fit that stored no fill values returns `NA`, with a warning, for
+#'   each `newdata` row that has a missing value. Missing values in `y`,
+#'   or `NaN`/`Inf` anywhere in `x`, are always rejected.
 #' @param encoding Categorical-encoding strategy for data.frame `x` with
 #'   factor / character columns. `"onehot"` (default) reproduces the
 #'   legacy `model.matrix(~ .)` treatment-contrast expansion byte-for-byte.
@@ -227,21 +235,31 @@ ares.formula <- function(x, data = NULL, subset = NULL, ..., y = NULL) {
   mf <- eval(mfcall, parent.frame())
   yv <- stats::model.response(mf)
   if (is.null(yv)) stop("ares: response variable is missing from formula/data.")
+  # Missing categorical values are handled in the model frame, before the
+  # model matrix is built: filled with the most frequent level ("impute") or
+  # marked for removal ("omit"). Missing numeric values go to ares.default.
+  dots <- list(...)
+  na_act <- match.arg(dots$na.action, c("impute", "omit"))
+  nf <- .rr_na_fill_cat(mf, cols = .rr_mf_predictors(mf), na.action = na_act,
+                        prefix = "ares")
+  mf <- nf$df
   mm <- stats::model.matrix(formula, mf)
   # drop intercept column
   has_int <- "(Intercept)" %in% colnames(mm)
   if (has_int) mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
+  if (length(nf$na_rows) && ncol(mm)) mm[nf$na_rows, 1L] <- NA_real_
+  if (nf$force) attr(mm, "rr_na_force") <- TRUE
   # When the caller passed family = "binomial" we must keep the response in
   # its original type (factor / 0-1 / logical) so ares.default can validate
   # and coerce it consistently. For gaussian (default), preserve the old
   # behaviour of coercing to numeric.
-  dots <- list(...)
   fam_in <- dots$family
   if (!is.null(fam_in) && identical(fam_in, "binomial")) {
     out <- ares.default(x = mm, y = yv, ...)
   } else {
     out <- ares.default(x = mm, y = as.numeric(yv), ...)
   }
+  out$na.modes <- nf$modes
   out$call <- cl
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
@@ -287,6 +305,10 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
                          weights = NULL,
                          varmod = c("none", "const", "lm"),
                          trace = 0L, nthreads = 0L, ...) {
+  # Set by ares.formula when a categorical value was imputed in the model
+  # frame: the medians of every column are stored as well.
+  na_force <- isTRUE(attr(x, "rr_na_force"))
+  if (na_force) attr(x, "rr_na_force") <- NULL
   cl <- match.call()
   pmethod <- match.arg(pmethod)
   autotune_speed <- match.arg(autotune.speed)
@@ -450,88 +472,25 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   pmethod_int <- if (pmethod == "none") 1L else 0L
 
   # ---- Input validation ----
-  # When `x` is a data.frame with factor or character columns, expand it to
-  # a numeric model matrix via `model.matrix(~ . , x)` (treatment contrasts,
-  # k-1 dummies per factor; intercept dropped). This matches the formula
-  # method's path so the two interfaces behave the same on mixed-type data.
-  # Levels are stashed on `$factor_info` so predict.ares() can replay the
-  # same expansion on newdata.
+  # A data.frame `x` is turned into a numeric matrix by .rr_df_design():
+  # missing categorical values are filled with the most frequent level (or
+  # their rows marked for removal under na.action = "omit"), then factor /
+  # character columns are expanded with `model.matrix` (treatment contrasts,
+  # intercept dropped; the same expansion as the formula method) or encoded
+  # by rr_encode_factors(). Every row is kept; missing numeric values are
+  # handled by `na.action` below. The expansion recipe is stored on the fit
+  # (`$factor_info` or `$encoding_info`) so predict.ares() can replay it.
   factor_info <- NULL
-  encoding_info <- NULL     # non-NULL only on the new-mode encoder path
-                            # (rr_encode_factors); NULL for numeric-matrix
-                            # input, the formula interface, and the legacy
-                            # onehot-default data.frame expansion.
-  pre_na_medians <- NULL    # numeric-column medians captured BEFORE factor
-                            # expansion (so we can replay them at predict
-                            # time, before model.matrix runs there too).
-  legacy_onehot <- identical(encoding, "onehot") && is.null(encoding_spec)
-  if (is.data.frame(x) && !legacy_onehot) {
-    # ---- New-mode encoder path ------------------------------------------
-    # Encode factor / character columns FIRST (means / integer / auto, or
-    # any explicit encoding_spec), yielding a plain numeric design matrix.
-    # We deliberately skip the pre-expansion `.rr_na_df_x` here: the encoded
-    # matrix joins the standard numeric-matrix `.rr_na_action_x` NA handling
-    # below (same path as ols/logreg/plda), so numeric-column NAs are imputed
-    # post-encoding rather than pre-expansion.
-    enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
-                             prefix = "ares")
-    x <- enc$x
-    encoding_info <- enc$encoding_info
-    factor_info <- NULL
-  }
+  encoding_info <- NULL
+  na_modes <- NULL
   if (is.data.frame(x)) {
-    is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
-    is_num <- vapply(x, is.numeric, logical(1L))
-
-    # ---- Pre-expansion NA handling on numeric columns -------------------
-    # If we call model.matrix(~ ., x) with NAs in any numeric column, the
-    # default na.action is na.omit which silently drops rows -- and the
-    # `na.action` arg we honour at the matrix level below would never see
-    # those rows. Handle numeric-column NAs HERE so the expansion is
-    # clean. Factor / character columns with NAs are left to model.matrix
-    # (which already errors loudly; rare enough that the strict path is
-    # the right default).
-    if (any(is_num)) {
-      df_res <- .rr_na_df_x(x, na.action = na.action, prefix = "ares",
-                            min_rows = 3L)
-      x <- df_res$df
-      pre_na_medians <- df_res$na.medians
-      if (!is.null(df_res$keep)) {
-        y <- y[df_res$keep]
-        if (!is.null(weights)) weights <- weights[df_res$keep]
-      }
-    }
-
-    if (any(is_cat)) {
-      # Coerce character columns to factor with their observed levels (the
-      # natural lexical order; users wanting a specific reference level
-      # should pre-cast to factor with the desired `levels`).
-      for (j in which(is_cat)) {
-        if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
-      }
-      xlevels <- lapply(x[is_cat], levels)
-      xmm <- stats::model.matrix(~ ., data = x)
-      if ("(Intercept)" %in% colnames(xmm))
-        xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
-      factor_info <- list(
-        xlevels  = xlevels,                 # named list of levels per factor col
-        orig_names = names(x),              # original df column names
-        is_cat   = is_cat,                  # logical(ncol(x_df))
-        is_num   = is_num,                  # logical(ncol(x_df))
-        expanded_names = colnames(xmm),     # expanded dummy column names
-        # Save numeric medians keyed by ORIGINAL column name so predict.ares
-        # can fill newdata's NAs before model.matrix runs there. (The
-        # post-expansion median map in $na.medians is keyed by expanded
-        # column name and applies only when the matrix path is used.)
-        num_medians = pre_na_medians
-      )
-      x <- xmm
-    } else {
-      nm <- names(x)
-      x <- as.matrix(x)
-      storage.mode(x) <- "double"
-      colnames(x) <- nm
-    }
+    dd <- .rr_df_design(x, na.action = na.action, encoding = encoding,
+                        encoding_spec = encoding_spec, prefix = "ares")
+    x <- dd$x
+    factor_info <- dd$factor_info
+    encoding_info <- dd$encoding_info
+    na_modes <- dd$modes
+    na_force <- na_force || dd$force
   }
   if (!is.matrix(x) || !is.numeric(x))
     stop("ares: x must be a numeric matrix or data frame.")
@@ -554,10 +513,12 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   #     stashed on the fit as `$na.medians` so predict.ares() can apply
   #     the same imputation to future newdata.
   #   - "omit": drop every row that has any NA in x.
-  # Either action emits a warning summarising what happened.
+  # Either action emits a warning summarising what happened. When a
+  # categorical value was imputed (na_force), the medians of every column
+  # are stored even if no numeric value was missing.
   na_res <- .rr_na_action_x(x, y = y, weights = weights,
                             na.action = na.action, prefix = "ares",
-                            min_rows = 3L)
+                            min_rows = 3L, force_medians = na_force)
   x <- na_res$x
   y <- na_res$y
   weights <- na_res$weights
@@ -580,6 +541,8 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
     warning("ares: dropped ", sum(col_const), " constant column(s): ",
             paste(dropped_names, collapse = ", "), call. = FALSE)
     x <- x[, !col_const, drop = FALSE]
+    # the stored medians follow the columns that are kept (predict() fills by position)
+    if (!is.null(na_medians)) na_medians <- na_medians[!col_const]
     if (ncol(x) < 1L)
       stop("ares: all predictor columns are constant after dropping.")
   }
@@ -768,10 +731,12 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   }
 
   # Persist the NA-handling metadata so predict.ares() can reapply the
-  # same imputation to newdata. `na.medians` is NULL when the training
-  # data had no NAs or `na.action = "omit"` was used.
+  # same imputation to newdata. `na.medians` (one per design column) and
+  # `na.modes` (one per categorical column) are NULL when the training data
+  # had no NAs or `na.action = "omit"` was used.
   out$na.action <- na.action
   out$na.medians <- na_medians
+  out$na.modes <- na_modes
   # BUG-002 (v0.0.0.9029): keep the (post-NA-imputed, post-factor-expansion,
   # post-constant-drop) training x on the fit so `predict(fit)` -- the
   # natural form with `newdata = NULL` -- can re-route through the bag-
@@ -849,6 +814,140 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
 
   class(out) <- c("ares")
   out
+}
+
+# ============================================================================
+#  Internal: data-frame and formula designs (shared by ares and krls)
+# ============================================================================
+#
+# Fit time, data-frame `x`. Missing categorical values are filled with the
+# most frequent level (na.action = "impute") or their rows are set to NA in
+# the result so that .rr_na_action_x drops them ("omit"). Factor / character
+# columns are then expanded with model.matrix (encoding = "onehot", no spec)
+# or encoded by rr_encode_factors(). Every row is kept: missing numeric values
+# stay NA for .rr_na_action_x. `force` is TRUE when the caller must store the
+# medians of every column (see .rr_na_fill_cat).
+.rr_df_design <- function(x, na.action, encoding = "onehot",
+                          encoding_spec = NULL, prefix = "fit") {
+  nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = prefix)
+  x <- nf$df
+  factor_info <- NULL
+  encoding_info <- NULL
+  if (!(identical(encoding, "onehot") && is.null(encoding_spec))) {
+    enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
+                             prefix = prefix)
+    xm <- enc$x
+    encoding_info <- enc$encoding_info
+  } else {
+    is_cat <- vapply(x, function(z) is.factor(z) || is.character(z),
+                     logical(1L))
+    if (any(is_cat)) {
+      # Character columns become factors with their observed levels (lexical
+      # order); pre-cast to factor to choose the reference level.
+      for (j in which(is_cat))
+        if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
+      mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+      xm <- stats::model.matrix(stats::terms(mf), mf)
+      if ("(Intercept)" %in% colnames(xm))
+        xm <- xm[, colnames(xm) != "(Intercept)", drop = FALSE]
+      factor_info <- list(
+        xlevels        = lapply(x[is_cat], levels),
+        orig_names     = names(x),
+        is_cat         = is_cat,
+        is_num         = vapply(x, is.numeric, logical(1L)),
+        expanded_names = colnames(xm)
+      )
+    } else {
+      xm <- as.matrix(x)
+      storage.mode(xm) <- "double"
+      colnames(xm) <- names(x)
+    }
+  }
+  if (length(nf$na_rows) && ncol(xm)) xm[nf$na_rows, 1L] <- NA_real_
+  list(x = xm, factor_info = factor_info, encoding_info = encoding_info,
+       modes = nf$modes, force = nf$force)
+}
+
+# Predict time, data-frame newdata, for a fit that stored `$factor_info` or
+# `$encoding_info`. Missing categorical values are filled with the stored
+# levels (`$na.modes`); without them the row is all NA in the result, so it
+# becomes an NA prediction. Missing numeric values stay NA for
+# .rr_na_impute_newdata. Columns come back in the stored training order.
+.rr_df_design_new <- function(object, newdata, prefix = "predict") {
+  ei <- object$encoding_info
+  fi <- object$factor_info
+  cols <- if (!is.null(ei)) ei$orig_names else fi$orig_names
+  if (!all(cols %in% colnames(newdata)))
+    stop(prefix, ": newdata is missing columns: ",
+         paste(setdiff(cols, colnames(newdata)), collapse = ", "),
+         call. = FALSE)
+  nd <- newdata[, cols, drop = FALSE]
+  fc <- .rr_na_fill_cat_new(nd, object$na.modes)
+  nd <- fc$df
+  if (!is.null(ei)) {
+    xnew <- rr_encode_apply(nd, ei, prefix = prefix)$x
+  } else {
+    # Refactor onto the training levels; a level not seen at fit time is an
+    # error (it has no column in the training design).
+    oov <- character(0)
+    for (jn in names(fi$xlevels)) {
+      col_chr <- as.character(nd[[jn]])
+      tr_lev <- fi$xlevels[[jn]]
+      bad <- which(!is.na(col_chr) & !(col_chr %in% tr_lev))
+      if (length(bad))
+        oov <- c(oov, sprintf(
+          "  column %s: %d row(s) (e.g. row %d) with level(s) not seen at fit time: %s",
+          jn, length(bad), bad[1L],
+          paste(utils::head(unique(col_chr[bad]), 5L), collapse = ", ")))
+      nd[[jn]] <- factor(col_chr, levels = tr_lev)
+    }
+    if (length(oov))
+      stop(prefix, ": out-of-vocabulary factor level(s) in newdata; ",
+           "cannot expand to the training design matrix. Drop those rows ",
+           "or refit with the new level(s).\n",
+           paste(oov, collapse = "\n"), call. = FALSE)
+    mf <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+    xnew <- stats::model.matrix(stats::terms(mf), mf)
+    if ("(Intercept)" %in% colnames(xnew))
+      xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
+    if (!identical(colnames(xnew), fi$expanded_names)) {
+      miss <- setdiff(fi$expanded_names, colnames(xnew))
+      if (length(miss))
+        stop(prefix, ": newdata expansion is missing columns: ",
+             paste(miss, collapse = ", "), call. = FALSE)
+      xnew <- xnew[, fi$expanded_names, drop = FALSE]
+    }
+  }
+  xnew <- as.matrix(xnew)
+  if (length(fc$na_rows)) xnew[fc$na_rows, ] <- NA_real_
+  xnew
+}
+
+# Predict time, formula fit: rebuild the design from the stored terms and
+# factor levels (so derived terms such as I(x^2) or poly(x, 2) are
+# re-evaluated), filling missing categorical values in the model frame with
+# the stored levels as at fit time. `cols` is the training column order.
+.rr_formula_design_new <- function(object, newdata, cols = NULL,
+                                   prefix = "predict") {
+  tt <- stats::delete.response(object$terms)
+  xlev <- object$xlevels
+  mf <- stats::model.frame(tt, data = newdata, xlev = xlev,
+                           na.action = stats::na.pass)
+  fc <- .rr_na_fill_cat_new(mf, object$na.modes)
+  mm <- stats::model.matrix(tt, data = fc$df, xlev = xlev)
+  if ("(Intercept)" %in% colnames(mm))
+    mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
+  if (!is.null(cols) && !identical(colnames(mm), cols)) {
+    miss <- setdiff(cols, colnames(mm))
+    if (length(miss))
+      stop(prefix, ": newdata model-matrix expansion is missing columns: ",
+           paste(miss, collapse = ", "),
+           " -- check that newdata has the same predictors used at fit time.",
+           call. = FALSE)
+    mm <- mm[, cols, drop = FALSE]
+  }
+  if (length(fc$na_rows)) mm[fc$na_rows, ] <- NA_real_
+  mm
 }
 
 # ============================================================================

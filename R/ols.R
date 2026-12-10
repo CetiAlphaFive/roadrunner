@@ -42,18 +42,14 @@
 #' @param subset Optional row-subsetting vector for the formula method
 #'   (integer indices or logical), passed through to
 #'   [stats::model.frame()]. Ignored by the default method.
-#' @param na.action Strategy for missing values in the predictors `x`.
-#'   `"impute"` (default) replaces each `NA` with that column's median
-#'   (the medians are stored on the fit and reapplied at `predict()`);
-#'   `"omit"` drops rows with any `NA` in `x`. Either way a warning is
-#'   emitted. `NaN` / `Inf` in `x` are always a hard error, and a
-#'   missing / non-finite response `y` always hard-stops (`y` is never
-#'   imputed). For the formula method the model frame is built with
-#'   `na.action = na.pass` and this rule is applied downstream. When `x`
-#'   carries factor / character columns, `NA`s in those columns are
-#'   imputed on the *expanded* indicator scale (median of the 0/1
-#'   dummies), not on the original level; pass `na.action = "omit"` to
-#'   drop such rows if that matters.
+#' @param na.action How missing predictor values are handled. `"impute"`
+#'   (default) replaces a missing numeric value with its column median and a
+#'   missing factor, character or logical value with the column's most
+#'   frequent level; `"omit"` drops the incomplete rows. Either way a warning
+#'   is given. A fit that imputed stores a fill value for every predictor and
+#'   `predict()` reapplies them to `newdata`; after any other fit a row of
+#'   `newdata` with a missing value gets an `NA` prediction. `NaN` and
+#'   infinite values are an error, and so is a missing response.
 #' @param weights Optional non-negative numeric vector of length
 #'   `nrow(x)` for weighted least squares. Default `NULL` (unweighted).
 #'   Negative, `NA`, `NaN`, or `Inf` weights are rejected; zero weights
@@ -137,10 +133,15 @@ ols.formula <- function(x, data = NULL, subset = NULL,
   if (is.null(yv))
     stop("ols: response variable is missing from formula/data.")
   w <- stats::model.weights(mf)
+  # Missing factor values are filled here, before the indicator columns exist.
+  nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "ols")
+  mf <- nf$df
   mm <- stats::model.matrix(formula, mf)
+  if (nf$force) attr(mm, "rr_na_force") <- TRUE
 
   out <- ols.default(x = mm, y = as.numeric(yv), weights = w,
                      intercept = FALSE, na.action = na.action, ...)
+  out$na.modes <- nf$modes
   out$call <- cl
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
@@ -160,10 +161,20 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
                         na.action = c("impute", "omit"),
                         encoding = c("onehot", "means", "integer", "auto"),
                         encoding_spec = NULL, ...) {
+  na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   varmod <- match.arg(varmod)
   na.action <- match.arg(na.action)
   encoding <- match.arg(encoding)
+  na_modes <- NULL
+  na_cat_rows <- NULL
+  if (is.data.frame(x)) {
+    nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = "ols")
+    x <- nf$df
+    na_modes <- nf$modes
+    na_force <- nf$force
+    na_cat_rows <- nf$na_rows
+  }
 
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
@@ -234,9 +245,10 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   if (any(!is.finite(y)))
     stop("ols: y contains NA, NaN, or Inf values; aborting fit.",
          call. = FALSE)
+  if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
   na_res <- .rr_na_action_x(x, y = y, weights = weights,
                             na.action = na.action, prefix = "ols",
-                            min_rows = 3L)
+                            min_rows = 3L, force_medians = na_force)
   x <- na_res$x
   y <- na_res$y
   weights <- na_res$weights
@@ -307,6 +319,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
     factor_info   = factor_info,
     encoding_info = encoding_info,
     na.medians    = na_medians,
+    na.modes      = na_modes,
     na.action     = na.action
   )
   dimnames(out$vcov) <- list(colnames(x), colnames(x))

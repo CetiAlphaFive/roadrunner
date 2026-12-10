@@ -1,3 +1,30 @@
+# roadrunner 0.0.0.9074
+
+## Missing values and factors follow one set of rules
+
+`ares()`, `krls()`, `ols()`, `logreg()`, `bgam()`, `plda()`, `enet()`, `lda()`, `qda()`
+and `cart()` share `na.action = c("impute", "omit")`, and now behave the same way through
+the formula and the data-frame interface. (`frf()` and `ferns()` use missing values and
+factors natively and are unchanged.)
+
+- `"impute"` fills a missing numeric value with its column median and a missing factor,
+  character or logical value with the column's most frequent level. Before, a missing
+  factor value was filled indicator column by indicator column, which gave the most
+  frequent level only when that level covered more than half the rows, and the reference
+  level otherwise. Fits on data with missing factor values therefore change.
+- A fit that imputed anything stores a fill value for every predictor, so `predict()`
+  fills any missing value in `newdata`. After any other fit, a row of `newdata` with a
+  missing value gets an `NA` prediction. No fitter stops with an error for a missing
+  value in `newdata` any more.
+- `"omit"` drops rows with a missing factor value under every `encoding`, including
+  `"means"`.
+- `ares()` and `krls()` accept a data frame with missing factor values; `krls()` formula
+  fits predict on `newdata` with missing numeric values; `predict()` works on a data frame
+  for a `bgam()` fit on a data frame with factor columns.
+
+Fits and predictions on data without missing factor values are identical to those of
+0.0.0.9073.
+
 # roadrunner 0.0.0.9073
 
 ## Faster classifiers

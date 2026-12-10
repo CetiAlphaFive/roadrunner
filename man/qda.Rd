@@ -34,10 +34,14 @@ otherwise ignored.}
 \item{prior}{Prior class probabilities in the order of the levels of \code{y};
 \code{NULL} (default) uses the class proportions.}
 
-\item{na.action}{Strategy for missing values in the predictors: \code{"impute"}
-(default) replaces each \code{NA} with its column median (stored on the fit
-and reapplied by \code{predict()}); \code{"omit"} drops incomplete rows. Either way
-a warning is given. \code{NaN} and infinite values are an error.}
+\item{na.action}{How missing predictor values are handled. \code{"impute"}
+(default) replaces a missing numeric value with its column median and a
+missing factor, character or logical value with the column's most
+frequent level; \code{"omit"} drops the incomplete rows. Either way a warning
+is given. A fit that imputed stores a fill value for every predictor and
+\code{predict()} reapplies them to \code{newdata}; after any other fit a row of
+\code{newdata} with a missing value gets an \code{NA} prediction. \code{NaN} and
+infinite values are an error, and so is a missing response.}
 
 \item{encoding}{How factor and character columns of a data-frame \code{x} become
 numeric predictors: \code{"onehot"} (default) uses the indicator columns of

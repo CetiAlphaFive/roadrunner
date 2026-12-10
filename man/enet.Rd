@@ -83,10 +83,14 @@ loss by more than \code{thresh} times the null deviance. Default \code{1e-7}.}
 summed over all \code{lambda} values of one path. If it is reached the path is
 cut at the last converged \code{lambda}, with a warning. Default \code{1e5}.}
 
-\item{na.action}{Strategy for missing values in \code{x}: \code{"impute"} (default)
-replaces each \code{NA} with its column median (stored and reapplied by
-\code{predict()}), \code{"omit"} drops incomplete rows. Either way a warning is
-given. \code{NaN} and infinite values are an error.}
+\item{na.action}{How missing predictor values are handled. \code{"impute"}
+(default) replaces a missing numeric value with its column median and a
+missing factor, character or logical value with the column's most
+frequent level; \code{"omit"} drops the incomplete rows. Either way a warning
+is given. A fit that imputed stores a fill value for every predictor and
+\code{predict()} reapplies them to \code{newdata}; after any other fit a row of
+\code{newdata} with a missing value gets an \code{NA} prediction. \code{NaN} and
+infinite values are an error, and so is a missing response.}
 
 \item{encoding}{How factor or character columns of a data-frame \code{x} are
 converted: \code{"onehot"} (default, treatment dummies as in

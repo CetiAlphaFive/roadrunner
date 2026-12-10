@@ -198,10 +198,18 @@
 #' @param n.boot Number of bootstrap replicates for bagging. `0`
 #'   (default) disables bagging. When `n.boot > 0`, prediction
 #'   averages across `n.boot` replicate fits.
-#' @param na.action How to handle missing values in `X`. `"impute"`
-#'   (default) replaces NAs with the column median (stored on the fit
-#'   and reapplied at `predict()` time). `"omit"` drops rows with any
-#'   NA. Missing `y` is always an error.
+#' @param na.action How to handle missing values in the predictors, in
+#'   both the formula and the matrix / data-frame interface. `"impute"`
+#'   (default) fills a missing numeric value with the column's training
+#'   median and a missing factor, character or logical value with the
+#'   column's most frequent level (ties go to the first level); categorical
+#'   values are filled before the factor columns are expanded. If anything
+#'   was filled, the fit stores a fill value for every predictor
+#'   (`$na.medians`, `$na.modes`) and `predict()` fills missing values in
+#'   `newdata` the same way. `"omit"` drops the rows with any missing
+#'   predictor, together with their `y` and `weights`. A fit that stored no
+#'   fill values returns `NA`, with a warning, for each `newdata` row that
+#'   has a missing value. Missing `y` is always an error.
 #' @param encoding Factor/character encoding for a data.frame `X`.
 #'   `"onehot"` (default) reproduces the legacy one-hot expansion
 #'   byte-for-byte; `"means"`, `"integer"`, and `"auto"` route through
@@ -360,9 +368,10 @@
 #'   mirroring `KRLS::krls()`: `K`, `coeffs`, `Looe`, `fitted`, `X`,
 #'   `y`, `sigma`, `lambda`, `R2`, `derivatives`, `avgderivatives`,
 #'   `var.avgderivatives`, `vcov.c`, `vcov.fitted`, `binaryindicator`.
-#'   Formula-method fits additionally carry `call`, `terms`, `xlevels`,
-#'   `factor_info`, `na.action`, and `na.medians` for downstream
-#'   `predict()`, `update()`, and `model.matrix()` support.
+#'   Fits also carry `call`, `factor_info` (data-frame input),
+#'   `na.action`, `na.medians` and `na.modes`, and formula-method fits
+#'   `terms` and `xlevels`, for downstream `predict()`, `update()`, and
+#'   `model.matrix()` support.
 #'
 #'   `Looe` follows the `KRLS::krls()` scale convention: it is the sum
 #'   of squared leave-one-out residuals on the *standardised* `y` scale
@@ -434,11 +443,21 @@ krls.formula <- function(X, data = NULL, subset = NULL, ..., y = NULL) {
   yv <- stats::model.response(mf)
   if (is.null(yv))
     stop("krls: response variable is missing from formula/data.")
+  # Missing categorical values are handled in the model frame, before the
+  # model matrix is built: filled with the most frequent level ("impute") or
+  # marked for removal ("omit"). Missing numeric values go to krls.default.
+  na_act <- match.arg(list(...)$na.action, c("impute", "omit"))
+  nf <- .rr_na_fill_cat(mf, cols = .rr_mf_predictors(mf), na.action = na_act,
+                        prefix = "krls")
+  mf <- nf$df
   mm <- stats::model.matrix(formula, mf)
   has_int <- "(Intercept)" %in% colnames(mm)
   if (has_int) mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
+  if (length(nf$na_rows) && ncol(mm)) mm[nf$na_rows, 1L] <- NA_real_
+  if (nf$force) attr(mm, "rr_na_force") <- TRUE
 
   out <- krls.default(X = mm, y = as.numeric(yv), ...)
+  out$na.modes <- nf$modes
   out$call <- cl
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
@@ -482,6 +501,10 @@ krls.default <- function(X, y,
                          loss = c("ls", "logistic"),
                          trace = NULL, nthreads = 0L,
                          print.level = NULL, ...) {
+  # Set by krls.formula when a categorical value was imputed in the model
+  # frame: the medians of every column are stored as well.
+  na_force <- isTRUE(attr(X, "rr_na_force"))
+  if (na_force) attr(X, "rr_na_force") <- NULL
   cl <- match.call()
   na.action <- match.arg(na.action)
   encoding <- match.arg(encoding)
@@ -653,60 +676,22 @@ krls.default <- function(X, y,
   }
 
   ## --- data.frame factor / character expansion ---------------------
+  ## Missing categorical values are filled with the most frequent level
+  ## (or their rows marked for removal under na.action = "omit"), then
+  ## factor / character columns are expanded with model.matrix (onehot) or
+  ## encoded by rr_encode_factors(). Every row is kept; missing numeric
+  ## values are handled by `.rr_na_action_x` below. See .rr_df_design().
   factor_info <- NULL
   encoding_info <- NULL
-  pre_na_medians <- NULL
+  na_modes <- NULL
   if (is.data.frame(X)) {
-    if (identical(encoding, "onehot") && is.null(encoding_spec)) {
-      ## Legacy pre-expansion onehot path (byte-identical back-compat).
-      is_cat <- vapply(X, function(z) is.factor(z) || is.character(z),
-                       logical(1L))
-      is_num <- vapply(X, is.numeric, logical(1L))
-
-      # Numeric-column NA handling BEFORE model.matrix (which would drop
-      # rows under its default na.action). Mirrors ares.default.
-      df_res <- .rr_na_df_x(X, na.action = na.action, prefix = "krls",
-                            min_rows = 3L)
-      X <- df_res$df
-      pre_na_medians <- df_res$na.medians
-      if (!is.null(df_res$keep)) {
-        y <- y[df_res$keep]
-        if (!is.null(weights)) weights <- weights[df_res$keep]
-      }
-
-      if (any(is_cat)) {
-        for (j in which(is_cat)) {
-          if (is.character(X[[j]])) X[[j]] <- factor(X[[j]])
-        }
-        xlevels <- lapply(X[is_cat], levels)
-        xmm <- stats::model.matrix(~ ., data = X)
-        if ("(Intercept)" %in% colnames(xmm))
-          xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
-        factor_info <- list(
-          xlevels       = xlevels,
-          orig_names    = names(X),
-          is_cat        = is_cat,
-          is_num        = is_num,
-          expanded_names = colnames(xmm),
-          num_medians   = pre_na_medians
-        )
-        X <- xmm
-      } else {
-        nm <- names(X)
-        X <- as.matrix(X)
-        storage.mode(X) <- "double"
-        colnames(X) <- nm
-      }
-    } else {
-      ## New-mode encoder path: encode first to a numeric design matrix,
-      ## then flow into the standard numeric-matrix `.rr_na_action_x`
-      ## handling below (NOT `.rr_na_df_x`).
-      enc <- rr_encode_factors(X, mode = encoding, spec = encoding_spec,
-                               prefix = "krls")
-      X <- enc$x
-      encoding_info <- enc$encoding_info
-      factor_info <- NULL
-    }
+    dd <- .rr_df_design(X, na.action = na.action, encoding = encoding,
+                        encoding_spec = encoding_spec, prefix = "krls")
+    X <- dd$x
+    factor_info <- dd$factor_info
+    encoding_info <- dd$encoding_info
+    na_modes <- dd$modes
+    na_force <- na_force || dd$force
   }
 
   X <- as.matrix(X)
@@ -724,7 +709,7 @@ krls.default <- function(X, y,
   ## --- na.action on numeric matrix ---------------------------------
   na_res <- .rr_na_action_x(X, y = y, weights = weights,
                             na.action = na.action, prefix = "krls",
-                            min_rows = 3L)
+                            min_rows = 3L, force_medians = na_force)
   X <- na_res$x
   y <- as.matrix(na_res$y)
   weights <- na_res$weights
@@ -1215,6 +1200,7 @@ krls.default <- function(X, y,
     fit$call         <- cl
     fit$na.action    <- na.action
     fit$na.medians   <- na_medians
+    fit$na.modes     <- na_modes
     fit$factor_info  <- factor_info
     fit$encoding_info <- encoding_info
     class(fit) <- c("krls_rr", "krls")
@@ -1491,6 +1477,7 @@ krls.default <- function(X, y,
     fit$call         <- cl
     fit$na.action    <- na.action
     fit$na.medians   <- na_medians
+    fit$na.modes     <- na_modes
     fit$factor_info  <- factor_info
     fit$encoding_info <- encoding_info
 
@@ -1526,6 +1513,7 @@ krls.default <- function(X, y,
       encoding_info = encoding_info, cl = cl,
       y = y
     )
+    out$na.modes <- na_modes
     ## Bagging (logistic) below the main return path; reuse same loop.
     n_boot <- as.integer(n.boot)
     if (is.na(n_boot) || n_boot < 0L) n_boot <- 0L
@@ -1922,6 +1910,7 @@ krls.default <- function(X, y,
   out$call <- cl
   out$na.action <- na.action
   out$na.medians <- na_medians
+  out$na.modes <- na_modes
   out$factor_info <- factor_info
   out$encoding_info <- encoding_info
   out$weights <- if (!is.null(w_norm)) w_norm else NULL
@@ -2245,12 +2234,6 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
          ncol(object$X), ")")
   }
 
-  # Re-impute NAs in newdata using stored medians (matrix path only;
-  # the data-frame / formula path imputed inside .krls_build_design).
-  imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "krls")
-  xnew <- imp$x
-  na_rows_mask <- imp$na_rows_mask
-
   # Column-name handling for the bare-matrix path (only applies when
   # no factor_info / terms drove the rebuild above).
   if (is.null(object$factor_info) && is.null(object$terms)) {
@@ -2268,6 +2251,13 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       }
     }
   }
+
+  # Fill missing values in newdata with the stored medians (by position, so
+  # after the columns are in the training order), or mark those rows for NA
+  # predictions when the fit stored no medians.
+  imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "krls")
+  xnew <- imp$x
+  na_rows_mask <- imp$na_rows_mask
 
   if (nrow(object$X) < 2L) {
     stop("object$X has fewer than 2 rows; sd cannot be recomputed")
@@ -2563,127 +2553,26 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
 ## -----------------------------------------------------------------
 
 # Build a numeric design matrix from `newdata`, honouring the fit's
-# stored factor / terms / column metadata. Ports BUG-004 (OOV factor),
-# BUG-010 (factor NA), and BUG-012 (derived terms) from predict.ares.
+# stored factor / terms / column metadata (shared with predict.ares, see
+# .rr_df_design_new and .rr_formula_design_new in R/ares.R). Missing
+# categorical values are filled with the stored levels (`$na.modes`) or, when
+# the fit stored none, give an all-NA row; missing numeric values stay NA for
+# `.rr_na_impute_newdata`. An unseen factor level is an error.
 .krls_build_design <- function(object, newdata) {
-  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
-    xnew <- rr_encode_apply(newdata, object$encoding_info, prefix = "krls")$x
-    return(as.matrix(xnew))
-  }
+  if (is.data.frame(newdata) &&
+      (!is.null(object$factor_info) || !is.null(object$encoding_info)))
+    return(.rr_df_design_new(object, newdata, prefix = "krls"))
   if (is.data.frame(newdata)) {
-    if (!is.null(object$factor_info)) {
-      fi <- object$factor_info
-      if (!all(fi$orig_names %in% colnames(newdata)))
-        stop("krls: newdata is missing columns: ",
-             paste(setdiff(fi$orig_names, colnames(newdata)),
-                   collapse = ", "))
-      newdata <- newdata[, fi$orig_names, drop = FALSE]
-      # Numeric NA fill with stored training medians.
-      if (!is.null(fi$num_medians)) {
-        for (jn in names(fi$num_medians)) {
-          if (jn %in% names(newdata)) {
-            col <- newdata[[jn]]
-            if (is.numeric(col) && anyNA(col)) {
-              col[is.na(col)] <- fi$num_medians[[jn]]
-              newdata[[jn]] <- col
-            }
-          }
-        }
-      }
-      # Factor NA detection (BUG-010 style).
-      fna_report <- character(0)
-      for (jname in names(fi$xlevels)) {
-        col <- newdata[[jname]]
-        if ((is.character(col) || is.factor(col)) && anyNA(col)) {
-          bad_rows <- which(is.na(col))
-          fna_report <- c(fna_report,
-            sprintf("  column %s: %d NA row(s) (e.g. row %d)",
-                    jname, length(bad_rows), bad_rows[1]))
-        }
-      }
-      if (length(fna_report)) {
-        stop("krls: NA value(s) in factor/character newdata column(s); ",
-             "drop the row(s) or impute first.\n",
-             paste(fna_report, collapse = "\n"), call. = FALSE)
-      }
-      # OOV detection (BUG-004 style).
-      oov_report <- list()
-      for (jname in names(fi$xlevels)) {
-        col <- newdata[[jname]]
-        if (is.character(col) || is.factor(col)) {
-          col_chr <- as.character(col)
-          tr_lev <- fi$xlevels[[jname]]
-          bad_rows <- which(!is.na(col_chr) & !(col_chr %in% tr_lev))
-          if (length(bad_rows)) {
-            bad_lev <- unique(col_chr[bad_rows])
-            oov_report[[jname]] <- list(rows = bad_rows, levels = bad_lev)
-          }
-          newdata[[jname]] <- factor(col, levels = tr_lev)
-        }
-      }
-      if (length(oov_report)) {
-        msgs <- vapply(names(oov_report), function(jn) {
-          rep <- oov_report[[jn]]
-          sprintf("  column %s: %d row(s) (e.g. row %d) with level(s) not seen at fit time: %s",
-                  jn, length(rep$rows), rep$rows[1],
-                  paste(utils::head(rep$levels, 5), collapse = ", "))
-        }, character(1L))
-        stop("krls: out-of-vocabulary factor level(s) in newdata.\n",
-             paste(msgs, collapse = "\n"), call. = FALSE)
-      }
-      xnew <- stats::model.matrix(~ ., data = newdata)
-      if ("(Intercept)" %in% colnames(xnew))
-        xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
-      if (!identical(colnames(xnew), fi$expanded_names)) {
-        missing_cols <- setdiff(fi$expanded_names, colnames(xnew))
-        if (length(missing_cols))
-          stop("krls: newdata expansion is missing columns: ",
-               paste(missing_cols, collapse = ", "),
-               " -- likely an out-of-vocabulary factor level.")
-        xnew <- xnew[, fi$expanded_names, drop = FALSE]
-      }
-      return(as.matrix(xnew))
-    }
-    if (!is.null(object$terms)) {
-      tt <- stats::delete.response(object$terms)
-      term_vars <- all.vars(tt)
-      fna_report <- character(0)
-      for (jn in intersect(term_vars, colnames(newdata))) {
-        col <- newdata[[jn]]
-        if ((is.character(col) || is.factor(col)) && anyNA(col)) {
-          bad_rows <- which(is.na(col))
-          fna_report <- c(fna_report,
-            sprintf("  column %s: %d NA row(s) (e.g. row %d)",
-                    jn, length(bad_rows), bad_rows[1]))
-        }
-      }
-      if (length(fna_report)) {
-        stop("krls: NA value(s) in factor/character newdata column(s).\n",
-             paste(fna_report, collapse = "\n"), call. = FALSE)
-      }
-      xlev <- if (!is.null(object$xlevels)) object$xlevels else NULL
-      mm <- stats::model.matrix(tt, data = newdata, xlev = xlev)
-      if ("(Intercept)" %in% colnames(mm))
-        mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
-      # OOV factor: model.matrix with xlev silently coerces unseen levels
-      # to NA in the dummy columns, then na.action=na.omit drops rows.
-      # Detect mismatch in row count and stop.
-      if (nrow(mm) != nrow(newdata)) {
-        stop("krls: newdata expansion dropped rows (likely NA / OOV factor",
-             " levels in formula terms). nrow(newdata)=", nrow(newdata),
-             ", nrow(mm)=", nrow(mm), ".", call. = FALSE)
-      }
-      tr_names <- colnames(object$X)
-      if (!is.null(tr_names) && !identical(colnames(mm), tr_names)) {
-        missing_cols <- setdiff(tr_names, colnames(mm))
-        if (length(missing_cols))
-          stop("krls: newdata model-matrix expansion is missing columns: ",
-               paste(missing_cols, collapse = ", "), call. = FALSE)
-        mm <- mm[, tr_names, drop = FALSE]
-      }
-      return(as.matrix(mm))
-    }
-    # Plain df, no factor_info, no terms: coerce to matrix.
+    if (!is.null(object$terms))
+      return(.rr_formula_design_new(object, newdata,
+                                    cols = colnames(object$X),
+                                    prefix = "krls"))
+    # Plain df, no factor_info, no terms: coerce to matrix. Logical columns
+    # are filled with the stored levels, if any.
+    if (!is.null(object$na.modes))
+      newdata <- .rr_na_fill_cat_new(newdata, object$na.modes,
+                                     cols = intersect(names(object$na.modes),
+                                                      names(newdata)))$df
     return(as.matrix(newdata))
   }
   as.matrix(newdata)

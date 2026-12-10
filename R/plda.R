@@ -25,18 +25,14 @@ plda <- function(x, ...) UseMethod("plda")
 #' @param lambda_grid Optional CV grid.
 #' @param maxit MM solver maximum iterations.
 #' @param tol MM solver convergence tolerance.
-#' @param na.action Strategy for missing values in the predictors `x`.
-#'   `"impute"` (default) replaces each `NA` with that column's median
-#'   (the medians are stored on the fit and reapplied at `predict()`);
-#'   `"omit"` drops rows with any `NA` in `x` (subsetting `y` to match).
-#'   Either way a warning is emitted. `NaN` / `Inf` in `x` are always a
-#'   hard error, and a missing class label `y` always hard-stops (`y` is
-#'   never imputed or dropped). For the formula method the model frame is
-#'   built with `na.action = na.pass` and this rule is applied downstream.
-#'   When `x` carries factor / character columns, `NA`s in those columns
-#'   are imputed on the *expanded* indicator scale (median of the 0/1
-#'   dummies), not on the original level; pass `na.action = "omit"` to
-#'   drop such rows if that matters.
+#' @param na.action How missing predictor values are handled. `"impute"`
+#'   (default) replaces a missing numeric value with its column median and a
+#'   missing factor, character or logical value with the column's most
+#'   frequent level; `"omit"` drops the incomplete rows. Either way a warning
+#'   is given. A fit that imputed stores a fill value for every predictor and
+#'   `predict()` reapplies them to `newdata`; after any other fit a row of
+#'   `newdata` with a missing value gets an `NA` prediction. `NaN` and
+#'   infinite values are an error, and so is a missing response.
 #' @param encoding How factor / character columns in a data-frame `x` are
 #'   converted to numeric predictors: `"onehot"` (default) reproduces the
 #'   legacy `model.matrix(~ ., x)` indicator expansion exactly; `"means"`,
@@ -72,8 +68,18 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   } else {
     on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
   }
+  na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   penalty <- match.arg(penalty)
   na.action <- match.arg(na.action)
+  na_modes <- NULL
+  na_cat_rows <- NULL
+  if (is.data.frame(x)) {
+    nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = "plda")
+    x <- nf$df
+    na_modes <- nf$modes
+    na_force <- nf$force
+    na_cat_rows <- nf$na_rows
+  }
   encoding <- match.arg(encoding)
   # ---- Coerce x to a numeric matrix ---------------------------------------
   # A data frame with factor / character columns is expanded to a numeric
@@ -131,8 +137,9 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # and subsets y. NaN / Inf and entirely-NA columns hard-error inside the
   # helper. This single call is the sole source of `na.medians` so predict's
   # positional re-impute aligns for both numeric-matrix and factor-df fits.
+  if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
   na_res <- .rr_na_action_x(x, y = y, na.action = na.action,
-                            prefix = "plda", min_rows = 3L)
+                            prefix = "plda", min_rows = 3L, force_medians = na_force)
   x <- na_res$x
   y <- na_res$y
   # `na.medians` comes SOLELY from the shared helper, which returns NULL when
@@ -240,7 +247,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                  K = K, lambda = lambda, lambda2 = lam2, penalty = penalty,
                  cv = cv, nthreads_used = nthreads_used,
                  factor_info = factor_info, encoding_info = encoding_info,
-                 na.medians = na_medians,
+                 na.medians = na_medians, na.modes = na_modes,
                  na.action = na.action, call = match.call()),
             class = "plda")
 }
@@ -342,10 +349,17 @@ plda.formula <- function(formula, data = NULL, ...) {
   # The response (class label) is validated downstream and never imputed.
   mf <- stats::model.frame(formula, data, na.action = stats::na.pass)
   y <- stats::model.response(mf)
+  # Missing factor values are filled here, before the indicator columns exist.
+  act <- list(...)$na.action
+  act <- if (is.null(act)) "impute" else match.arg(act, c("impute", "omit"))
+  nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = act, prefix = "plda")
+  mf <- nf$df
   x <- stats::model.matrix(attr(mf, "terms"), mf)
   icpt <- match("(Intercept)", colnames(x), nomatch = 0L)
   if (icpt > 0L) x <- x[, -icpt, drop = FALSE]
+  if (nf$force) attr(x, "rr_na_force") <- TRUE
   fit <- plda.default(x, y, ...)
+  fit$na.modes <- nf$modes
   fit$call <- match.call()
   fit$terms <- attr(mf, "terms")
   fit$xlevels <- stats::.getXlevels(attr(mf, "terms"), mf)

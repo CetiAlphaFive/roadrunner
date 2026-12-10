@@ -44,18 +44,14 @@ formula when calling the formula method.}
 (integer indices or logical), passed through to
 \code{\link[stats:model.frame]{stats::model.frame()}}. Ignored by the default method.}
 
-\item{na.action}{Strategy for missing values in the predictors \code{x}.
-\code{"impute"} (default) replaces each \code{NA} with that column's median
-(the medians are stored on the fit and reapplied at \code{predict()});
-\code{"omit"} drops rows with any \code{NA} in \code{x}. Either way a warning is
-emitted. \code{NaN} / \code{Inf} in \code{x} are always a hard error, and a
-missing / non-finite response \code{y} always hard-stops (\code{y} is never
-imputed). For the formula method the model frame is built with
-\code{na.action = na.pass} and this rule is applied downstream. When \code{x}
-carries factor / character columns, \code{NA}s in those columns are
-imputed on the \emph{expanded} indicator scale (median of the 0/1
-dummies), not on the original level; pass \code{na.action = "omit"} to
-drop such rows if that matters.}
+\item{na.action}{How missing predictor values are handled. \code{"impute"}
+(default) replaces a missing numeric value with its column median and a
+missing factor, character or logical value with the column's most
+frequent level; \code{"omit"} drops the incomplete rows. Either way a warning
+is given. A fit that imputed stores a fill value for every predictor and
+\code{predict()} reapplies them to \code{newdata}; after any other fit a row of
+\code{newdata} with a missing value gets an \code{NA} prediction. \code{NaN} and
+infinite values are an error, and so is a missing response.}
 
 \item{weights}{Optional non-negative numeric vector of length
 \code{nrow(x)} for weighted least squares. Default \code{NULL} (unweighted).

@@ -153,8 +153,14 @@ cart.formula <- function(formula, data = NULL, ...) {
 #'   Default `round(minsplit / 3)`.
 #' @param maxdepth Largest depth of any node, the root counted as depth 0;
 #'   at most 30. Default `30`.
-#' @param na.action Handling of missing predictor values: `"impute"`
-#'   (default) or `"omit"`; see Details.
+#' @param na.action How missing predictor values are handled. `"impute"`
+#'   (default) replaces a missing numeric value with its column median and a
+#'   missing factor, character or logical value with the column's most
+#'   frequent level; `"omit"` drops the incomplete rows. Either way a warning
+#'   is given. A fit that imputed stores a fill value for every predictor and
+#'   `predict()` reapplies them to `newdata`; after any other fit a row of
+#'   `newdata` with a missing value gets an `NA` prediction. `NaN` and
+#'   infinite values are an error, and so is a missing response.
 #' @param nthreads Maximum number of threads for the initial sort and for the split search
 #'   and partition at large nodes (one thread per about 8 000 node cells,
 #'   observations times predictors, so small nodes stay serial) and for
@@ -361,9 +367,14 @@ cart.default <- function(x, y, cp = 0.01, minsplit = 20L,
   }
   fac <- which(px$type > 0L)
   fac <- fac[vapply(px$xs[fac], anyNA, logical(1L))]
-  if (length(fac)) {
-    if (na.action == "impute") {
-      fill <- which(px$type > 0L)
+  if (na.action == "impute") {
+    # A fit that imputes anything stores a fill value for every predictor.
+    if (is.null(na_medians) && any(num)) {
+      na_medians <- vapply(px$xs[num], stats::median, numeric(1L))
+      names(na_medians) <- px$names[num]
+    }
+    fill <- which(px$type > 0L)
+    if (length(fill)) {
       na_modes <- vapply(fill, function(j) {
         tab <- tabulate(px$xs[[j]], px$nlev[j])
         if (!any(tab > 0L))
@@ -372,6 +383,10 @@ cart.default <- function(x, y, cp = 0.01, minsplit = 20L,
         px$levels[[j]][which.max(tab)]
       }, character(1L))
       names(na_modes) <- px$names[fill]
+    }
+  }
+  if (length(fac)) {
+    if (na.action == "impute") {
       n_na <- 0L
       for (j in fac) {
         v <- px$xs[[j]]
