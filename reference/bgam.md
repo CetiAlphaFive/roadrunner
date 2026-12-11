@@ -97,8 +97,9 @@ bgam(
   For `"gaussian"`, weights scale the pseudo-residual sum of squares
   used for base-learner selection and the Cholesky prefactor. For
   `"binomial"`, weights scale the IRLS working weights
-  \\w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)\\. Default `NULL`
-  (unweighted).
+  \\w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)\\. With `autotune = TRUE`
+  the cross-validation fits use the weights too, and the held-out loss
+  is a weighted mean. Default `NULL` (unweighted).
 
 - y:
 
@@ -221,10 +222,11 @@ bgam(
 
 - nthreads:
 
-  TBB thread count for the parallel predictor scan per boosting
-  iteration. `0` = use all available TBB threads. `1L` (default) =
-  serial execution. Results are byte-identical across all `nthreads`
-  values.
+  Number of threads. `1L` (default) = serial execution; `0` = all
+  available threads. Threads run the cross-validation folds side by side
+  (`autotune = TRUE`) and, when the data are large enough to gain from
+  it, the scan over predictors in each boosting iteration. Results are
+  byte-identical across all `nthreads` values.
 
 ## Value
 
@@ -282,7 +284,8 @@ fields (full contract: 25+ fields):
 - `base_learners`:
 
   List of p per-predictor lists, each containing `$knots`, `$K`,
-  `$degree`, `$dpen`, `$lambda`, `$range`, `$chol`, `$B_train`.
+  `$degree`, `$dpen`, `$lambda`, `$range`, `$chol`, `$B_train`, and for
+  a linear base-learner `$center` (the training mean of the predictor).
 
 See also: `predict.bgam`, `print.bgam`, `summary.bgam`, `plot.bgam`.
 

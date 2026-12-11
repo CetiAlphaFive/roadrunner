@@ -1,10 +1,11 @@
 # Ordinary and weighted least squares
 
 Fits a linear regression model by ordinary least squares, or by weighted
-least squares when `weights` are supplied. The solver is a weighted
-economy-QR factorisation in C++ (Armadillo/LAPACK); a rank-deficient
-design matrix is rejected with a clear error rather than silently
-dropping columns.
+least squares when `weights` are supplied. For a well-conditioned design
+the solver forms the normal equations in C++ and corrects their solution
+with one refinement step; any other design is solved by a Householder QR
+factorisation (LAPACK). A rank-deficient design matrix is rejected with
+a clear error rather than silently dropping columns.
 
 ## Usage
 
@@ -34,6 +35,7 @@ ols(
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
+  nthreads = 1L,
   ...
 )
 ```
@@ -130,6 +132,12 @@ ols(
 
   Optional pre-built encoding recipe (from a prior fit) applied in place
   of inferring one from `x`. Default `NULL`.
+
+- nthreads:
+
+  Number of threads for the fit. `1L` (default) = serial; `0` = all
+  available threads. Threads are used when there are enough rows to gain
+  from them, and the result is identical for every value.
 
 ## Value
 

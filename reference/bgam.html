@@ -25,7 +25,7 @@ serves as a natural importance metric."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9075</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9076</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -149,7 +149,8 @@ infinite values are an error, and so is a missing response.</p></dd>
 squares used for base-learner selection and the Cholesky prefactor.  For
 <code>"binomial"</code>, weights scale the IRLS working weights
 \(w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)\).
-Default <code>NULL</code> (unweighted).</p></dd>
+With <code>autotune = TRUE</code> the cross-validation fits use the weights too,
+and the held-out loss is a weighted mean.  Default <code>NULL</code> (unweighted).</p></dd>
 
 
 <dt id="arg-y">y<a class="anchor" aria-label="anchor" href="#arg-y"></a></dt>
@@ -272,10 +273,11 @@ the central-fit values; no re-autotune per replicate.</p></dd>
 
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
-<dd><p>TBB thread count for the parallel predictor scan per
-boosting iteration.  <code>0</code> = use all available TBB threads.  <code>1L</code>
-(default) = serial execution.  Results are byte-identical across all
-<code>nthreads</code> values.</p></dd>
+<dd><p>Number of threads.  <code>1L</code> (default) = serial execution;
+<code>0</code> = all available threads.  Threads run the cross-validation folds
+side by side (<code>autotune = TRUE</code>) and, when the data are large enough to
+gain from it, the scan over predictors in each boosting iteration.
+Results are byte-identical across all <code>nthreads</code> values.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -324,7 +326,8 @@ of iterations each predictor was selected.  Sums to 1.</p></dd>
 <dt><code>base_learners</code></dt>
 <dd><p>List of p per-predictor lists, each containing
 <code>$knots</code>, <code>$K</code>, <code>$degree</code>, <code>$dpen</code>, <code>$lambda</code>, <code>$range</code>, <code>$chol</code>,
-<code>$B_train</code>.</p></dd>
+<code>$B_train</code>, and for a linear base-learner <code>$center</code> (the training
+mean of the predictor).</p></dd>
 
 
 </dl><p>See also: <code>predict.bgam</code>, <code>print.bgam</code>, <code>summary.bgam</code>, <code>plot.bgam</code>.</p>

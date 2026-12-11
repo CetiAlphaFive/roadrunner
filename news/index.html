@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9075</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9076</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,30 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9076" id="roadrunner-0009076">roadrunner 0.0.0.9076<a class="anchor" aria-label="anchor" href="#roadrunner-0009076"></a></h2>
+<div class="section level3">
+<h3 id="faster-bgam-0-0-0-9076">Faster <code>bgam()</code>
+<a class="anchor" aria-label="anchor" href="#faster-bgam-0-0-0-9076"></a></h3>
+<p>The boosting engine was rewritten around the banded structure of the spline basis (a row of the design matrix has <code>degree + 1</code> adjacent nonzero entries). On one thread a fit of 200 steps on 5,000 rows and 6 predictors takes about a twentieth of the time it did, and a default fit, which chooses <code>mstop</code> by 5-fold cross-validation over up to 300 steps, takes well under a second where it took tens of seconds.</p>
+<ul><li>Cross-validation makes one run per fold and scores the held-out rows as it goes. It used to refit each fold from scratch for every grid point.</li>
+<li>Gaussian fits update the quantities each step needs through stored cross-products of the bases, so a step no longer passes over the rows once per predictor.</li>
+<li>With <code>nthreads</code> other than 1, the cross-validation folds run side by side, and the scan over predictors uses threads when the data are large enough to gain from it. Results are identical for every thread count, as before.</li>
+<li>
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> builds dense design matrices only when standard errors are requested.</li>
+</ul><p>Fits agree with the previous version to rounding (about 1e-10), with the same selection path and the same <code>mstop</code>.</p>
+<p>Two fixes change results:</p>
+<ul><li>A linear term (a predictor named in <code>unpenalized</code>, or a near-constant one) was centred by the mean of the rows passed to <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, so its contribution depended on which rows were predicted together and was 0 for a single row. It is now centred by the training mean, which is stored with the fit as <code>base_learners[[j]]$center</code>.</li>
+<li>With <code>autotune = TRUE</code> and <code>weights</code>, the cross-validation ignored the weights. The fold fits now use them and the held-out loss is a weighted mean, so <code>mstop</code> can differ for weighted fits.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="faster-ols-0-0-0-9076">Faster <code>ols()</code>
+<a class="anchor" aria-label="anchor" href="#faster-ols-0-0-0-9076"></a></h3>
+<p>For a well-conditioned design <code><a href="../reference/ols.html">ols()</a></code> now solves the normal equations and corrects the solution with one refinement step, in three passes over the rows; any other design is fitted by QR as before. On 200,000 rows and 20 predictors the matrix interface takes about a quarter of the time it did, and less than <code><a href="https://rdrr.io/r/stats/lmfit.html" class="external-link">lm.fit()</a></code>.</p>
+<ul><li>New argument <code>nthreads</code> (default 1). The result is identical for every thread count.</li>
+<li>Fix: the rank test compared each pivot with the largest pivot, so a design whose columns are in very different units could be rejected as rank deficient. Each pivot is now compared with its own column’s length, as in <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm()</a></code>.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9075" id="roadrunner-0009075">roadrunner 0.0.0.9075<a class="anchor" aria-label="anchor" href="#roadrunner-0009075"></a></h2>
 <div class="section level3">
