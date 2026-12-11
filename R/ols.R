@@ -22,10 +22,12 @@
 #' Ordinary and weighted least squares
 #'
 #' Fits a linear regression model by ordinary least squares, or by
-#' weighted least squares when `weights` are supplied. The solver is a
-#' weighted economy-QR factorisation in C++ (Armadillo/LAPACK); a
-#' rank-deficient design matrix is rejected with a clear error rather
-#' than silently dropping columns.
+#' weighted least squares when `weights` are supplied. For a
+#' well-conditioned design the solver forms the normal equations in C++
+#' and corrects their solution with one refinement step; any other design
+#' is solved by a Householder QR factorisation (LAPACK). A rank-deficient
+#' design matrix is rejected with a clear error rather than silently
+#' dropping columns.
 #'
 #' Two interfaces are provided. The formula method takes a model formula
 #' and a data frame. The default method takes a numeric predictor matrix
@@ -61,6 +63,9 @@
 #'   Default `0` (no bagging). When `> 0`, `predict()` averages over the
 #'   replicates plus the central fit and (with `se.fit = TRUE`) returns a
 #'   per-prediction bag standard deviation.
+#' @param nthreads Number of threads for the fit. `1L` (default) = serial;
+#'   `0` = all available threads. Threads are used when there are enough
+#'   rows to gain from them, and the result is identical for every value.
 #' @param seed Optional integer seed for the bagging bootstrap draws.
 #'   Pass an integer for reproducible bagging; `NULL` (default) uses the
 #'   current RNG state. The user's RNG stream is restored on exit when a
@@ -129,7 +134,7 @@ ols.formula <- function(x, data = NULL, subset = NULL,
   mfcall$`...` <- NULL
   mfcall$na.action <- quote(stats::na.pass)
   mf <- eval(mfcall, parent.frame())
-  yv <- stats::model.response(mf)
+  yv <- .rr_model_response(mf)
   if (is.null(yv))
     stop("ols: response variable is missing from formula/data.")
   w <- stats::model.weights(mf)
@@ -160,7 +165,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
                         varmod = c("none", "const", "lm"),
                         na.action = c("impute", "omit"),
                         encoding = c("onehot", "means", "integer", "auto"),
-                        encoding_spec = NULL, ...) {
+                        encoding_spec = NULL, nthreads = 1L, ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   varmod <- match.arg(varmod)
@@ -293,7 +298,10 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   w_vec <- if (is.null(weights)) rep(1, n) else as.numeric(weights)
 
   # ---- C++ fit ------------------------------------------------------------
-  eng <- ols_fit_cpp(x, y, w_vec)
+  nthreads <- as.integer(nthreads)
+  if (length(nthreads) != 1L || is.na(nthreads))
+    stop("ols: nthreads must be a single integer.", call. = FALSE)
+  eng <- ols_fit_cpp(x, y, if (is.null(weights)) numeric(0) else w_vec, nthreads)
   coef <- as.numeric(eng$coefficients)
   names(coef) <- colnames(x)
 
@@ -359,7 +367,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
       # engine; skip it and leave the replicate column NA rather than
       # aborting the whole fit.
       f_b <- tryCatch(
-        ols_fit_cpp(x[pos, , drop = FALSE], y[pos], w_b[pos]),
+        ols_fit_cpp(x[pos, , drop = FALSE], y[pos], w_b[pos], nthreads),
         error = function(e) NULL)
       if (!is.null(f_b))
         boot_coef[, b] <- as.numeric(f_b$coefficients)

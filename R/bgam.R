@@ -13,10 +13,12 @@
 # Conventions:
 #   - All internal helpers prefixed with `.bgam_`.
 #   - C++ engines: bgam_bspline_basis_cpp, bgam_diff_penalty_cpp,
-#     bgam_prefactor_cpp, bgam_boost_cpp, bgam_predict_cpp
+#     bgam_gram_cpp, bgam_pencil_cpp, bgam_prefactor_cpp, bgam_boost_cpp,
+#     bgam_cv_cpp, bgam_predict_cpp
 #     (see src/bgam.cpp).
-#   - Determinism contract: TBB parallel_reduce over predictors resolves
-#     ties by lowest j index; nthreads=1 vs nthreads=N is byte-identical.
+#   - Determinism contract: the scan over predictors resolves ties by lowest
+#     j index, and cross-validation folds are independent serial runs;
+#     nthreads=1 vs nthreads=N is byte-identical.
 #     Bagging uses a serial RNG loop -- byte-identical across thread counts.
 
 # ============================================================================
@@ -87,7 +89,8 @@
 #'   squares used for base-learner selection and the Cholesky prefactor.  For
 #'   `"binomial"`, weights scale the IRLS working weights
 #'   \eqn{w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)}{w_i * mu_i * (1 - mu_i)}.
-#'   Default `NULL` (unweighted).
+#'   With `autotune = TRUE` the cross-validation fits use the weights too,
+#'   and the held-out loss is a weighted mean.  Default `NULL` (unweighted).
 #' @param family Response family: `"gaussian"` (default, squared-error loss)
 #'   or `"binomial"` (logistic / binomial deviance, binary response).
 #' @param nu Boosting shrinkage / learning rate.  Must be in `(0, 1]`.
@@ -136,10 +139,11 @@
 #'   the central-fit values; no re-autotune per replicate.
 #' @param seed Optional integer RNG seed for the bagging loop.  Default
 #'   `NULL`.
-#' @param nthreads TBB thread count for the parallel predictor scan per
-#'   boosting iteration.  `0` = use all available TBB threads.  `1L`
-#'   (default) = serial execution.  Results are byte-identical across all
-#'   `nthreads` values.
+#' @param nthreads Number of threads.  `1L` (default) = serial execution;
+#'   `0` = all available threads.  Threads run the cross-validation folds
+#'   side by side (`autotune = TRUE`) and, when the data are large enough to
+#'   gain from it, the scan over predictors in each boosting iteration.
+#'   Results are byte-identical across all `nthreads` values.
 #' @param ... Passed to the default method from the formula method; otherwise
 #'   currently unused.
 #'
@@ -168,7 +172,8 @@
 #'       `NULL` otherwise.}
 #'     \item{`base_learners`}{List of p per-predictor lists, each containing
 #'       `$knots`, `$K`, `$degree`, `$dpen`, `$lambda`, `$range`, `$chol`,
-#'       `$B_train`.}
+#'       `$B_train`, and for a linear base-learner `$center` (the training
+#'       mean of the predictor).}
 #'   }
 #'   See also: `predict.bgam`, `print.bgam`, `summary.bgam`, `plot.bgam`.
 #'
@@ -238,7 +243,7 @@ bgam.formula <- function(x, data = NULL, subset = NULL,
   # omit). A missing/non-finite response still hard-stops in bgam.default.
   mfcall$na.action <- quote(stats::na.pass)
   mf <- eval(mfcall, parent.frame())
-  yv <- stats::model.response(mf)
+  yv <- .rr_model_response(mf)
   if (is.null(yv))
     stop("bgam: response variable is missing from formula/data.")
   w <- stats::model.weights(mf)
@@ -464,19 +469,22 @@ bgam.default <- function(x, y,
   #   - K_j     : number of B-spline columns
   #   - range_j : c(x_min, x_max) for predict()
   B_list   <- vector("list", p)
-  Bt_list  <- vector("list", p)
+  band_list <- vector("list", p)  # banded form of each basis, for the engine
   DtD_list <- vector("list", p)
   knots_list <- vector("list", p)
   range_list <- vector("list", p)
   Kj_vec   <- integer(p)
   is_linear <- logical(p)   # near-constant predictors switched to linear
+  center_vec <- rep(NA_real_, p)  # training mean of each linear base-learner
+
+  col_var <- vapply(seq_len(p), function(jj) var(x[, jj]), numeric(1L))
+  max_var <- max(col_var)
 
   for (j in seq_len(p)) {
     xj <- x[, j]
 
     # Near-constant predictor: switch to unpenalised linear base-learner
-    is_near_const <- var(xj) < 1e-10 * max(vapply(seq_len(p), function(jj)
-      var(x[, jj]), numeric(1L)))
+    is_near_const <- col_var[j] < 1e-10 * max_var
     if (!is.null(unpenalized) && pred_names[j] %in% unpenalized)
       is_near_const <- TRUE
 
@@ -486,10 +494,12 @@ bgam.default <- function(x, y,
               "base-learner.", call. = FALSE)
       is_linear[j] <- TRUE
       # Linear base-learner: single column (xj centred), no penalty
-      xj_c <- xj - mean(xj)
+      center_vec[j] <- mean(xj)
+      xj_c <- xj - center_vec[j]
       Bj <- matrix(xj_c, ncol = 1L)
       B_list[[j]]   <- Bj
-      Bt_list[[j]]  <- t(Bj)
+      band_list[[j]] <- list(off = integer(n), val = matrix(xj_c, nrow = 1L),
+                             K = 1L)
       DtD_list[[j]] <- matrix(0, 1L, 1L)
       knots_list[[j]] <- c(min(xj), max(xj))
       range_list[[j]] <- c(min(xj), max(xj))
@@ -503,7 +513,7 @@ bgam.default <- function(x, y,
 
     # Interior knots at equally-spaced quantiles
     probs    <- seq(0, 1, length.out = nknots + 2L)[seq(2L, nknots + 1L)]
-    int_knots <- as.numeric(stats::quantile(xj, probs = probs))
+    int_knots <- .bgam_quantile7(xj, probs)
     # Full knot vector: clamped B-spline repeats each boundary degree+1 times,
     # giving K = nknots + degree + 1 columns and a partition of unity that
     # equals 1 at x_min / x_max (so components are NOT forced to 0 there).
@@ -513,7 +523,7 @@ bgam.default <- function(x, y,
     res    <- bgam_bspline_basis_cpp(xj, full_knots, degree)
     Bj     <- res$B
     B_list[[j]]  <- Bj
-    Bt_list[[j]] <- t(Bj)
+    band_list[[j]] <- list(off = res$off, val = res$val, K = res$K)
     Kj_vec[j]    <- res$K
 
     # Penalty matrix
@@ -522,6 +532,7 @@ bgam.default <- function(x, y,
 
   # ---- Lambda calibration -------------------------------------------------
   lambda_vec <- numeric(p)
+  BtB_list <- vector("list", p)   # B_j'B_j, where the calibration needs it
 
   if (identical(lambda_method, "fixed")) {
     if (is.null(lambda_fixed))
@@ -542,8 +553,9 @@ bgam.default <- function(x, y,
         lambda_vec[j] <- 0
         next
       }
+      BtB_list[[j]] <- bgam_gram_cpp(band_list[[j]])
       lambda_vec[j] <- .bgam_lambda_from_df(
-        B_list[[j]], DtD_list[[j]], df_target
+        BtB_list[[j]], DtD_list[[j]], df_target
       )
     }
   }
@@ -552,12 +564,14 @@ bgam.default <- function(x, y,
   # For weighted gaussian fits, include prior weights in A_j = B_j'WB_j + lambda P_j.
   chol_list <- vector("list", p)
   for (j in seq_len(p)) {
-    res_c <- if (!is.null(weights)) {
-      bgam_prefactor_cpp(B_list[[j]], DtD_list[[j]], lambda_vec[j], weights)
+    G_j <- if (!is.null(weights)) {
+      bgam_gram_cpp(band_list[[j]], weights)
+    } else if (!is.null(BtB_list[[j]])) {
+      BtB_list[[j]]
     } else {
-      bgam_prefactor_cpp(B_list[[j]], DtD_list[[j]], lambda_vec[j])
+      bgam_gram_cpp(band_list[[j]])
     }
-    chol_list[[j]] <- res_c$chol
+    chol_list[[j]] <- bgam_prefactor_cpp(G_j, DtD_list[[j]], lambda_vec[j])$chol
   }
 
   # ---- F0 initialization --------------------------------------------------
@@ -580,8 +594,7 @@ bgam.default <- function(x, y,
     cv_result <- .bgam_cv_mstop(
       x = x, y = y, family = family,
       nu = nu, mstop_max = mstop_max, nfold = nfold, seed.cv = seed.cv,
-      B_list = B_list, Bt_list = Bt_list, chol_list = chol_list,
-      DtD_list = DtD_list, lambda_vec = lambda_vec,
+      B_list = band_list, DtD_list = DtD_list, lambda_vec = lambda_vec,
       F0_scalar = F0_scalar, nthreads = nthreads, weights = weights,
       degree = degree
     )
@@ -597,9 +610,7 @@ bgam.default <- function(x, y,
   boost_args <- list(
     y          = y,
     F0         = F0_vec,
-    B_list     = B_list,
-    Bt_list    = Bt_list,
-    chol_list  = chol_list,
+    B_list     = band_list,
     DtD_list   = DtD_list,
     lambda_vec = lambda_vec,
     nu         = nu,
@@ -647,22 +658,21 @@ bgam.default <- function(x, y,
   # ---- base_learners info -------------------------------------------------
   base_learners <- vector("list", p)
   for (j in seq_len(p)) {
-    chol_j <- if (!is.null(weights)) {
-      bgam_prefactor_cpp(B_list[[j]], DtD_list[[j]], lambda_vec[j], weights)
-    } else {
-      bgam_prefactor_cpp(B_list[[j]], DtD_list[[j]], lambda_vec[j])
-    }
-    base_learners[[j]] <- list(
+    bl_j <- list(
       knots   = knots_list[[j]],
       K       = Kj_vec[j],
       degree  = degree,
       dpen    = dpen,
       lambda  = lambda_vec[j],
       range   = range_list[[j]],
-      chol    = chol_j$chol,
+      chol    = chol_list[[j]],
       # Training B matrix stored for se.fit on NULL newdata path.
       B_train = B_list[[j]]
     )
+    # Linear base-learner: the training mean its column was centred by, so
+    # that new data are centred the same way.
+    if (is_linear[j]) bl_j$center <- center_vec[j]
+    base_learners[[j]] <- bl_j
   }
   names(base_learners) <- pred_names
 
@@ -720,6 +730,27 @@ bgam.default <- function(x, y,
 }
 
 # ============================================================================
+#  .bgam_quantile7
+#
+# The values stats::quantile(x, probs, type = 7) returns, without names, for
+# x without missing values and probs in [0, 1]. One full sort instead of the
+# partial sort and the bookkeeping of quantile().
+# ============================================================================
+
+.bgam_quantile7 <- function(x, probs) {
+  n <- length(x)
+  xs <- sort.int(as.numeric(x), method = "radix")
+  index <- 1 + max(n - 1, 0) * probs
+  lo <- floor(index)
+  hi <- ceiling(index)
+  qs <- xs[lo]
+  i <- which(index > lo & xs[hi] != qs)
+  h <- (index - lo)[i]
+  qs[i] <- (1 - h) * qs[i] + h * xs[hi[i]]
+  qs
+}
+
+# ============================================================================
 #  .bgam_lambda_from_df
 #
 # Calibrates lambda_j such that tr(S_j(lambda)) = df_target, where
@@ -729,22 +760,32 @@ bgam.default <- function(x, y,
 # On uniroot failure: warns and returns lambda = 1.
 # ============================================================================
 
-.bgam_lambda_from_df <- function(Bj, Pj, df_target) {
-  K <- ncol(Bj)
+.bgam_lambda_from_df <- function(BtB, Pj, df_target) {
+  K <- ncol(BtB)
   if (df_target >= K) return(0)
-
-  BtB <- crossprod(Bj)
 
   # tr(S(lambda)) = tr(B (B'B + lambda P)^{-1} B')
   #               = tr((B'B + lambda P)^{-1} B'B)
-  #               = sum(diag(A_inv %*% BtB))
-  df_fn <- function(lam) {
-    A_inv <- tryCatch(
-      solve(BtB + lam * Pj),
-      error = function(e) NULL
-    )
-    if (is.null(A_inv)) return(-Inf)
-    sum(diag(A_inv %*% BtB)) - df_target
+  #
+  # B'B and P are diagonalised together (see bgam_pencil_cpp): with mu the
+  # joint spectrum, the trace is sum(mu / (mu + lambda (1 - mu))), so one
+  # decomposition serves every lambda the root search tries.
+  df_fn <- NULL
+  mu <- bgam_pencil_cpp(BtB, Pj)
+  if (length(mu) == K && all(is.finite(mu))) {
+    mu <- pmin(pmax(mu, 0), 1)
+    df_fn <- function(lam) sum(mu / (mu + lam * (1 - mu))) - df_target
+  }
+  # B'B + P not positive definite: solve the system for each lambda instead.
+  if (is.null(df_fn)) {
+    df_fn <- function(lam) {
+      A_inv <- tryCatch(
+        solve(BtB + lam * Pj),
+        error = function(e) NULL
+      )
+      if (is.null(A_inv)) return(-Inf)
+      sum(diag(A_inv %*% BtB)) - df_target
+    }
   }
 
   # Check if df_target is achievable (avoid infinite lambda)
@@ -779,7 +820,7 @@ bgam.default <- function(x, y,
 # ============================================================================
 
 .bgam_cv_mstop <- function(x, y, family, nu, mstop_max, nfold, seed.cv,
-                            B_list, Bt_list, chol_list, DtD_list,
+                            B_list, DtD_list,
                             lambda_vec, F0_scalar, nthreads, weights,
                             degree) {
   n <- nrow(x)
@@ -810,141 +851,24 @@ bgam.default <- function(x, y,
     fold_id[ord] <- rep_len(seq_len(nfold), n)
   }
 
-  cv_loss_mat <- matrix(NA_real_, nrow = nfold, ncol = ng)
-
-  for (k in seq_len(nfold)) {
-    te <- which(fold_id == k)
-    tr <- which(fold_id != k)
-    if (length(tr) < 5L || length(te) < 1L) next
-
-    xtr <- x[tr, , drop = FALSE]
-    yte <- y[te]
-    wtr <- if (is.null(weights)) NULL else weights[tr]
-
-    # Reconstruct B matrices for training fold
-    B_tr  <- lapply(B_list, function(Bj) Bj[tr, , drop = FALSE])
-    Bt_tr <- lapply(B_tr, t)
-    DtD_l <- DtD_list
-
-    # Recompute Cholesky for training fold
-    chol_tr <- vector("list", p)
-    for (j in seq_len(p)) {
-      rc <- bgam_prefactor_cpp(B_tr[[j]], DtD_l[[j]], lambda_vec[j])
-      chol_tr[[j]] <- rc$chol
-    }
-
-    # B matrices for test fold
-    B_te <- lapply(B_list, function(Bj) Bj[te, , drop = FALSE])
-
-    # Fit with mstop_max on training fold
-    F0_tr <- rep(F0_scalar, length(tr))
-    ytr <- y[tr]
-
-    boost_k <- bgam_boost_cpp(
-      y          = ytr,
-      F0         = F0_tr,
-      B_list     = B_tr,
-      Bt_list    = Bt_tr,
-      chol_list  = chol_tr,
-      DtD_list   = DtD_l,
-      lambda_vec = lambda_vec,
-      nu         = nu,
-      mstop      = mstop_max,
-      family     = fam_int,
-      nthreads   = nthreads
-    )
-
-    sel_k    <- as.integer(boost_k$selection_path)
-    beta_k   <- boost_k$beta_list
-    # beta_k holds nu-scaled accumulated betas after all mstop_max steps.
-    # We reconstruct the prediction at each grid point by replaying the
-    # selection path from the training fold, building up F step by step.
-    # Efficient approach: replay from sel_k and accumulated increments.
-
-    # We need nu * beta at each step separately. We rebuild from scratch.
-    # Beta per step = nu * raw_step_beta. We re-run a mini-loop in R to
-    # compute per-step increments efficiently.
-    # The C++ engine does not return per-step betas, but we can compute
-    # OOF predictions at each grid point by re-running the boost on
-    # training and predicting at each grid point.
-
-    # Since bgam_boost_cpp returns the accumulated beta after all steps,
-    # we need a different approach for OOF evaluation. We run the full
-    # training boost and predict the test fold using incremental reconstruction.
-
-    # Strategy: re-run a lightweight R-level loop replaying the selection
-    # path to get OOF predictions at each grid point.
-    acc_beta_k <- lapply(seq_len(p), function(j) numeric(ncol(B_tr[[j]])))
-
-    # OOF link-scale predictor for test rows: start at F0_scalar
-    F_te_link <- rep(F0_scalar, length(te))
-
-    step_idx <- 1L
-    for (gi in seq_len(ng)) {
-      g_target <- grid[gi]
-      # Advance from current step_idx to g_target
-      while (step_idx <= g_target && step_idx <= mstop_max) {
-        jstar <- sel_k[step_idx] + 1L   # 1-based
-        # Retrieve the step-specific beta: we need nu * beta at this step.
-        # Since the C++ engine accumulates, we cannot directly retrieve
-        # per-step betas from the returned beta_list. However, we can
-        # use the prediction path: the contribution of step m to F_te is
-        # nu * B_te[jstar] * delta_beta_m. We don't have delta_beta_m.
-        #
-        # Alternative efficient approach: re-run a mini C++ boost for
-        # 1 step per predictor to get per-step betas. But that is too
-        # expensive in the CV loop.
-        #
-        # Practical solution: run the full boost with mstop_max, then for
-        # each grid point t, run with mstop = t and predict. Since we
-        # need multiple grid points, we run the loop cumulatively in R.
-        #
-        # We call bgam_boost_cpp with mstop = 1 increments -- but that
-        # defeats the purpose. Instead use the training beta for the full
-        # run and scale by the fraction of steps.
-        #
-        # Correct approach (spec Section 2.6): for each grid point t,
-        # run the full mstop_max training boost and then predict on the
-        # test fold using only the first t steps. This requires knowing the
-        # per-step betas.
-        #
-        # We implement this by running bgam_boost_cpp with mstop = g_target
-        # (the current grid point) for each grid point. That is ng runs per
-        # fold, which is at most 30 runs. This is acceptable for CV.
-        step_idx <- step_idx + 1L
-      }
-
-      # Run the training fold with mstop = g_target
-      boost_g <- bgam_boost_cpp(
-        y          = ytr,
-        F0         = F0_tr,
-        B_list     = B_tr,
-        Bt_list    = Bt_tr,
-        chol_list  = chol_tr,
-        DtD_list   = DtD_l,
-        lambda_vec = lambda_vec,
-        nu         = nu,
-        mstop      = grid[gi],
-        family     = fam_int,
-        nthreads   = nthreads
-      )
-
-      # Predict on test fold
-      beta_g  <- boost_g$beta_list
-      F0_scl  <- F0_scalar
-      F_te_g  <- bgam_predict_cpp(B_te, beta_g, F0_scl)
-
-      # OOF loss
-      if (identical(family, "gaussian")) {
-        cv_loss_mat[k, gi] <- mean((yte - F_te_g)^2)
-      } else {
-        mu_te <- 1 / (1 + exp(-F_te_g))
-        mu_te <- pmax(1e-10, pmin(1 - 1e-10, mu_te))
-        cv_loss_mat[k, gi] <- -2 * mean(yte * log(mu_te) +
-                                        (1 - yte) * log(1 - mu_te))
-      }
-    }
-  }
+  # One run of max(grid) steps per fold; the engine scores the held-out rows
+  # after each step count in the grid. Folds run in parallel when
+  # nthreads != 1, each as a serial run, so the result does not depend on
+  # nthreads.
+  cv_loss_mat <- bgam_cv_cpp(
+    y          = y,
+    F0_scalar  = F0_scalar,
+    B_list     = B_list,
+    DtD_list   = DtD_list,
+    lambda_vec = lambda_vec,
+    nu         = nu,
+    family     = fam_int,
+    fold_id    = fold_id,
+    nfold      = nfold,
+    grid       = grid,
+    nthreads   = nthreads,
+    w_prior    = weights
+  )
 
   # Mean CV loss per grid point
   cv_loss <- colMeans(cv_loss_mat, na.rm = TRUE)

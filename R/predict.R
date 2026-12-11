@@ -1165,22 +1165,30 @@ predict.bgam <- function(object, newdata = NULL,
   }
 
   # ---- Build new B-spline bases for each predictor ------------------------
-  B_new_list <- vector("list", p)
+  # Predictions and terms use the banded form of each basis; the dense
+  # matrices are built only for standard errors.
+  need_dense <- isTRUE(se.fit)
+  B_new_list <- if (need_dense) vector("list", p) else NULL
+  band_new <- vector("list", p)
   for (j in seq_len(p)) {
     bl <- object$base_learners[[j]]
     xj_new <- newdata[, j]
     if (length(bl$knots) == 2L && bl$K == 1L) {
-      # Linear base-learner (near-constant or unpenalized)
-      B_new_list[[j]] <- matrix(xj_new - mean(xj_new), ncol = 1L)
+      # Linear base-learner (near-constant or unpenalized): centred by the
+      # training mean, as in the fit.
+      Bj <- matrix(xj_new - .bgam_linear_center(object, j, xj_new), ncol = 1L)
+      band_new[[j]] <- Bj
+      if (need_dense) B_new_list[[j]] <- Bj
     } else {
-      res <- bgam_bspline_basis_cpp(xj_new, bl$knots, bl$degree)
-      B_new_list[[j]] <- res$B
+      res <- bgam_bspline_basis_cpp(xj_new, bl$knots, bl$degree, dense = need_dense)
+      band_new[[j]] <- list(off = res$off, val = res$val, K = res$K)
+      if (need_dense) B_new_list[[j]] <- res$B
     }
   }
 
   # ---- Link-scale prediction ----------------------------------------------
-  eta_new <- bgam_predict_cpp(B_new_list, object$coefficients,
-                               object$intercept_value)
+  eta_new <- bgam_predict_cpp(band_new, object$coefficients,
+                              object$intercept_value)
 
   # ---- Terms: per-component matrix ----------------------------------------
   if (identical(type, "terms")) {
@@ -1189,7 +1197,7 @@ predict.bgam <- function(object, newdata = NULL,
     for (j in seq_len(p)) {
       bv <- as.numeric(object$coefficients[[j]])
       if (any(bv != 0))
-        terms_mat[, j] <- as.numeric(B_new_list[[j]] %*% bv)
+        terms_mat[, j] <- as.numeric(bgam_predict_cpp(band_new[j], object$coefficients[j], 0))
     }
     if (length(bgam_na_mask) && any(bgam_na_mask))
       terms_mat[bgam_na_mask, ] <- NA_real_
@@ -1224,6 +1232,18 @@ predict.bgam <- function(object, newdata = NULL,
   }
 
   yhat
+}
+
+# Internal: the value a linear base-learner's column is centred by: the
+# training mean stored with the fit, or, for a fit made before it was stored,
+# the mean of the stored training column.
+.bgam_linear_center <- function(object, j, fallback) {
+  ctr <- object$base_learners[[j]]$center
+  if (!is.null(ctr)) return(ctr)
+  jx <- if (is.character(j)) match(j, object$predictor_names) else j
+  if (!is.null(object$x) && !is.na(jx) && ncol(object$x) >= jx)
+    return(mean(object$x[, jx]))
+  mean(fallback)
 }
 
 # Internal: compute plug-in SE for bgam predictions.

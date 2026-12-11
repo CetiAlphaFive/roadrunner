@@ -13,20 +13,32 @@ mars_backward_only_cpp <- function(x_in, y_in, dirs_in, cuts_in, penalty, nprune
     .Call(`_roadrunner_mars_backward_only_cpp`, x_in, y_in, dirs_in, cuts_in, penalty, nprune, nthreads, force_size, return_path, weights_in, R_in, Qty_in)
 }
 
-bgam_bspline_basis_cpp <- function(x, knots, degree) {
-    .Call(`_roadrunner_bgam_bspline_basis_cpp`, x, knots, degree)
+bgam_bspline_basis_cpp <- function(x, knots, degree, dense = TRUE) {
+    .Call(`_roadrunner_bgam_bspline_basis_cpp`, x, knots, degree, dense)
 }
 
 bgam_diff_penalty_cpp <- function(K, dpen) {
     .Call(`_roadrunner_bgam_diff_penalty_cpp`, K, dpen)
 }
 
-bgam_prefactor_cpp <- function(B, DtD, lambda, w = NULL) {
-    .Call(`_roadrunner_bgam_prefactor_cpp`, B, DtD, lambda, w)
+bgam_prefactor_cpp <- function(BtB, DtD, lambda) {
+    .Call(`_roadrunner_bgam_prefactor_cpp`, BtB, DtD, lambda)
 }
 
-bgam_boost_cpp <- function(y, F0, B_list, Bt_list, chol_list, DtD_list, lambda_vec, nu, mstop, family, nthreads, w_prior = NULL) {
-    .Call(`_roadrunner_bgam_boost_cpp`, y, F0, B_list, Bt_list, chol_list, DtD_list, lambda_vec, nu, mstop, family, nthreads, w_prior)
+bgam_gram_cpp <- function(B, w = NULL) {
+    .Call(`_roadrunner_bgam_gram_cpp`, B, w)
+}
+
+bgam_pencil_cpp <- function(BtB, P) {
+    .Call(`_roadrunner_bgam_pencil_cpp`, BtB, P)
+}
+
+bgam_boost_cpp <- function(y, F0, B_list, DtD_list, lambda_vec, nu, mstop, family, nthreads, w_prior = NULL, gram = -1L) {
+    .Call(`_roadrunner_bgam_boost_cpp`, y, F0, B_list, DtD_list, lambda_vec, nu, mstop, family, nthreads, w_prior, gram)
+}
+
+bgam_cv_cpp <- function(y, F0_scalar, B_list, DtD_list, lambda_vec, nu, family, fold_id, nfold, grid, nthreads, w_prior = NULL) {
+    .Call(`_roadrunner_bgam_cv_cpp`, y, F0_scalar, B_list, DtD_list, lambda_vec, nu, family, fold_id, nfold, grid, nthreads, w_prior)
 }
 
 bgam_predict_cpp <- function(B_new_list, beta_list, F0_scalar) {
@@ -293,8 +305,8 @@ logreg_vcov_cpp <- function(X, w, y, mu, XtWXinv, hatdiag, type) {
     .Call(`_roadrunner_logreg_vcov_cpp`, X, w, y, mu, XtWXinv, hatdiag, type)
 }
 
-ols_fit_cpp <- function(X, y, w) {
-    .Call(`_roadrunner_ols_fit_cpp`, X, y, w)
+ols_fit_cpp <- function(X, y, w, nthreads = 1L) {
+    .Call(`_roadrunner_ols_fit_cpp`, X, y, w, nthreads)
 }
 
 ols_vcov_cpp <- function(X, w, resid, XtXinv, hatdiag, sigma2, type) {

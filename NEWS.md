@@ -1,3 +1,47 @@
+# roadrunner 0.0.0.9076
+
+## Faster `bgam()`
+
+The boosting engine was rewritten around the banded structure of the spline basis (a row
+of the design matrix has `degree + 1` adjacent nonzero entries). On one thread a fit of
+200 steps on 5,000 rows and 6 predictors takes about a twentieth of the time it did, and
+a default fit, which chooses `mstop` by 5-fold cross-validation over up to 300 steps,
+takes well under a second where it took tens of seconds.
+
+- Cross-validation makes one run per fold and scores the held-out rows as it goes. It
+  used to refit each fold from scratch for every grid point.
+- Gaussian fits update the quantities each step needs through stored cross-products of
+  the bases, so a step no longer passes over the rows once per predictor.
+- With `nthreads` other than 1, the cross-validation folds run side by side, and the
+  scan over predictors uses threads when the data are large enough to gain from it.
+  Results are identical for every thread count, as before.
+- `predict()` builds dense design matrices only when standard errors are requested.
+
+Fits agree with the previous version to rounding (about 1e-10), with the same selection
+path and the same `mstop`.
+
+Two fixes change results:
+
+- A linear term (a predictor named in `unpenalized`, or a near-constant one) was centred
+  by the mean of the rows passed to `predict()`, so its contribution depended on which
+  rows were predicted together and was 0 for a single row. It is now centred by the
+  training mean, which is stored with the fit as `base_learners[[j]]$center`.
+- With `autotune = TRUE` and `weights`, the cross-validation ignored the weights. The
+  fold fits now use them and the held-out loss is a weighted mean, so `mstop` can differ
+  for weighted fits.
+
+## Faster `ols()`
+
+For a well-conditioned design `ols()` now solves the normal equations and corrects the
+solution with one refinement step, in three passes over the rows; any other design is
+fitted by QR as before. On 200,000 rows and 20 predictors the matrix interface takes
+about a quarter of the time it did, and less than `lm.fit()`.
+
+- New argument `nthreads` (default 1). The result is identical for every thread count.
+- Fix: the rank test compared each pivot with the largest pivot, so a design whose
+  columns are in very different units could be rejected as rank deficient. Each pivot is
+  now compared with its own column's length, as in `lm()`.
+
 # roadrunner 0.0.0.9075
 
 ## Class probabilities from `ferns()`

@@ -55,8 +55,7 @@ test_that("binomial boost engine honors prior weights == row duplication", {
 
   res_w <- bgam_boost_cpp(
     y = as.numeric(y), F0 = rep(F0, n),
-    B_list = list(B$B), Bt_list = list(t(B$B)),
-    chol_list = list(matrix(0, 1, 1)), DtD_list = list(DtD),
+    B_list = list(B$B), DtD_list = list(DtD),
     lambda_vec = lambda, nu = 0.1, mstop = 40L, family = 1L,
     nthreads = 1L, w_prior = as.numeric(reps)
   )
@@ -66,8 +65,7 @@ test_that("binomial boost engine honors prior weights == row duplication", {
   B_dup <- bgam_bspline_basis_cpp(xj[idx], knots, degree)
   res_dup <- bgam_boost_cpp(
     y = as.numeric(y[idx]), F0 = rep(F0, length(idx)),
-    B_list = list(B_dup$B), Bt_list = list(t(B_dup$B)),
-    chol_list = list(matrix(0, 1, 1)), DtD_list = list(DtD),
+    B_list = list(B_dup$B), DtD_list = list(DtD),
     lambda_vec = lambda, nu = 0.1, mstop = 40L, family = 1L,
     nthreads = 1L
   )

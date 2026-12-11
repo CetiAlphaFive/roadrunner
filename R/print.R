@@ -1178,7 +1178,7 @@ plot.bgam <- function(x, ...) {
     bv  <- as.numeric(x$coefficients[[j_nm]])
     xgrid <- seq(bl$range[1L], bl$range[2L], length.out = 100L)
     if (length(bl$knots) == 2L && bl$K == 1L) {
-      B_grid <- matrix(xgrid - mean(xgrid), ncol = 1L)
+      B_grid <- matrix(xgrid - .bgam_linear_center(x, j_nm, xgrid), ncol = 1L)
     } else {
       B_grid <- bgam_bspline_basis_cpp(xgrid, bl$knots, bl$degree)$B
     }

@@ -78,15 +78,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // bgam_bspline_basis_cpp
-Rcpp::List bgam_bspline_basis_cpp(const arma::vec& x, const arma::vec& knots, int degree);
-RcppExport SEXP _roadrunner_bgam_bspline_basis_cpp(SEXP xSEXP, SEXP knotsSEXP, SEXP degreeSEXP) {
+Rcpp::List bgam_bspline_basis_cpp(const arma::vec& x, const arma::vec& knots, int degree, bool dense);
+RcppExport SEXP _roadrunner_bgam_bspline_basis_cpp(SEXP xSEXP, SEXP knotsSEXP, SEXP degreeSEXP, SEXP denseSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< const arma::vec& >::type x(xSEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type knots(knotsSEXP);
     Rcpp::traits::input_parameter< int >::type degree(degreeSEXP);
-    rcpp_result_gen = Rcpp::wrap(bgam_bspline_basis_cpp(x, knots, degree));
+    Rcpp::traits::input_parameter< bool >::type dense(denseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bgam_bspline_basis_cpp(x, knots, degree, dense));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -103,30 +104,51 @@ BEGIN_RCPP
 END_RCPP
 }
 // bgam_prefactor_cpp
-Rcpp::List bgam_prefactor_cpp(const arma::mat& B, const arma::mat& DtD, double lambda, Rcpp::Nullable<Rcpp::NumericVector> w);
-RcppExport SEXP _roadrunner_bgam_prefactor_cpp(SEXP BSEXP, SEXP DtDSEXP, SEXP lambdaSEXP, SEXP wSEXP) {
+Rcpp::List bgam_prefactor_cpp(const arma::mat& BtB, const arma::mat& DtD, double lambda);
+RcppExport SEXP _roadrunner_bgam_prefactor_cpp(SEXP BtBSEXP, SEXP DtDSEXP, SEXP lambdaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type BtB(BtBSEXP);
     Rcpp::traits::input_parameter< const arma::mat& >::type DtD(DtDSEXP);
     Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
+    rcpp_result_gen = Rcpp::wrap(bgam_prefactor_cpp(BtB, DtD, lambda));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bgam_gram_cpp
+Rcpp::NumericMatrix bgam_gram_cpp(SEXP B, Rcpp::Nullable<Rcpp::NumericVector> w);
+RcppExport SEXP _roadrunner_bgam_gram_cpp(SEXP BSEXP, SEXP wSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type B(BSEXP);
     Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type w(wSEXP);
-    rcpp_result_gen = Rcpp::wrap(bgam_prefactor_cpp(B, DtD, lambda, w));
+    rcpp_result_gen = Rcpp::wrap(bgam_gram_cpp(B, w));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bgam_pencil_cpp
+Rcpp::NumericVector bgam_pencil_cpp(const Rcpp::NumericMatrix& BtB, const Rcpp::NumericMatrix& P);
+RcppExport SEXP _roadrunner_bgam_pencil_cpp(SEXP BtBSEXP, SEXP PSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type BtB(BtBSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type P(PSEXP);
+    rcpp_result_gen = Rcpp::wrap(bgam_pencil_cpp(BtB, P));
     return rcpp_result_gen;
 END_RCPP
 }
 // bgam_boost_cpp
-Rcpp::List bgam_boost_cpp(const arma::vec& y, const arma::vec& F0, const Rcpp::List& B_list, const Rcpp::List& Bt_list, const Rcpp::List& chol_list, const Rcpp::List& DtD_list, const arma::vec& lambda_vec, double nu, int mstop, int family, int nthreads, Rcpp::Nullable<Rcpp::NumericVector> w_prior);
-RcppExport SEXP _roadrunner_bgam_boost_cpp(SEXP ySEXP, SEXP F0SEXP, SEXP B_listSEXP, SEXP Bt_listSEXP, SEXP chol_listSEXP, SEXP DtD_listSEXP, SEXP lambda_vecSEXP, SEXP nuSEXP, SEXP mstopSEXP, SEXP familySEXP, SEXP nthreadsSEXP, SEXP w_priorSEXP) {
+Rcpp::List bgam_boost_cpp(const arma::vec& y, const arma::vec& F0, const Rcpp::List& B_list, const Rcpp::List& DtD_list, const arma::vec& lambda_vec, double nu, int mstop, int family, int nthreads, Rcpp::Nullable<Rcpp::NumericVector> w_prior, int gram);
+RcppExport SEXP _roadrunner_bgam_boost_cpp(SEXP ySEXP, SEXP F0SEXP, SEXP B_listSEXP, SEXP DtD_listSEXP, SEXP lambda_vecSEXP, SEXP nuSEXP, SEXP mstopSEXP, SEXP familySEXP, SEXP nthreadsSEXP, SEXP w_priorSEXP, SEXP gramSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type F0(F0SEXP);
     Rcpp::traits::input_parameter< const Rcpp::List& >::type B_list(B_listSEXP);
-    Rcpp::traits::input_parameter< const Rcpp::List& >::type Bt_list(Bt_listSEXP);
-    Rcpp::traits::input_parameter< const Rcpp::List& >::type chol_list(chol_listSEXP);
     Rcpp::traits::input_parameter< const Rcpp::List& >::type DtD_list(DtD_listSEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type lambda_vec(lambda_vecSEXP);
     Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
@@ -134,7 +156,30 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type family(familySEXP);
     Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
     Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type w_prior(w_priorSEXP);
-    rcpp_result_gen = Rcpp::wrap(bgam_boost_cpp(y, F0, B_list, Bt_list, chol_list, DtD_list, lambda_vec, nu, mstop, family, nthreads, w_prior));
+    Rcpp::traits::input_parameter< int >::type gram(gramSEXP);
+    rcpp_result_gen = Rcpp::wrap(bgam_boost_cpp(y, F0, B_list, DtD_list, lambda_vec, nu, mstop, family, nthreads, w_prior, gram));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bgam_cv_cpp
+Rcpp::NumericMatrix bgam_cv_cpp(const arma::vec& y, double F0_scalar, const Rcpp::List& B_list, const Rcpp::List& DtD_list, const arma::vec& lambda_vec, double nu, int family, const Rcpp::IntegerVector& fold_id, int nfold, const Rcpp::IntegerVector& grid, int nthreads, Rcpp::Nullable<Rcpp::NumericVector> w_prior);
+RcppExport SEXP _roadrunner_bgam_cv_cpp(SEXP ySEXP, SEXP F0_scalarSEXP, SEXP B_listSEXP, SEXP DtD_listSEXP, SEXP lambda_vecSEXP, SEXP nuSEXP, SEXP familySEXP, SEXP fold_idSEXP, SEXP nfoldSEXP, SEXP gridSEXP, SEXP nthreadsSEXP, SEXP w_priorSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< double >::type F0_scalar(F0_scalarSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type B_list(B_listSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type DtD_list(DtD_listSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type lambda_vec(lambda_vecSEXP);
+    Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
+    Rcpp::traits::input_parameter< int >::type family(familySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type fold_id(fold_idSEXP);
+    Rcpp::traits::input_parameter< int >::type nfold(nfoldSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type grid(gridSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type w_prior(w_priorSEXP);
+    rcpp_result_gen = Rcpp::wrap(bgam_cv_cpp(y, F0_scalar, B_list, DtD_list, lambda_vec, nu, family, fold_id, nfold, grid, nthreads, w_prior));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1250,15 +1295,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // ols_fit_cpp
-Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w);
-RcppExport SEXP _roadrunner_ols_fit_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP) {
+Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, int nthreads);
+RcppExport SEXP _roadrunner_ols_fit_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< const arma::mat& >::type X(XSEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type w(wSEXP);
-    rcpp_result_gen = Rcpp::wrap(ols_fit_cpp(X, y, w));
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(ols_fit_cpp(X, y, w, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1376,10 +1422,13 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_mars_fit_cpp", (DL_FUNC) &_roadrunner_mars_fit_cpp, 20},
     {"_roadrunner_mars_basis_cpp", (DL_FUNC) &_roadrunner_mars_basis_cpp, 4},
     {"_roadrunner_mars_backward_only_cpp", (DL_FUNC) &_roadrunner_mars_backward_only_cpp, 12},
-    {"_roadrunner_bgam_bspline_basis_cpp", (DL_FUNC) &_roadrunner_bgam_bspline_basis_cpp, 3},
+    {"_roadrunner_bgam_bspline_basis_cpp", (DL_FUNC) &_roadrunner_bgam_bspline_basis_cpp, 4},
     {"_roadrunner_bgam_diff_penalty_cpp", (DL_FUNC) &_roadrunner_bgam_diff_penalty_cpp, 2},
-    {"_roadrunner_bgam_prefactor_cpp", (DL_FUNC) &_roadrunner_bgam_prefactor_cpp, 4},
-    {"_roadrunner_bgam_boost_cpp", (DL_FUNC) &_roadrunner_bgam_boost_cpp, 12},
+    {"_roadrunner_bgam_prefactor_cpp", (DL_FUNC) &_roadrunner_bgam_prefactor_cpp, 3},
+    {"_roadrunner_bgam_gram_cpp", (DL_FUNC) &_roadrunner_bgam_gram_cpp, 2},
+    {"_roadrunner_bgam_pencil_cpp", (DL_FUNC) &_roadrunner_bgam_pencil_cpp, 2},
+    {"_roadrunner_bgam_boost_cpp", (DL_FUNC) &_roadrunner_bgam_boost_cpp, 11},
+    {"_roadrunner_bgam_cv_cpp", (DL_FUNC) &_roadrunner_bgam_cv_cpp, 12},
     {"_roadrunner_bgam_predict_cpp", (DL_FUNC) &_roadrunner_bgam_predict_cpp, 3},
     {"_roadrunner_cart_fit_cpp", (DL_FUNC) &_roadrunner_cart_fit_cpp, 14},
     {"_roadrunner_cart_predict_cpp", (DL_FUNC) &_roadrunner_cart_predict_cpp, 6},
@@ -1446,7 +1495,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_da_bind_cpp", (DL_FUNC) &_roadrunner_da_bind_cpp, 3},
     {"_roadrunner_logreg_fit_cpp", (DL_FUNC) &_roadrunner_logreg_fit_cpp, 6},
     {"_roadrunner_logreg_vcov_cpp", (DL_FUNC) &_roadrunner_logreg_vcov_cpp, 7},
-    {"_roadrunner_ols_fit_cpp", (DL_FUNC) &_roadrunner_ols_fit_cpp, 3},
+    {"_roadrunner_ols_fit_cpp", (DL_FUNC) &_roadrunner_ols_fit_cpp, 4},
     {"_roadrunner_ols_vcov_cpp", (DL_FUNC) &_roadrunner_ols_vcov_cpp, 7},
     {"_roadrunner_plda_wcsd_cpp", (DL_FUNC) &_roadrunner_plda_wcsd_cpp, 3},
     {"_roadrunner_plda_softthresh_cpp", (DL_FUNC) &_roadrunner_plda_softthresh_cpp, 2},

@@ -9,6 +9,16 @@
 #     match dropped X rows under "omit".)
 # Internal; not exported.
 
+# The response of a model frame, as stats::model.response() returns it but
+# without names. model.response() attaches the row names as names, one
+# string per row, which on a large data set costs as much as the fit.
+.rr_model_response <- function(mf) {
+  if (!attr(attr(mf, "terms"), "response")) return(NULL)
+  v <- mf[[1L]]
+  if (is.matrix(v) && ncol(v) == 1L) dim(v) <- NULL
+  v
+}
+
 .rr_na_action_x <- function(x, y = NULL, weights = NULL,
                             na.action = c("impute", "omit"),
                             prefix = "fit", min_rows = 3L,
@@ -16,11 +26,15 @@
   na.action <- match.arg(na.action)
   na_medians <- NULL
   keep <- NULL
-  if (any(is.nan(x)) || any(is.infinite(x)))
+  # A finite sum means every value is finite: no NA, NaN or Inf, and none of
+  # the element-wise checks below is needed. (A sum that is not finite says
+  # nothing either way, since large finite values can overflow.)
+  clean <- is.double(x) && is.finite(sum(x))
+  if (!clean && (any(is.nan(x)) || any(is.infinite(x))))
     stop(prefix, ": x contains NaN or +/-Inf values; aborting fit.",
          " (NA is handled via `na.action`; NaN / Inf are not.)", call. = FALSE)
-  na_x <- is.na(x)
-  if (any(na_x)) {
+  na_x <- if (clean) NULL else is.na(x)
+  if (!clean && any(na_x)) {
     rows_aff <- sum(rowSums(na_x) > 0L)
     cols_aff <- sum(colSums(na_x) > 0L)
     if (na.action == "impute") {

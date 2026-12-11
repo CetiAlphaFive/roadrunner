@@ -72,7 +72,8 @@ infinite values are an error, and so is a missing response.}
 squares used for base-learner selection and the Cholesky prefactor.  For
 \code{"binomial"}, weights scale the IRLS working weights
 \eqn{w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)}{w_i * mu_i * (1 - mu_i)}.
-Default \code{NULL} (unweighted).}
+With \code{autotune = TRUE} the cross-validation fits use the weights too,
+and the held-out loss is a weighted mean.  Default \code{NULL} (unweighted).}
 
 \item{y}{Response vector of length \code{nrow(x)}.  For \code{family = "binomial"},
 must be binary: 0/1 numeric, \code{logical}, or a two-level \code{factor} (second
@@ -153,10 +154,11 @@ the central-fit values; no re-autotune per replicate.}
 \item{seed}{Optional integer RNG seed for the bagging loop.  Default
 \code{NULL}.}
 
-\item{nthreads}{TBB thread count for the parallel predictor scan per
-boosting iteration.  \code{0} = use all available TBB threads.  \code{1L}
-(default) = serial execution.  Results are byte-identical across all
-\code{nthreads} values.}
+\item{nthreads}{Number of threads.  \code{1L} (default) = serial execution;
+\code{0} = all available threads.  Threads run the cross-validation folds
+side by side (\code{autotune = TRUE}) and, when the data are large enough to
+gain from it, the scan over predictors in each boosting iteration.
+Results are byte-identical across all \code{nthreads} values.}
 }
 \value{
 An S3 object of class \code{"bgam"}, a named list with the following
@@ -184,7 +186,8 @@ of iterations each predictor was selected.  Sums to 1.}
 \code{NULL} otherwise.}
 \item{\code{base_learners}}{List of p per-predictor lists, each containing
 \verb{$knots}, \verb{$K}, \verb{$degree}, \verb{$dpen}, \verb{$lambda}, \verb{$range}, \verb{$chol},
-\verb{$B_train}.}
+\verb{$B_train}, and for a linear base-learner \verb{$center} (the training
+mean of the predictor).}
 }
 See also: \code{predict.bgam}, \code{print.bgam}, \code{summary.bgam}, \code{plot.bgam}.
 }

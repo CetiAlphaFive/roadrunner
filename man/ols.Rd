@@ -29,6 +29,7 @@ ols(x, ...)
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
+  nthreads = 1L,
   ...
 )
 }
@@ -92,6 +93,10 @@ byte-identical to prior behaviour), \code{"means"}, \code{"integer"}, or
 
 \item{encoding_spec}{Optional pre-built encoding recipe (from a prior
 fit) applied in place of inferring one from \code{x}. Default \code{NULL}.}
+
+\item{nthreads}{Number of threads for the fit. \code{1L} (default) = serial;
+\code{0} = all available threads. Threads are used when there are enough
+rows to gain from them, and the result is identical for every value.}
 }
 \value{
 An object of class \code{"ols"}: a list with the fitted
@@ -103,10 +108,12 @@ matrix \code{X} and response \code{y}, echoed \code{weights}, the \code{call}, a
 }
 \description{
 Fits a linear regression model by ordinary least squares, or by
-weighted least squares when \code{weights} are supplied. The solver is a
-weighted economy-QR factorisation in C++ (Armadillo/LAPACK); a
-rank-deficient design matrix is rejected with a clear error rather
-than silently dropping columns.
+weighted least squares when \code{weights} are supplied. For a
+well-conditioned design the solver forms the normal equations in C++
+and corrects their solution with one refinement step; any other design
+is solved by a Householder QR factorisation (LAPACK). A rank-deficient
+design matrix is rejected with a clear error rather than silently
+dropping columns.
 }
 \details{
 Two interfaces are provided. The formula method takes a model formula
