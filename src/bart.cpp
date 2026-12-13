@@ -289,6 +289,48 @@ int bart_ranges(const BartData& D, const BartTree& t, int k,
   return navail;
 }
 
+// The cut points of one predictor still available in node k.
+inline void bart_var_range(const BartData& D, const BartTree& t, int k, int var,
+                           int& lo, int& hi) {
+  lo = 0;
+  hi = D.ncut[var];
+  int child = k;
+  int a = t.nd[k].parent;
+  while (a >= 0) {
+    const BartNode& A = t.nd[a];
+    if (A.var == var) {
+      if (A.left == child) hi = std::min(hi, A.cut);
+      else                 lo = std::max(lo, A.cut + 1);
+    }
+    child = a;
+    a = A.parent;
+  }
+}
+
+// The pick-th (from 0) of the predictors that have a cut point left in node
+// k, of which there are navail, and its range of cuts. When every predictor
+// has one, that is predictor `pick` itself, and the other ranges are not
+// needed.
+inline int bart_pick_var(const BartData& D, const BartTree& t, int k,
+                         int navail, int pick, std::vector<int>& wlo,
+                         std::vector<int>& whi, int& lo, int& hi) {
+  if (navail == D.p) {
+    bart_var_range(D, t, k, pick, lo, hi);
+    return pick;
+  }
+  bart_ranges(D, t, k, wlo, whi);
+  int v = 0;
+  for (; v < D.p; ++v) {
+    if (whi[v] > wlo[v]) {
+      if (pick == 0) break;
+      --pick;
+    }
+  }
+  lo = wlo[v];
+  hi = whi[v];
+  return v;
+}
+
 inline bool bart_growable(const BartNode& x, const BartPar& P) {
   return x.navail > 0 && x.depth < P.max_depth;
 }
@@ -570,38 +612,49 @@ inline void bart_pass(const BartData& D, BartPending& pd, double* ep,
   const std::uint8_t* pxv = pd.xv;
   const int pcut = pd.cut;
   const double* w = D.w;
-  for (int i = 0; i < n; ++i) {
-    if (PEND == 2) {
-      const int pidx = ((int)pl[i] << 1) | (int)(pxv[i] > pcut);
-      ep[i] += d2[pidx];
-      pl[i] = nid[pidx];
-    } else if (PEND == 1) {
-      ep[i] += d2[(int)pl[i] << 1];
-    }
-    const int l = leaf[i];
-    const int q = i & 3;
-    const double wi = WEIGHTED ? w[i] : 1.0;
-    const double we = WEIGHTED ? wi * ep[i] : ep[i];
-    se4[(l << 2) | q] += we;
-    if (HIST >= 1) {
-      // Slot: bin (+256 for leaf b) for a watched row, 512 + q otherwise,
-      // chosen with a mask and not a branch.
-      const int isb = (int)(l == b);
-      const int mask = -((int)(l == a) | isb);
-      const int base = (isb << 8);
-      const int other = 512 + q;
-      const int s1 = ((base + (int)xv1[i]) & mask) | (other & ~mask);
-      h1se[s1] += we;
-      ++h1cnt[s1];
-      if (WEIGHTED) h1sw[s1] += wi;
-      if (HIST == 2) {
-        const int s2 = ((base + (int)xv2[i]) & mask) | (other & ~mask);
-        h2se[s2] += we;
-        ++h2cnt[s2];
-        if (WEIGHTED) h2sw[s2] += wi;
-      }
-    }
+  // Written four rows at a time; the slots and the order of the additions
+  // are those of a row-by-row loop.
+#define BART_HIST_ROW(I, Q)                                                    \
+  do {                                                                         \
+    if (PEND == 2) {                                                           \
+      const int pidx = ((int)pl[I] << 1) | (int)(pxv[I] > pcut);               \
+      ep[I] += d2[pidx];                                                       \
+      pl[I] = nid[pidx];                                                       \
+    } else if (PEND == 1) {                                                    \
+      ep[I] += d2[(int)pl[I] << 1];                                            \
+    }                                                                          \
+    const int l = leaf[I];                                                     \
+    const double wi = WEIGHTED ? w[I] : 1.0;                                   \
+    const double we = WEIGHTED ? wi * ep[I] : ep[I];                           \
+    se4[(l << 2) | (Q)] += we;                                                 \
+    if (HIST >= 1) {                                                           \
+      /* Slot: bin (+256 for leaf b) for a watched row, 512 + q otherwise, */  \
+      /* chosen with a mask and not a branch.                              */  \
+      const int isb = (int)(l == b);                                           \
+      const int mask = -((int)(l == a) | isb);                                 \
+      const int base = (isb << 8);                                             \
+      const int other = 512 + (Q);                                             \
+      const int s1 = ((base + (int)xv1[I]) & mask) | (other & ~mask);          \
+      h1se[s1] += we;                                                          \
+      ++h1cnt[s1];                                                             \
+      if (WEIGHTED) h1sw[s1] += wi;                                            \
+      if (HIST == 2) {                                                         \
+        const int s2 = ((base + (int)xv2[I]) & mask) | (other & ~mask);        \
+        h2se[s2] += we;                                                        \
+        ++h2cnt[s2];                                                           \
+        if (WEIGHTED) h2sw[s2] += wi;                                          \
+      }                                                                        \
+    }                                                                          \
+  } while (0)
+  int i = 0;
+  for (; i + 3 < n; i += 4) {
+    BART_HIST_ROW(i, 0);
+    BART_HIST_ROW(i + 1, 1);
+    BART_HIST_ROW(i + 2, 2);
+    BART_HIST_ROW(i + 3, 3);
   }
+  for (; i < n; ++i) BART_HIST_ROW(i, i & 3);
+#undef BART_HIST_ROW
 }
 
 // One Metropolis-Hastings update of tree t with likelihood-drawn cuts, then
@@ -676,30 +729,17 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     rc = t.nd[node].right;
   }
   if (move != 0) {
-    navail = bart_ranges(D, t, node, W.lo, W.hi);
-    if (move == 1 || move == 4) {
-      int pick = rng.below(navail);
-      int v = 0;
-      for (; v < D.p; ++v) {
-        if (W.hi[v] > W.lo[v]) {
-          if (pick == 0) break;
-          --pick;
-        }
-      }
-      if (move == 1) {
-        v1 = v;
-      } else {
-        v1 = t.nd[node].var;
-        v2 = v;
-        if (v2 == v1) move = 3;   // the same predictor: a cut move
-      }
+    navail = t.nd[node].navail;
+    if (move == 1) {
+      v1 = bart_pick_var(D, t, node, navail, rng.below(navail), W.lo, W.hi, lo1, hi1);
     } else {
       v1 = t.nd[node].var;
+      bart_var_range(D, t, node, v1, lo1, hi1);
+      if (move == 4) {
+        v2 = bart_pick_var(D, t, node, navail, rng.below(navail), W.lo, W.hi, lo2, hi2);
+        if (v2 == v1) move = 3;   // the same predictor: a cut move
+      }
     }
-    lo1 = W.lo[v1];
-    hi1 = W.hi[v1];
-    lo2 = W.lo[v2];
-    hi2 = W.hi[v2];
   }
 
   // ---- The pass ------------------------------------------------------------
@@ -968,7 +1008,10 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
 // (WEIGHTED) the weight sum. Each accumulator is split in four by row index
 // mod 4, so consecutive rows of one leaf do not wait on each other.
 // Table index: ((leaf * 2 + side) * 4 + row mod 4).
-template <int PEND, bool WEIGHTED>
+// RULE false: no rule is being tried and every row counts as "left". The loop
+// is written four rows at a time; the table slots and the order of the
+// additions are those of a row-by-row loop.
+template <int PEND, bool WEIGHTED, bool RULE>
 inline void bart_pass_side(const BartData& D, BartPending& pd, double* ep,
                       const std::uint16_t* leaf, const std::uint8_t* xv,
                       int cut, double* se8, int* cnt8, double* sw8) {
@@ -979,23 +1022,34 @@ inline void bart_pass_side(const BartData& D, BartPending& pd, double* ep,
   const std::uint8_t* pxv = pd.xv;
   const int pcut = pd.cut;
   const double* w = D.w;
-  for (int i = 0; i < n; ++i) {
-    if (PEND == 2) {
-      const int pidx = ((int)pl[i] << 1) | (int)(pxv[i] > pcut);
-      ep[i] += d2[pidx];
-      pl[i] = nid[pidx];
-    } else if (PEND == 1) {
-      ep[i] += d2[(int)pl[i] << 1];
-    }
-    const int idx = (((((int)leaf[i]) << 1) | (int)(xv[i] > cut)) << 2) | (i & 3);
-    if (WEIGHTED) {
-      se8[idx] += w[i] * ep[i];
-      sw8[idx] += w[i];
-    } else {
-      se8[idx] += ep[i];
-    }
-    ++cnt8[idx];
+#define BART_SIDE_ROW(I, Q)                                                    \
+  do {                                                                         \
+    if (PEND == 2) {                                                           \
+      const int pidx = ((int)pl[I] << 1) | (int)(pxv[I] > pcut);               \
+      ep[I] += d2[pidx];                                                       \
+      pl[I] = nid[pidx];                                                       \
+    } else if (PEND == 1) {                                                    \
+      ep[I] += d2[(int)pl[I] << 1];                                            \
+    }                                                                          \
+    const int idx =                                                            \
+      (((((int)leaf[I]) << 1) | (RULE ? (int)(xv[I] > cut) : 0)) << 2) | (Q);  \
+    if (WEIGHTED) {                                                            \
+      se8[idx] += w[I] * ep[I];                                                \
+      sw8[idx] += w[I];                                                        \
+    } else {                                                                   \
+      se8[idx] += ep[I];                                                       \
+    }                                                                          \
+    ++cnt8[idx];                                                               \
+  } while (0)
+  int i = 0;
+  for (; i + 3 < n; i += 4) {
+    BART_SIDE_ROW(i, 0);
+    BART_SIDE_ROW(i + 1, 1);
+    BART_SIDE_ROW(i + 2, 2);
+    BART_SIDE_ROW(i + 3, 3);
   }
+  for (; i < n; ++i) BART_SIDE_ROW(i, i & 3);
+#undef BART_SIDE_ROW
 }
 
 // One Metropolis-Hastings update of tree t with the classical proposals, then
@@ -1050,20 +1104,12 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
   int nav_l = 0, nav_r = 0;   // predictors left in the two children
   if (move == 1 || move == 3) {
     node = (move == 1) ? W.grow_list[rng.below(nG)] : W.nog_list[rng.below(nW)];
-    const int navail = bart_ranges(D, t, node, W.lo, W.hi);
-    int pick = rng.below(navail);
-    for (int v = 0; v < D.p; ++v) {
-      if (W.hi[v] > W.lo[v]) {
-        if (pick == 0) {
-          var = v;
-          break;
-        }
-        --pick;
-      }
-    }
-    cut = W.lo[var] + rng.below(W.hi[var] - W.lo[var]);
-    nav_l = navail - (cut == W.lo[var] ? 1 : 0);
-    nav_r = navail - (cut + 1 == W.hi[var] ? 1 : 0);
+    const int navail = t.nd[node].navail;
+    int vlo = 0, vhi = 0;
+    var = bart_pick_var(D, t, node, navail, rng.below(navail), W.lo, W.hi, vlo, vhi);
+    cut = vlo + rng.below(vhi - vlo);
+    nav_l = navail - (cut == vlo ? 1 : 0);
+    nav_r = navail - (cut + 1 == vhi ? 1 : 0);
     if (move == 3) {
       lc = t.nd[node].left;
       rc = t.nd[node].right;
@@ -1087,15 +1133,22 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
     const std::uint16_t* leaf = t.leaf.data();
     const int pend = pd.active ? (pd.relabel ? 2 : 1) : 0;
     double* ep = e.data();
+#define BART_SIDE(PE, WE)                                                      \
+    do {                                                                       \
+      if (rule) bart_pass_side<PE, WE, true>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), sw8p); \
+      else      bart_pass_side<PE, WE, false>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), sw8p); \
+    } while (0)
+    double* sw8p = D.w ? W.sw8.data() : nullptr;
     if (D.w) {
-      if (pend == 2)      bart_pass_side<2, true>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), W.sw8.data());
-      else if (pend == 1) bart_pass_side<1, true>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), W.sw8.data());
-      else                bart_pass_side<0, true>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), W.sw8.data());
+      if (pend == 2)      BART_SIDE(2, true);
+      else if (pend == 1) BART_SIDE(1, true);
+      else                BART_SIDE(0, true);
     } else {
-      if (pend == 2)      bart_pass_side<2, false>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), nullptr);
-      else if (pend == 1) bart_pass_side<1, false>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), nullptr);
-      else                bart_pass_side<0, false>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), nullptr);
+      if (pend == 2)      BART_SIDE(2, false);
+      else if (pend == 1) BART_SIDE(1, false);
+      else                BART_SIDE(0, false);
     }
+#undef BART_SIDE
     pd.active = false;
   }
   const double* se8 = W.se.data();
@@ -1442,6 +1495,14 @@ struct BartChainWorker : public RcppParallel::Worker {
       O.fit_sum.assign(n, 0.0);
       if (D.binary) O.prob_sum.assign(n, 0.0);
       O.sigma.reserve(nsamp);
+      if (keep_trees) {
+        // Room for about three nodes per tree; grows if the trees are larger.
+        const std::size_t room = (std::size_t)nsamp * P.ntree * 3;
+        O.store.code.reserve(room);
+        O.store.right.reserve(room);
+        O.store.mu.reserve(room);
+        O.store.tree_start.reserve((std::size_t)nsamp * P.ntree);
+      }
       O.varcount.reserve((std::size_t)nsamp * D.p);
       // Binary: starting values of the latent variable.
       if (D.binary) {
@@ -1781,6 +1842,14 @@ struct BartPredictWorker : public RcppParallel::Worker {
           const int* to0 = F.to0.data() + base;
           const int* to1 = F.to1.data() + base;
           const std::uint8_t* cut = F.cut.data() + base;
+          if (dep == 1) {
+            // One split: the leaf value is picked from the two directly.
+            const int v0 = var[0], c0 = cut[0];
+            const double m2[2] = {mv[to0[0]], mv[to1[0]]};
+            for (int j = 0; j < nb; ++j)
+              sum[j] += m2[(int)(xr0[(std::size_t)j * p + v0] > c0)];
+            continue;
+          }
           // First step from the root, then dep - 1 more.
           {
             const int v0 = var[0], c0 = cut[0], a0 = to0[0], a1 = to1[0];
@@ -1814,14 +1883,17 @@ struct BartPredictWorker : public RcppParallel::Worker {
           std::copy(b, b + ndraw, draws + (std::size_t)(r0 + j) * ndraw);
         if (!probs.empty()) {
           std::copy(b, b + ndraw, col.begin());
-          std::sort(col.begin(), col.end());
           for (std::size_t q = 0; q < probs.size(); ++q) {
-            // Linear interpolation between order statistics (type 7).
+            // Linear interpolation between order statistics (type 7). The
+            // two order statistics are found by selection, not a full sort.
             const double h = (ndraw - 1) * probs[q];
             const int lo = (int)std::floor(h);
-            const int hi = std::min(ndraw - 1, lo + 1);
             const double g = h - lo;
-            quant[(std::size_t)q * m + r0 + j] = (1.0 - g) * col[lo] + g * col[hi];
+            std::nth_element(col.begin(), col.begin() + lo, col.end());
+            const double vlo = col[lo];
+            const double vhi = (lo + 1 < ndraw)
+              ? *std::min_element(col.begin() + lo + 1, col.end()) : vlo;
+            quant[(std::size_t)q * m + r0 + j] = (1.0 - g) * vlo + g * vhi;
           }
         }
       }

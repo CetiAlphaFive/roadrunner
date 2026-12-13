@@ -1,3 +1,8 @@
+# roadrunner 0.0.0.9078
+
+`bart()` fits and predicts about 1.2 times faster. A fit with a given seed returns exactly
+what it did before.
+
 # roadrunner 0.0.0.9077
 
 ## New: `bart()`, Bayesian additive regression trees
