@@ -36,6 +36,7 @@ logreg(
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
+  nthreads = 1L,
   ...
 )
 ```
@@ -126,6 +127,12 @@ logreg(
 
   Optional pre-built encoding recipe passed to the encoder; `NULL`
   (default) builds one from the data.
+
+- nthreads:
+
+  Number of threads for the fit. `1L` (default) = serial; `0` = all
+  available threads. Threads are used when there are enough rows to gain
+  from them, and the result is identical for every value.
 
 ## Value
 

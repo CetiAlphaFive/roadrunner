@@ -9,7 +9,7 @@ fused-lasso penalties, multi-class support, and built-in cross-validation."></he
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9078</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9079</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -151,13 +151,11 @@ model-matrix path is bypassed.</p></dd>
 
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
-<dd><p>Integer. Number of worker threads for the cross-validation
-autotune (<code>autotune = TRUE</code>). <code>0</code> (the default, taken from
-<code>getOption("roadrunner.nthreads")</code> when set) uses
-<code><a href="https://rdrr.io/pkg/RcppParallel/man/setThreadOptions.html" class="external-link">RcppParallel::defaultNumThreads()</a></code>. The CV fold loop is parallelised with
-fixed per-fold output slots and a serial-order reduction, so the fitted
-discriminants are byte-identical regardless of <code>nthreads</code>. Ignored when
-<code>autotune = FALSE</code> (a single fit is already sequential).</p></dd>
+<dd><p>Integer. Number of worker threads. <code>0</code> (the default, taken
+from <code>getOption("roadrunner.nthreads")</code> when set) uses
+<code><a href="https://rdrr.io/pkg/RcppParallel/man/setThreadOptions.html" class="external-link">RcppParallel::defaultNumThreads()</a></code>. The predictors are standardised on
+the threads and, in cross-validation, the penalty values of a fold run
+side by side. The fit is byte-identical for every <code>nthreads</code>.</p></dd>
 
 
 <dt id="arg-formula">formula<a class="anchor" aria-label="anchor" href="#arg-formula"></a></dt>
@@ -170,7 +168,9 @@ discriminants are byte-identical regardless of <code>nthreads</code>. Ignored wh
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>An object of S3 class <code>"plda"</code>.</p>
+    <p>An object of S3 class <code>"plda"</code>. The sign of a discriminant vector
+(a column of <code>discrim</code>) is fixed by its starting direction, whose entry
+largest in size is made positive.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

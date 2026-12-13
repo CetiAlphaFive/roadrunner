@@ -120,14 +120,12 @@ plda(formula, data = NULL, ...)
 
 - nthreads:
 
-  Integer. Number of worker threads for the cross-validation autotune
-  (`autotune = TRUE`). `0` (the default, taken from
+  Integer. Number of worker threads. `0` (the default, taken from
   `getOption("roadrunner.nthreads")` when set) uses
   [`RcppParallel::defaultNumThreads()`](https://rdrr.io/pkg/RcppParallel/man/setThreadOptions.html).
-  The CV fold loop is parallelised with fixed per-fold output slots and
-  a serial-order reduction, so the fitted discriminants are
-  byte-identical regardless of `nthreads`. Ignored when
-  `autotune = FALSE` (a single fit is already sequential).
+  The predictors are standardised on the threads and, in
+  cross-validation, the penalty values of a fold run side by side. The
+  fit is byte-identical for every `nthreads`.
 
 - formula:
 
@@ -139,4 +137,6 @@ plda(formula, data = NULL, ...)
 
 ## Value
 
-An object of S3 class `"plda"`.
+An object of S3 class `"plda"`. The sign of a discriminant vector (a
+column of `discrim`) is fixed by its starting direction, whose entry
+largest in size is made positive.

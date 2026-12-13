@@ -1,5 +1,66 @@
 # Changelog
 
+## roadrunner 0.0.0.9079
+
+### Threads in the fitters that did not use them
+
+Every change below keeps the rule the package follows: a fit is the same
+for every thread count.
+
+- [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md)
+  has an `nthreads` argument. The fit is Fisher scoring on sums over
+  fixed chunks of rows, added in order; a design too ill-conditioned for
+  that (collinear columns, separated classes) is fitted by QR as before.
+  200,000 rows and 20 predictors: 0.51 s before, 0.17 s on one thread,
+  0.06 s on eight. Coefficients agree with the previous version to
+  1e-12.
+- [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+  with 8,192 rows or more runs the passes over the rows of a chain on
+  the threads, so one chain scales too, and several chains share the
+  threads. One chain on 100,000 rows: 2.9 s on one thread, 0.7 s on
+  eight. The sums of such a fit are grouped by chunk of rows, so it
+  differs from the previous version in the last digits.
+- [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md):
+  cross-validation no longer repeats, for every penalty value, work that
+  depends on the fold only, and no p x p matrix is formed. 5,000 rows,
+  2,000 predictors, three classes: 6.0 s before, 0.17 s on one thread,
+  0.04 s on eight. Cross-validation curves, chosen penalties and
+  predictions are unchanged.
+- [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md)
+  and
+  [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md)
+  with `n.boot`: the replicates are fitted side by side. Coefficients
+  are identical to before.
+- `krls(loss = "logistic")`: the penalty values of the search are fitted
+  side by side, each with the linear algebra library on one thread. A
+  tuned fit on 300 rows: 13.5 s on one thread, 3.6 s on eight;
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  on a binary response gains with it.
+- [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  has an `nthreads` argument, passed to every learner
+  ([`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md),
+  [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md)
+  and
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
+  otherwise run on one thread inside it).
+
+### Changes you may notice
+
+- [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md):
+  the sign of a discriminant vector used to be whatever the singular
+  value routine returned. It is now fixed (the entry of the starting
+  direction that is largest in size is positive), so some vectors, and
+  the scores on them, change sign. Predictions do not change.
+- [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md):
+  the default `sigest` is computed by the package’s own least-squares
+  engine, which for a well-conditioned design does not depend on the
+  linear algebra library or its thread count. Seeded fits of every size
+  change in the last digits.
+- [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md):
+  the rank test of the QR route is relative to each column’s own length,
+  as in [`glm.fit()`](https://rdrr.io/r/stats/glm.html), so predictors
+  in very different units are no longer reported as rank deficient.
+
 ## roadrunner 0.0.0.9078
 
 [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)

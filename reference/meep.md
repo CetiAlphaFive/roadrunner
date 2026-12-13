@@ -41,6 +41,7 @@ meep(
   cluster = NULL,
   weights = NULL,
   seed = NULL,
+  nthreads = NULL,
   ares_args = list(),
   krls_args = list(),
   ols_args = list(),
@@ -205,6 +206,15 @@ meep(
 - seed:
 
   Optional integer seed for fold construction.
+
+- nthreads:
+
+  Number of threads for the learners, or `NULL` (default) to leave each
+  learner at its own default. A single integer is passed as `nthreads`
+  to every built-in learner (`0` = all available threads) and as
+  `num.threads` to the forest; an `nthreads` given in a learner's own
+  argument list takes precedence. The built-in learners return the same
+  fit for every thread count, so the ensemble does too.
 
 - ares_args:
 

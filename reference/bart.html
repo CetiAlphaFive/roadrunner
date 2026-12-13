@@ -13,7 +13,7 @@ draws give point predictions together with their uncertainty."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9078</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9079</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -219,8 +219,9 @@ random number generator.</p></dd>
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
 <dd><p>Number of threads. <code>1L</code> (default) = serial; <code>0</code> = all
-available threads. Chains run side by side. The result is identical for
-every value.</p></dd>
+available threads. Chains run side by side; with 8,192 rows or more the
+threads left over (all of them with one chain) share the passes over the
+rows inside each chain. The result is identical for every value.</p></dd>
 
 
 <dt id="arg-keep-trees">keep.trees<a class="anchor" aria-label="anchor" href="#arg-keep-trees"></a></dt>

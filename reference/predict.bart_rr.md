@@ -23,8 +23,8 @@ predict(
 - object:
 
   An object of class `"bart_rr"`, as returned by
-  [`bart()`](https://rdrr.io/pkg/dbarts/man/bart.html) with
-  `keep.trees = TRUE`.
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+  with `keep.trees = TRUE`.
 
 - newdata:
 
@@ -68,4 +68,4 @@ and `upr`; with `type = "draws"`, a draws-by-rows matrix. Rows of
 
 ## See also
 
-[`bart()`](https://rdrr.io/pkg/dbarts/man/bart.html)
+[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)

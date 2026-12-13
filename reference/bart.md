@@ -176,8 +176,9 @@ bart(
 - nthreads:
 
   Number of threads. `1L` (default) = serial; `0` = all available
-  threads. Chains run side by side. The result is identical for every
-  value.
+  threads. Chains run side by side; with 8,192 rows or more the threads
+  left over (all of them with one chain) share the passes over the rows
+  inside each chain. The result is identical for every value.
 
 - keep.trees:
 
