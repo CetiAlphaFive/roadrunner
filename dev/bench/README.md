@@ -13,11 +13,11 @@ Timing and agreement scripts. None of them is part of the test suite.
 Times are the median elapsed seconds of three runs (five for the tree), at
 `nthreads = 1` and `nthreads = 8`. A call under half a second is repeated and the
 time per call reported. Where a reference package has no thread argument, its
-one-thread time is used in the 8-thread column (marked †). `ols()` and `logreg()`
-have no thread argument either.
+one-thread time is used in the 8-thread column (marked †). `logreg()` has no thread
+argument either.
 
 The data are simulated at the sizes shown in the table, with Gaussian predictors
-(uniform for the MARS and boosting rows, which use Friedman's first benchmark
+(uniform for the MARS, boosting and BART rows, which use Friedman's first benchmark
 function) and 20,000 test rows (2,000 for `krls()`, 5,000 for `plda()`) on which
 predictions are timed and scored. Every function runs at its defaults, with these
 exceptions, made so that both sides do the same work:
@@ -34,6 +34,10 @@ exceptions, made so that both sides do the same work:
 - `plda()` and `PenalizedLDA()` use `lambda = 0.1` and `K = 2` with no tuning.
 - `bgam()` and `gamboost()` take 200 steps with `nu = 0.1` and matching P-spline
   settings (20 knots, cubic, second-order difference penalty), with no tuning.
+- `bart()` and `dbarts::bart()` run four chains of 250 draws each after 100 burn-in
+  sweeps, with `seed = 1` and everything else at its default. Both keep their trees,
+  and the predictions come from `predict()`. With four chains the 8-thread column
+  uses four of the threads.
 - `enet()` and `cv.glmnet()` use `alpha = 0.5` and the same five folds.
 - Both ferns models have 500 ferns of depth 5.
 - Forests have 500 trees and `seed = 1`. Against ranger both sides run at their
@@ -60,7 +64,7 @@ rFerns in distribution, not draw for draw.
 
 An 8-core Intel Core i7-10700K, the job pinned to the 8 physical cores with nothing
 else running; R 4.6.1 with Intel MKL as BLAS, held to one thread; GCC 16.2.
-roadrunner 0.0.0.9073 and every reference package (earth 5.3.6, KRLS 1.7-1,
-penalizedLDA 1.1, mboost 2.9-14, ranger 0.18.0, grf 2.6.1, rFerns 6.0.0, glmnet 5.2,
-rpart 4.1.27, MASS 7.3-66) were built from source with `-O2`. penalizedLDA is
+roadrunner 0.0.0.9078 and every reference package (earth 5.3.6, KRLS 1.7-1,
+penalizedLDA 1.1, mboost 2.9-14, dbarts 0.9.34, ranger 0.18.0, grf 2.6.1, rFerns 6.0.0,
+glmnet 5.2, rpart 4.1.27, MASS 7.3-66) were built from source with `-O2`. penalizedLDA is
 archived on CRAN and came from the CRAN archive.
