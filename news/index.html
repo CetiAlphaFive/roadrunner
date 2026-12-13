@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9076</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9077</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,20 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9077" id="roadrunner-0009077">roadrunner 0.0.0.9077<a class="anchor" aria-label="anchor" href="#roadrunner-0009077"></a></h2>
+<div class="section level3">
+<h3 id="new-bart-bayesian-additive-regression-trees-0-0-0-9077">New: <code>bart()</code>, Bayesian additive regression trees<a class="anchor" aria-label="anchor" href="#new-bart-bayesian-additive-regression-trees-0-0-0-9077"></a></h3>
+<p><code><a href="../reference/bart.html">bart()</a></code> fits the sum-of-trees model of Chipman, George and McCulloch (2010) for a numeric response and, by probit regression, for a binary one, and returns posterior draws: <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> gives the posterior mean, credible and prediction intervals, or the draws themselves. The model, the priors and the defaults are those of <code><a href="https://rdrr.io/pkg/dbarts/man/bart.html" class="external-link">dbarts::bart()</a></code> (200 trees, 1,000 draws after 100 burn-in sweeps, <code>k = 2</code>, 100 cut points per predictor).</p>
+<ul><li>A sweep makes one pass over the rows per tree, with no branch that depends on the data.</li>
+<li>
+<code>proposal = "likelihood"</code> replaces the blind proposal of a cut point: every cut point of the chosen predictor is scored by its marginal likelihood in the same pass and one is drawn in proportion, with the matching acceptance probability. The posterior is the same; each move costs a fixed amount more, and the chain moves through the posterior faster, which matters on large data. <code>"uniform"</code> is the classical proposal, and the default, <code>"auto"</code>, uses <code>"likelihood"</code> from 4,000 rows up.</li>
+<li>
+<code>n.chains</code> chains run side by side with <code>nthreads</code>. Each chain has its own random stream, so a seeded fit is identical for every thread count.</li>
+<li>Missing values and factors follow the rules the other fitters share (<code>na.action</code>, <code>encoding</code>).</li>
+<li>The fit has class <code>"bart_rr"</code>, so its methods do not collide with those dbarts registers for class <code>"bart"</code>.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9076" id="roadrunner-0009076">roadrunner 0.0.0.9076<a class="anchor" aria-label="anchor" href="#roadrunner-0009076"></a></h2>
 <div class="section level3">

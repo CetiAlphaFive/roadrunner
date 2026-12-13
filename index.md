@@ -28,6 +28,8 @@ with thin, base-R-style interfaces. For the moment, twelve algorithms:
   – Elastic-net logistic regression with a cross-validated penalty.
 - **[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)**
   – A single classification tree (CART).
+- **[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)**
+  – Bayesian additive regression trees (BART).
 - **[`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)**,
   **[`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md)**
   – Linear and quadratic discriminant analysis.
@@ -241,6 +243,20 @@ ld <- lda(Species ~ ., data = iris)
 predict(ld, iris[c(1, 51, 101), ])                    # posterior probabilities
 ```
 
+### Bayesian additive regression trees via `bart()`
+
+[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+has the model, priors and defaults of
+[`dbarts::bart()`](https://rdrr.io/pkg/dbarts/man/bart.html) and returns
+posterior draws, so predictions come with intervals. Chains run in
+parallel and a seeded fit does not depend on the thread count.
+
+``` r
+
+fit <- bart(mpg ~ ., data = mtcars, n.chains = 4, seed = 1, nthreads = 4)
+predict(fit, head(mtcars), interval = "credible")
+```
+
 ### Causal ensembles via `meep()`
 
 [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
@@ -359,6 +375,14 @@ nuisance.
 - Friedman, J., Hastie, T. and Tibshirani, R. (2010). Regularization
   paths for generalized linear models via coordinate descent. *Journal
   of Statistical Software*, 33(1):1-22.
+
+- Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART:
+  Bayesian additive regression trees. *The Annals of Applied
+  Statistics*, 4(1):266-298.
+
+- He, J. and Hahn, P. R. (2023). Stochastic tree ensembles for
+  regularized nonlinear regression. *Journal of the American Statistical
+  Association*, 118(541):551-570.
 
 - Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984).
   *Classification and Regression Trees*. Wadsworth.

@@ -324,6 +324,20 @@ data.
   [`print(`*`<summary.cart>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.cart.md)
   : Summarise a classification tree
 
+## Bayesian additive regression trees: bart()
+
+BART (Chipman, George & McCulloch 2010) for numeric and binary
+responses, with the defaults of dbarts; a seeded fit is identical for
+any number of threads.
+
+- [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+  : Bayesian additive regression trees
+
+- [`predict(`*`<bart_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.bart_rr.md)
+  :
+
+  Predictions from a `bart` fit
+
 ## Discriminant analysis: lda(), qda()
 
 Linear and quadratic discriminant analysis with plug-in estimates;

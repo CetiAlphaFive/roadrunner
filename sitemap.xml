@@ -8,6 +8,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/news/index.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/ares.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/as.data.frame.frf.prediction.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/bart.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/bgam.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/boosted_regression_frf.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/cart.html</loc></url>
@@ -44,6 +45,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/plot.ols.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/plot.plda.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.ares.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.bart_rr.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.bgam.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.cart.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.enet.html</loc></url>

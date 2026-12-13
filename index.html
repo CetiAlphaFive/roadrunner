@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9076</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9077</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -79,6 +79,8 @@
 <strong><code><a href="reference/enet.html">enet()</a></code></strong> – Elastic-net logistic regression with a cross-validated penalty.</li>
 <li>
 <strong><code><a href="reference/cart.html">cart()</a></code></strong> – A single classification tree (CART).</li>
+<li>
+<strong><code><a href="reference/bart.html">bart()</a></code></strong> – Bayesian additive regression trees (BART).</li>
 <li>
 <strong><code><a href="reference/lda.html">lda()</a></code></strong>, <strong><code><a href="reference/qda.html">qda()</a></code></strong> – Linear and quadratic discriminant analysis.</li>
 </ul>
@@ -415,11 +417,20 @@
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">ld</span>, <span class="va">iris</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">51</span>, <span class="fl">101</span><span class="op">)</span>, <span class="op">]</span><span class="op">)</span>                    <span class="co"># posterior probabilities</span></span></code></pre></div>
 </div>
 <div class="section level3">
+<h3 id="bayesian-additive-regression-trees-via-bart">Bayesian additive regression trees via <code>bart()</code>
+<a class="anchor" aria-label="anchor" href="#bayesian-additive-regression-trees-via-bart"></a>
+</h3>
+<p><code><a href="reference/bart.html">bart()</a></code> has the model, priors and defaults of <code><a href="https://rdrr.io/pkg/dbarts/man/bart.html" class="external-link">dbarts::bart()</a></code> and returns posterior draws, so predictions come with intervals. Chains run in parallel and a seeded fit does not depend on the thread count.</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/bart.html">bart</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, n.chains <span class="op">=</span> <span class="fl">4</span>, seed <span class="op">=</span> <span class="fl">1</span>, nthreads <span class="op">=</span> <span class="fl">4</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">mtcars</span><span class="op">)</span>, interval <span class="op">=</span> <span class="st">"credible"</span><span class="op">)</span></span></code></pre></div>
+</div>
+<div class="section level3">
 <h3 id="causal-ensembles-via-meep">Causal ensembles via <code>meep()</code>
 <a class="anchor" aria-label="anchor" href="#causal-ensembles-via-meep"></a>
 </h3>
 <p><code><a href="reference/meep.html">meep()</a></code> cross-fits an ensemble of base learners and returns out-of-fold predictions designed to drop into Double Machine Learning (<code>DoubleML</code>) or causal forest (<code>grf</code>) implementations. The default learners are <code><a href="reference/ares.html">ares()</a></code>, <code><a href="reference/krls.html">krls()</a></code>, <code><a href="reference/ols.html">ols()</a></code>, <code><a href="reference/logreg.html">logreg()</a></code>, and <code><a href="reference/plda.html">plda()</a></code>, chosen automatically per nuisance by family: regression nuisances use <code>ares</code>/<code>krls</code>/<code>ols</code>, classification nuisances use <code>ares</code>/<code>krls</code>/<code>logreg</code>/<code>plda</code>. By default the cross-fitted propensity is isotonically calibrated (van der Laan et al. 2023) for more reliable DML/AIPW inference; disable with <code>calibrate = "none"</code>.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1995</span><span class="op">)</span></span>
 <span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">800</span></span>
 <span><span class="va">X</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="fl">4</span>, <span class="op">-</span><span class="fl">2</span>, <span class="fl">2</span><span class="op">)</span>, <span class="va">n</span>, <span class="fl">4</span><span class="op">)</span></span>
@@ -434,7 +445,7 @@
 <span><span class="co"># hand the cross-fitted nuisances to a causal forest</span></span>
 <span><span class="co"># grf::causal_forest(X, Y, D, Y.hat = m$y_hat_oof, W.hat = m$d_hat_oof)</span></span></code></pre></div>
 <p>On smooth, structured signal the ensemble fits the nuisances more tightly than <code>grf</code>’s built-in regression forests (out-of-bag vs out-of-fold R-squared on the toy above):</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cf</span> <span class="op">&lt;-</span> <span class="fu">grf</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/grf/man/causal_forest.html" class="external-link">causal_forest</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, <span class="va">D</span>, seed <span class="op">=</span> <span class="fl">1995</span><span class="op">)</span></span>
 <span><span class="va">r2</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">p</span>, <span class="va">a</span><span class="op">)</span> <span class="fl">1</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="op">(</span><span class="va">a</span> <span class="op">-</span> <span class="va">p</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span> <span class="op">/</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="op">(</span><span class="va">a</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">a</span><span class="op">)</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span></span>
 <span></span>
@@ -447,7 +458,7 @@
 <span><span class="co">#&gt;    E[Y|X]      0.179       0.203</span></span>
 <span><span class="co">#&gt;    E[D|X]      0.162       0.199</span></span></code></pre></div>
 <p>Add random-forest and BART learners to the stack with <code>extra.learners</code> (the external packages stay optional – you install them yourself), and use <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for a quick read on each learner and the stack – ROC curves for binary nuisances, OOF R-squared and observed-vs-predicted for continuous ones:</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">m2</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/meep.html">meep</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, treatment <span class="op">=</span> <span class="va">D</span>, folds <span class="op">=</span> <span class="fl">5</span>, seed <span class="op">=</span> <span class="fl">1995</span>,</span>
 <span>           extra.learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"forest"</span>, <span class="st">"BART"</span><span class="op">)</span><span class="op">)</span>   <span class="co"># ranger + dbarts</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">m2</span><span class="op">)</span></span></code></pre></div>
@@ -472,6 +483,8 @@
 <li><p>Özuysal, M., Calonder, M., Lepetit, V. and Fua, P. (2010). Fast keypoint recognition using random ferns. <em>IEEE Transactions on Pattern Analysis and Machine Intelligence</em>, 32(3):448-461.</p></li>
 <li><p>Kursa, M. B. (2014). rFerns: An implementation of the random ferns method for general-purpose machine learning. <em>Journal of Statistical Software</em>, 61(10):1-13.</p></li>
 <li><p>Friedman, J., Hastie, T. and Tibshirani, R. (2010). Regularization paths for generalized linear models via coordinate descent. <em>Journal of Statistical Software</em>, 33(1):1-22.</p></li>
+<li><p>Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian additive regression trees. <em>The Annals of Applied Statistics</em>, 4(1):266-298.</p></li>
+<li><p>He, J. and Hahn, P. R. (2023). Stochastic tree ensembles for regularized nonlinear regression. <em>Journal of the American Statistical Association</em>, 118(541):551-570.</p></li>
 <li><p>Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). <em>Classification and Regression Trees</em>. Wadsworth.</p></li>
 <li><p>Venables, W. N. and Ripley, B. D. (2002). <em>Modern Applied Statistics with S</em>, 4th ed. Springer.</p></li>
 </ul>
