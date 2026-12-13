@@ -320,3 +320,37 @@ test_that("Q5/T13: loss='ls' is byte-identical to v9049 LS path", {
   expect_equal(f_default$R2,     f_ls$R2,     tolerance = 0)
   expect_equal(f_default$Looe,   f_ls$Looe,   tolerance = 0)
 })
+
+test_that("the penalty grid engine gives the single fits, for every thread count", {
+  set.seed(31)
+  n <- 120L
+  x <- matrix(stats::rnorm(n * 3L), n)
+  y <- stats::rbinom(n, 1, stats::plogis(sin(2 * x[, 1]) + x[, 2]))
+  k <- krls_kernel_cpp(scale(x), rep(3, 3L), 0L, 1)
+  grid <- exp(seq(log(1e-4), log(50), length.out = 9L))
+  w <- stats::runif(n, 0.5, 2)
+  for (wts in list(NULL, w)) {
+    one <- krls_logistic_grid_cpp(k, y, grid, w_obs = wts, nthreads = 1L)
+    expect_identical(one, krls_logistic_grid_cpp(k, y, grid, w_obs = wts, nthreads = 4L))
+    for (i in seq_along(grid)) {
+      ref <- suppressWarnings(krls_irls_logistic_cpp(k, y, lambda = grid[i], w_obs = wts))
+      got <- one[[i]]
+      expect_equal(got$loo, krls_logistic_loo_loss_cpp(ref$eta, y, ref$p, ref$W, ref$H_diag),
+                   tolerance = 1e-12)
+      got$loo <- NULL
+      expect_equal(got, ref, tolerance = 1e-12)
+    }
+  }
+  # A penalty that is not positive is a failed fit, not an error.
+  bad <- krls_logistic_grid_cpp(k, y, c(-1, 0.1), nthreads = 2L)
+  expect_null(bad[[1]])
+  expect_false(is.null(bad[[2]]))
+  # Completely separated classes: every fit is still returned.
+  ysep <- as.numeric(x[, 1] > 0)
+  sep <- krls_logistic_grid_cpp(k, ysep, grid, nthreads = 3L)
+  expect_identical(sep, krls_logistic_grid_cpp(k, ysep, grid, nthreads = 1L))
+  f1 <- suppressWarnings(krls(x, y, loss = "logistic", nthreads = 1L))
+  f4 <- suppressWarnings(krls(x, y, loss = "logistic", nthreads = 4L))
+  expect_identical(f1$coeffs, f4$coeffs)
+  expect_identical(f1$lambda, f4$lambda)
+})

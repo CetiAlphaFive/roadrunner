@@ -41,6 +41,9 @@
 #include <omp.h>
 #endif
 
+#include "rr_fpenv.h"
+#include "rr_lapack.h"
+
 // RAII guard: pin BLAS (MKL/OpenBLAS via the OpenMP runtime) to a single
 // thread for the lifetime of the scope, restoring the prior count on exit.
 // Prevents nested-threading OVERSUBSCRIPTION when a TBB parallelFor runs
@@ -1339,26 +1342,26 @@ static double krls_pen_binomial_dev(const arma::vec& y, const arma::vec& p,
   return -2.0 * dev + pen;
 }
 
-// [[Rcpp::export]]
-Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
-                                  double lambda,
-                                  Rcpp::Nullable<Rcpp::NumericVector> w_obs = R_NilValue,
-                                  double tol = 1e-6, int max_iter = 50,
-                                  int max_halve = 5, int trace = 0) {
+// What one penalised logistic fit leaves behind.
+struct KrlsIrlsOut {
+  arma::vec c, eta, p, W, H_diag;
+  double dev = 0.0;
+  int iter = 0;
+  bool converged = false, separated = false;
+  bool redo = false;   // quiet mode only: refit with quiet = false
+};
+
+// Penalised IRLS for one lambda. With `quiet` set the function prints
+// nothing and calls nothing of R, so it may run on a worker thread; a linear
+// system it will not solve silently (not positive definite, or condition
+// number beyond the precision) sets out.redo and ends the fit, and the caller
+// repeats it with quiet = false on the main thread.
+static void krls_irls_core(const arma::mat& K, const arma::vec& y,
+                           double lambda, const arma::vec& w_vec,
+                           bool weighted, double tol, int max_iter,
+                           int max_halve, int trace, bool quiet,
+                           KrlsIrlsOut& out) {
   const arma::uword n = K.n_rows;
-  if (K.n_cols != n) Rcpp::stop("krls_irls_logistic_cpp: K must be square");
-  if (y.n_elem != n) Rcpp::stop("krls_irls_logistic_cpp: length(y) must equal nrow(K)");
-  if (!(lambda > 0)) Rcpp::stop("krls_irls_logistic_cpp: lambda must be positive");
-
-  const bool weighted = w_obs.isNotNull();
-  arma::vec w_vec(n, arma::fill::ones);
-  if (weighted) {
-    Rcpp::NumericVector ww(w_obs);
-    if ((arma::uword) ww.size() != n)
-      Rcpp::stop("krls_irls_logistic_cpp: length(w_obs) must equal n");
-    for (arma::uword i = 0; i < n; ++i) w_vec(i) = ww[i];
-  }
-
   arma::vec c(n, arma::fill::zeros);
   arma::vec eta(n, arma::fill::zeros);
   arma::vec p = krls_sigmoid_safe(eta);
@@ -1393,10 +1396,23 @@ Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
     arma::vec b  = KW * z;
 
     arma::vec c_new;
-    bool solved = arma::solve(c_new, A, b, arma::solve_opts::likely_sympd);
-    if (!solved) {
-      solved = arma::solve(c_new, A, b);
-      if (!solved) { separated = true; break; }
+    if (quiet) {
+      // The same factorisation and solve as below, called directly; a
+      // system that is not safely positive definite is left to the caller.
+      arma::mat Af = A;
+      c_new = b;
+      double rcond = 0.0;
+      if (!rr::spd_solve(Af.memptr(), (int)n, c_new.memptr(), 1, rcond) ||
+          !(rcond >= std::numeric_limits<double>::epsilon())) {
+        out.redo = true;
+        return;
+      }
+    } else {
+      bool solved = arma::solve(c_new, A, b, arma::solve_opts::likely_sympd);
+      if (!solved) {
+        solved = arma::solve(c_new, A, b);
+        if (!solved) { separated = true; break; }
+      }
     }
 
     // Step-halving on penalised deviance increase.
@@ -1474,7 +1490,7 @@ Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
     iter_last_finite = it;
     iter_done = it;
 
-    if (trace > 0) {
+    if (trace > 0 && !quiet) {
       Rcpp::Rcout << "[IRLS] iter " << it
                   << "  dev=" << dev
                   << "  d_dev=" << dev_change_rel
@@ -1487,9 +1503,6 @@ Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
   }
 
   if (separated) {
-    Rcpp::warning(
-      "krls(loss='logistic'): possible perfect separation detected; "
-      "returning last finite iterate. Try larger lambda or fewer features.");
     c   = c_last_finite;
     eta = eta_last_finite;
     p   = p_last_finite;
@@ -1506,8 +1519,20 @@ Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
   arma::mat KW_f = K.each_row() % W_final.t();
   arma::mat A_f  = KW_f * K + lambda * I_n;
   arma::mat Ainv_K;
-  bool ok_h = arma::solve(Ainv_K, A_f, K, arma::solve_opts::likely_sympd);
-  if (!ok_h) ok_h = arma::solve(Ainv_K, A_f, K);
+  bool ok_h;
+  if (quiet) {
+    Ainv_K = K;
+    double rcond = 0.0;
+    ok_h = rr::spd_solve(A_f.memptr(), (int)n, Ainv_K.memptr(), (int)n, rcond) &&
+           (rcond >= std::numeric_limits<double>::epsilon());
+    if (!ok_h) {
+      out.redo = true;
+      return;
+    }
+  } else {
+    ok_h = arma::solve(Ainv_K, A_f, K, arma::solve_opts::likely_sympd);
+    if (!ok_h) ok_h = arma::solve(Ainv_K, A_f, K);
+  }
   arma::vec H_diag(n, arma::fill::zeros);
   if (ok_h) {
     arma::mat H = K * Ainv_K;
@@ -1516,17 +1541,60 @@ Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
     H_diag.fill(NA_REAL);
   }
 
+  out.c = c;
+  out.eta = eta;
+  out.p = p;
+  out.W = W_final;
+  out.H_diag = H_diag;
+  out.dev = dev;
+  out.iter = iter_done;
+  out.converged = converged;
+  out.separated = separated;
+}
+
+static Rcpp::List krls_irls_list(const KrlsIrlsOut& f) {
   return Rcpp::List::create(
-    Rcpp::Named("coeffs")    = c,
-    Rcpp::Named("eta")       = eta,
-    Rcpp::Named("p")         = p,
-    Rcpp::Named("W")         = W_final,
-    Rcpp::Named("deviance")  = dev,
-    Rcpp::Named("iter")      = iter_done,
-    Rcpp::Named("converged") = converged,
-    Rcpp::Named("separated") = separated,
-    Rcpp::Named("H_diag")    = H_diag
+    Rcpp::Named("coeffs")    = f.c,
+    Rcpp::Named("eta")       = f.eta,
+    Rcpp::Named("p")         = f.p,
+    Rcpp::Named("W")         = f.W,
+    Rcpp::Named("deviance")  = f.dev,
+    Rcpp::Named("iter")      = f.iter,
+    Rcpp::Named("converged") = f.converged,
+    Rcpp::Named("separated") = f.separated,
+    Rcpp::Named("H_diag")    = f.H_diag
   );
+}
+
+// [[Rcpp::export]]
+Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
+                                  double lambda,
+                                  Rcpp::Nullable<Rcpp::NumericVector> w_obs = R_NilValue,
+                                  double tol = 1e-6, int max_iter = 50,
+                                  int max_halve = 5, int trace = 0) {
+  const arma::uword n = K.n_rows;
+  if (K.n_cols != n) Rcpp::stop("krls_irls_logistic_cpp: K must be square");
+  if (y.n_elem != n) Rcpp::stop("krls_irls_logistic_cpp: length(y) must equal nrow(K)");
+  if (!(lambda > 0)) Rcpp::stop("krls_irls_logistic_cpp: lambda must be positive");
+
+  const bool weighted = w_obs.isNotNull();
+  arma::vec w_vec(n, arma::fill::ones);
+  if (weighted) {
+    Rcpp::NumericVector ww(w_obs);
+    if ((arma::uword) ww.size() != n)
+      Rcpp::stop("krls_irls_logistic_cpp: length(w_obs) must equal n");
+    for (arma::uword i = 0; i < n; ++i) w_vec(i) = ww[i];
+  }
+
+  KrlsIrlsOut f;
+  krls_irls_core(K, y, lambda, w_vec, weighted, tol, max_iter, max_halve,
+                 trace, /*quiet=*/false, f);
+  if (f.separated) {
+    Rcpp::warning(
+      "krls(loss='logistic'): possible perfect separation detected; "
+      "returning last finite iterate. Try larger lambda or fewer features.");
+  }
+  return krls_irls_list(f);
 }
 
 // ---------------------------------------------------------------------------
@@ -1559,4 +1627,123 @@ double krls_logistic_loo_loss_cpp(const arma::vec& eta, const arma::vec& y,
     dev += y(i) * std::log(pi) + (1.0 - y(i)) * std::log(1.0 - pi);
   }
   return -2.0 * dev;
+}
+
+// ---------------------------------------------------------------------------
+// The fits of a grid of penalties, side by side.
+//
+// Each penalty is its own IRLS problem, so the grid runs on the threads, one
+// fit per task, with the linear algebra library held to one thread. A fit is the same computation as krls_irls_logistic_cpp(); one that
+// meets a linear system it will not solve silently is repeated afterwards on
+// the calling thread, through the same code as before. The number of fits in
+// flight is limited so that their n x n work matrices stay within about
+// 4 GB.
+//
+// Returns one entry per penalty: the fit with its closed-form leave-one-out
+// deviance in `loo`, or NULL when the fit failed.
+// ---------------------------------------------------------------------------
+
+struct KrlsGridWorker : public RcppParallel::Worker {
+  const arma::mat& K;
+  const arma::vec& y;
+  const arma::vec& grid;
+  const arma::vec& w_vec;
+  bool weighted;
+  double tol;
+  int max_iter, max_halve;
+  std::vector<KrlsIrlsOut>& fits;
+  std::vector<unsigned char>& failed;
+  rr::FpEnv fp;   // the calling thread's floating-point settings
+
+  KrlsGridWorker(const arma::mat& K_, const arma::vec& y_,
+                 const arma::vec& grid_, const arma::vec& w_, bool weighted_,
+                 double tol_, int max_iter_, int max_halve_,
+                 std::vector<KrlsIrlsOut>& fits_,
+                 std::vector<unsigned char>& failed_)
+    : K(K_), y(y_), grid(grid_), w_vec(w_), weighted(weighted_), tol(tol_),
+      max_iter(max_iter_), max_halve(max_halve_), fits(fits_),
+      failed(failed_) {}
+
+  void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
+    BlasThreadGuard guard(true);
+    for (std::size_t i = begin; i < end; ++i) {
+      try {
+        krls_irls_core(K, y, grid[i], w_vec, weighted, tol, max_iter,
+                       max_halve, 0, /*quiet=*/true, fits[i]);
+      } catch (...) {
+        failed[i] = 1;
+      }
+    }
+  }
+};
+
+// [[Rcpp::export]]
+Rcpp::List krls_logistic_grid_cpp(const arma::mat& K, const arma::vec& y,
+                                  const arma::vec& grid,
+                                  Rcpp::Nullable<Rcpp::NumericVector> w_obs = R_NilValue,
+                                  double tol = 1e-6, int max_iter = 50,
+                                  int max_halve = 5, int nthreads = 1) {
+  const arma::uword n = K.n_rows;
+  if (K.n_cols != n) Rcpp::stop("krls_logistic_grid_cpp: K must be square");
+  if (y.n_elem != n) Rcpp::stop("krls_logistic_grid_cpp: length(y) must equal nrow(K)");
+  const bool weighted = w_obs.isNotNull();
+  arma::vec w_vec(n, arma::fill::ones);
+  if (weighted) {
+    Rcpp::NumericVector ww(w_obs);
+    if ((arma::uword) ww.size() != n)
+      Rcpp::stop("krls_logistic_grid_cpp: length(w_obs) must equal n");
+    for (arma::uword i = 0; i < n; ++i) w_vec(i) = ww[i];
+  }
+  const std::size_t ng = grid.n_elem;
+  Rcpp::List out(ng);
+  if (ng == 0) return out;
+
+  std::vector<KrlsIrlsOut> fits(ng);
+  std::vector<unsigned char> failed(ng, 0);
+  for (std::size_t i = 0; i < ng; ++i)
+    if (!(grid[i] > 0)) failed[i] = 1;   // as krls_irls_logistic_cpp: an error
+
+  // Fits in flight: each holds about seven n x n matrices. Whether the grid
+  // runs side by side is decided by the size of the problem alone, and then
+  // every fit uses the linear algebra library on one thread, whatever
+  // `nthreads` is: the result must not depend on the number of threads. A
+  // problem too large for two fits at once runs one fit after the other and
+  // leaves the threads to the library.
+  const double per_fit = 7.0 * 8.0 * (double)n * (double)n;
+  const double cap = std::max(1.0, std::floor(4.0e9 / per_fit));
+  const bool side_by_side = cap >= 2.0;
+  int workers = std::max(1, nthreads);
+  workers = std::min<double>(workers, cap);
+  workers = std::min<int>(workers, (int)ng);
+
+  BlasThreadGuard guard(side_by_side);
+  if (side_by_side) {
+    KrlsGridWorker worker(K, y, grid, w_vec, weighted, tol, max_iter,
+                          max_halve, fits, failed);
+    if (workers > 1)
+      RcppParallel::parallelFor(0, ng, worker, /*grainSize=*/1, workers);
+    else
+      worker(0, ng);
+  } else {
+    for (std::size_t i = 0; i < ng; ++i) fits[i].redo = true;
+  }
+  for (std::size_t i = 0; i < ng; ++i) {
+    if (failed[i]) continue;
+    if (fits[i].redo) {
+      // On this thread, as a single call would do it.
+      fits[i] = KrlsIrlsOut();
+      try {
+        krls_irls_core(K, y, grid[i], w_vec, weighted, tol, max_iter,
+                       max_halve, 0, /*quiet=*/false, fits[i]);
+      } catch (...) {
+        continue;
+      }
+    }
+    Rcpp::List f = krls_irls_list(fits[i]);
+    f["loo"] = krls_logistic_loo_loss_cpp(fits[i].eta, y, fits[i].p, fits[i].W,
+                                          fits[i].H_diag);
+    out[i] = f;
+  }
+  return out;
 }

@@ -428,3 +428,30 @@ test_that("meep with default learners is byte-identical across thread counts", {
   expect_identical(fit1$mu1_hat_oof, fit4$mu1_hat_oof)
   expect_identical(fit1$ensemble_weights, fit4$ensemble_weights)
 })
+
+# ----------------------------------------------------------------------------
+#  Test 14 -- the `nthreads` argument
+# ----------------------------------------------------------------------------
+
+test_that("meep passes nthreads to its learners and the fit does not depend on it", {
+  set.seed(306)
+  n <- 300; p <- 4
+  X <- matrix(runif(n * p), n, p)
+  D <- rbinom(n, 1, plogis(X[, 1] - 0.5))
+  y <- 1 + 0.8 * X[, 1] - 0.5 * X[, 2] + 0.6 * D + rnorm(n, sd = 0.3)
+  fit <- function(th, ...) suppressWarnings(
+    meep(X, y, treatment = D, folds = 3L, learners = c("ols", "logreg", "plda"),
+         tune = "none", seed = 306, nthreads = th, ...))
+  f1 <- fit(1L)
+  f3 <- fit(3L)
+  f0 <- fit(0L)
+  for (nm in c("y_hat_oof", "d_hat_oof", "ensemble_weights")) {
+    expect_identical(f1[[nm]], f3[[nm]])
+    expect_identical(f1[[nm]], f0[[nm]])
+  }
+  # A learner's own argument list wins.
+  f2 <- fit(3L, ols_args = list(nthreads = 1L))
+  expect_identical(f1$y_hat_oof, f2$y_hat_oof)
+  expect_error(meep(X, y, treatment = D, nthreads = -1), "nthreads")
+  expect_error(meep(X, y, treatment = D, nthreads = c(1, 2)), "nthreads")
+})

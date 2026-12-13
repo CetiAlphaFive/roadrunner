@@ -51,8 +51,11 @@
 #include <RcppParallel.h>
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <cstdint>
+#include <thread>
 #include <limits>
+#include <memory>
 #include <vector>
 
 #include "rr_fpenv.h"
@@ -185,8 +188,146 @@ struct BartData {
   const double* w = nullptr;      // weights, or null
   bool binary = false;
 
+  // The passes over the rows work on chunks: chunk c is rows cb[c] ..
+  // cb[c + 1] - 1, each chunk fills its own tables, and the tables are
+  // added in chunk order. The cut depends on n alone (one chunk below 8192
+  // rows), so a result does not depend on the number of threads.
+  int nchunk = 1;
+  std::vector<int> cb;
+  int threads = 1;                // threads for the passes of one chain
+
+  void set_chunks() {
+    nchunk = (n >= 8192) ? std::min(16, n / 2048) : 1;
+    cb.resize(nchunk + 1);
+    // Chunks start at a multiple of four rows (the passes split their sums
+    // by row index mod 4).
+    for (int c = 0; c < nchunk; ++c)
+      cb[c] = (int)(((long long)n * c / nchunk) / 4 * 4);
+    cb[nchunk] = n;
+  }
+
   const std::uint8_t* col(int v) const { return xb.data() + (std::size_t)v * n; }
 };
+
+// A few worker threads kept alive for the passes of one chain. A pass over
+// the rows takes tens of microseconds and there is one per tree step, so the
+// workers cannot be started, or a thread arena entered, for each of them:
+// they wait in a short spin for the next pass.
+//
+// A pass is "open" while the calling thread works on it. A worker that finds
+// an open pass joins it, takes chunks from the shared counter until none is
+// left, and leaves; the caller takes chunks too, and closes the pass once no
+// worker is inside. The caller never waits for a worker that has not joined,
+// so a worker the system has not scheduled (more threads than free cores)
+// costs nothing. Which thread runs which chunk does not affect the result.
+#if defined(__x86_64__) || defined(__i386__)
+#define BART_CPU_RELAX() __builtin_ia32_pause()
+#elif defined(__aarch64__)
+#define BART_CPU_RELAX() __asm__ __volatile__("yield")
+#else
+#define BART_CPU_RELAX() ((void)0)
+#endif
+
+class BartPool {
+ public:
+  explicit BartPool(int nthreads) {
+    const int nw = std::max(0, nthreads - 1);
+    workers_.reserve(nw);
+    try {
+      for (int t = 0; t < nw; ++t) workers_.emplace_back([this] { loop(); });
+    } catch (...) {
+      // A thread could not be started: go on with the ones there are.
+    }
+  }
+  ~BartPool() {
+    stop_.store(true);
+    for (std::thread& t : workers_) t.join();
+  }
+  BartPool(const BartPool&) = delete;
+  BartPool& operator=(const BartPool&) = delete;
+
+  // Runs f(c) for c = 0 .. n - 1 on the workers and the calling thread.
+  template <typename F>
+  void run(int n, F& f) {
+    ctx_ = &f;
+    call_ = [](void* ctx, int c) { (*static_cast<F*>(ctx))(c); };
+    n_ = n;
+    next_.store(0);
+    ++pass_;
+    const std::uint64_t open = ((std::uint64_t)pass_ << 32) | kOpen;
+    const std::uint64_t closed = (std::uint64_t)pass_ << 32;
+    state_.store(open);
+    for (int c; (c = next_.fetch_add(1)) < n;) f(c);
+    // Close the pass: possible only when no worker is inside it.
+    for (unsigned spins = 0;; ++spins) {
+      std::uint64_t expect = open;
+      if (state_.compare_exchange_weak(expect, closed)) break;
+      wait_step(spins);
+    }
+  }
+
+ private:
+  // The state word: pass number (high 32 bits), the open flag, and the
+  // number of workers inside the pass (low 31 bits).
+  static constexpr std::uint64_t kOpen = 1ull << 31;
+
+  // One step of a wait: a few short pauses, then the thread gives its core
+  // up each time round, so that waiting costs little when there are more
+  // threads than cores.
+  static void wait_step(unsigned spins) {
+    if (spins < 32u) BART_CPU_RELAX();
+    else std::this_thread::yield();
+  }
+
+  void loop() {
+    fp_.apply();
+    std::uint32_t seen = 0;   // the last pass this worker joined or missed
+    for (unsigned spins = 0;;) {
+      if (stop_.load()) return;
+      std::uint64_t s = state_.load();
+      const std::uint32_t pass = (std::uint32_t)(s >> 32);
+      if (pass != seen && (s & kOpen) != 0) {
+        // Join: counted in, unless the pass was closed in the meantime.
+        if (state_.compare_exchange_weak(s, s + 1)) {
+          for (int c; (c = next_.fetch_add(1)) < n_;) call_(ctx_, c);
+          state_.fetch_sub(1);
+          seen = pass;
+          spins = 0;
+        }
+        continue;
+      }
+      seen = pass;
+      wait_step(spins++);
+    }
+  }
+
+  std::vector<std::thread> workers_;
+  std::atomic<std::uint64_t> state_{0};
+  std::atomic<int> next_{0};
+  std::atomic<bool> stop_{false};
+  std::uint32_t pass_ = 0;
+  void* ctx_ = nullptr;
+  void (*call_)(void*, int) = nullptr;
+  int n_ = 0;
+  rr::FpEnv fp_;   // the creating thread's floating-point settings
+};
+
+// Slots from one chunk's histogram table to the next: 516 used, the rest
+// padding.
+static const int BART_HIST_STRIDE = 544;
+
+// Runs f(chunk) for every chunk of rows, on the pool of the chain when it
+// has one.
+template <typename F>
+inline void bart_for_chunks(const BartData& D, BartPool* pool, F f) {
+  if (D.nchunk == 1) {
+    f(0);
+  } else if (pool == nullptr) {
+    for (int c = 0; c < D.nchunk; ++c) f(c);
+  } else {
+    pool->run(D.nchunk, f);
+  }
+}
 
 struct BartPar {
   int ntree = 200;
@@ -491,6 +632,7 @@ struct BartCuts {
 };
 
 struct BartWork {
+  BartPool* pool = nullptr;                 // worker threads of the chain, or null
   std::vector<int> lo, hi;                  // available cuts by predictor
   std::vector<double> se;                   // leaf residual sums (4 per leaf)
   std::vector<int> cnt8;                    // classical proposals: counts and
@@ -519,12 +661,15 @@ struct BartWork {
   void init(const BartData& D) {
     lo.resize(D.p);
     hi.resize(D.p);
-    h1se.assign(516, 0.0);
-    h1sw.assign(516, 0.0);
-    h1cnt.assign(516, 0);
-    h2se.assign(516, 0.0);
-    h2sw.assign(516, 0.0);
-    h2cnt.assign(516, 0);
+    // One histogram table of 516 slots per chunk of rows, a cache line or
+    // more apart.
+    const std::size_t nh = (std::size_t)BART_HIST_STRIDE * D.nchunk;
+    h1se.assign(nh, 0.0);
+    h1sw.assign(nh, 0.0);
+    h1cnt.assign(nh, 0);
+    h2se.assign(nh, 0.0);
+    h2sw.assign(nh, 0.0);
+    h2cnt.assign(nh, 0);
   }
   void init_tables(const BartData& D, int ntree) {
     use_tab = (D.w == nullptr) && (D.n <= 40 * ntree);
@@ -568,7 +713,8 @@ struct BartPending {
 };
 
 // Apply a pending update on its own (end of a sweep).
-void bart_flush(const BartData& D, BartPending& pd, std::vector<double>& e) {
+void bart_flush(const BartData& D, BartPool* pool, BartPending& pd,
+                std::vector<double>& e) {
   if (!pd.active) return;
   std::uint16_t* pl = pd.leaf;
   const double* d2 = pd.d2.data();
@@ -577,13 +723,17 @@ void bart_flush(const BartData& D, BartPending& pd, std::vector<double>& e) {
     const std::uint16_t* nid = pd.nid.data();
     const std::uint8_t* pxv = pd.xv;
     const int pcut = pd.cut;
-    for (int i = 0; i < D.n; ++i) {
-      const int idx = ((int)pl[i] << 1) | (int)(pxv[i] > pcut);
-      ep[i] += d2[idx];
-      pl[i] = nid[idx];
-    }
+    bart_for_chunks(D, pool, [&](int c) {
+      for (int i = D.cb[c]; i < D.cb[c + 1]; ++i) {
+        const int idx = ((int)pl[i] << 1) | (int)(pxv[i] > pcut);
+        ep[i] += d2[idx];
+        pl[i] = nid[idx];
+      }
+    });
   } else {
-    for (int i = 0; i < D.n; ++i) ep[i] += d2[(int)pl[i] << 1];
+    bart_for_chunks(D, pool, [&](int c) {
+      for (int i = D.cb[c]; i < D.cb[c + 1]; ++i) ep[i] += d2[(int)pl[i] << 1];
+    });
   }
   pd.active = false;
 }
@@ -600,12 +750,11 @@ void bart_flush(const BartData& D, BartPending& pd, std::vector<double>& e) {
 // a row of leaf a, 256 + bin for a row of leaf b, and 512 + row mod 4 for
 // any other row, so the loop has no branch that depends on the data.
 template <int PEND, bool WEIGHTED, int HIST>
-inline void bart_pass(const BartData& D, BartPending& pd, double* ep,
-                      const std::uint16_t* leaf, double* se4,
+inline void bart_pass(const BartData& D, int r0, int r1, BartPending& pd,
+                      double* ep, const std::uint16_t* leaf, double* se4,
                       int a, int b,
                       const std::uint8_t* xv1, double* h1se, int* h1cnt, double* h1sw,
                       const std::uint8_t* xv2, double* h2se, int* h2cnt, double* h2sw) {
-  const int n = D.n;
   std::uint16_t* pl = pd.leaf;
   const double* d2 = pd.d2.data();
   const std::uint16_t* nid = pd.nid.data();
@@ -646,14 +795,14 @@ inline void bart_pass(const BartData& D, BartPending& pd, double* ep,
       }                                                                        \
     }                                                                          \
   } while (0)
-  int i = 0;
-  for (; i + 3 < n; i += 4) {
+  int i = r0;
+  for (; i + 3 < r1; i += 4) {
     BART_HIST_ROW(i, 0);
     BART_HIST_ROW(i + 1, 1);
     BART_HIST_ROW(i + 2, 2);
     BART_HIST_ROW(i + 3, 3);
   }
-  for (; i < n; ++i) BART_HIST_ROW(i, i & 3);
+  for (; i < r1; ++i) BART_HIST_ROW(i, i & 3);
 #undef BART_HIST_ROW
 }
 
@@ -687,6 +836,7 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
   std::vector<double>& e = S.e;
   const double s2 = S.s2, tau = P.tau;
   const int nn = (int)t.nd.size();
+  BartPool* pool = W.pool;
 
   // ---- Leaves, growable leaves, parents of two leaves -------------------
   W.leaves.clear();
@@ -743,20 +893,43 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
   }
 
   // ---- The pass ------------------------------------------------------------
-  W.se.assign((std::size_t)4 * nn, 0.0);
+  // Each chunk of rows fills its own tables; they are added in chunk order.
+  // The tables of two chunks are kept at least a cache line apart, so the
+  // threads that fill them do not share one.
+  const std::size_t nse = (std::size_t)4 * nn;
+  const std::size_t sse_stride = (D.nchunk == 1) ? nse : ((nse + 7) / 8 + 1) * 8;
+  W.se.assign((std::size_t)D.nchunk * sse_stride, 0.0);
   const int hist = (move == 0) ? 0 : (move == 4 ? 2 : 1);
   // Clear the histogram slots the rows of the node can fall in (bins lo ..
   // hi of each of the two leaves) and the four slots of the other rows.
   auto clear_hist = [&](std::vector<double>& hse, std::vector<int>& hcnt,
                         std::vector<double>& hsw, int lo, int hi) {
-    for (int off = 0; off <= 256; off += 256) {
-      std::fill(hse.begin() + off + lo, hse.begin() + off + hi + 1, 0.0);
-      std::fill(hcnt.begin() + off + lo, hcnt.begin() + off + hi + 1, 0);
-      if (D.w) std::fill(hsw.begin() + off + lo, hsw.begin() + off + hi + 1, 0.0);
+    for (int c = 0; c < D.nchunk; ++c) {
+      const std::size_t at = (std::size_t)c * BART_HIST_STRIDE;
+      for (int off = 0; off <= 256; off += 256) {
+        std::fill(hse.begin() + at + off + lo, hse.begin() + at + off + hi + 1, 0.0);
+        std::fill(hcnt.begin() + at + off + lo, hcnt.begin() + at + off + hi + 1, 0);
+        if (D.w)
+          std::fill(hsw.begin() + at + off + lo, hsw.begin() + at + off + hi + 1, 0.0);
+      }
+      std::fill(hse.begin() + at + 512, hse.begin() + at + 516, 0.0);
+      std::fill(hcnt.begin() + at + 512, hcnt.begin() + at + 516, 0);
+      if (D.w) std::fill(hsw.begin() + at + 512, hsw.begin() + at + 516, 0.0);
     }
-    std::fill(hse.begin() + 512, hse.end(), 0.0);
-    std::fill(hcnt.begin() + 512, hcnt.end(), 0);
-    if (D.w) std::fill(hsw.begin() + 512, hsw.end(), 0.0);
+  };
+  // Add the tables of chunks 1 .. nchunk - 1 into those of chunk 0.
+  auto merge_hist = [&](std::vector<double>& hse, std::vector<int>& hcnt,
+                        std::vector<double>& hsw, int lo, int hi) {
+    for (int c = 1; c < D.nchunk; ++c) {
+      const std::size_t at = (std::size_t)c * BART_HIST_STRIDE;
+      for (int off = 0; off <= 256; off += 256) {
+        for (int k = off + lo; k <= off + hi; ++k) {
+          hse[k] += hse[at + k];
+          hcnt[k] += hcnt[at + k];
+          if (D.w) hsw[k] += hsw[at + k];
+        }
+      }
+    }
   };
   if (hist >= 1) clear_hist(W.h1se, W.h1cnt, W.h1sw, lo1, hi1);
   if (hist == 2) clear_hist(W.h2se, W.h2cnt, W.h2sw, lo2, hi2);
@@ -768,30 +941,41 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     double* ep = e.data();
     const std::uint8_t* x1 = D.col(v1);
     const std::uint8_t* x2 = D.col(v2);
-    double* se4 = W.se.data();
-    double* a1 = W.h1se.data();
-    int* c1 = W.h1cnt.data();
-    double* w1 = W.h1sw.data();
-    double* a2 = W.h2se.data();
-    int* c2 = W.h2cnt.data();
-    double* w2 = W.h2sw.data();
+    const bool weighted = (D.w != nullptr);
+    bart_for_chunks(D, pool, [&](int c) {
+      const int r0 = D.cb[c], r1 = D.cb[c + 1];
+      const std::size_t at = (std::size_t)c * BART_HIST_STRIDE;
+      double* se4 = W.se.data() + (std::size_t)c * sse_stride;
+      double* a1 = W.h1se.data() + at;
+      int* c1 = W.h1cnt.data() + at;
+      double* w1 = W.h1sw.data() + at;
+      double* a2 = W.h2se.data() + at;
+      int* c2 = W.h2cnt.data() + at;
+      double* w2 = W.h2sw.data() + at;
 #define BART_PASS(PE, WE, HI) \
-    bart_pass<PE, WE, HI>(D, pd, ep, leaf, se4, a, b, x1, a1, c1, w1, x2, a2, c2, w2)
+      bart_pass<PE, WE, HI>(D, r0, r1, pd, ep, leaf, se4, a, b, x1, a1, c1, w1, x2, a2, c2, w2)
 #define BART_PASS_H(PE, WE) \
-    do { if (hist == 2) BART_PASS(PE, WE, 2); else if (hist == 1) BART_PASS(PE, WE, 1); \
-         else BART_PASS(PE, WE, 0); } while (0)
-    if (D.w) {
-      if (pend == 2)      BART_PASS_H(2, true);
-      else if (pend == 1) BART_PASS_H(1, true);
-      else                BART_PASS_H(0, true);
-    } else {
-      if (pend == 2)      BART_PASS_H(2, false);
-      else if (pend == 1) BART_PASS_H(1, false);
-      else                BART_PASS_H(0, false);
-    }
+      do { if (hist == 2) BART_PASS(PE, WE, 2); else if (hist == 1) BART_PASS(PE, WE, 1); \
+           else BART_PASS(PE, WE, 0); } while (0)
+      if (weighted) {
+        if (pend == 2)      BART_PASS_H(2, true);
+        else if (pend == 1) BART_PASS_H(1, true);
+        else                BART_PASS_H(0, true);
+      } else {
+        if (pend == 2)      BART_PASS_H(2, false);
+        else if (pend == 1) BART_PASS_H(1, false);
+        else                BART_PASS_H(0, false);
+      }
 #undef BART_PASS_H
 #undef BART_PASS
+    });
     pd.active = false;
+    for (int c = 1; c < D.nchunk; ++c) {
+      const double* q = W.se.data() + (std::size_t)c * sse_stride;
+      for (std::size_t k = 0; k < nse; ++k) W.se[k] += q[k];
+    }
+    if (hist >= 1) merge_hist(W.h1se, W.h1cnt, W.h1sw, lo1, hi1);
+    if (hist == 2) merge_hist(W.h2se, W.h2cnt, W.h2sw, lo2, hi2);
   }
   const double* se4 = W.se.data();
   // Residual sum of leaf k with this tree taken out of the fit.
@@ -1012,10 +1196,10 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
 // is written four rows at a time; the table slots and the order of the
 // additions are those of a row-by-row loop.
 template <int PEND, bool WEIGHTED, bool RULE>
-inline void bart_pass_side(const BartData& D, BartPending& pd, double* ep,
-                      const std::uint16_t* leaf, const std::uint8_t* xv,
-                      int cut, double* se8, int* cnt8, double* sw8) {
-  const int n = D.n;
+inline void bart_pass_side(const BartData& D, int r0, int r1, BartPending& pd,
+                      double* ep, const std::uint16_t* leaf,
+                      const std::uint8_t* xv, int cut, double* se8, int* cnt8,
+                      double* sw8) {
   std::uint16_t* pl = pd.leaf;
   const double* d2 = pd.d2.data();
   const std::uint16_t* nid = pd.nid.data();
@@ -1041,14 +1225,14 @@ inline void bart_pass_side(const BartData& D, BartPending& pd, double* ep,
     }                                                                          \
     ++cnt8[idx];                                                               \
   } while (0)
-  int i = 0;
-  for (; i + 3 < n; i += 4) {
+  int i = r0;
+  for (; i + 3 < r1; i += 4) {
     BART_SIDE_ROW(i, 0);
     BART_SIDE_ROW(i + 1, 1);
     BART_SIDE_ROW(i + 2, 2);
     BART_SIDE_ROW(i + 3, 3);
   }
-  for (; i < n; ++i) BART_SIDE_ROW(i, i & 3);
+  for (; i < r1; ++i) BART_SIDE_ROW(i, i & 3);
 #undef BART_SIDE_ROW
 }
 
@@ -1071,6 +1255,7 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
   std::vector<double>& e = S.e;
   const double s2 = S.s2, tau = P.tau;
   const int nn = (int)t.nd.size();
+  BartPool* pool = W.pool;
 
   // ---- Leaves, growable leaves, parents of two leaves -------------------
   W.leaves.clear();
@@ -1121,10 +1306,14 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
   }
 
   // ---- The pass: residual sums of the leaves, by side of the proposal ----
+  // Each chunk of rows fills its own tables; they are added in chunk order.
+  // The tables of two chunks are kept at least a cache line apart, so the
+  // threads that fill them do not share one.
   const std::size_t nt = (std::size_t)8 * nn;
-  W.se.assign(nt, 0.0);
-  W.cnt8.assign(nt, 0);
-  if (D.w) W.sw8.assign(nt, 0.0);
+  const std::size_t st = (D.nchunk == 1) ? nt : ((nt + 15) / 16 + 1) * 16;
+  W.se.assign((std::size_t)D.nchunk * st, 0.0);
+  W.cnt8.assign((std::size_t)D.nchunk * st, 0);
+  if (D.w) W.sw8.assign((std::size_t)D.nchunk * st, 0.0);
   {
     // Without a rule to try, every row counts as "left".
     const bool rule = (move == 1 || move == 3);
@@ -1133,23 +1322,37 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
     const std::uint16_t* leaf = t.leaf.data();
     const int pend = pd.active ? (pd.relabel ? 2 : 1) : 0;
     double* ep = e.data();
+    const bool weighted = (D.w != nullptr);
+    bart_for_chunks(D, pool, [&](int c) {
+      const int r0 = D.cb[c], r1 = D.cb[c + 1];
+      double* se8c = W.se.data() + (std::size_t)c * st;
+      int* cnt8c = W.cnt8.data() + (std::size_t)c * st;
+      double* sw8c = weighted ? W.sw8.data() + (std::size_t)c * st : nullptr;
 #define BART_SIDE(PE, WE)                                                      \
-    do {                                                                       \
-      if (rule) bart_pass_side<PE, WE, true>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), sw8p); \
-      else      bart_pass_side<PE, WE, false>(D, pd, ep, leaf, xv, xcut, W.se.data(), W.cnt8.data(), sw8p); \
-    } while (0)
-    double* sw8p = D.w ? W.sw8.data() : nullptr;
-    if (D.w) {
-      if (pend == 2)      BART_SIDE(2, true);
-      else if (pend == 1) BART_SIDE(1, true);
-      else                BART_SIDE(0, true);
-    } else {
-      if (pend == 2)      BART_SIDE(2, false);
-      else if (pend == 1) BART_SIDE(1, false);
-      else                BART_SIDE(0, false);
-    }
+      do {                                                                     \
+        if (rule) bart_pass_side<PE, WE, true>(D, r0, r1, pd, ep, leaf, xv, xcut, se8c, cnt8c, sw8c); \
+        else      bart_pass_side<PE, WE, false>(D, r0, r1, pd, ep, leaf, xv, xcut, se8c, cnt8c, sw8c); \
+      } while (0)
+      if (weighted) {
+        if (pend == 2)      BART_SIDE(2, true);
+        else if (pend == 1) BART_SIDE(1, true);
+        else                BART_SIDE(0, true);
+      } else {
+        if (pend == 2)      BART_SIDE(2, false);
+        else if (pend == 1) BART_SIDE(1, false);
+        else                BART_SIDE(0, false);
+      }
 #undef BART_SIDE
+    });
     pd.active = false;
+    for (int c = 1; c < D.nchunk; ++c) {
+      const std::size_t at = (std::size_t)c * st;
+      for (std::size_t k = 0; k < nt; ++k) {
+        W.se[k] += W.se[at + k];
+        W.cnt8[k] += W.cnt8[at + k];
+        if (weighted) W.sw8[k] += W.sw8[at + k];
+      }
+    }
   }
   const double* se8 = W.se.data();
   const int* cnt8 = W.cnt8.data();
@@ -1363,13 +1566,20 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
 
 // ----------------------------------------------- sigma and latent draws ----
 
-double bart_sse(const BartData& D, const std::vector<double>& e) {
-  double sse = 0.0;
-  if (D.w) {
-    for (int i = 0; i < D.n; ++i) sse += D.w[i] * e[i] * e[i];
-  } else {
-    for (int i = 0; i < D.n; ++i) sse += e[i] * e[i];
-  }
+double bart_sse(const BartData& D, BartPool* pool, const std::vector<double>& e) {
+  // One partial sum per chunk of rows, added in chunk order.
+  std::vector<double> part(D.nchunk, 0.0);
+  bart_for_chunks(D, pool, [&](int c) {
+    double sse = 0.0;
+    if (D.w) {
+      for (int i = D.cb[c]; i < D.cb[c + 1]; ++i) sse += D.w[i] * e[i] * e[i];
+    } else {
+      for (int i = D.cb[c]; i < D.cb[c + 1]; ++i) sse += e[i] * e[i];
+    }
+    part[c] = sse;
+  });
+  double sse = part[0];
+  for (int c = 1; c < D.nchunk; ++c) sse += part[c];
   return sse;
 }
 
@@ -1453,6 +1663,7 @@ struct BartChain {
   BartChainOut O;
   int done = 0;       // sweeps done
   bool started = false;
+  std::unique_ptr<BartPool> pool;   // worker threads for the passes, if any
   std::vector<int> stack;
 
   BartChain(std::uint64_t seed, int ch) : rng(seed, (std::uint64_t)ch + 1) {}
@@ -1491,6 +1702,10 @@ struct BartChainWorker : public RcppParallel::Worker {
       C.started = true;
       S = start;
       C.W.init(D);
+      if (D.threads > 1 && D.nchunk > 1) {
+        C.pool.reset(new BartPool(std::min(D.threads, D.nchunk)));
+        C.W.pool = C.pool.get();
+      }
       C.W.init_tables(D, P.ntree);
       O.fit_sum.assign(n, 0.0);
       if (D.binary) O.prob_sum.assign(n, 0.0);
@@ -1519,9 +1734,9 @@ struct BartChainWorker : public RcppParallel::Worker {
       for (int m = 0; m < P.ntree; ++m)
         if (P.scored) bart_mh_tree_scored(D, P, S.trees[m], S, rng, C.W, O.acc, C.pend);
         else          bart_mh_tree_uniform(D, P, S.trees[m], S, rng, C.W, O.acc, C.pend);
-      bart_flush(D, C.pend, S.e);
+      bart_flush(D, C.W.pool, C.pend, S.e);
       if (D.binary) bart_draw_latent(D, P, S, rng);
-      else          S.s2 = bart_draw_s2(P, n, bart_sse(D, S.e), rng);
+      else          S.s2 = bart_draw_s2(P, n, bart_sse(D, C.W.pool, S.e), rng);
 
       const int k = it - nburn;
       if (k >= 0 && k % thin == thin - 1) {
@@ -1539,6 +1754,11 @@ struct BartChainWorker : public RcppParallel::Worker {
         if (keep_trees)
           for (int m = 0; m < P.ntree; ++m) O.store.add_tree(S.trees[m], C.stack);
       }
+    }
+    // The chain has ended: its worker threads are no longer needed.
+    if (C.done >= total()) {
+      C.W.pool = nullptr;
+      C.pool.reset();
     }
   }
 };
@@ -1587,6 +1807,7 @@ Rcpp::List bart_fit_cpp(
   BartData D;
   D.n = n;
   D.p = p;
+  D.set_chunks();
   D.binary = binary;
   D.ncut.assign(ncut.begin(), ncut.end());
   D.xb.resize((std::size_t)n * p);
@@ -1652,6 +1873,12 @@ Rcpp::List bart_fit_cpp(
   // ---- Chains ---------------------------------------------------------------
   // Run in slices of sweeps, so that an interrupt is noticed within about a
   // second; the slicing changes nothing in the draws.
+  // Threads: the chains run side by side, and what is left over goes to the
+  // passes over the rows inside each chain (large data only).
+  const int total_threads = std::max(1, nthreads);
+  const int chain_threads = std::min(nchain, total_threads);
+  D.threads = (D.nchunk > 1) ? std::max(1, total_threads / nchain) : 1;
+
   std::vector<BartChain> chains;
   chains.reserve(nchain);
   for (int ch = 0; ch < nchain; ++ch) chains.emplace_back(seed64, ch);
@@ -1664,11 +1891,11 @@ Rcpp::List bart_fit_cpp(
     for (int at = 0; at < total;) {
       at = std::min(total, at + slice);
       worker.upto = at;
-      if (nthreads == 1 || nchain == 1)
+      if (chain_threads == 1)
         worker(0, (std::size_t)nchain);
       else
         RcppParallel::parallelFor(0, (std::size_t)nchain, worker, /*grainSize=*/1,
-                                  nthreads);
+                                  chain_threads);
       Rcpp::checkUserInterrupt();
     }
   }

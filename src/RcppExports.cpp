@@ -1251,6 +1251,24 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// krls_logistic_grid_cpp
+Rcpp::List krls_logistic_grid_cpp(const arma::mat& K, const arma::vec& y, const arma::vec& grid, Rcpp::Nullable<Rcpp::NumericVector> w_obs, double tol, int max_iter, int max_halve, int nthreads);
+RcppExport SEXP _roadrunner_krls_logistic_grid_cpp(SEXP KSEXP, SEXP ySEXP, SEXP gridSEXP, SEXP w_obsSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP max_halveSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type K(KSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type grid(gridSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type w_obs(w_obsSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< int >::type max_iter(max_iterSEXP);
+    Rcpp::traits::input_parameter< int >::type max_halve(max_halveSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_logistic_grid_cpp(K, y, grid, w_obs, tol, max_iter, max_halve, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // lda_fit_cpp
 Rcpp::List lda_fit_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector y, int K, Rcpp::NumericVector prior, double tol, int nthreads);
 RcppExport SEXP _roadrunner_lda_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP KSEXP, SEXP priorSEXP, SEXP tolSEXP, SEXP nthreadsSEXP) {
@@ -1322,8 +1340,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // logreg_fit_cpp
-Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, int maxit, double tol, bool has_intercept);
-RcppExport SEXP _roadrunner_logreg_fit_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP maxitSEXP, SEXP tolSEXP, SEXP has_interceptSEXP) {
+Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, int maxit, double tol, bool has_intercept, int nthreads);
+RcppExport SEXP _roadrunner_logreg_fit_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP maxitSEXP, SEXP tolSEXP, SEXP has_interceptSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1333,7 +1351,27 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type maxit(maxitSEXP);
     Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
     Rcpp::traits::input_parameter< bool >::type has_intercept(has_interceptSEXP);
-    rcpp_result_gen = Rcpp::wrap(logreg_fit_cpp(X, y, w, maxit, tol, has_intercept));
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(logreg_fit_cpp(X, y, w, maxit, tol, has_intercept, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// logreg_boot_cpp
+Rcpp::NumericMatrix logreg_boot_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, const Rcpp::IntegerVector& idx, int nb, int maxit, double tol, bool has_intercept, int nthreads);
+RcppExport SEXP _roadrunner_logreg_boot_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP idxSEXP, SEXP nbSEXP, SEXP maxitSEXP, SEXP tolSEXP, SEXP has_interceptSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type w(wSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type idx(idxSEXP);
+    Rcpp::traits::input_parameter< int >::type nb(nbSEXP);
+    Rcpp::traits::input_parameter< int >::type maxit(maxitSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< bool >::type has_intercept(has_interceptSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(logreg_boot_cpp(X, y, w, idx, nb, maxit, tol, has_intercept, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1365,6 +1403,22 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const arma::vec& >::type w(wSEXP);
     Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
     rcpp_result_gen = Rcpp::wrap(ols_fit_cpp(X, y, w, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ols_boot_cpp
+Rcpp::NumericMatrix ols_boot_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, const Rcpp::IntegerVector& idx, int nb, int nthreads);
+RcppExport SEXP _roadrunner_ols_boot_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP idxSEXP, SEXP nbSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type w(wSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type idx(idxSEXP);
+    Rcpp::traits::input_parameter< int >::type nb(nbSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(ols_boot_cpp(X, y, w, idx, nb, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1422,9 +1476,23 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// plda_prep_cpp
+List plda_prep_cpp(const arma::mat& x, const arma::ivec& y, int G, int nthreads);
+RcppExport SEXP _roadrunner_plda_prep_cpp(SEXP xSEXP, SEXP ySEXP, SEXP GSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const arma::ivec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< int >::type G(GSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(plda_prep_cpp(x, y, G, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // plda_fit_cpp
-List plda_fit_cpp(const arma::mat& x, const arma::ivec& y, int G, int K, double lambda, double lambda2, int penalty, int maxit, double tol);
-RcppExport SEXP _roadrunner_plda_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP GSEXP, SEXP KSEXP, SEXP lambdaSEXP, SEXP lambda2SEXP, SEXP penaltySEXP, SEXP maxitSEXP, SEXP tolSEXP) {
+List plda_fit_cpp(const arma::mat& x, const arma::ivec& y, int G, int K, double lambda, double lambda2, int penalty, int maxit, double tol, int nthreads);
+RcppExport SEXP _roadrunner_plda_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP GSEXP, SEXP KSEXP, SEXP lambdaSEXP, SEXP lambda2SEXP, SEXP penaltySEXP, SEXP maxitSEXP, SEXP tolSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1437,7 +1505,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type penalty(penaltySEXP);
     Rcpp::traits::input_parameter< int >::type maxit(maxitSEXP);
     Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
-    rcpp_result_gen = Rcpp::wrap(plda_fit_cpp(x, y, G, K, lambda, lambda2, penalty, maxit, tol));
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(plda_fit_cpp(x, y, G, K, lambda, lambda2, penalty, maxit, tol, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1550,19 +1619,23 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_krls_nystrom_autotune_inner_cpp", (DL_FUNC) &_roadrunner_krls_nystrom_autotune_inner_cpp, 9},
     {"_roadrunner_krls_irls_logistic_cpp", (DL_FUNC) &_roadrunner_krls_irls_logistic_cpp, 8},
     {"_roadrunner_krls_logistic_loo_loss_cpp", (DL_FUNC) &_roadrunner_krls_logistic_loo_loss_cpp, 5},
+    {"_roadrunner_krls_logistic_grid_cpp", (DL_FUNC) &_roadrunner_krls_logistic_grid_cpp, 8},
     {"_roadrunner_lda_fit_cpp", (DL_FUNC) &_roadrunner_lda_fit_cpp, 6},
     {"_roadrunner_lda_predict_cpp", (DL_FUNC) &_roadrunner_lda_predict_cpp, 6},
     {"_roadrunner_qda_fit_cpp", (DL_FUNC) &_roadrunner_qda_fit_cpp, 4},
     {"_roadrunner_qda_predict_cpp", (DL_FUNC) &_roadrunner_qda_predict_cpp, 6},
     {"_roadrunner_da_bind_cpp", (DL_FUNC) &_roadrunner_da_bind_cpp, 3},
-    {"_roadrunner_logreg_fit_cpp", (DL_FUNC) &_roadrunner_logreg_fit_cpp, 6},
+    {"_roadrunner_logreg_fit_cpp", (DL_FUNC) &_roadrunner_logreg_fit_cpp, 7},
+    {"_roadrunner_logreg_boot_cpp", (DL_FUNC) &_roadrunner_logreg_boot_cpp, 9},
     {"_roadrunner_logreg_vcov_cpp", (DL_FUNC) &_roadrunner_logreg_vcov_cpp, 7},
     {"_roadrunner_ols_fit_cpp", (DL_FUNC) &_roadrunner_ols_fit_cpp, 4},
+    {"_roadrunner_ols_boot_cpp", (DL_FUNC) &_roadrunner_ols_boot_cpp, 6},
     {"_roadrunner_ols_vcov_cpp", (DL_FUNC) &_roadrunner_ols_vcov_cpp, 7},
     {"_roadrunner_plda_wcsd_cpp", (DL_FUNC) &_roadrunner_plda_wcsd_cpp, 3},
     {"_roadrunner_plda_softthresh_cpp", (DL_FUNC) &_roadrunner_plda_softthresh_cpp, 2},
     {"_roadrunner_plda_tv1d_cpp", (DL_FUNC) &_roadrunner_plda_tv1d_cpp, 2},
-    {"_roadrunner_plda_fit_cpp", (DL_FUNC) &_roadrunner_plda_fit_cpp, 9},
+    {"_roadrunner_plda_prep_cpp", (DL_FUNC) &_roadrunner_plda_prep_cpp, 4},
+    {"_roadrunner_plda_fit_cpp", (DL_FUNC) &_roadrunner_plda_fit_cpp, 10},
     {"_roadrunner_plda_project_cpp", (DL_FUNC) &_roadrunner_plda_project_cpp, 4},
     {"_roadrunner_plda_cv_inner_cpp", (DL_FUNC) &_roadrunner_plda_cv_inner_cpp, 12},
     {NULL, NULL, 0}

@@ -122,8 +122,9 @@ does not depend on \code{nthreads}; without one a seed is drawn from R's
 random number generator.}
 
 \item{nthreads}{Number of threads. \code{1L} (default) = serial; \code{0} = all
-available threads. Chains run side by side. The result is identical for
-every value.}
+available threads. Chains run side by side; with 8,192 rows or more the
+threads left over (all of them with one chain) share the passes over the
+rows inside each chain. The result is identical for every value.}
 
 \item{keep.trees}{If \code{TRUE} (default), the sampled trees are stored so
 that \code{predict()} can be called on new data.}

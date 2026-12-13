@@ -1,6 +1,25 @@
 // src/plda.cpp
+//
+// Penalised linear discriminant analysis (Witten and Tibshirani 2011).
+//
+// A fit standardises the predictors (global mean, within-class standard
+// deviation), forms the G x p matrix B of weighted class means, and finds
+// each discriminant vector by a minorise-maximise iteration on
+// beta' B' P B beta - d * penalty(beta). Everything the iteration needs is a
+// product with B or its transpose, so nothing of size p x p is formed, and
+// the part that does not depend on the penalty (the standardisation and B) is
+// computed once and shared by all penalty values.
+//
+// The sums are plain loops in a fixed order (no BLAS or LAPACK), and every
+// parallel task writes its own slots, so a result does not depend on the
+// number of threads or on the linear algebra library.
+#include "fpcontract.h"
 #include <RcppArmadillo.h>
 #include <RcppParallel.h>
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include "rr_fpenv.h"
 // [[Rcpp::depends(RcppArmadillo, RcppParallel)]]
 using namespace Rcpp;
 
@@ -28,12 +47,6 @@ Rcpp::NumericVector plda_wcsd_cpp(const arma::mat& x, const arma::ivec& y, int G
 // Element-wise soft-threshold: sign(u) * max(|u| - lam, 0).
 static inline arma::vec soft_threshold(const arma::vec& u, double lam) {
   return arma::sign(u) % arma::clamp(arma::abs(u) - lam, 0.0, arma::datum::inf);
-}
-
-// L2-normalize; returns the zero vector unchanged.
-static inline arma::vec normalize_l2(const arma::vec& v) {
-  double nv = arma::norm(v, 2);
-  return (nv > 0.0) ? arma::vec(v / nv) : v;
 }
 
 // [[Rcpp::export]]
@@ -109,102 +122,281 @@ Rcpp::NumericVector plda_tv1d_cpp(const arma::vec& u, double lam) {
   return Rcpp::NumericVector(v.begin(), v.end());
 }
 
-// Standardize x: subtract global column means, divide by within-class sd.
-// Drops constant features by leaving their sd as 1 (column becomes ~0).
-struct Standardized { arma::mat xs; arma::rowvec mu; arma::vec sdw; };
+// ---------------------------------------------------------------------------
+// The part of a fit that does not depend on the penalty.
+// ---------------------------------------------------------------------------
 
-static Standardized standardize(const arma::mat& x, const arma::ivec& y, int G) {
-  Standardized S;
-  S.mu  = arma::mean(x, 0);
-  S.sdw = wcsd_impl(x, y, G);
-  S.sdw.transform([](double v) { return v > 1e-12 ? v : 1.0; });
-  S.xs = x;
-  S.xs.each_row() -= S.mu;
-  S.xs.each_row() /= S.sdw.t();
-  return S;
-}
+struct PldaPrep {
+  int G = 0;
+  arma::uword p = 0;
+  std::vector<double> mu;    // p: mean of each predictor
+  std::vector<double> sdw;   // p: within-class sd (1 for a constant predictor)
+  std::vector<double> M;     // G x p by rows: class means of the standardised data
+  std::vector<double> B;     // G x p by rows: M with row g times sqrt(n_g / n)
 
-// G x p matrix of class means of the standardized data, and class weights n_g/n.
-static void class_means(const arma::mat& xs, const arma::ivec& y, int G,
-                        arma::mat& M, arma::vec& w) {
-  const arma::uword n = xs.n_rows;
-  M.set_size(G, xs.n_cols); w.set_size(G);
-  for (int g = 1; g <= G; ++g) {
-    arma::uvec idx = arma::find(y == g);
-    // Belt-and-suspenders: an empty class would make arma::mean throw an
-    // Armadillo exception, which is undefined behaviour if it escapes a TBB
-    // worker. The R layer (droplevels + >= 2-per-class check + stratified CV
-    // folds) guarantees this never triggers, but the guard makes it impossible
-    // for any exception to cross a thread boundary.
-    if (idx.n_elem == 0) {
-      M.row(g - 1).zeros();
-      w(g - 1) = 0.0;
-      continue;
+  void init(int G_, arma::uword p_) {
+    G = G_;
+    p = p_;
+    mu.assign(p, 0.0);
+    sdw.assign(p, 1.0);
+    M.assign((std::size_t)G * p, 0.0);
+    B.assign((std::size_t)G * p, 0.0);
+  }
+};
+
+// The rows a fit uses: their indices, the class (0 .. G - 1) of each, and the
+// class sizes.
+struct PldaRows {
+  std::vector<arma::uword> idx;
+  std::vector<int> cls;
+  std::vector<double> cnt;   // G
+
+  void add(arma::uword i, int g) {
+    idx.push_back(i);
+    cls.push_back(g);
+    cnt[g] += 1.0;
+  }
+};
+
+// Statistics of predictors j0 .. j1 - 1 over the rows of `R`, and (when xs_te
+// is given) the standardised values of the rows `te` of those predictors.
+static void plda_prep_cols(const arma::mat& x, const PldaRows& R,
+                           arma::uword j0, arma::uword j1, PldaPrep& out,
+                           const std::vector<arma::uword>* te, double* xs_te) {
+  const int G = out.G;
+  const arma::uword p = out.p;
+  const arma::uword nr = R.idx.size();
+  const arma::uword* idx = R.idx.data();
+  const int* cls = R.cls.data();
+  std::vector<double> sum(G), mean(G);
+  for (arma::uword j = j0; j < j1; ++j) {
+    const double* col = x.colptr(j);
+    std::fill(sum.begin(), sum.end(), 0.0);
+    for (arma::uword i = 0; i < nr; ++i) sum[cls[i]] += col[idx[i]];
+    double tot = 0.0;
+    for (int g = 0; g < G; ++g) {
+      tot += sum[g];
+      mean[g] = (R.cnt[g] > 0.0) ? sum[g] / R.cnt[g] : 0.0;
     }
-    M.row(g - 1) = arma::mean(xs.rows(idx), 0);
-    w(g - 1) = (double) idx.n_elem / (double) n;
+    const double mu = tot / (double)nr;
+    double ss = 0.0;
+    for (arma::uword i = 0; i < nr; ++i) {
+      const double dv = col[idx[i]] - mean[cls[i]];
+      ss += dv * dv;
+    }
+    double sd = std::sqrt(ss / (double)nr);
+    if (!(sd > 1e-12)) sd = 1.0;
+    out.mu[j] = mu;
+    out.sdw[j] = sd;
+    for (int g = 0; g < G; ++g) {
+      // An empty class has mean zero and weight zero.
+      const double m = (R.cnt[g] > 0.0) ? (mean[g] - mu) / sd : 0.0;
+      out.M[(std::size_t)g * p + j] = m;
+      out.B[(std::size_t)g * p + j] = m * std::sqrt(R.cnt[g] / (double)nr);
+    }
+    if (te != nullptr) {
+      const arma::uword nte = te->size();
+      double* dst = xs_te + (std::size_t)j * nte;
+      const arma::uword* ti = te->data();
+      for (arma::uword i = 0; i < nte; ++i) dst[i] = (col[ti[i]] - mu) / sd;
+    }
   }
 }
 
-// Penalized-PCA objective: t(beta) B' P B beta - d * P(beta).  (P here = lambda
-// penalty, distinct from the projection matrix Pmat.)  Matches penalizedLDA's
-// PenalizedPCACrit; used for the criterion-based convergence test.
-static double ppca_crit(const arma::mat& BtPB, const arma::vec& beta, double d,
-                        double lambda, double lambda2, int penalty) {
-  double quad = arma::as_scalar(beta.t() * BtPB * beta);
-  double pen;
-  if (penalty == 0) {
-    pen = lambda * arma::sum(arma::abs(beta));
+struct PldaPrepWorker : public RcppParallel::Worker {
+  const arma::mat& x;
+  const PldaRows& R;
+  PldaPrep& out;
+  const std::vector<arma::uword>* te;
+  double* xs_te;
+  rr::FpEnv fp;   // the calling thread's floating-point settings
+
+  PldaPrepWorker(const arma::mat& x_, const PldaRows& R_, PldaPrep& out_,
+                 const std::vector<arma::uword>* te_, double* xs_te_)
+    : x(x_), R(R_), out(out_), te(te_), xs_te(xs_te_) {}
+
+  void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
+    plda_prep_cols(x, R, begin, end, out, te, xs_te);
+  }
+};
+
+// Every predictor is computed on its own, so the threads do not change the
+// result.
+static void plda_prepare(const arma::mat& x, const PldaRows& R, int G,
+                         PldaPrep& out, const std::vector<arma::uword>* te,
+                         double* xs_te, int nthreads) {
+  out.init(G, x.n_cols);
+  PldaPrepWorker worker(x, R, out, te, xs_te);
+  if (nthreads <= 1 || x.n_cols < 2) {
+    worker(0, x.n_cols);
   } else {
-    pen = lambda * arma::sum(arma::abs(beta))
-        + lambda2 * arma::sum(arma::abs(arma::diff(beta)));
+    RcppParallel::parallelFor(0, x.n_cols, worker, /*grainSize=*/8, nthreads);
   }
-  return quad - d * pen;
 }
 
-// One penalized discriminant via minorize-maximize, following penalizedLDA's
-// PenalizedPCA inner loop.  B is the (G x p) between-class root-scatter matrix
-// sqrt.sigma.bet; Pmat is the (G x G) deflation projection (identity for k=1).
-// prox: 0 = L1 soft-threshold; 1 = fused (tv1d then soft-threshold).
-//
-// `ok` is an out-parameter: it is set to false (and the loop bailed) if the MM
-// criterion ever decreases — a numerical breakdown. Callers running on the main
-// R thread translate `ok == false` into Rcpp::stop(); callers running inside a
-// TBB worker (the CV harness) must NOT throw across the thread boundary and so
-// inspect `ok` after the parallelFor completes. `Rcpp::stop` is intentionally
-// never reached from this function for that reason.
-static arma::vec mm_discriminant(const arma::mat& B, const arma::mat& Pmat,
-                                 double lambda, double lambda2, int penalty,
-                                 int maxit, double tol, bool& ok) {
-  // BtP = t(x) %*% P  (p x G); svd gives d and the warm-start direction.
-  arma::mat BtP = B.t() * Pmat;
-  arma::mat U, V; arma::vec s;
-  arma::svd(U, s, V, BtP);
-  double d = (s.n_elem > 0) ? s[0] * s[0] : 0.0;
-  arma::vec beta = (U.n_cols > 0) ? arma::vec(U.col(0))
-                                  : arma::vec(B.n_cols, arma::fill::zeros);
-  arma::mat BtPB = BtP * B;                      // p x p effective scatter
+// ---------------------------------------------------------------------------
+// Small dense helpers.
+// ---------------------------------------------------------------------------
+
+// Makes the k columns (length m, stored one after the other in a) mutually
+// orthogonal by plane rotations (one-sided Jacobi). On return column c is a
+// left singular vector of the input times its singular value.
+static void plda_orthogonalise(std::vector<double>& a, std::size_t m, int k) {
+  for (int sweep = 0; sweep < 60; ++sweep) {
+    bool rotated = false;
+    for (int c1 = 0; c1 + 1 < k; ++c1) {
+      for (int c2 = c1 + 1; c2 < k; ++c2) {
+        double* u = a.data() + (std::size_t)c1 * m;
+        double* v = a.data() + (std::size_t)c2 * m;
+        double alpha = 0.0, beta = 0.0, gamma = 0.0;
+        for (std::size_t i = 0; i < m; ++i) {
+          alpha += u[i] * u[i];
+          beta += v[i] * v[i];
+          gamma += u[i] * v[i];
+        }
+        if (alpha == 0.0 || beta == 0.0) continue;
+        if (std::fabs(gamma) <= 1e-15 * std::sqrt(alpha * beta)) continue;
+        rotated = true;
+        const double zeta = (beta - alpha) / (2.0 * gamma);
+        const double t = ((zeta >= 0.0) ? 1.0 : -1.0) /
+                         (std::fabs(zeta) + std::sqrt(1.0 + zeta * zeta));
+        const double cs = 1.0 / std::sqrt(1.0 + t * t);
+        const double sn = cs * t;
+        for (std::size_t i = 0; i < m; ++i) {
+          const double ui = u[i], vi = v[i];
+          u[i] = cs * ui - sn * vi;
+          v[i] = sn * ui + cs * vi;
+        }
+      }
+    }
+    if (!rotated) break;
+  }
+}
+
+// z = B beta (length G).
+static inline void plda_Bx(const PldaPrep& S, const arma::vec& beta,
+                           std::vector<double>& z) {
+  const arma::uword p = S.p;
+  const double* b = beta.memptr();
+  for (int g = 0; g < S.G; ++g) {
+    const double* row = S.B.data() + (std::size_t)g * p;
+    double acc = 0.0;
+    for (arma::uword j = 0; j < p; ++j) acc += row[j] * b[j];
+    z[g] = acc;
+  }
+}
+
+// One penalised discriminant vector by minorise-maximise, following the inner
+// loop of penalizedLDA's PenalizedPCA. Pmat (G x G, by columns) projects out
+// the directions already found (the identity for the first vector).
+// penalty: 0 = L1 (soft threshold); 1 = fused (total variation, then soft
+// threshold). `ok` is set to false, and the loop left, if the criterion ever
+// decreases: a numerical breakdown, which the caller reports (never from
+// inside a worker thread).
+static arma::vec plda_discriminant(const PldaPrep& S,
+                                   const std::vector<double>& Pmat,
+                                   double lambda, double lambda2, int penalty,
+                                   int maxit, double tol, bool& ok) {
+  const int G = S.G;
+  const arma::uword p = S.p;
+  // The starting direction and d: the leading left singular vector of
+  // B' P (p x G) and its squared singular value.
+  std::vector<double> a((std::size_t)G * p, 0.0);
+  for (int c = 0; c < G; ++c) {
+    double* col = a.data() + (std::size_t)c * p;
+    for (int h = 0; h < G; ++h) {
+      const double ph = Pmat[(std::size_t)c * G + h];
+      if (ph == 0.0) continue;
+      const double* row = S.B.data() + (std::size_t)h * p;
+      for (arma::uword j = 0; j < p; ++j) col[j] += row[j] * ph;
+    }
+  }
+  plda_orthogonalise(a, p, G);
+  int lead = 0;
+  double d = -1.0;
+  for (int c = 0; c < G; ++c) {
+    const double* col = a.data() + (std::size_t)c * p;
+    double nn = 0.0;
+    for (arma::uword j = 0; j < p; ++j) nn += col[j] * col[j];
+    if (nn > d) {
+      d = nn;
+      lead = c;
+    }
+  }
+  arma::vec beta(p, arma::fill::zeros);
+  if (!(d > 0.0)) return beta;   // no between-class variation left
+  {
+    // Sign: the entry largest in size is positive (the first of them when
+    // several are equal).
+    const double* col = a.data() + (std::size_t)lead * p;
+    const double len = std::sqrt(d);
+    arma::uword big = 0;
+    for (arma::uword j = 1; j < p; ++j)
+      if (std::fabs(col[j]) > std::fabs(col[big])) big = j;
+    const double sgn = (col[big] < 0.0) ? -1.0 : 1.0;
+    for (arma::uword j = 0; j < p; ++j) beta[j] = sgn * col[j] / len;
+  }
+
+  std::vector<double> z(G), pz(G);
+  // beta' B' P B beta - d * penalty(beta), with z = B beta.
+  auto crit = [&]() {
+    plda_Bx(S, beta, z);
+    double quad = 0.0;
+    for (int g = 0; g < G; ++g) {
+      double acc = 0.0;
+      for (int h = 0; h < G; ++h) acc += Pmat[(std::size_t)h * G + g] * z[h];
+      pz[g] = acc;
+      quad += z[g] * acc;
+    }
+    double pen = 0.0;
+    for (arma::uword j = 0; j < p; ++j) pen += std::fabs(beta[j]);
+    pen *= lambda;
+    if (penalty != 0) {
+      double tv = 0.0;
+      for (arma::uword j = 1; j < p; ++j) tv += std::fabs(beta[j] - beta[j - 1]);
+      pen += lambda2 * tv;
+    }
+    return quad - d * pen;
+  };
 
   std::vector<double> crits;
-  crits.push_back(ppca_crit(BtPB, beta, d, lambda, lambda2, penalty));
+  crits.push_back(crit());
+  arma::vec tmp(p);
   for (int iter = 0; iter < maxit; ++iter) {
-    // crits needs >= 4 entries before the relative-change test fires (matches penalizedLDA).
-    bool converged = (crits.size() >= 4) &&
-      (std::abs(crits.back() - crits[crits.size() - 2]) /
+    // The relative-change test needs four values (as in penalizedLDA).
+    const bool converged = (crits.size() >= 4) &&
+      (std::fabs(crits.back() - crits[crits.size() - 2]) /
          std::max(0.001, crits.back()) <= tol);
-    if (converged || arma::accu(arma::abs(beta)) == 0.0) break;
-    arma::vec tmp = BtPB * beta;
+    if (converged) break;
+    bool zero = true;
+    for (arma::uword j = 0; j < p && zero; ++j) zero = (beta[j] == 0.0);
+    if (zero) break;
+    // tmp = B' P B beta; pz = P B beta is left by the last call of crit().
+    tmp.zeros();
+    for (int g = 0; g < G; ++g) {
+      const double c = pz[g];
+      if (c == 0.0) continue;
+      const double* row = S.B.data() + (std::size_t)g * p;
+      double* t = tmp.memptr();
+      for (arma::uword j = 0; j < p; ++j) t[j] += row[j] * c;
+    }
+    // penalizedLDA scales the thresholds by d / 2.
     arma::vec prox;
-    // penalizedLDA scales the L1 threshold by d/2, where d is the leading squared
-    // singular value of the projected between-class root-scatter matrix.
     if (penalty == 0) prox = soft_threshold(tmp, d * lambda / 2.0);
     else              prox = soft_threshold(tv1d(tmp, d * lambda2 / 2.0),
                                             d * lambda / 2.0);
-    beta = normalize_l2(prox);
+    double nn = 0.0;
+    for (arma::uword j = 0; j < p; ++j) nn += prox[j] * prox[j];
+    nn = std::sqrt(nn);
+    if (nn > 0.0) {
+      for (arma::uword j = 0; j < p; ++j) beta[j] = prox[j] / nn;
+    } else {
+      beta = prox;
+    }
     beta.replace(arma::datum::nan, 0.0);
-    crits.push_back(ppca_crit(BtPB, beta, d, lambda, lambda2, penalty));
-    if (crits.size() >= 2 &&
-        crits.back() < crits[crits.size() - 2] - 1e-6) {
+    crits.push_back(crit());
+    if (crits.back() < crits[crits.size() - 2] - 1e-6) {
       ok = false;
       return beta;
     }
@@ -212,76 +404,95 @@ static arma::vec mm_discriminant(const arma::mat& B, const arma::mat& Pmat,
   return beta;
 }
 
-// Engine output of a single pLDA fit. `ok` is false if the MM inner loop hit a
-// numerical breakdown; the caller decides whether to throw (main thread) or
-// flag the result (TBB worker).
-struct PldaFit {
-  arma::mat discrim;   // p x K discriminant vectors
-  arma::rowvec mu;     // global feature means
-  arma::vec sdw;       // within-class feature sds
-  arma::mat cmeans;    // G x p standardized class means
-  bool ok = true;
-};
-
-// Core pLDA fit. Pure numeric — calls no Rcpp throwing primitives, so it is
-// safe to invoke from inside a TBB worker. Determinism: every step is a fixed,
-// data-only computation; running it on N threads (one fit per thread) and on 1
-// thread produces byte-identical PldaFit results because the fits are wholly
-// independent and never share mutable state.
-static PldaFit plda_fit_core(const arma::mat& x, const arma::ivec& y,
-                             int G, int K, double lambda, double lambda2,
-                             int penalty, int maxit, double tol) {
-  PldaFit out;
-  Standardized S = standardize(x, y, G);
-  arma::mat M; arma::vec w;
-  class_means(S.xs, y, G, M, w);
-
-  // Between-class root-scatter matrix B = sqrt.sigma.bet = diag(sqrt(w)) %*% M
-  // (G x p); B' B equals the matrix-free Sigma_b = M' diag(w) M.
-  arma::mat B = M;
-  B.each_col() %= arma::sqrt(w);
-
-  arma::mat discrim(S.xs.n_cols, K, arma::fill::zeros);
+// The K discriminant vectors (p x K) for one penalty value.
+static arma::mat plda_solve(const PldaPrep& S, int K, double lambda,
+                            double lambda2, int penalty, int maxit, double tol,
+                            bool& ok) {
+  const int G = S.G;
+  const arma::uword p = S.p;
+  arma::mat discrim(p, K, arma::fill::zeros);
+  std::vector<double> Pmat((std::size_t)G * G);
+  std::vector<double> z(G);
   for (int k = 0; k < K; ++k) {
-    arma::mat Pmat;
-    if (k == 0) {
-      Pmat = arma::eye<arma::mat>(G, G);
-    } else {
-      // Deflate in G-space: P = I - U U', U = left sing. vecs of B %*% betas.
-      arma::mat proj = B * discrim.cols(0, k - 1);
-      arma::mat U, V; arma::vec s;
-      arma::svd(U, s, V, proj);
-      arma::uvec keep = arma::find(s > 1e-10);
-      Pmat = arma::eye<arma::mat>(G, G);
-      if (!keep.is_empty()) {
-        arma::mat Uk = U.cols(keep);
-        Pmat -= Uk * Uk.t();
+    std::fill(Pmat.begin(), Pmat.end(), 0.0);
+    for (int g = 0; g < G; ++g) Pmat[(std::size_t)g * G + g] = 1.0;
+    if (k > 0) {
+      // Project out, in the space of the classes, the directions
+      // B beta_1 .. B beta_k found so far.
+      std::vector<double> proj((std::size_t)G * k);
+      for (int c = 0; c < k; ++c) {
+        plda_Bx(S, discrim.col(c), z);
+        for (int g = 0; g < G; ++g) proj[(std::size_t)c * G + g] = z[g];
+      }
+      plda_orthogonalise(proj, G, k);
+      for (int c = 0; c < k; ++c) {
+        const double* u = proj.data() + (std::size_t)c * G;
+        double nn = 0.0;
+        for (int g = 0; g < G; ++g) nn += u[g] * u[g];
+        if (!(std::sqrt(nn) > 1e-10)) continue;
+        for (int h = 0; h < G; ++h)
+          for (int g = 0; g < G; ++g)
+            Pmat[(std::size_t)h * G + g] -= u[g] * u[h] / nn;
       }
     }
-    bool ok = true;
-    arma::vec beta = mm_discriminant(B, Pmat, lambda, lambda2, penalty,
-                                     maxit, tol, ok);
-    if (!ok) out.ok = false;
-    discrim.col(k) = beta;
+    discrim.col(k) = plda_discriminant(S, Pmat, lambda, lambda2, penalty,
+                                       maxit, tol, ok);
   }
-  out.discrim = discrim;
-  out.mu = S.mu;
-  out.sdw = S.sdw;
-  out.cmeans = M;
-  return out;
+  return discrim;
+}
+
+// All rows of the data, with their classes (y is 1 .. G).
+static PldaRows plda_all_rows(const arma::ivec& y, int G) {
+  PldaRows R;
+  R.cnt.assign(G, 0.0);
+  R.idx.reserve(y.n_elem);
+  R.cls.reserve(y.n_elem);
+  for (arma::uword i = 0; i < y.n_elem; ++i) R.add(i, (int)y[i] - 1);
+  return R;
+}
+
+static void plda_check_y(const arma::mat& x, const arma::ivec& y, int G) {
+  if (y.n_elem != x.n_rows) Rcpp::stop("plda: length(y) must equal nrow(x).");
+  for (arma::uword i = 0; i < y.n_elem; ++i)
+    if (y[i] < 1 || y[i] > G) Rcpp::stop("plda: class codes must be 1 .. G.");
+}
+
+// Means, within-class standard deviations and standardised class means.
+// [[Rcpp::export]]
+List plda_prep_cpp(const arma::mat& x, const arma::ivec& y, int G,
+                   int nthreads = 1) {
+  plda_check_y(x, y, G);
+  const PldaRows R = plda_all_rows(y, G);
+  PldaPrep S;
+  plda_prepare(x, R, G, S, nullptr, nullptr, nthreads);
+  const arma::uword p = S.p;
+  arma::mat cmeans(G, p);
+  for (int g = 0; g < G; ++g)
+    for (arma::uword j = 0; j < p; ++j) cmeans(g, j) = S.M[(std::size_t)g * p + j];
+  return List::create(_["mu"] = arma::rowvec(S.mu), _["sdw"] = arma::vec(S.sdw),
+                      _["cmeans"] = cmeans);
 }
 
 // [[Rcpp::export]]
 List plda_fit_cpp(const arma::mat& x, const arma::ivec& y, int G, int K,
                   double lambda, double lambda2, int penalty,
-                  int maxit, double tol) {
+                  int maxit, double tol, int nthreads = 1) {
   if (K > G - 1) Rcpp::stop("plda_fit_cpp: K must be <= G-1 (G = %d)", G);
   if (K < 1) Rcpp::stop("plda_fit_cpp: K must be >= 1");
-  PldaFit f = plda_fit_core(x, y, G, K, lambda, lambda2, penalty, maxit, tol);
-  if (!f.ok)
+  plda_check_y(x, y, G);
+  const PldaRows R = plda_all_rows(y, G);
+  PldaPrep S;
+  plda_prepare(x, R, G, S, nullptr, nullptr, nthreads);
+  bool ok = true;
+  arma::mat discrim = plda_solve(S, K, lambda, lambda2, penalty, maxit, tol, ok);
+  if (!ok)
     Rcpp::stop("plda: minorize-maximize criterion decreased — numerical breakdown.");
-  return List::create(_["discrim"] = f.discrim, _["mu"] = f.mu,
-                      _["sdw"] = f.sdw, _["cmeans"] = f.cmeans);
+  const arma::uword p = S.p;
+  arma::mat cmeans(G, p);
+  for (int g = 0; g < G; ++g)
+    for (arma::uword j = 0; j < p; ++j) cmeans(g, j) = S.M[(std::size_t)g * p + j];
+  return List::create(_["discrim"] = discrim, _["mu"] = arma::rowvec(S.mu),
+                      _["sdw"] = arma::vec(S.sdw), _["cmeans"] = cmeans);
 }
 
 // Project new data onto stored discriminant vectors after standardizing
@@ -296,119 +507,88 @@ arma::mat plda_project_cpp(const arma::mat& xnew, const arma::rowvec& mu,
 }
 
 // ---------------------------------------------------------------------------
-// Parallel k-fold cross-validation harness (pLDA Task 13).
+// k-fold cross-validation over the penalty grid.
 //
-// Runs the full nfold x length(lambda_grid) grid. One TBB task == one fold.
-// Each fold's misclassification counts go into a private slot (err_by_fold[f],
-// a length(lambda_grid) x K matrix). After the parallelFor, the slots are
-// summed in fixed fold order 0,1,...,nfold-1 — so the reduction is byte-
-// identical regardless of how many threads ran the folds, satisfying the
-// roadrunner determinism invariant.
+// The folds are assigned in R and passed in (1-based). For each fold the
+// penalty-free part is computed once, on the threads, predictor by predictor;
+// then the penalty values run side by side, each writing its own row of the
+// fold's error counts. The counts are added over the folds in order, so the
+// result is the same for every thread count.
 //
-// Determinism notes:
-//   * Folds are assigned in R (set.seed(0) + sample(...)) and passed in as a
-//     1-based integer vector `folds`; C++ never randomizes.
-//   * Each task only reads shared const inputs and writes its own err_by_fold
-//     slot — no cross-thread mutable aliasing.
-//   * plda_fit_core is pure numeric; one fit per thread is independent of one
-//     fit on the main thread, bit-for-bit.
-//   * The final err matrix is sum_f err_by_fold[f] accumulated in ascending f.
-//
-// Classification mirrors the former R loop exactly: for prefix dimension k,
-// nearest-centroid in the first k discriminant scores, ties broken "first"
-// (the lowest class index), via an argmin over squared distances.
+// Classification follows predict.plda: for the first k discriminants,
+// -0.5 * squared distance to the class mean + log prior, the lowest class
+// index winning ties.
 // ---------------------------------------------------------------------------
 
-// Misclassification counts for one fold, all lambdas, all k in 1..K.
-// Pure numeric: safe inside a TBB worker.
-static void plda_cv_one_fold(const arma::mat& x, const arma::ivec& y,
-                             const arma::uvec& tr, const arma::uvec& te,
-                             int G, int K, const arma::vec& lambda_grid,
-                             double lambda2, int penalty, int maxit, double tol,
-                             arma::mat& err_slot, bool& ok_slot) {
-  const arma::uword nlam = lambda_grid.n_elem;
-  arma::mat x_tr = x.rows(tr);
-  arma::ivec y_tr = y.elem(tr);
-  arma::mat x_te = x.rows(te);
-  arma::ivec y_te = y.elem(te);
-  const arma::uword nte = te.n_elem;
-
-  // Training-fold class log-priors for the LDA decision rule
-  // -0.5*d2 + log(prior_g), matching penalizedLDA and predict.plda (BUG-036).
-  // Classes are 1..G; counts come from the training fold only.
-  arma::vec logprior(G, arma::fill::zeros);
-  {
-    const arma::uword ntr = y_tr.n_elem;
-    for (int g = 1; g <= G; ++g) {
-      arma::uword cnt = arma::accu(y_tr == g);
-      logprior(g - 1) = std::log((double) cnt / (double) ntr);
-    }
-  }
-
-  for (arma::uword li = 0; li < nlam; ++li) {
-    PldaFit f = plda_fit_core(x_tr, y_tr, G, K, lambda_grid(li), lambda2,
-                              penalty, maxit, tol);
-    if (!f.ok) ok_slot = false;
-
-    // Test-point scores (nte x K) and class-mean scores (G x K).
-    arma::mat sc  = plda_project_cpp(x_te, f.mu, f.sdw, f.discrim);
-    arma::mat csc = f.cmeans * f.discrim;
-
-    for (int k = 1; k <= K; ++k) {
-      // LDA decision score = -0.5*d2 + log(prior_g) in the first k score
-      // dimensions; pick argmax (BUG-036). ties.method = "first": strict >
-      // keeps the lowest class index, matching predict.plda / max.col.
-      arma::uword miscls = 0;
-      for (arma::uword i = 0; i < nte; ++i) {
-        double best = -arma::datum::inf;
-        int bestg = 1;
-        for (int g = 0; g < G; ++g) {
-          double d2 = 0.0;
-          for (int kk = 0; kk < k; ++kk) {
-            double diff = sc(i, kk) - csc(g, kk);
-            d2 += diff * diff;
-          }
-          double score = -0.5 * d2 + logprior(g);
-          if (score > best) { best = score; bestg = g + 1; }
-        }
-        if (bestg != y_te(i)) ++miscls;
-      }
-      err_slot(li, k - 1) = (double) miscls;
-    }
-  }
-}
-
-struct PldaCvWorker : public RcppParallel::Worker {
-  const arma::mat& x;
-  const arma::ivec& y;
-  const std::vector<arma::uvec>& tr_idx;
-  const std::vector<arma::uvec>& te_idx;
-  int G, K;
+struct PldaLambdaWorker : public RcppParallel::Worker {
+  const PldaPrep& S;
+  const std::vector<double>& xs_te;   // nte x p by columns, standardised
+  const std::vector<int>& y_te;       // classes 0 .. G - 1
+  const std::vector<double>& logprior;
+  int K;
   const arma::vec& lambda_grid;
   double lambda2;
   int penalty, maxit;
   double tol;
-  std::vector<arma::mat>& err_by_fold;   // one fixed slot per fold
-  std::vector<unsigned char>& ok_by_fold;
+  arma::mat& err;                     // nlam x K: row li belongs to task li
+  std::vector<unsigned char>& ok;     // nlam
+  rr::FpEnv fp;   // the calling thread's floating-point settings
 
-  PldaCvWorker(const arma::mat& x_, const arma::ivec& y_,
-               const std::vector<arma::uvec>& tr_, const std::vector<arma::uvec>& te_,
-               int G_, int K_, const arma::vec& lg_, double lambda2_,
-               int penalty_, int maxit_, double tol_,
-               std::vector<arma::mat>& err_, std::vector<unsigned char>& ok_)
-    : x(x_), y(y_), tr_idx(tr_), te_idx(te_), G(G_), K(K_),
+  PldaLambdaWorker(const PldaPrep& S_, const std::vector<double>& xs_te_,
+                   const std::vector<int>& y_te_,
+                   const std::vector<double>& logprior_, int K_,
+                   const arma::vec& lg_, double lambda2_, int penalty_,
+                   int maxit_, double tol_, arma::mat& err_,
+                   std::vector<unsigned char>& ok_)
+    : S(S_), xs_te(xs_te_), y_te(y_te_), logprior(logprior_), K(K_),
       lambda_grid(lg_), lambda2(lambda2_), penalty(penalty_), maxit(maxit_),
-      tol(tol_), err_by_fold(err_), ok_by_fold(ok_) {}
+      tol(tol_), err(err_), ok(ok_) {}
 
   void operator()(std::size_t begin, std::size_t end) {
-    for (std::size_t f = begin; f < end; ++f) {
-      // ok is initialised true per-fold; set to false once any lambda breaks
-      // down (intended — flags the whole fold as degraded, never reset to true).
-      bool ok = true;
-      // safe inside TBB worker: returns arma::mat, no R API
-      plda_cv_one_fold(x, y, tr_idx[f], te_idx[f], G, K, lambda_grid,
-                       lambda2, penalty, maxit, tol, err_by_fold[f], ok);
-      ok_by_fold[f] = ok ? 1 : 0;
+    fp.apply();
+    const int G = S.G;
+    const arma::uword p = S.p;
+    const std::size_t nte = y_te.size();
+    std::vector<double> sc(nte * K), csc((std::size_t)G * K);
+    for (std::size_t li = begin; li < end; ++li) {
+      bool good = true;
+      const arma::mat discrim = plda_solve(S, K, lambda_grid[li], lambda2,
+                                           penalty, maxit, tol, good);
+      if (!good) ok[li] = 0;
+      // Scores of the test rows and of the class means.
+      std::fill(sc.begin(), sc.end(), 0.0);
+      std::fill(csc.begin(), csc.end(), 0.0);
+      for (int k = 0; k < K; ++k) {
+        const double* b = discrim.colptr(k);
+        double* sck = sc.data() + (std::size_t)k * nte;
+        for (arma::uword j = 0; j < p; ++j) {
+          const double bj = b[j];
+          if (bj == 0.0) continue;
+          const double* xc = xs_te.data() + (std::size_t)j * nte;
+          for (std::size_t i = 0; i < nte; ++i) sck[i] += xc[i] * bj;
+          for (int g = 0; g < G; ++g)
+            csc[(std::size_t)k * G + g] += S.M[(std::size_t)g * p + j] * bj;
+        }
+      }
+      for (int k = 1; k <= K; ++k) {
+        double miscls = 0.0;
+        for (std::size_t i = 0; i < nte; ++i) {
+          double best = -arma::datum::inf;
+          int bestg = 0;
+          for (int g = 0; g < G; ++g) {
+            double d2 = 0.0;
+            for (int kk = 0; kk < k; ++kk) {
+              const double diff = sc[(std::size_t)kk * nte + i] -
+                                  csc[(std::size_t)kk * G + g];
+              d2 += diff * diff;
+            }
+            const double score = -0.5 * d2 + logprior[g];
+            if (score > best) { best = score; bestg = g; }
+          }
+          if (bestg != y_te[i]) miscls += 1.0;
+        }
+        err(li, k - 1) = miscls;
+      }
     }
   }
 };
@@ -419,48 +599,56 @@ Rcpp::List plda_cv_inner_cpp(const arma::mat& x, const arma::ivec& y,
                              int G, int K, const arma::vec& lambda_grid,
                              double lambda2, int penalty,
                              int maxit, double tol, int nthreads) {
+  plda_check_y(x, y, G);
+  if (folds.n_elem != x.n_rows)
+    Rcpp::stop("plda: one fold label per row is needed.");
   const arma::uword nlam = lambda_grid.n_elem;
+  const arma::uword n = x.n_rows, p = x.n_cols;
+  const int n_workers = std::max(1, nthreads);
 
-  // Pre-resolve per-fold train/test row index vectors (1-based folds in R).
-  std::vector<arma::uvec> tr_idx(nfold), te_idx(nfold);
-  for (int f = 0; f < nfold; ++f) {
-    tr_idx[f] = arma::find(folds != (f + 1));
-    te_idx[f] = arma::find(folds == (f + 1));
-  }
-
-  // Disjoint output slots: one error matrix and one ok flag per fold.
-  std::vector<arma::mat> err_by_fold(nfold);
-  for (int f = 0; f < nfold; ++f)
-    err_by_fold[f] = arma::mat(nlam, K, arma::fill::zeros);
-  std::vector<unsigned char> ok_by_fold(nfold, 1);
-
-  // Clamp worker count: >= 1, no idle workers beyond the number of folds.
-  int n_workers = nthreads;
-  if (n_workers < 1) n_workers = 1;
-  if (n_workers > nfold) n_workers = nfold;
-
-  PldaCvWorker worker(x, y, tr_idx, te_idx, G, K, lambda_grid, lambda2,
-                      penalty, maxit, tol, err_by_fold, ok_by_fold);
-  RcppParallel::parallelFor(0, nfold, worker, /*grainSize=*/1,
-                            /*numThreads=*/n_workers);
-
-  // Serial-order reduction: sum the per-fold slots in ascending fold index so
-  // the result is byte-identical for any n_workers.
   arma::mat err(nlam, K, arma::fill::zeros);
   bool all_ok = true;
-  for (int f = 0; f < nfold; ++f) {
-    err += err_by_fold[f];
-    if (!ok_by_fold[f]) all_ok = false;
+  for (int f = 1; f <= nfold; ++f) {
+    PldaRows R;
+    R.cnt.assign(G, 0.0);
+    std::vector<arma::uword> te;
+    std::vector<int> y_te;
+    for (arma::uword i = 0; i < n; ++i) {
+      if (folds[i] == f) {
+        te.push_back(i);
+        y_te.push_back((int)y[i] - 1);
+      } else {
+        R.add(i, (int)y[i] - 1);
+      }
+    }
+    if (R.idx.empty()) continue;
+    // Log priors of the classes in the training part of the fold.
+    std::vector<double> logprior(G);
+    for (int g = 0; g < G; ++g)
+      logprior[g] = std::log(R.cnt[g] / (double)R.idx.size());
+
+    PldaPrep S;
+    std::vector<double> xs_te((std::size_t)te.size() * p);
+    plda_prepare(x, R, G, S, &te, xs_te.data(), n_workers);
+
+    arma::mat err_f(nlam, K, arma::fill::zeros);
+    std::vector<unsigned char> ok_f(nlam, 1);
+    PldaLambdaWorker worker(S, xs_te, y_te, logprior, K, lambda_grid, lambda2,
+                            penalty, maxit, tol, err_f, ok_f);
+    if (n_workers == 1 || nlam < 2) {
+      worker(0, nlam);
+    } else {
+      RcppParallel::parallelFor(0, nlam, worker, /*grainSize=*/1, n_workers);
+    }
+    err += err_f;
+    for (arma::uword li = 0; li < nlam; ++li)
+      if (!ok_f[li]) all_ok = false;
+    Rcpp::checkUserInterrupt();
   }
 
-  Rcpp::NumericMatrix err_out(nlam, K);
-  for (arma::uword i = 0; i < nlam; ++i)
-    for (int k = 0; k < K; ++k)
-      err_out(i, k) = err(i, k);
-
   return Rcpp::List::create(
-    Rcpp::Named("err")          = err_out,
-    Rcpp::Named("ok")           = all_ok,
+    Rcpp::Named("err")           = Rcpp::NumericMatrix(Rcpp::wrap(err)),
+    Rcpp::Named("ok")            = all_ok,
     Rcpp::Named("nthreads_used") = n_workers
   );
 }

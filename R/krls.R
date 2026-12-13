@@ -1279,7 +1279,7 @@ krls.default <- function(X, y,
         L = L, U = U, tol = tol,
         n_at = n_at, d = d, trace = trace,
         kernel_type = kernel_type, poly_c = poly_c,
-        is_logistic = is_logistic
+        is_logistic = is_logistic, nthreads = nthreads_eff
       )
       if (kernel_type == 0L) {
         sigma         <- sc$sigma
@@ -1511,7 +1511,7 @@ krls.default <- function(X, y,
       n = n, d = d, trace = trace, na.action = na.action,
       na.medians = na_medians, factor_info = factor_info,
       encoding_info = encoding_info, cl = cl,
-      y = y
+      y = y, nthreads = nthreads_eff
     )
     out$na.modes <- na_modes
     ## Bagging (logistic) below the main return path; reuse same loop.
@@ -2690,7 +2690,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                         L = NULL, U = NULL,
                                         n_grid = 12L,
                                         tol = 1e-6, max_iter = 50L,
-                                        max_halve = 5L) {
+                                        max_halve = 5L, nthreads = 1L) {
   n <- length(y)
   if (is.null(L) || is.null(U)) {
     dvals <- tryCatch({
@@ -2710,32 +2710,23 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   grid <- exp(seq(log(L), log(U), length.out = as.integer(n_grid)))
   dev_grid <- rep(NA_real_, length(grid))
   fits <- vector("list", length(grid))
+  ## The penalties are independent fits: the engine runs them side by side
+  ## and returns, for each, the fit and its closed-form LOO deviance (NULL
+  ## for a fit that failed). A fit that ran into separation is kept, as
+  ## before.
+  res <- tryCatch(
+    krls_logistic_grid_cpp(K, as.numeric(y), grid, w_obs = w_obs, tol = tol,
+                           max_iter = as.integer(max_iter),
+                           max_halve = as.integer(max_halve),
+                           nthreads = as.integer(nthreads)),
+    error = function(e) NULL)
   for (i in seq_along(grid)) {
-    fit_i <- tryCatch(
-      krls_irls_logistic_cpp(K, as.numeric(y), lambda = grid[i],
-                             w_obs = w_obs, tol = tol,
-                             max_iter = as.integer(max_iter),
-                             max_halve = as.integer(max_halve),
-                             trace = 0L),
-      error = function(e) NULL,
-      warning = function(w) {
-        ## still grab the fit on a warning (perfect separation), but
-        ## record a high deviance so this lambda is unlikely to win.
-        suppressWarnings(
-          krls_irls_logistic_cpp(K, as.numeric(y), lambda = grid[i],
-                                 w_obs = w_obs, tol = tol,
-                                 max_iter = as.integer(max_iter),
-                                 max_halve = as.integer(max_halve),
-                                 trace = 0L))
-      })
+    fit_i <- if (is.null(res)) NULL else res[[i]]
     if (is.null(fit_i)) next
     if (is.null(fit_i$H_diag) || any(!is.finite(fit_i$H_diag))) next
-    dev_i <- tryCatch(
-      krls_logistic_loo_loss_cpp(as.numeric(fit_i$eta), as.numeric(y),
-                                 as.numeric(fit_i$p), as.numeric(fit_i$W),
-                                 as.numeric(fit_i$H_diag)),
-      error = function(e) NA_real_)
+    dev_i <- fit_i$loo
     if (!is.finite(dev_i)) next
+    fit_i$loo   <- NULL
     dev_grid[i] <- dev_i
     fits[[i]]   <- fit_i
   }
@@ -2760,7 +2751,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                      cv.1se, vcov, derivative, binary,
                                      w_norm, autotune_info, ard_state,
                                      n, d, trace, na.action, na.medians,
-                                     factor_info, encoding_info, cl, y) {
+                                     factor_info, encoding_info, cl, y,
+                                     nthreads = 1L) {
   yvec <- as.numeric(y.init)
   w_obs_pass <- if (!is.null(w_norm)) as.numeric(w_norm) else NULL
 
@@ -2848,13 +2840,14 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
           w_tr <- if (!is.null(w_norm)) {
             ww <- w_norm[train_i]; m <- mean(ww); if (m > 0) ww / m else ww
           } else NULL
+          ## The penalties of the fold, fitted side by side.
+          fits_l <- tryCatch(
+            krls_logistic_grid_cpp(K_tr, ys_tr, as.numeric(lambda.grid),
+                                   w_obs = w_tr,
+                                   nthreads = as.integer(nthreads)),
+            error = function(e) NULL)
           for (li in seq_along(lambda.grid)) {
-            lam_l <- lambda.grid[li]
-            fit_l <- tryCatch(
-              suppressWarnings(
-                krls_irls_logistic_cpp(K_tr, ys_tr, lambda = lam_l,
-                                       w_obs = w_tr)),
-              error = function(e) NULL)
+            fit_l <- if (is.null(fits_l)) NULL else fits_l[[li]]
             if (is.null(fit_l)) next
             eta_te <- as.numeric(K_te %*% as.numeric(fit_l$coeffs))
             eta_te <- pmin(pmax(eta_te, -30), 30)
@@ -2906,7 +2899,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                w_obs = w_obs_pass))
     } else {
       ## lambda.method = "loo": CT-2008 closed-form via .krls_logistic_lambdasearch
-      lam_res <- .krls_logistic_lambdasearch(K, yvec, w_obs = w_obs_pass)
+      lam_res <- .krls_logistic_lambdasearch(K, yvec, w_obs = w_obs_pass,
+                                             nthreads = nthreads)
       lambda  <- lam_res$lambda
       irls_fit <- lam_res$fit
       if (trace > 1) {
@@ -3414,7 +3408,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                   L, U, tol,
                                   n_at, d, trace,
                                   kernel_type = 0L, poly_c = 1.0,
-                                  is_logistic = FALSE) {
+                                  is_logistic = FALSE, nthreads = 1L) {
   ## Phase Q2: when kernel_type != 0 (non-Gaussian), the autotune.grid is
   ## a poly_c sweep (or single-cell for linear), NOT a sigma sweep. The
   ## C++ `krls_autotune_inner_cpp` is Gaussian-specialised; force the R
@@ -3539,7 +3533,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
             } else NULL
             lam_res <- tryCatch(
               .krls_logistic_lambdasearch(K_tr, as.numeric(ys_tr),
-                                          w_obs = w_tr_fold),
+                                          w_obs = w_tr_fold,
+                                          nthreads = nthreads),
               error = function(e) NULL)
             if (is.null(lam_res)) next
             lam_k <- lam_res$lambda

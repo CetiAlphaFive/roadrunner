@@ -46,146 +46,11 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+
+#include "rr_rows.h"
 using namespace Rcpp;
 
-// ----------------------------------------------------------------------------
-// Row chunks and kernels for the normal-equations route.
-// ----------------------------------------------------------------------------
-
-namespace {
-
-// Dot product with four partial sums (the order of the additions is fixed).
-inline double ols_dot(const double* a, const double* b, int n) {
-  double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
-  int i = 0;
-  for (; i + 3 < n; i += 4) {
-    s0 += a[i]     * b[i];
-    s1 += a[i + 1] * b[i + 1];
-    s2 += a[i + 2] * b[i + 2];
-    s3 += a[i + 3] * b[i + 3];
-  }
-  for (; i < n; ++i) s0 += a[i] * b[i];
-  return (s0 + s1) + (s2 + s3);
-}
-
-// The data of one fit, and the cut of its rows into chunks.
-struct OlsData {
-  const double* X;    // n x p, column-major
-  const double* y;    // n
-  const double* w;    // n, or null for unit weights
-  int n, p;
-  int nchunk;         // chunks of rows (fixed by n and p)
-  int block;          // rows worked on at a time inside a chunk
-
-  int chunk_begin(int c) const {
-    return (int)((double)n * c / nchunk);
-  }
-  const double* col(int j) const { return X + (std::size_t)j * n; }
-};
-
-// Runs f(chunk) for every chunk, on one thread or many.
-template <typename F>
-struct OlsChunkWorker : public RcppParallel::Worker {
-  F& f;
-  explicit OlsChunkWorker(F& f_) : f(f_) {}
-  void operator()(std::size_t begin, std::size_t end) {
-    for (std::size_t c = begin; c < end; ++c) f((int)c);
-  }
-};
-
-template <typename F>
-void ols_for_chunks(const OlsData& d, int nthreads, F f) {
-  if (nthreads == 1 || d.nchunk == 1) {
-    for (int c = 0; c < d.nchunk; ++c) f(c);
-  } else {
-    OlsChunkWorker<F> worker(f);
-    RcppParallel::parallelFor(0, (std::size_t)d.nchunk, worker,
-                              /*grainSize=*/1, nthreads);
-  }
-}
-
-// G (p x p row-major, entries j <= k) += X'WX and c += X'Wy over the rows
-// [r0, r1). `v` weights the rows in place of w when given.
-void ols_gram_rows(const OlsData& d, const double* v, int r0, int r1,
-                   double* G, double* c) {
-  const int p = d.p;
-  std::vector<double> t(d.block);
-  for (int b0 = r0; b0 < r1; b0 += d.block) {
-    const int m = std::min(d.block, r1 - b0);
-    for (int j = 0; j < p; ++j) {
-      const double* xj = d.col(j) + b0;
-      const double* tj = xj;
-      if (v) {
-        for (int i = 0; i < m; ++i) t[i] = v[b0 + i] * xj[i];
-        tj = t.data();
-      }
-      double* Gj = G + (std::size_t)j * p;
-      for (int k = j; k < p; ++k) Gj[k] += ols_dot(tj, d.col(k) + b0, m);
-      if (c) c[j] += ols_dot(tj, d.y + b0, m);
-    }
-  }
-}
-
-// Lower Cholesky factor in place (row-major; the upper triangle is not read
-// afterwards). False if a pivot is not positive and finite.
-bool ols_chol(double* A, int p) {
-  for (int j = 0; j < p; ++j) {
-    double* Aj = A + (std::size_t)j * p;
-    double dj = Aj[j] - ols_dot(Aj, Aj, j);
-    if (!(dj > 0.0) || !std::isfinite(dj)) return false;
-    dj = std::sqrt(dj);
-    Aj[j] = dj;
-    for (int i = j + 1; i < p; ++i) {
-      double* Ai = A + (std::size_t)i * p;
-      Ai[j] = (Ai[j] - ols_dot(Ai, Aj, j)) / dj;
-    }
-  }
-  return true;
-}
-
-// Solve L L' x = b in place.
-void ols_chol_solve(const double* L, int p, double* x) {
-  for (int i = 0; i < p; ++i) {
-    const double* Li = L + (std::size_t)i * p;
-    x[i] = (x[i] - ols_dot(Li, x, i)) / Li[i];
-  }
-  for (int i = p - 1; i >= 0; --i) {
-    double sum = x[i];
-    for (int k = i + 1; k < p; ++k) sum -= L[(std::size_t)k * p + i] * x[k];
-    x[i] = sum / L[(std::size_t)i * p + i];
-  }
-}
-
-// |L'x|: the size of X x in the weighted norm.
-double ols_fit_norm(const double* L, int p, const double* x) {
-  double ss = 0.0;
-  for (int k = 0; k < p; ++k) {
-    double sum = 0.0;
-    for (int i = k; i < p; ++i) sum += L[(std::size_t)i * p + k] * x[i];
-    ss += sum * sum;
-  }
-  return std::sqrt(ss);
-}
-
-OlsData ols_data(const arma::mat& X, const arma::vec& y, const arma::vec& w) {
-  OlsData d;
-  d.X = X.memptr();
-  d.y = y.memptr();
-  d.w = w.n_elem ? w.memptr() : nullptr;
-  d.n = (int)X.n_rows;
-  d.p = (int)X.n_cols;
-  // At least 4096 rows in a chunk, at most 64 chunks, and no more than
-  // 256 MB for the per-chunk copies of G.
-  const double mem_cap = 256.0 * 1024.0 * 1024.0 / (8.0 * d.p * d.p);
-  int nchunk = std::min(64, d.n / 4096);
-  if ((double)nchunk > mem_cap) nchunk = (int)mem_cap;
-  d.nchunk = std::max(1, nchunk);
-  // Rows at a time: the block of all columns should stay in the cache.
-  d.block = std::max(32, std::min(512, 16000 / std::max(1, d.p)));
-  return d;
-}
-
-}  // namespace
+using namespace rr_rows;
 
 // Weighted economy-QR least-squares fit: the engine for designs the normal
 // equations cannot be trusted with (see ols_fit_cpp), and the one that
@@ -272,43 +137,27 @@ static Rcpp::List ols_fit_qr(const arma::mat& X, const arma::vec& y,
     Rcpp::Named("rank")         = static_cast<int>(rank));
 }
 
-// Weighted least-squares fit.
-//
-// X  -- n x p design matrix (intercept column included by the caller).
-// y  -- length-n response.
-// w  -- length-n strictly positive weights, or length 0 for unit weights.
-// nthreads -- threads for the passes over the rows (0 or -1 = all, 1 =
-//             serial). The result does not depend on it.
-//
-// See the top of the file for the method. A rank-deficient design is a hard
-// error -- the caller is told to drop collinear columns.
-//
-// [[Rcpp::export]]
-Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
-                       const arma::vec& w, int nthreads = 1) {
-  const arma::uword n = X.n_rows;
-  const arma::uword p = X.n_cols;
-  if (y.n_elem != n)
-    Rcpp::stop("ols_fit_cpp: length(y) must equal nrow(X).");
-  if (w.n_elem != n && w.n_elem != 0)
-    Rcpp::stop("ols_fit_cpp: length(w) must equal nrow(X).");
-  if (n <= p)
-    Rcpp::stop("ols_fit_cpp: need more rows than columns "
-               "(n = %u, p = %u).", n, p);
-
-  const OlsData d = ols_data(X, y, w);
-  const int P = d.p, N = d.n;
+// The coefficients by the normal equations: X'WX and X'Wy from one pass over
+// the rows, a column-scaled Cholesky factorisation, and one refinement step
+// from the residuals. Returns false when the design is too ill-conditioned
+// for this route (the caller then uses QR). On success L holds the Cholesky
+// factor of X'WX (lower triangle, by rows) and beta the coefficients.
+static bool ols_coef_chol(const RowData& d, int nthreads,
+                          std::vector<double>& L, std::vector<double>& beta) {
+  const int P = d.p;
   const std::size_t PP = (std::size_t)P * P;
 
   // ---- Pass 1: G = X'WX, c = X'Wy -------------------------------------
   std::vector<double> Gc((std::size_t)d.nchunk * PP, 0.0);
   std::vector<double> cc((std::size_t)d.nchunk * P, 0.0);
-  ols_for_chunks(d, nthreads, [&](int c) {
-    ols_gram_rows(d, d.w, d.chunk_begin(c), d.chunk_begin(c + 1),
+  rr_for_chunks(d, nthreads, [&](int c) {
+    rr_gram_rows(d, d.w, d.chunk_begin(c), d.chunk_begin(c + 1),
                   Gc.data() + (std::size_t)c * PP,
                   cc.data() + (std::size_t)c * P);
   });
-  std::vector<double> L(PP, 0.0), beta(P, 0.0), delta(P, 0.0);
+  std::vector<double> delta(P, 0.0);
+  L.assign(PP, 0.0);
+  beta.assign(P, 0.0);
   for (int c = 0; c < d.nchunk; ++c) {
     const double* Gk = Gc.data() + (std::size_t)c * PP;
     for (std::size_t a = 0; a < PP; ++a) L[a] += Gk[a];
@@ -334,7 +183,7 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
     for (int j = 0; j < P; ++j)
       for (int k = 0; k < P; ++k)
         L[(std::size_t)j * P + k] /= sc[j] * sc[k];
-    ok = ols_chol(L.data(), P);
+    ok = rr_chol(L.data(), P);
   }
   if (ok) {
     // A pivot of L_s is the fraction of a column's length that is left
@@ -352,13 +201,12 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
     for (int j = 0; j < P; ++j)
       for (int k = 0; k <= j; ++k) L[(std::size_t)j * P + k] *= sc[j];
 
-  arma::vec fitted(n), resid(n), hatdiag(n);
   if (ok) {
-    ols_chol_solve(L.data(), P, beta.data());        // beta0
+    rr_chol_solve(L.data(), P, beta.data());        // beta0
 
     // ---- Pass 2: r0 = y - X beta0, g = X'W r0 ---------------------------
     std::vector<double> gc((std::size_t)d.nchunk * P, 0.0);
-    ols_for_chunks(d, nthreads, [&](int c) {
+    rr_for_chunks(d, nthreads, [&](int c) {
       std::vector<double> f(d.block), r(d.block);
       double* g = gc.data() + (std::size_t)c * P;
       const int r1 = d.chunk_begin(c + 1);
@@ -375,21 +223,55 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
           r[i] = d.w ? d.w[b0 + i] * ri : ri;
         }
         for (int j = 0; j < P; ++j)
-          g[j] += ols_dot(r.data(), d.col(j) + b0, m);
+          g[j] += rr_dot(r.data(), d.col(j) + b0, m);
       }
     });
     for (int c = 0; c < d.nchunk; ++c)
       for (int j = 0; j < P; ++j) delta[j] += gc[(std::size_t)c * P + j];
-    ols_chol_solve(L.data(), P, delta.data());
+    rr_chol_solve(L.data(), P, delta.data());
 
     // The step is the error of beta0, about cond(X)^2 * eps relative. A
     // larger one means the design is too ill-conditioned for this route.
-    const double nb = ols_fit_norm(L.data(), P, beta.data());
-    const double nd = ols_fit_norm(L.data(), P, delta.data());
+    const double nb = rr_fit_norm(L.data(), P, beta.data());
+    const double nd = rr_fit_norm(L.data(), P, delta.data());
     ok = std::isfinite(nd) && std::isfinite(nb) && nd <= 1e-10 * nb;
     if (ok)
       for (int j = 0; j < P; ++j) beta[j] += delta[j];
   }
+
+  return ok;
+}
+
+// Weighted least-squares fit.
+//
+// X  -- n x p design matrix (intercept column included by the caller).
+// y  -- length-n response.
+// w  -- length-n strictly positive weights, or length 0 for unit weights.
+// nthreads -- threads for the passes over the rows (0 or -1 = all, 1 =
+//             serial). The result does not depend on it.
+//
+// See the top of the file for the method. A rank-deficient design is a hard
+// error -- the caller is told to drop collinear columns.
+//
+// [[Rcpp::export]]
+Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
+                       const arma::vec& w, int nthreads = 1) {
+  const arma::uword n = X.n_rows;
+  const arma::uword p = X.n_cols;
+  if (y.n_elem != n)
+    Rcpp::stop("ols_fit_cpp: length(y) must equal nrow(X).");
+  if (w.n_elem != n && w.n_elem != 0)
+    Rcpp::stop("ols_fit_cpp: length(w) must equal nrow(X).");
+  if (n <= p)
+    Rcpp::stop("ols_fit_cpp: need more rows than columns "
+               "(n = %u, p = %u).", n, p);
+
+  const RowData d = rr_row_data(X, y, w);
+  const int P = d.p;
+  const std::size_t PP = (std::size_t)P * P;
+  std::vector<double> L, beta;
+  const bool ok = ols_coef_chol(d, nthreads, L, beta);
+  arma::vec fitted(n), resid(n), hatdiag(n);
 
   if (!ok) {
     arma::vec wv = w;
@@ -399,7 +281,7 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
 
   // ---- Pass 3: fitted values, residuals, hat diagonal --------------------
   std::vector<double> rssc(d.nchunk, 0.0);
-  ols_for_chunks(d, nthreads, [&](int c) {
+  rr_for_chunks(d, nthreads, [&](int c) {
     std::vector<double> f(d.block), h(d.block);
     std::vector<double> Z((std::size_t)d.block * P);
     const int r1 = d.chunk_begin(c + 1);
@@ -479,6 +361,107 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
     Rcpp::Named("rank")         = static_cast<int>(p));
 }
 
+// ---------------------------------------------------------------------------
+// Bootstrap replicates.
+//
+// idx holds nb resamples of the n row indices (1-based), one after the
+// other. Replicate b weights row i by (times i was drawn) * w_i and is fitted
+// on the rows of positive weight, exactly as a call of ols_fit_cpp on those
+// rows would be. The replicates run side by side, each writing its own
+// column; a replicate the normal equations cannot be trusted
+// with is refitted by QR afterwards, on the calling thread. A replicate that
+// cannot be fitted at all (a rank-deficient resample) is a column of NA.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct OlsBootWorker : public RcppParallel::Worker {
+  const arma::mat& X;
+  const arma::vec& y;
+  const arma::vec& w;
+  const int* idx;
+  double* coef;                        // p x nb
+  std::vector<unsigned char>& state;   // 0 fitted, 1 needs QR, 2 too few rows
+  int inner;                           // threads inside one replicate
+  rr::FpEnv fp;   // the calling thread's floating-point settings
+
+  OlsBootWorker(const arma::mat& X_, const arma::vec& y_, const arma::vec& w_,
+                const int* idx_, double* coef_, std::vector<unsigned char>& st_,
+                int inner_)
+    : X(X_), y(y_), w(w_), idx(idx_), coef(coef_), state(st_), inner(inner_) {}
+
+  void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
+    const arma::uword n = X.n_rows, p = X.n_cols;
+    BootRows rows;
+    std::vector<double> L, beta;
+    for (std::size_t b = begin; b < end; ++b) {
+      const arma::uword m = rows.gather(X, y, w, idx + b * n);
+      if (m <= p) {
+        state[b] = 2;
+        continue;
+      }
+      const RowData d = rr_row_data(rows.X, rows.y, rows.w);
+      if (ols_coef_chol(d, inner, L, beta)) {
+        std::copy(beta.begin(), beta.end(), coef + b * p);
+        state[b] = 0;
+      } else {
+        state[b] = 1;
+      }
+    }
+  }
+};
+
+}  // namespace
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix ols_boot_cpp(const arma::mat& X, const arma::vec& y,
+                                 const arma::vec& w,
+                                 const Rcpp::IntegerVector& idx, int nb,
+                                 int nthreads = 1) {
+  const arma::uword n = X.n_rows, p = X.n_cols;
+  if (y.n_elem != n) Rcpp::stop("ols_boot_cpp: length(y) must equal nrow(X).");
+  if (w.n_elem != n && w.n_elem != 0)
+    Rcpp::stop("ols_boot_cpp: length(w) must equal nrow(X).");
+  if (nb < 0 || (double)idx.size() != (double)n * nb)
+    Rcpp::stop("ols_boot_cpp: nb resamples of the n rows are needed.");
+  for (R_xlen_t k = 0; k < idx.size(); ++k)
+    if (idx[k] < 1 || (arma::uword)idx[k] > n)
+      Rcpp::stop("ols_boot_cpp: a row index is out of range.");
+
+  Rcpp::NumericMatrix out(p, nb);
+  std::fill(out.begin(), out.end(), NA_REAL);
+  if (nb == 0) return out;
+  std::vector<unsigned char> state(nb, 0);
+  // Replicates side by side: as many as there are threads and as about 2 GB
+  // of gathered rows allow; the threads left over work inside a replicate.
+  // Neither number changes a result.
+  const int total = std::max(1, nthreads);
+  const int outer = rr_boot_workers(total, nb, n, p);
+  OlsBootWorker worker(X, y, w, idx.begin(), out.begin(), state,
+                       std::max(1, total / outer));
+  if (outer == 1)
+    worker(0, (std::size_t)nb);
+  else
+    RcppParallel::parallelFor(0, (std::size_t)nb, worker, /*grainSize=*/1,
+                              outer);
+
+  // The replicates left to QR, which also decides rank deficiency.
+  BootRows rows;
+  for (int b = 0; b < nb; ++b) {
+    if (state[b] != 1) continue;
+    rows.gather(X, y, w, idx.begin() + (std::size_t)b * n);
+    try {
+      Rcpp::List f = ols_fit_qr(rows.X, rows.y, rows.w);
+      const arma::vec cf = Rcpp::as<arma::vec>(f["coefficients"]);
+      std::copy(cf.begin(), cf.end(), out.begin() + (std::size_t)b * p);
+    } catch (Rcpp::exception&) {
+      // Rank deficient: the column stays NA.
+    }
+  }
+  return out;
+}
+
 // Variance-covariance matrix for a weighted-least-squares fit.
 //
 // X       -- n x p design matrix.
@@ -525,13 +508,13 @@ arma::mat ols_vcov_cpp(const arma::mat& X, const arma::vec& w,
   const arma::vec v = arma::square(w % resid) % cfac;
 
   // One pass over the rows, chunk sums added in order (see ols_fit_cpp).
-  const OlsData d = ols_data(X, resid, w);
+  const RowData d = rr_row_data(X, resid, w);
   const int P = d.p;
   const std::size_t PP = (std::size_t)P * P;
   std::vector<double> G(PP, 0.0), Gk(PP);
   for (int c = 0; c < d.nchunk; ++c) {
     std::fill(Gk.begin(), Gk.end(), 0.0);
-    ols_gram_rows(d, v.memptr(), d.chunk_begin(c), d.chunk_begin(c + 1),
+    rr_gram_rows(d, v.memptr(), d.chunk_begin(c), d.chunk_begin(c + 1),
                   Gk.data(), nullptr);
     for (std::size_t a = 0; a < PP; ++a) G[a] += Gk[a];
   }

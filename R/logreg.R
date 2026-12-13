@@ -76,6 +76,9 @@
 #' @param n.boot Number of bootstrap replicate fits for bagging.
 #'   Default `0` (no bagging). When `> 0`, `predict()` averages the
 #'   fitted probabilities over the replicates plus the central fit.
+#' @param nthreads Number of threads for the fit. `1L` (default) = serial;
+#'   `0` = all available threads. Threads are used when there are enough
+#'   rows to gain from them, and the result is identical for every value.
 #' @param seed Optional integer seed for the bagging bootstrap draws.
 #'   Pass an integer for reproducible bagging; `NULL` (default) uses the
 #'   current RNG state. The user's RNG stream is restored on exit when a
@@ -170,7 +173,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
                            maxit = 25L, tol = 1e-8,
                            na.action = c("impute", "omit"),
                            encoding = c("onehot", "means", "integer", "auto"),
-                           encoding_spec = NULL, ...) {
+                           encoding_spec = NULL, nthreads = 1L, ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   na.action <- match.arg(na.action)
@@ -349,7 +352,10 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   # the canonical null model is eta = 0 -> mu = 0.5. Without this, the
   # engine always used the weighted mean of y and disagreed with
   # stats::glm() while df.null was already adjusted on the R side.
-  eng <- logreg_fit_cpp(x, y, w_vec, maxit, tol, has_int)
+  nthreads <- as.integer(nthreads)
+  if (length(nthreads) != 1L || is.na(nthreads))
+    stop("logreg: nthreads must be a single integer.", call. = FALSE)
+  eng <- logreg_fit_cpp(x, y, w_vec, maxit, tol, has_int, nthreads)
   coef <- as.numeric(eng$coefficients)
   names(coef) <- colnames(x)
 
@@ -364,14 +370,14 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   # the linear predictor.
   mu <- as.numeric(eng$fitted)
   eta <- as.numeric(eng$eta)
-  dev_unit <- numeric(n)
-  for (i in seq_len(n)) {
-    yi <- y[i]; mi <- mu[i]
-    term <- 0
-    if (yi > 0) term <- term + yi * log(yi / mi)
-    if (yi < 1) term <- term + (1 - yi) * log((1 - yi) / (1 - mi))
-    dev_unit[i] <- 2 * w_vec[i] * term
-  }
+  # Unit deviances, 2 w (y log(y / mu) + (1 - y) log((1 - y) / (1 - mu))), with
+  # the convention 0 log 0 = 0.
+  term <- numeric(n)
+  pos <- y > 0
+  term[pos] <- y[pos] * log(y[pos] / mu[pos])
+  neg <- y < 1
+  term[neg] <- term[neg] + (1 - y[neg]) * log((1 - y[neg]) / (1 - mu[neg]))
+  dev_unit <- 2 * w_vec * term
   dev_resid <- sign(y - mu) * sqrt(pmax(dev_unit, 0))
   work_resid <- (y - mu) / (mu * (1 - mu))
 
@@ -437,22 +443,19 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
       set.seed(as.integer(seed))
     }
     boot_coef <- matrix(NA_real_, nrow = p, ncol = n_boot)
-    for (b in seq_len(n_boot)) {
-      idx <- sample.int(n, n, replace = TRUE)
-      mult <- tabulate(idx, nbins = n)        # bootstrap multiplicities.
-      w_b <- mult * w_vec
-      pos <- w_b > 0
-      # Refit on the rows with positive weight only; the C++ engine
-      # rejects zero weights and an all-zero row carries no information.
-      # A resample collapsing to one class is skipped (NA column).
-      yb <- y[pos]
-      if (length(unique(yb)) < 2L) next
-      f_b <- tryCatch(
-        logreg_fit_cpp(x[pos, , drop = FALSE], yb, w_b[pos], maxit, tol,
-                       has_int),
-        error = function(e) NULL)
-      if (!is.null(f_b))
-        boot_coef[, b] <- as.numeric(f_b$coefficients)
+    # The resamples are drawn here, in order, and fitted side by side by the
+    # engine, a block of replicates at a time (about 16 million indices). A
+    # replicate uses the rows it drew, weighted by how often; one that
+    # collapses to a single class or a rank-deficient design is left NA.
+    blk <- max(1L, min(n_boot, as.integer(2^24 %/% n)))
+    nt_boot <- if (nthreads <= 0L) RcppParallel::defaultNumThreads() else nthreads
+    done <- 0L
+    while (done < n_boot) {
+      nb <- min(blk, n_boot - done)
+      idx <- sample.int(n, n * nb, replace = TRUE)
+      boot_coef[, done + seq_len(nb)] <-
+        logreg_boot_cpp(x, y, w_vec, idx, nb, maxit, tol, has_int, nt_boot)
+      done <- done + nb
     }
     rownames(boot_coef) <- colnames(x)
     out$boot <- list(coefficients = boot_coef, n.boot = n_boot)

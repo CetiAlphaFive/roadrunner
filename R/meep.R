@@ -823,6 +823,12 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param weights Optional length-n case weights, forwarded to every base
 #'   fit and into the NNLS stacking objective.
 #' @param seed Optional integer seed for fold construction.
+#' @param nthreads Number of threads for the learners, or `NULL` (default) to
+#'   leave each learner at its own default. A single integer is passed as
+#'   `nthreads` to every built-in learner (`0` = all available threads) and
+#'   as `num.threads` to the forest; an `nthreads` given in a learner's own
+#'   argument list takes precedence. The built-in learners return the same
+#'   fit for every thread count, so the ensemble does too.
 #' @param ares_args A named list of extra arguments spliced into every
 #'   [ares()] call.
 #' @param krls_args A named list of extra arguments spliced into every
@@ -892,6 +898,7 @@ meep <- function(X, y, treatment = NULL,
                  cluster = NULL,
                  weights = NULL,
                  seed = NULL,
+                 nthreads = NULL,
                  ares_args = list(),
                  krls_args = list(),
                  ols_args = list(),
@@ -902,6 +909,28 @@ meep <- function(X, y, treatment = NULL,
                  bart_args = list(),
                  verbose = FALSE, ...) {
   cl <- match.call()
+  # The thread count goes to the learners through their argument lists; one
+  # given there already takes precedence.
+  if (!is.null(nthreads)) {
+    if (!is.numeric(nthreads) || length(nthreads) != 1L || is.na(nthreads) ||
+        nthreads < 0 || nthreads != round(nthreads))
+      stop("meep: `nthreads` must be NULL or a single non-negative integer.",
+           call. = FALSE)
+    nthreads <- as.integer(nthreads)
+    with_threads <- function(a) {
+      a <- as.list(a)
+      if (is.null(a$nthreads)) a$nthreads <- nthreads
+      a
+    }
+    ares_args   <- with_threads(ares_args)
+    krls_args   <- with_threads(krls_args)
+    ols_args    <- with_threads(ols_args)
+    logreg_args <- with_threads(logreg_args)
+    bgam_args   <- with_threads(bgam_args)
+    plda_args   <- with_threads(plda_args)
+    forest_args <- as.list(forest_args)
+    if (is.null(forest_args$num.threads)) forest_args$num.threads <- nthreads
+  }
   ensemble   <- match.arg(ensemble)
   arm_models <- match.arg(arm_models)
   tune       <- match.arg(tune)

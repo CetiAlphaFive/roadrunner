@@ -78,20 +78,20 @@ matrix \code{x} or the formula interface.}
 \code{\link[=rr_encode_factors]{rr_encode_factors()}} as \code{spec}; when supplied the default \code{"onehot"}
 model-matrix path is bypassed.}
 
-\item{nthreads}{Integer. Number of worker threads for the cross-validation
-autotune (\code{autotune = TRUE}). \code{0} (the default, taken from
-\code{getOption("roadrunner.nthreads")} when set) uses
-\code{RcppParallel::defaultNumThreads()}. The CV fold loop is parallelised with
-fixed per-fold output slots and a serial-order reduction, so the fitted
-discriminants are byte-identical regardless of \code{nthreads}. Ignored when
-\code{autotune = FALSE} (a single fit is already sequential).}
+\item{nthreads}{Integer. Number of worker threads. \code{0} (the default, taken
+from \code{getOption("roadrunner.nthreads")} when set) uses
+\code{RcppParallel::defaultNumThreads()}. The predictors are standardised on
+the threads and, in cross-validation, the penalty values of a fold run
+side by side. The fit is byte-identical for every \code{nthreads}.}
 
 \item{formula}{A model formula; response on the left, predictors on the right.}
 
 \item{data}{A data frame (or environment) containing the formula variables.}
 }
 \value{
-An object of S3 class \code{"plda"}.
+An object of S3 class \code{"plda"}. The sign of a discriminant vector
+(a column of \code{discrim}) is fixed by its starting direction, whose entry
+largest in size is made positive.
 }
 \description{
 Penalized Fisher's linear discriminant (Witten & Tibshirani 2011) with L1 or

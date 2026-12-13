@@ -9,7 +9,9 @@
 #'   columns are expanded to a numeric model matrix via `model.matrix(~ ., x)`,
 #'   with the intercept column dropped), or a formula for the formula interface.
 #' @param ... Passed to methods.
-#' @return An object of S3 class `"plda"`.
+#' @return An object of S3 class `"plda"`. The sign of a discriminant vector
+#'   (a column of `discrim`) is fixed by its starting direction, whose entry
+#'   largest in size is made positive.
 #' @export
 plda <- function(x, ...) UseMethod("plda")
 
@@ -42,13 +44,11 @@ plda <- function(x, ...) UseMethod("plda")
 #' @param encoding_spec Optional explicit encoding recipe passed to
 #'   [rr_encode_factors()] as `spec`; when supplied the default `"onehot"`
 #'   model-matrix path is bypassed.
-#' @param nthreads Integer. Number of worker threads for the cross-validation
-#'   autotune (`autotune = TRUE`). `0` (the default, taken from
-#'   `getOption("roadrunner.nthreads")` when set) uses
-#'   `RcppParallel::defaultNumThreads()`. The CV fold loop is parallelised with
-#'   fixed per-fold output slots and a serial-order reduction, so the fitted
-#'   discriminants are byte-identical regardless of `nthreads`. Ignored when
-#'   `autotune = FALSE` (a single fit is already sequential).
+#' @param nthreads Integer. Number of worker threads. `0` (the default, taken
+#'   from `getOption("roadrunner.nthreads")` when set) uses
+#'   `RcppParallel::defaultNumThreads()`. The predictors are standardised on
+#'   the threads and, in cross-validation, the penalty values of a fold run
+#'   side by side. The fit is byte-identical for every `nthreads`.
 #' @rdname plda
 #' @export
 plda.default <- function(x, y, K = NULL, lambda = NULL,
@@ -236,7 +236,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
     stop("plda: `lambda` must be a single positive finite number.", call. = FALSE)
 
   eng <- plda_fit_cpp(x, yint, G, K, lambda, lam2, pen_code,
-                      as.integer(maxit), tol)
+                      as.integer(maxit), tol, as.integer(nthreads_eff))
   # Class priors = training class proportions. Used by predict.plda for the
   # LDA decision rule -0.5*d2 + log(prior) and prior-weighted posteriors,
   # matching penalizedLDA::Classify (BUG-036).
@@ -256,15 +256,10 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 #' @noRd
 # Default data-driven log-spaced lambda grid.
 # `hi` is the largest standardized between-class mean across features.
-.plda_lambda_grid <- function(x, yint, G, n = 12L) {
-  S <- plda_wcsd_cpp(x, yint, G)
-  S[S < 1e-12] <- 1
-  # standardize: centre by global mean, scale by within-class sd
-  xs <- scale(x, center = TRUE, scale = S)
-  # per-class means in standardized space (rows = classes)
-  cm <- t(vapply(seq_len(G),
-                 function(g) colMeans(xs[yint == g, , drop = FALSE]),
-                 numeric(ncol(x))))
+.plda_lambda_grid <- function(x, yint, G, n = 12L, nthreads = 1L) {
+  # per-class means of the standardized data (centred by the global mean,
+  # scaled by the within-class sd); rows = classes
+  cm <- plda_prep_cpp(x, as.integer(yint), G, as.integer(nthreads))$cmeans
   # upper lambda: largest standardized between-class signal across features
   hi <- max(abs(cm)) + 1e-8
   exp(seq(log(hi * 1e-3), log(hi), length.out = n))
@@ -298,7 +293,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   } else {
     on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
   }
-  if (is.null(lambda_grid)) lambda_grid <- .plda_lambda_grid(x, yint, G)
+  if (is.null(lambda_grid)) lambda_grid <- .plda_lambda_grid(x, yint, G, nthreads = nthreads)
   n <- nrow(x)
   set.seed(0L)
   # Class-stratified fold assignment: each class is spread evenly across folds

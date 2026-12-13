@@ -355,22 +355,19 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
       set.seed(as.integer(seed))
     }
     boot_coef <- matrix(NA_real_, nrow = p, ncol = n_boot)
-    for (b in seq_len(n_boot)) {
-      idx <- sample.int(n, n, replace = TRUE)
-      mult <- tabulate(idx, nbins = n)        # bootstrap multiplicities.
-      w_b <- mult * w_vec
-      pos <- w_b > 0
-      # Refit on the rows with positive weight only; the C++ engine
-      # rejects zero weights and an all-zero row carries no information.
-      # A resample that collapses to a rank-deficient design (e.g. a rare
-      # dummy whose only positive row was not resampled) errors in the C++
-      # engine; skip it and leave the replicate column NA rather than
-      # aborting the whole fit.
-      f_b <- tryCatch(
-        ols_fit_cpp(x[pos, , drop = FALSE], y[pos], w_b[pos], nthreads),
-        error = function(e) NULL)
-      if (!is.null(f_b))
-        boot_coef[, b] <- as.numeric(f_b$coefficients)
+    # The resamples are drawn here, in order, and fitted side by side by the
+    # engine, a block of replicates at a time (about 16 million indices). A
+    # replicate uses the rows it drew, weighted by how often; one that
+    # collapses to a rank-deficient design (e.g. a rare dummy whose only
+    # positive row was not drawn) is left NA rather than aborting the fit.
+    blk <- max(1L, min(n_boot, as.integer(2^24 %/% n)))
+    nt_boot <- if (nthreads <= 0L) RcppParallel::defaultNumThreads() else nthreads
+    done <- 0L
+    while (done < n_boot) {
+      nb <- min(blk, n_boot - done)
+      idx <- sample.int(n, n * nb, replace = TRUE)
+      boot_coef[, done + seq_len(nb)] <- ols_boot_cpp(x, y, w_vec, idx, nb, nt_boot)
+      done <- done + nb
     }
     rownames(boot_coef) <- colnames(x)
     out$boot <- list(coefficients = boot_coef, n.boot = n_boot)

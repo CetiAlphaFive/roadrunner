@@ -180,6 +180,33 @@ test_that("a seed fixes the fit, whatever the thread count", {
                    predict(f1, d$x, interval = "credible", nthreads = 4))
 })
 
+test_that("large fits, whose row passes use threads, do not depend on the thread count", {
+  # From 8,192 rows the passes over the rows run in chunks on the threads of
+  # the chain; with several chains each chain gets a share of the threads.
+  d <- .bart_friedman(9000L)
+  for (pp in c("uniform", "likelihood")) {
+    args <- list(d$x, d$y, n.trees = 15, n.samples = 12, n.burn = 8, proposal = pp, seed = 4)
+    f1 <- do.call(bart, c(args, nthreads = 1))
+    f4 <- do.call(bart, c(args, nthreads = 4))
+    f1$call <- f4$call <- NULL
+    expect_identical(f1, f4)
+  }
+  yb <- as.numeric(d$y > stats::median(d$y))
+  argb <- list(d$x, yb, family = "binomial", n.trees = 15, n.samples = 10, n.burn = 5,
+               n.chains = 2, seed = 4)
+  b1 <- do.call(bart, c(argb, nthreads = 1))
+  b6 <- do.call(bart, c(argb, nthreads = 6))
+  b1$call <- b6$call <- NULL
+  expect_identical(b1, b6)
+  w <- stats::runif(9000L, 0.5, 2)
+  w1 <- bart(d$x, d$y, weights = w, n.trees = 15, n.samples = 10, n.burn = 5, seed = 4,
+             nthreads = 1)
+  w3 <- bart(d$x, d$y, weights = w, n.trees = 15, n.samples = 10, n.burn = 5, seed = 4,
+             nthreads = 3)
+  expect_identical(w1$fitted.values, w3$fitted.values)
+  expect_identical(w1$trees, w3$trees)
+})
+
 test_that("unit weights give the unweighted fit, and weights matter", {
   d <- .bart_friedman(200L)
   a <- bart(d$x, d$y, n.trees = 10, n.samples = 20, n.burn = 10, seed = 1)

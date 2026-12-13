@@ -15,7 +15,7 @@
 )
 }
 \arguments{
-\item{object}{An object of class \code{"bart_rr"}, as returned by \code{\link[dbarts:bart]{bart()}} with
+\item{object}{An object of class \code{"bart_rr"}, as returned by \code{\link[=bart]{bart()}} with
 \code{keep.trees = TRUE}.}
 
 \item{newdata}{A numeric matrix or data frame with the predictors used in
@@ -50,5 +50,5 @@ Evaluates the stored posterior draws of the regression function at new
 rows.
 }
 \seealso{
-\code{\link[dbarts:bart]{bart()}}
+\code{\link[=bart]{bart()}}
 }

@@ -285,6 +285,10 @@ krls_logistic_loo_loss_cpp <- function(eta, y, p, W, H_diag) {
     .Call(`_roadrunner_krls_logistic_loo_loss_cpp`, eta, y, p, W, H_diag)
 }
 
+krls_logistic_grid_cpp <- function(K, y, grid, w_obs = NULL, tol = 1e-6, max_iter = 50L, max_halve = 5L, nthreads = 1L) {
+    .Call(`_roadrunner_krls_logistic_grid_cpp`, K, y, grid, w_obs, tol, max_iter, max_halve, nthreads)
+}
+
 lda_fit_cpp <- function(x, y, K, prior, tol, nthreads) {
     .Call(`_roadrunner_lda_fit_cpp`, x, y, K, prior, tol, nthreads)
 }
@@ -305,8 +309,12 @@ da_bind_cpp <- function(cols, n, nm) {
     .Call(`_roadrunner_da_bind_cpp`, cols, n, nm)
 }
 
-logreg_fit_cpp <- function(X, y, w, maxit, tol, has_intercept = TRUE) {
-    .Call(`_roadrunner_logreg_fit_cpp`, X, y, w, maxit, tol, has_intercept)
+logreg_fit_cpp <- function(X, y, w, maxit, tol, has_intercept = TRUE, nthreads = 1L) {
+    .Call(`_roadrunner_logreg_fit_cpp`, X, y, w, maxit, tol, has_intercept, nthreads)
+}
+
+logreg_boot_cpp <- function(X, y, w, idx, nb, maxit, tol, has_intercept = TRUE, nthreads = 1L) {
+    .Call(`_roadrunner_logreg_boot_cpp`, X, y, w, idx, nb, maxit, tol, has_intercept, nthreads)
 }
 
 logreg_vcov_cpp <- function(X, w, y, mu, XtWXinv, hatdiag, type) {
@@ -315,6 +323,10 @@ logreg_vcov_cpp <- function(X, w, y, mu, XtWXinv, hatdiag, type) {
 
 ols_fit_cpp <- function(X, y, w, nthreads = 1L) {
     .Call(`_roadrunner_ols_fit_cpp`, X, y, w, nthreads)
+}
+
+ols_boot_cpp <- function(X, y, w, idx, nb, nthreads = 1L) {
+    .Call(`_roadrunner_ols_boot_cpp`, X, y, w, idx, nb, nthreads)
 }
 
 ols_vcov_cpp <- function(X, w, resid, XtXinv, hatdiag, sigma2, type) {
@@ -333,8 +345,12 @@ plda_tv1d_cpp <- function(u, lam) {
     .Call(`_roadrunner_plda_tv1d_cpp`, u, lam)
 }
 
-plda_fit_cpp <- function(x, y, G, K, lambda, lambda2, penalty, maxit, tol) {
-    .Call(`_roadrunner_plda_fit_cpp`, x, y, G, K, lambda, lambda2, penalty, maxit, tol)
+plda_prep_cpp <- function(x, y, G, nthreads = 1L) {
+    .Call(`_roadrunner_plda_prep_cpp`, x, y, G, nthreads)
+}
+
+plda_fit_cpp <- function(x, y, G, K, lambda, lambda2, penalty, maxit, tol, nthreads = 1L) {
+    .Call(`_roadrunner_plda_fit_cpp`, x, y, G, K, lambda, lambda2, penalty, maxit, tol, nthreads)
 }
 
 plda_project_cpp <- function(xnew, mu, sdw, discrim) {

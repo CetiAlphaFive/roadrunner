@@ -24,6 +24,7 @@ meep(
   cluster = NULL,
   weights = NULL,
   seed = NULL,
+  nthreads = NULL,
   ares_args = list(),
   krls_args = list(),
   ols_args = list(),
@@ -150,6 +151,13 @@ the cluster level so each cluster lands entirely within one fold.}
 fit and into the NNLS stacking objective.}
 
 \item{seed}{Optional integer seed for fold construction.}
+
+\item{nthreads}{Number of threads for the learners, or \code{NULL} (default) to
+leave each learner at its own default. A single integer is passed as
+\code{nthreads} to every built-in learner (\code{0} = all available threads) and
+as \code{num.threads} to the forest; an \code{nthreads} given in a learner's own
+argument list takes precedence. The built-in learners return the same
+fit for every thread count, so the ensemble does too.}
 
 \item{ares_args}{A named list of extra arguments spliced into every
 \code{\link[=ares]{ares()}} call.}

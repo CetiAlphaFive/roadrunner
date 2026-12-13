@@ -112,8 +112,9 @@
 #'   does not depend on `nthreads`; without one a seed is drawn from R's
 #'   random number generator.
 #' @param nthreads Number of threads. `1L` (default) = serial; `0` = all
-#'   available threads. Chains run side by side. The result is identical for
-#'   every value.
+#'   available threads. Chains run side by side; with 8,192 rows or more the
+#'   threads left over (all of them with one chain) share the passes over the
+#'   rows inside each chain. The result is identical for every value.
 #' @param keep.trees If `TRUE` (default), the sampled trees are stored so
 #'   that `predict()` can be called on new data.
 #' @param na.action How to handle missing values in `x`: `"impute"`
@@ -396,12 +397,19 @@ bart.default <- function(x, y,
     if (is.null(sigest)) {
       sigest <- stats::sd(y)
       if (n > p + 5L) {
+        # Least squares with the package's own engine, whose sums do not
+        # depend on the linear algebra library or its thread count; lm for
+        # the designs it does not take (collinear columns).
         w_ls <- if (is.null(weights)) rep(1, n) else weights
-        ls <- tryCatch(stats::lm.wfit(cbind(1, x), y, w_ls), error = function(e) NULL)
-        if (!is.null(ls) && ls$df.residual > 0) {
-          s_ls <- sqrt(sum(w_ls * ls$residuals^2) / ls$df.residual)
-          if (is.finite(s_ls) && s_ls > 0) sigest <- s_ls
+        s_ls <- tryCatch(
+          sqrt(ols_fit_cpp(cbind(1, x), y, if (is.null(weights)) numeric(0) else w_ls, 1L)$sigma2),
+          error = function(e) NA_real_)
+        if (!is.finite(s_ls)) {
+          ls <- tryCatch(stats::lm.wfit(cbind(1, x), y, w_ls), error = function(e) NULL)
+          if (!is.null(ls) && ls$df.residual > 0)
+            s_ls <- sqrt(sum(w_ls * ls$residuals^2) / ls$df.residual)
         }
+        if (is.finite(s_ls) && s_ls > 0) sigest <- s_ls
       }
     } else {
       sigest <- num1(sigest, "sigest", 0, Inf)
@@ -434,7 +442,9 @@ bart.default <- function(x, y,
     min_leaf = min.leaf, max_depth = max.depth,
     p_grow = p_grow, p_prune = p_prune, p_cut = p_cut,
     scored = identical(proposal, "likelihood"),
-    seed = as.integer(seed2), nthreads = nthreads, keep_trees = isTRUE(keep.trees)
+    seed = as.integer(seed2),
+    nthreads = if (nthreads == 0L) RcppParallel::defaultNumThreads() else nthreads,
+    keep_trees = isTRUE(keep.trees)
   )
 
   varcount <- eng$varcount
