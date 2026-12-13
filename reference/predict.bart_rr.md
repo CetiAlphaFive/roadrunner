@@ -13,7 +13,7 @@ predict(
   type = c("response", "link", "draws"),
   interval = c("none", "credible", "prediction"),
   level = 0.95,
-  nthreads = 1L,
+  nthreads = 0L,
   ...
 )
 ```
@@ -53,8 +53,9 @@ predict(
 
 - nthreads:
 
-  Number of threads; `1L` (default) = serial, `0` = all available. The
-  result does not depend on it.
+  Number of threads; `0` (the default) = all available, as in
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md),
+  `1` = serial. The result does not depend on it.
 
 - ...:
 

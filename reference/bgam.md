@@ -52,7 +52,7 @@ bgam(
   encoding_spec = NULL,
   n.boot = 0L,
   seed = NULL,
-  nthreads = 1L,
+  nthreads = 0L,
   ...
 )
 ```
@@ -222,11 +222,13 @@ bgam(
 
 - nthreads:
 
-  Number of threads. `1L` (default) = serial execution; `0` = all
-  available threads. Threads run the cross-validation folds side by side
-  (`autotune = TRUE`) and, when the data are large enough to gain from
-  it, the scan over predictors in each boosting iteration. Results are
-  byte-identical across all `nthreads` values.
+  Number of threads. `0` (the default) uses
+  `getOption("roadrunner.nthreads")` when that is set and every
+  available thread otherwise; `1` = serial execution. Threads run the
+  cross-validation folds side by side (`autotune = TRUE`) and, when the
+  data are large enough to gain from it, the scan over predictors in
+  each boosting iteration. Results are byte-identical across all
+  `nthreads` values.
 
 ## Value
 

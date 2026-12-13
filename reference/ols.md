@@ -35,7 +35,7 @@ ols(
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
-  nthreads = 1L,
+  nthreads = 0L,
   ...
 )
 ```
@@ -135,9 +135,11 @@ ols(
 
 - nthreads:
 
-  Number of threads for the fit. `1L` (default) = serial; `0` = all
-  available threads. Threads are used when there are enough rows to gain
-  from them, and the result is identical for every value.
+  Number of threads for the fit. `0` (the default) uses
+  `getOption("roadrunner.nthreads")` when that is set and every
+  available thread otherwise; `1` = serial. Threads are used when there
+  are enough rows to gain from them, and the result is identical for
+  every value.
 
 ## Value
 
