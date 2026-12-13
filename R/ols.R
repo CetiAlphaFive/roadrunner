@@ -63,8 +63,9 @@
 #'   Default `0` (no bagging). When `> 0`, `predict()` averages over the
 #'   replicates plus the central fit and (with `se.fit = TRUE`) returns a
 #'   per-prediction bag standard deviation.
-#' @param nthreads Number of threads for the fit. `1L` (default) = serial;
-#'   `0` = all available threads. Threads are used when there are enough
+#' @param nthreads Number of threads for the fit. `0` (the default) uses
+#'   `getOption("roadrunner.nthreads")` when that is set and every available
+#'   thread otherwise; `1` = serial. Threads are used when there are enough
 #'   rows to gain from them, and the result is identical for every value.
 #' @param seed Optional integer seed for the bagging bootstrap draws.
 #'   Pass an integer for reproducible bagging; `NULL` (default) uses the
@@ -165,7 +166,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
                         varmod = c("none", "const", "lm"),
                         na.action = c("impute", "omit"),
                         encoding = c("onehot", "means", "integer", "auto"),
-                        encoding_spec = NULL, nthreads = 1L, ...) {
+                        encoding_spec = NULL, nthreads = 0L, ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   varmod <- match.arg(varmod)
@@ -298,9 +299,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   w_vec <- if (is.null(weights)) rep(1, n) else as.numeric(weights)
 
   # ---- C++ fit ------------------------------------------------------------
-  nthreads <- as.integer(nthreads)
-  if (length(nthreads) != 1L || is.na(nthreads))
-    stop("ols: nthreads must be a single integer.", call. = FALSE)
+  nthreads <- .rr_threads(nthreads, "ols")
   eng <- ols_fit_cpp(x, y, if (is.null(weights)) numeric(0) else w_vec, nthreads)
   coef <- as.numeric(eng$coefficients)
   names(coef) <- colnames(x)
@@ -361,12 +360,11 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
     # collapses to a rank-deficient design (e.g. a rare dummy whose only
     # positive row was not drawn) is left NA rather than aborting the fit.
     blk <- max(1L, min(n_boot, as.integer(2^24 %/% n)))
-    nt_boot <- if (nthreads <= 0L) RcppParallel::defaultNumThreads() else nthreads
     done <- 0L
     while (done < n_boot) {
       nb <- min(blk, n_boot - done)
       idx <- sample.int(n, n * nb, replace = TRUE)
-      boot_coef[, done + seq_len(nb)] <- ols_boot_cpp(x, y, w_vec, idx, nb, nt_boot)
+      boot_coef[, done + seq_len(nb)] <- ols_boot_cpp(x, y, w_vec, idx, nb, nthreads)
       done <- done + nb
     }
     rownames(boot_coef) <- colnames(x)

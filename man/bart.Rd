@@ -40,7 +40,7 @@ bart(x, ...)
   proposal = c("auto", "uniform", "likelihood"),
   weights = NULL,
   seed = NULL,
-  nthreads = 1L,
+  nthreads = 0L,
   keep.trees = TRUE,
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
@@ -121,8 +121,9 @@ rows; see Details. The choice made is stored in the fit.}
 does not depend on \code{nthreads}; without one a seed is drawn from R's
 random number generator.}
 
-\item{nthreads}{Number of threads. \code{1L} (default) = serial; \code{0} = all
-available threads. Chains run side by side; with 8,192 rows or more the
+\item{nthreads}{Number of threads. \code{0} (the default) uses
+\code{getOption("roadrunner.nthreads")} when that is set and every available
+thread otherwise; \code{1} = serial. Chains run side by side; with 8,192 rows or more the
 threads left over (all of them with one chain) share the passes over the
 rows inside each chain. The result is identical for every value.}
 
@@ -189,7 +190,7 @@ dbarts takes the test rows at fit time. And a predictor with few distinct
 values gets one cut point between each pair of neighbouring values, not
 \code{numcut} points of which most coincide, so that the sampler knows when
 such a predictor has no split left to offer.
-Several chains (\code{n.chains = 4}, say) cost little with \code{nthreads} set and
+Several chains (\code{n.chains = 4}, say) cost little on several threads and
 give a better posterior mean and better-calibrated intervals than one long
 chain, because separate chains settle in different regions of the
 posterior.

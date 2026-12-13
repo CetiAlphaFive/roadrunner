@@ -42,7 +42,7 @@ bgam(x, ...)
   encoding_spec = NULL,
   n.boot = 0L,
   seed = NULL,
-  nthreads = 1L,
+  nthreads = 0L,
   ...
 )
 }
@@ -154,8 +154,9 @@ the central-fit values; no re-autotune per replicate.}
 \item{seed}{Optional integer RNG seed for the bagging loop.  Default
 \code{NULL}.}
 
-\item{nthreads}{Number of threads.  \code{1L} (default) = serial execution;
-\code{0} = all available threads.  Threads run the cross-validation folds
+\item{nthreads}{Number of threads.  \code{0} (the default) uses
+\code{getOption("roadrunner.nthreads")} when that is set and every available
+thread otherwise; \code{1} = serial execution.  Threads run the cross-validation folds
 side by side (\code{autotune = TRUE}) and, when the data are large enough to
 gain from it, the scan over predictors in each boosting iteration.
 Results are byte-identical across all \code{nthreads} values.}

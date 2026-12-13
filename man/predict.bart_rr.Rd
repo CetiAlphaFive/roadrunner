@@ -10,7 +10,7 @@
   type = c("response", "link", "draws"),
   interval = c("none", "credible", "prediction"),
   level = 0.95,
-  nthreads = 1L,
+  nthreads = 0L,
   ...
 )
 }
@@ -35,8 +35,8 @@ noise is drawn with R's random number generator.}
 
 \item{level}{Coverage of the interval. Default \code{0.95}.}
 
-\item{nthreads}{Number of threads; \code{1L} (default) = serial, \code{0} = all
-available. The result does not depend on it.}
+\item{nthreads}{Number of threads; \code{0} (the default) = all available,
+as in \code{\link[=bart]{bart()}}, \code{1} = serial. The result does not depend on it.}
 
 \item{...}{Unused.}
 }

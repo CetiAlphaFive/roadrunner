@@ -62,7 +62,7 @@
 #' values gets one cut point between each pair of neighbouring values, not
 #' `numcut` points of which most coincide, so that the sampler knows when
 #' such a predictor has no split left to offer.
-#' Several chains (`n.chains = 4`, say) cost little with `nthreads` set and
+#' Several chains (`n.chains = 4`, say) cost little on several threads and
 #' give a better posterior mean and better-calibrated intervals than one long
 #' chain, because separate chains settle in different regions of the
 #' posterior.
@@ -111,8 +111,9 @@
 #' @param seed Optional integer seed. With a seed the fit is reproducible and
 #'   does not depend on `nthreads`; without one a seed is drawn from R's
 #'   random number generator.
-#' @param nthreads Number of threads. `1L` (default) = serial; `0` = all
-#'   available threads. Chains run side by side; with 8,192 rows or more the
+#' @param nthreads Number of threads. `0` (the default) uses
+#'   `getOption("roadrunner.nthreads")` when that is set and every available
+#'   thread otherwise; `1` = serial. Chains run side by side; with 8,192 rows or more the
 #'   threads left over (all of them with one chain) share the passes over the
 #'   rows inside each chain. The result is identical for every value.
 #' @param keep.trees If `TRUE` (default), the sampled trees are stored so
@@ -225,7 +226,7 @@ bart.default <- function(x, y,
                          proposal  = c("auto", "uniform", "likelihood"),
                          weights   = NULL,
                          seed      = NULL,
-                         nthreads  = 1L,
+                         nthreads  = 0L,
                          keep.trees = TRUE,
                          na.action = c("impute", "omit"),
                          encoding  = c("onehot", "means", "integer", "auto"),
@@ -355,7 +356,7 @@ bart.default <- function(x, y,
   numcut    <- int1(numcut, "numcut", 1L)
   min.leaf  <- int1(min.leaf, "min.leaf", 1L)
   max.depth <- int1(max.depth, "max.depth", 1L)
-  nthreads  <- int1(nthreads, "nthreads", 0L)
+  nthreads  <- .rr_threads(int1(nthreads, "nthreads", 0L), "bart")
   if (numcut > 255L) stop("bart: numcut must be at most 255.", call. = FALSE)
   num1 <- function(v, name, lo, hi) {
     if (!is.numeric(v) || length(v) != 1L || is.na(v) || v <= lo || v >= hi)
@@ -443,7 +444,7 @@ bart.default <- function(x, y,
     p_grow = p_grow, p_prune = p_prune, p_cut = p_cut,
     scored = identical(proposal, "likelihood"),
     seed = as.integer(seed2),
-    nthreads = if (nthreads == 0L) RcppParallel::defaultNumThreads() else nthreads,
+    nthreads = nthreads,
     keep_trees = isTRUE(keep.trees)
   )
 
@@ -618,8 +619,8 @@ bart.default <- function(x, y,
 #'   for a new observation, which adds the residual noise of each draw. The
 #'   noise is drawn with R's random number generator.
 #' @param level Coverage of the interval. Default `0.95`.
-#' @param nthreads Number of threads; `1L` (default) = serial, `0` = all
-#'   available. The result does not depend on it.
+#' @param nthreads Number of threads; `0` (the default) = all available,
+#'   as in [bart()], `1` = serial. The result does not depend on it.
 #' @param ... Unused.
 #'
 #' @return A numeric vector; with an interval, a matrix with columns `fit`,
@@ -631,7 +632,7 @@ bart.default <- function(x, y,
 predict.bart_rr <- function(object, newdata = NULL,
                          type = c("response", "link", "draws"),
                          interval = c("none", "credible", "prediction"),
-                         level = 0.95, nthreads = 1L, ...) {
+                         level = 0.95, nthreads = 0L, ...) {
   type <- match.arg(type)
   interval <- match.arg(interval)
   binary <- identical(object$family, "binomial")
@@ -658,7 +659,8 @@ predict.bart_rr <- function(object, newdata = NULL,
   tr <- object$trees
   res <- bart_predict_cpp(tr$code, tr$right, tr$mu, tr$tree_start, object$n.trees, xbin,
                           probs, binary, identical(type, "link"), object$offset,
-                          object$scale, object$shift, want_draws, as.integer(nthreads))
+                          object$scale, object$shift, want_draws,
+                          .rr_threads(nthreads, "predict.bart_rr"))
   has_na <- length(nd$na_mask) && any(nd$na_mask)
 
   if (identical(type, "draws")) {

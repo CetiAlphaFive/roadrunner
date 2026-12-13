@@ -76,8 +76,9 @@
 #' @param n.boot Number of bootstrap replicate fits for bagging.
 #'   Default `0` (no bagging). When `> 0`, `predict()` averages the
 #'   fitted probabilities over the replicates plus the central fit.
-#' @param nthreads Number of threads for the fit. `1L` (default) = serial;
-#'   `0` = all available threads. Threads are used when there are enough
+#' @param nthreads Number of threads for the fit. `0` (the default) uses
+#'   `getOption("roadrunner.nthreads")` when that is set and every available
+#'   thread otherwise; `1` = serial. Threads are used when there are enough
 #'   rows to gain from them, and the result is identical for every value.
 #' @param seed Optional integer seed for the bagging bootstrap draws.
 #'   Pass an integer for reproducible bagging; `NULL` (default) uses the
@@ -173,7 +174,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
                            maxit = 25L, tol = 1e-8,
                            na.action = c("impute", "omit"),
                            encoding = c("onehot", "means", "integer", "auto"),
-                           encoding_spec = NULL, nthreads = 1L, ...) {
+                           encoding_spec = NULL, nthreads = 0L, ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   na.action <- match.arg(na.action)
@@ -352,9 +353,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   # the canonical null model is eta = 0 -> mu = 0.5. Without this, the
   # engine always used the weighted mean of y and disagreed with
   # stats::glm() while df.null was already adjusted on the R side.
-  nthreads <- as.integer(nthreads)
-  if (length(nthreads) != 1L || is.na(nthreads))
-    stop("logreg: nthreads must be a single integer.", call. = FALSE)
+  nthreads <- .rr_threads(nthreads, "logreg")
   eng <- logreg_fit_cpp(x, y, w_vec, maxit, tol, has_int, nthreads)
   coef <- as.numeric(eng$coefficients)
   names(coef) <- colnames(x)
@@ -448,13 +447,12 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     # replicate uses the rows it drew, weighted by how often; one that
     # collapses to a single class or a rank-deficient design is left NA.
     blk <- max(1L, min(n_boot, as.integer(2^24 %/% n)))
-    nt_boot <- if (nthreads <= 0L) RcppParallel::defaultNumThreads() else nthreads
     done <- 0L
     while (done < n_boot) {
       nb <- min(blk, n_boot - done)
       idx <- sample.int(n, n * nb, replace = TRUE)
       boot_coef[, done + seq_len(nb)] <-
-        logreg_boot_cpp(x, y, w_vec, idx, nb, maxit, tol, has_int, nt_boot)
+        logreg_boot_cpp(x, y, w_vec, idx, nb, maxit, tol, has_int, nthreads)
       done <- done + nb
     }
     rownames(boot_coef) <- colnames(x)

@@ -103,3 +103,28 @@ test_that("bootstrap replicates of ols and logreg do not depend on the thread co
   expect_identical(drop(logreg_boot_cpp(xi, as.numeric(d$y), rep(1, 300L), idx, 1L, 25L, 1e-8,
                                         TRUE, 2L)), drop(refl))
 })
+
+test_that("ols, logreg, bgam and bart use all threads by default and read the option", {
+  for (f in c("ols.default", "logreg.default", "bgam.default", "bart.default"))
+    expect_identical(formals(getFromNamespace(f, "roadrunner"))$nthreads, 0L)
+  thr <- getFromNamespace(".rr_threads", "roadrunner")
+  old <- options(roadrunner.nthreads = 2L)
+  on.exit(options(old), add = TRUE)
+  expect_identical(thr(0L, "x"), 2L)
+  expect_identical(thr(3L, "x"), 3L)
+  options(roadrunner.nthreads = NULL)
+  expect_identical(thr(0L, "x"), as.integer(RcppParallel::defaultNumThreads()))
+  expect_error(thr(NA, "x"), "nthreads")
+
+  set.seed(4)
+  x <- matrix(rnorm(400 * 3), 400)
+  y <- drop(x %*% c(1, -1, 0.5)) + rnorm(400)
+  yb <- as.integer(y > 0)
+  expect_identical(coef(ols(x, y)), coef(ols(x, y, nthreads = 1L)))
+  expect_identical(coef(logreg(x, yb)), coef(logreg(x, yb, nthreads = 1L)))
+  expect_identical(predict(bgam(x, y, mstop = 20, autotune = FALSE)),
+                   predict(bgam(x, y, mstop = 20, autotune = FALSE, nthreads = 1L)))
+  b0 <- bart(x, y, n.trees = 10, n.samples = 20, n.burn = 10, seed = 1L)
+  b1 <- bart(x, y, n.trees = 10, n.samples = 20, n.burn = 10, seed = 1L, nthreads = 1L)
+  expect_identical(predict(b0), predict(b1, nthreads = 1L))
+})

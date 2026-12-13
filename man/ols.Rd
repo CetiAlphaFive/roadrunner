@@ -29,7 +29,7 @@ ols(x, ...)
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
-  nthreads = 1L,
+  nthreads = 0L,
   ...
 )
 }
@@ -94,8 +94,9 @@ byte-identical to prior behaviour), \code{"means"}, \code{"integer"}, or
 \item{encoding_spec}{Optional pre-built encoding recipe (from a prior
 fit) applied in place of inferring one from \code{x}. Default \code{NULL}.}
 
-\item{nthreads}{Number of threads for the fit. \code{1L} (default) = serial;
-\code{0} = all available threads. Threads are used when there are enough
+\item{nthreads}{Number of threads for the fit. \code{0} (the default) uses
+\code{getOption("roadrunner.nthreads")} when that is set and every available
+thread otherwise; \code{1} = serial. Threads are used when there are enough
 rows to gain from them, and the result is identical for every value.}
 }
 \value{

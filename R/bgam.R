@@ -139,8 +139,9 @@
 #'   the central-fit values; no re-autotune per replicate.
 #' @param seed Optional integer RNG seed for the bagging loop.  Default
 #'   `NULL`.
-#' @param nthreads Number of threads.  `1L` (default) = serial execution;
-#'   `0` = all available threads.  Threads run the cross-validation folds
+#' @param nthreads Number of threads.  `0` (the default) uses
+#'   `getOption("roadrunner.nthreads")` when that is set and every available
+#'   thread otherwise; `1` = serial execution.  Threads run the cross-validation folds
 #'   side by side (`autotune = TRUE`) and, when the data are large enough to
 #'   gain from it, the scan over predictors in each boosting iteration.
 #'   Results are byte-identical across all `nthreads` values.
@@ -296,7 +297,7 @@ bgam.default <- function(x, y,
                          encoding_spec = NULL,
                          n.boot        = 0L,
                          seed          = NULL,
-                         nthreads      = 1L,
+                         nthreads      = 0L,
                          ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
@@ -429,7 +430,7 @@ bgam.default <- function(x, y,
   dpen      <- as.integer(dpen)
   mstop_max <- as.integer(mstop_max)
   nfold     <- as.integer(nfold)
-  nthreads  <- as.integer(nthreads)
+  nthreads  <- .rr_threads(nthreads, "bgam")
 
   if (is.na(nknots) || nknots < 1L)
     stop("bgam: nknots must be >= 1.", call. = FALSE)

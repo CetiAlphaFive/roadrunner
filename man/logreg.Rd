@@ -30,7 +30,7 @@ logreg(x, ...)
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
-  nthreads = 1L,
+  nthreads = 0L,
   ...
 )
 }
@@ -90,8 +90,9 @@ Ignored for numeric-matrix and formula input.}
 \item{encoding_spec}{Optional pre-built encoding recipe passed to the
 encoder; \code{NULL} (default) builds one from the data.}
 
-\item{nthreads}{Number of threads for the fit. \code{1L} (default) = serial;
-\code{0} = all available threads. Threads are used when there are enough
+\item{nthreads}{Number of threads for the fit. \code{0} (the default) uses
+\code{getOption("roadrunner.nthreads")} when that is set and every available
+thread otherwise; \code{1} = serial. Threads are used when there are enough
 rows to gain from them, and the result is identical for every value.}
 }
 \value{

@@ -1,3 +1,13 @@
+# roadrunner 0.0.0.9080
+
+- `ols()`, `logreg()`, `bgam()` and `bart()` now use every available thread by default
+  (`nthreads = 0`), as the other fitters do; `predict()` for a `bart()` fit does too.
+  The default was one thread. A fit is the same for every thread count, so only the
+  speed changes. Pass `nthreads = 1` for a serial fit, or set
+  `options(roadrunner.nthreads = )` to cap every fitter at once, which these four now
+  read as well. When many fits run at the same time in separate R processes, give each
+  one `nthreads = 1`.
+
 # roadrunner 0.0.0.9079
 
 ## Threads in the fitters that did not use them
