@@ -2,7 +2,7 @@
 ## package it is usually compared with.
 ##
 ## Run from the package source directory:  Rscript dev/bench/readme_bench.R
-## Needs the reference packages (earth, KRLS, penalizedLDA, mboost, ranger, grf, rFerns,
+## Needs the reference packages (earth, KRLS, penalizedLDA, mboost, dbarts, ranger, grf, rFerns,
 ## glmnet, rpart, MASS, survival); a task whose reference is not installed is skipped.
 ## Writes dev/bench/readme_bench.csv (one row per task, package and thread count);
 ## dev/bench/readme_table.R turns it into the README table and figure.
@@ -76,6 +76,7 @@ n_mars <- nn(10000L); xm <- unif(n_mars, 10L); ym <- fried_of(xm)
 xm_t <- unif(n_test, 10L); ym_t <- fried_of(xm_t)
 n_gam <- nn(5000L); xg <- xm[seq_len(n_gam), 1:6]; yg <- ym[seq_len(n_gam)]; dg <- data.frame(y = yg, xg)
 xg_t <- xm_t[, 1:6]; dg_t <- data.frame(xg_t)
+xb <- xm[seq_len(n_gam), ]                       # BART: the same rows, all 10 predictors
 ## kernel regularised least squares
 n_k <- nn(1500L); n_kt <- nn(2000L); xk <- gauss(n_k, 5L); xk_t <- gauss(n_kt, 5L)
 k_of <- function(x) sin(x[, 1]) + 0.5 * x[, 2]^2 + x[, 3] * x[, 4] + rnorm(nrow(x), 0, 0.5)
@@ -160,6 +161,13 @@ tasks <- list(
                                              control = mboost::boost_control(mstop = 200, nu = 0.1)),
          pred = function(m, th) predict(m, dg_t)[, 1]),
     mse_of(ym_t)),
+  bart = task("bart()", "dbarts", "BART, 4 chains of 250 draws", n_gam, 10L, "MSE",
+    list(fit = function(th) bart(xb, yg, n.chains = 4, n.samples = 250, seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, xm_t, nthreads = th)),
+    list(fit = function(th) dbarts::bart(xb, yg, nchain = 4L, ndpost = 250L, nthread = th, keeptrees = TRUE,
+                                         verbose = FALSE, seed = 1),
+         pred = function(m, th) colMeans(predict(m, xm_t))),
+    mse_of(ym_t), ref_threaded = TRUE),
   `frf classification` = task("frf()", "ranger", "forest, classification", n_big, 20L, "misclassification",
     list(fit = function(th) frf(x = x, y = ycls, num.trees = ntree, seed = 1, num.threads = th),
          pred = function(m, th) predict(m, xt, num.threads = th)$predictions),

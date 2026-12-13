@@ -20,6 +20,7 @@ Fast, low-dependency, underutilized machine learning algorithms in R. Useful for
 - **`ferns()`** -- Random ferns.
 - **`enet()`** -- Elastic-net logistic regression with a cross-validated penalty.
 - **`cart()`** -- A single classification tree (CART).
+- **`bart()`** -- Bayesian additive regression trees (BART).
 - **`lda()`**, **`qda()`** -- Linear and quadratic discriminant analysis.
 
 Plus **`meep()`** -- a cross-fitted, stacked ensemble of these built-in algorithms and optionally external learners (`ranger` random forests and `dbarts` BART), built for Double Machine Learning and causal-forest nuisance estimation.
@@ -184,6 +185,15 @@ ld <- lda(Species ~ ., data = iris)
 predict(ld, iris[c(1, 51, 101), ])                    # posterior probabilities
 ```
 
+### Bayesian additive regression trees via `bart()`
+
+`bart()` has the model, priors and defaults of `dbarts::bart()` and returns posterior draws, so predictions come with intervals. Chains run in parallel and a seeded fit does not depend on the thread count.
+
+```r
+fit <- bart(mpg ~ ., data = mtcars, n.chains = 4, seed = 1, nthreads = 4)
+predict(fit, head(mtcars), interval = "credible")
+```
+
 ### Causal ensembles via `meep()`
 
 `meep()` cross-fits an ensemble of base learners and returns out-of-fold
@@ -272,6 +282,12 @@ plot(m2)
 - Friedman, J., Hastie, T. and Tibshirani, R. (2010). Regularization paths
   for generalized linear models via coordinate descent. *Journal of
   Statistical Software*, 33(1):1-22.
+- Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian
+  additive regression trees. *The Annals of Applied Statistics*,
+  4(1):266-298.
+- He, J. and Hahn, P. R. (2023). Stochastic tree ensembles for regularized
+  nonlinear regression. *Journal of the American Statistical Association*,
+  118(541):551-570.
 - Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984).
   *Classification and Regression Trees*. Wadsworth.
 - Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics

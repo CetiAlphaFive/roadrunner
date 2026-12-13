@@ -105,6 +105,11 @@ reference:
   - predict.cart
   - print.cart
   - summary.cart
+- title: "Bayesian additive regression trees: bart()"
+  desc: "BART (Chipman, George & McCulloch 2010) for numeric and binary responses, with the defaults of dbarts; a seeded fit is identical for any number of threads."
+  contents:
+  - bart
+  - predict.bart_rr
 - title: "Discriminant analysis: lda(), qda()"
   desc: "Linear and quadratic discriminant analysis with plug-in estimates; posteriors equal to MASS's, bitwise reproducible."
   contents:

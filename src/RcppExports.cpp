@@ -77,6 +77,66 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_fit_cpp
+Rcpp::List bart_fit_cpp(const Rcpp::IntegerMatrix& xbin, const Rcpp::IntegerVector& ncut, const Rcpp::NumericVector& y, Rcpp::Nullable<Rcpp::NumericVector> w, bool binary, int ntree, int nburn, int nsamp, int thin, int nchain, double alpha, double beta, double tau, double nu, double lambda, double sigma, double offset, int min_leaf, int max_depth, double p_grow, double p_prune, double p_cut, bool scored, const Rcpp::IntegerVector& seed, int nthreads, bool keep_trees);
+RcppExport SEXP _roadrunner_bart_fit_cpp(SEXP xbinSEXP, SEXP ncutSEXP, SEXP ySEXP, SEXP wSEXP, SEXP binarySEXP, SEXP ntreeSEXP, SEXP nburnSEXP, SEXP nsampSEXP, SEXP thinSEXP, SEXP nchainSEXP, SEXP alphaSEXP, SEXP betaSEXP, SEXP tauSEXP, SEXP nuSEXP, SEXP lambdaSEXP, SEXP sigmaSEXP, SEXP offsetSEXP, SEXP min_leafSEXP, SEXP max_depthSEXP, SEXP p_growSEXP, SEXP p_pruneSEXP, SEXP p_cutSEXP, SEXP scoredSEXP, SEXP seedSEXP, SEXP nthreadsSEXP, SEXP keep_treesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::IntegerMatrix& >::type xbin(xbinSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type ncut(ncutSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type w(wSEXP);
+    Rcpp::traits::input_parameter< bool >::type binary(binarySEXP);
+    Rcpp::traits::input_parameter< int >::type ntree(ntreeSEXP);
+    Rcpp::traits::input_parameter< int >::type nburn(nburnSEXP);
+    Rcpp::traits::input_parameter< int >::type nsamp(nsampSEXP);
+    Rcpp::traits::input_parameter< int >::type thin(thinSEXP);
+    Rcpp::traits::input_parameter< int >::type nchain(nchainSEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< double >::type beta(betaSEXP);
+    Rcpp::traits::input_parameter< double >::type tau(tauSEXP);
+    Rcpp::traits::input_parameter< double >::type nu(nuSEXP);
+    Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
+    Rcpp::traits::input_parameter< double >::type sigma(sigmaSEXP);
+    Rcpp::traits::input_parameter< double >::type offset(offsetSEXP);
+    Rcpp::traits::input_parameter< int >::type min_leaf(min_leafSEXP);
+    Rcpp::traits::input_parameter< int >::type max_depth(max_depthSEXP);
+    Rcpp::traits::input_parameter< double >::type p_grow(p_growSEXP);
+    Rcpp::traits::input_parameter< double >::type p_prune(p_pruneSEXP);
+    Rcpp::traits::input_parameter< double >::type p_cut(p_cutSEXP);
+    Rcpp::traits::input_parameter< bool >::type scored(scoredSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    Rcpp::traits::input_parameter< bool >::type keep_trees(keep_treesSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_fit_cpp(xbin, ncut, y, w, binary, ntree, nburn, nsamp, thin, nchain, alpha, beta, tau, nu, lambda, sigma, offset, min_leaf, max_depth, p_grow, p_prune, p_cut, scored, seed, nthreads, keep_trees));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_predict_cpp
+Rcpp::List bart_predict_cpp(const Rcpp::IntegerVector& code, const Rcpp::IntegerVector& right, const Rcpp::NumericVector& mu, const Rcpp::IntegerVector& tree_start, int ntree, const Rcpp::IntegerMatrix& xbin, const Rcpp::NumericVector& probs, bool binary, bool link, double offset, double scale, double shift, bool draws, int nthreads);
+RcppExport SEXP _roadrunner_bart_predict_cpp(SEXP codeSEXP, SEXP rightSEXP, SEXP muSEXP, SEXP tree_startSEXP, SEXP ntreeSEXP, SEXP xbinSEXP, SEXP probsSEXP, SEXP binarySEXP, SEXP linkSEXP, SEXP offsetSEXP, SEXP scaleSEXP, SEXP shiftSEXP, SEXP drawsSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type code(codeSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type right(rightSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type mu(muSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type tree_start(tree_startSEXP);
+    Rcpp::traits::input_parameter< int >::type ntree(ntreeSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerMatrix& >::type xbin(xbinSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type probs(probsSEXP);
+    Rcpp::traits::input_parameter< bool >::type binary(binarySEXP);
+    Rcpp::traits::input_parameter< bool >::type link(linkSEXP);
+    Rcpp::traits::input_parameter< double >::type offset(offsetSEXP);
+    Rcpp::traits::input_parameter< double >::type scale(scaleSEXP);
+    Rcpp::traits::input_parameter< double >::type shift(shiftSEXP);
+    Rcpp::traits::input_parameter< bool >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_predict_cpp(code, right, mu, tree_start, ntree, xbin, probs, binary, link, offset, scale, shift, draws, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bgam_bspline_basis_cpp
 Rcpp::List bgam_bspline_basis_cpp(const arma::vec& x, const arma::vec& knots, int degree, bool dense);
 RcppExport SEXP _roadrunner_bgam_bspline_basis_cpp(SEXP xSEXP, SEXP knotsSEXP, SEXP degreeSEXP, SEXP denseSEXP) {
@@ -1422,6 +1482,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_mars_fit_cpp", (DL_FUNC) &_roadrunner_mars_fit_cpp, 20},
     {"_roadrunner_mars_basis_cpp", (DL_FUNC) &_roadrunner_mars_basis_cpp, 4},
     {"_roadrunner_mars_backward_only_cpp", (DL_FUNC) &_roadrunner_mars_backward_only_cpp, 12},
+    {"_roadrunner_bart_fit_cpp", (DL_FUNC) &_roadrunner_bart_fit_cpp, 26},
+    {"_roadrunner_bart_predict_cpp", (DL_FUNC) &_roadrunner_bart_predict_cpp, 14},
     {"_roadrunner_bgam_bspline_basis_cpp", (DL_FUNC) &_roadrunner_bgam_bspline_basis_cpp, 4},
     {"_roadrunner_bgam_diff_penalty_cpp", (DL_FUNC) &_roadrunner_bgam_diff_penalty_cpp, 2},
     {"_roadrunner_bgam_prefactor_cpp", (DL_FUNC) &_roadrunner_bgam_prefactor_cpp, 3},

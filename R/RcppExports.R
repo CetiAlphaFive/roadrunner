@@ -13,6 +13,14 @@ mars_backward_only_cpp <- function(x_in, y_in, dirs_in, cuts_in, penalty, nprune
     .Call(`_roadrunner_mars_backward_only_cpp`, x_in, y_in, dirs_in, cuts_in, penalty, nprune, nthreads, force_size, return_path, weights_in, R_in, Qty_in)
 }
 
+bart_fit_cpp <- function(xbin, ncut, y, w, binary, ntree, nburn, nsamp, thin, nchain, alpha, beta, tau, nu, lambda, sigma, offset, min_leaf, max_depth, p_grow, p_prune, p_cut, scored, seed, nthreads, keep_trees) {
+    .Call(`_roadrunner_bart_fit_cpp`, xbin, ncut, y, w, binary, ntree, nburn, nsamp, thin, nchain, alpha, beta, tau, nu, lambda, sigma, offset, min_leaf, max_depth, p_grow, p_prune, p_cut, scored, seed, nthreads, keep_trees)
+}
+
+bart_predict_cpp <- function(code, right, mu, tree_start, ntree, xbin, probs, binary, link, offset, scale, shift, draws, nthreads) {
+    .Call(`_roadrunner_bart_predict_cpp`, code, right, mu, tree_start, ntree, xbin, probs, binary, link, offset, scale, shift, draws, nthreads)
+}
+
 bgam_bspline_basis_cpp <- function(x, knots, degree, dense = TRUE) {
     .Call(`_roadrunner_bgam_bspline_basis_cpp`, x, knots, degree, dense)
 }

@@ -1,6 +1,7 @@
 # Missing values and factors behave the same way in every fitter that has
-# `na.action = c("impute", "omit")`: ares, krls, ols, logreg, bgam, plda,
-# enet, lda, qda and cart, through the formula and the data-frame interface.
+# `na.action = c("impute", "omit")`: ares, krls, ols, logreg, bgam, bart,
+# plda, enet, lda, qda and cart, through the formula and the data-frame
+# interface.
 #
 #   * a missing numeric value takes the column median, a missing factor (or
 #     character) value the column's most frequent level;
@@ -10,7 +11,7 @@
 #     an incomplete row;
 #   * a missing response is an error.
 
-na_reg <- c("ares", "krls", "ols", "bgam")
+na_reg <- c("ares", "krls", "ols", "bgam", "bart")
 na_cls <- c("logreg", "plda", "enet", "lda", "qda", "cart")
 na_xv <- c("x1", "x2", "f", "s")
 
@@ -32,6 +33,8 @@ na_fit <- function(nm, d, iface, ...) {
   fd <- get(paste0(nm, ".default"), envir = asNamespace("roadrunner"))
   sd <- intersect(c("seed", "seed.cv"), names(formals(fd)))
   extra <- structure(as.list(rep(1, length(sd))), names = sd)
+  # a short sampler run keeps the bart fits quick; the seed makes them exact
+  if (nm == "bart") extra <- c(extra, list(n.trees = 20, n.samples = 40, n.burn = 20))
   if (iface == "formula") {
     fml <- stats::as.formula(paste(resp, "~ x1 + x2 + f + s"))
     do.call(f, c(list(fml, d), extra, list(...)))

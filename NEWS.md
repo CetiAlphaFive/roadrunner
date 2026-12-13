@@ -1,3 +1,28 @@
+# roadrunner 0.0.0.9077
+
+## New: `bart()`, Bayesian additive regression trees
+
+`bart()` fits the sum-of-trees model of Chipman, George and McCulloch (2010) for a
+numeric response and, by probit regression, for a binary one, and returns posterior draws:
+`predict()` gives the posterior mean, credible and prediction intervals, or the draws
+themselves. The model, the priors and the defaults are those of `dbarts::bart()` (200
+trees, 1,000 draws after 100 burn-in sweeps, `k = 2`, 100 cut points per predictor).
+
+- A sweep makes one pass over the rows per tree, with no branch that depends on the
+  data.
+- `proposal = "likelihood"` replaces the blind proposal of a cut point: every cut point
+  of the chosen predictor is scored by its marginal likelihood in the same pass and one
+  is drawn in proportion, with the matching acceptance probability. The posterior is the
+  same; each move costs a fixed amount more, and the chain moves through the posterior
+  faster, which matters on large data. `"uniform"` is the classical proposal, and the
+  default, `"auto"`, uses `"likelihood"` from 4,000 rows up.
+- `n.chains` chains run side by side with `nthreads`. Each chain has its own random
+  stream, so a seeded fit is identical for every thread count.
+- Missing values and factors follow the rules the other fitters share (`na.action`,
+  `encoding`).
+- The fit has class `"bart_rr"`, so its methods do not collide with those dbarts
+  registers for class `"bart"`.
+
 # roadrunner 0.0.0.9076
 
 ## Faster `bgam()`

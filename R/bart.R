@@ -1,0 +1,729 @@
+# bart -- Bayesian additive regression trees
+#
+# File layout:
+#   1. bart()            -- S3 generic
+#   2. bart.formula()    -- formula -> matrix dispatch
+#   3. bart.default()    -- validation, cut points and bins, prior
+#                           calibration, the sampler (src/bart.cpp)
+#   4. .bart_cuts(), .bart_bin()  -- cut points of a predictor, and its bins
+#   5. predict.bart_rr(), print.bart_rr(), summary.bart_rr()
+#      (class "bart_rr": other packages register methods for class "bart")
+#
+# Conventions:
+#   - C++ engines: bart_fit_cpp, bart_predict_cpp (see src/bart.cpp).
+#   - The sampler works on a scaled response: gaussian y is shifted and
+#     scaled to [-0.5, 0.5]; a binary response is modelled on the probit
+#     scale. `$scale` and `$shift` map the stored leaf values back.
+#   - Determinism: each chain has its own random stream derived from `seed`;
+#     the result depends on `n.chains`, never on `nthreads`.
+
+# ============================================================================
+#  S3 generic
+# ============================================================================
+
+#' Bayesian additive regression trees
+#'
+#' Fits a sum-of-trees model by Markov chain Monte Carlo and returns draws
+#' from the posterior distribution of the regression function. Each tree is
+#' kept small by its prior, so the fit is a sum of many weak pieces, and the
+#' draws give point predictions together with their uncertainty.
+#'
+#' The model and its priors are those of Chipman, George and McCulloch
+#' (2010): a node at depth `d` splits with probability
+#' `base * (1 + d)^(-power)`, leaf values are normal with a variance chosen
+#' so that the sum of `n.trees` leaves covers the range of the response
+#' (`k`), and the residual variance has a scaled inverse chi-squared prior
+#' (`sigdf`, `sigquant`). A binary response is modelled by probit regression
+#' on a latent normal variable.
+#'
+#' The sampler is Bayesian backfitting: each sweep makes one
+#' Metropolis-Hastings move on every tree (grow a leaf, prune a pair of
+#' sibling leaves, or change the rule above one) and redraws its leaf values.
+#' With `proposal = "uniform"` a move draws its rule from the prior, as in the
+#' classical sampler. With `proposal = "likelihood"` every cut point of the
+#' chosen predictor is scored by its marginal likelihood in the same pass
+#' over the data and the cut is drawn in proportion (the idea behind the
+#' grow-from-root sampler of He and Hahn 2023, used here inside reversible
+#' moves). Both target the same posterior. The second costs a fixed amount
+#' more per move, which doubles the cost of a sweep on a few hundred rows
+#' and matters little on many thousands, and it moves through the posterior
+#' faster; on large data, where the classical proposals mix slowly, that
+#' shows as a better posterior mean and intervals closer to their nominal
+#' coverage for the same number of sweeps. `proposal = "auto"` (the default)
+#' therefore uses `"likelihood"` when there are at least 4,000 rows and
+#' `"uniform"` otherwise.
+#'
+#' Arguments and defaults follow `bart()` of the dbarts package where the two
+#' have a counterpart (`n.trees` is its `ntree`, `n.samples` its `ndpost`,
+#' `n.burn` its `nskip`, `n.thin` its `keepevery`, `n.chains` its `nchain`,
+#' `offset` its `binaryOffset`). Two things differ. The trees are kept by
+#' default (`keep.trees`), because `predict()` on new data needs them, where
+#' dbarts takes the test rows at fit time. And a predictor with few distinct
+#' values gets one cut point between each pair of neighbouring values, not
+#' `numcut` points of which most coincide, so that the sampler knows when
+#' such a predictor has no split left to offer.
+#' Several chains (`n.chains = 4`, say) cost little with `nthreads` set and
+#' give a better posterior mean and better-calibrated intervals than one long
+#' chain, because separate chains settle in different regions of the
+#' posterior.
+#'
+#' @param x A numeric matrix or data frame of predictors, or a model
+#'   formula when calling the formula method.
+#' @param y Response: numeric for `family = "gaussian"`; 0/1, logical or a
+#'   two-level factor for `family = "binomial"`.
+#' @param data A data frame; used by the formula method only.
+#' @param family `"gaussian"` (default) or `"binomial"` (probit link).
+#' @param n.trees Number of trees in the sum. Default `200`.
+#' @param n.samples Posterior draws kept per chain. Default `1000`.
+#' @param n.burn Sweeps discarded at the start of each chain. Default `100`.
+#' @param n.chains Number of independent chains. Default `1`.
+#' @param n.thin Sweeps per kept draw. Default `1`.
+#' @param k Leaf-value prior: the sum of the trees is given a prior standard
+#'   deviation of half the range of the response divided by `k`. Default `2`.
+#' @param power,base Tree prior: a node at depth `d` splits with probability
+#'   `base * (1 + d)^(-power)`. Defaults `2` and `0.95`.
+#' @param sigdf,sigquant Prior of the residual variance (gaussian): a scaled
+#'   inverse chi-squared distribution with `sigdf` degrees of freedom, placed
+#'   so that `sigquant` of its mass lies below the rough estimate `sigest`.
+#'   Defaults `3` and `0.9`.
+#' @param sigest Rough estimate of the residual standard deviation. Default:
+#'   the residual standard deviation of a least-squares fit, or the standard
+#'   deviation of `y` when there are too few rows for one.
+#' @param numcut Largest number of cut points per predictor (at most 255).
+#'   A predictor with no more distinct values than that gets a cut point
+#'   between each pair of neighbouring values. Any other predictor gets
+#'   `numcut` cut points, evenly spaced over its range, or at its quantiles
+#'   when `usequants = TRUE`. Default `100`.
+#' @param usequants Place the cut points of a predictor with many distinct
+#'   values at its quantiles (`TRUE`) or evenly over its range (`FALSE`,
+#'   the default).
+#' @param offset Binomial fits: the model is
+#'   \eqn{P(y = 1) = \Phi(\mathrm{offset} + f(x))}{P(y = 1) = Phi(offset + f(x))}.
+#'   Default `0`.
+#' @param min.leaf Smallest number of rows in a leaf. Default `1`.
+#' @param max.depth Largest depth of a tree; a safeguard, since the prior
+#'   makes deep trees very unlikely. Default `20`.
+#' @param proposal How a move chooses the cut point of a rule: `"uniform"`,
+#'   `"likelihood"`, or `"auto"` (default), which picks by the number of
+#'   rows; see Details. The choice made is stored in the fit.
+#' @param weights Optional positive weights (gaussian only): the residual
+#'   variance of row `i` is `sigma^2 / weights[i]`.
+#' @param seed Optional integer seed. With a seed the fit is reproducible and
+#'   does not depend on `nthreads`; without one a seed is drawn from R's
+#'   random number generator.
+#' @param nthreads Number of threads. `1L` (default) = serial; `0` = all
+#'   available threads. Chains run side by side. The result is identical for
+#'   every value.
+#' @param keep.trees If `TRUE` (default), the sampled trees are stored so
+#'   that `predict()` can be called on new data.
+#' @param na.action How to handle missing values in `x`: `"impute"`
+#'   (default) or `"omit"`.
+#' @param encoding,encoding_spec How factor columns of a data frame are
+#'   turned into numeric columns; see [rr_encode_factors()].
+#' @param subset Optional subset of rows; used by the formula method only.
+#' @param ... Passed from the formula method to the default method.
+#'
+#' @return An object of class `"bart_rr"` (the name avoids a clash with the
+#'   `"bart"` class of other packages): a list with, among others,
+#'   \describe{
+#'     \item{`fitted.values`}{Posterior mean of the regression function at
+#'       the training rows (a probability for `family = "binomial"`).}
+#'     \item{`sigma`}{Draws of the residual standard deviation (gaussian).}
+#'     \item{`varcount`}{Matrix with one row per draw and one column per
+#'       predictor: how many splits use the predictor.}
+#'     \item{`trees`}{The stored trees of every draw.}
+#'     \item{`n.draws`}{Number of posterior draws, `n.samples * n.chains`.}
+#'     \item{`accept`}{Acceptance rates of the moves, one row per chain. With
+#'       `proposal = "likelihood"`, `change` is the redrawing of a cut and
+#'       `switch` the change of a rule's predictor.}
+#'   }
+#'
+#' @references
+#' Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian
+#' additive regression trees. *The Annals of Applied Statistics*, 4(1),
+#' 266--298.
+#'
+#' He, J. and Hahn, P. R. (2023). Stochastic tree ensembles for regularized
+#' nonlinear regression. *Journal of the American Statistical Association*,
+#' 118(541), 551--570.
+#'
+#' Albert, J. H. and Chib, S. (1993). Bayesian analysis of binary and
+#' polychotomous response data. *Journal of the American Statistical
+#' Association*, 88(422), 669--679.
+#'
+#' @seealso [predict.bart_rr()]
+#'
+#' @examples
+#' set.seed(1)
+#' x <- matrix(runif(300 * 4), 300, 4)
+#' y <- 10 * sin(pi * x[, 1] * x[, 2]) + 5 * x[, 3] + rnorm(300)
+#' fit <- bart(x, y, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1)
+#' fit
+#' predict(fit, x[1:3, ], interval = "credible")
+#'
+#' @export
+bart <- function(x, ...) UseMethod("bart")
+
+#' @rdname bart
+#' @export
+bart.formula <- function(x, data = NULL, subset = NULL,
+                         na.action = c("impute", "omit"), weights = NULL, ...) {
+  na.action <- match.arg(na.action)
+  formula <- x
+  if (is.null(data)) data <- environment(formula)
+  cl <- match.call()
+
+  mfcall <- match.call(expand.dots = FALSE)
+  mfcall[[1L]] <- quote(stats::model.frame)
+  names(mfcall)[names(mfcall) == "x"] <- "formula"
+  mfcall$`...` <- NULL
+  mfcall$na.action <- quote(stats::na.pass)
+  mf <- eval(mfcall, parent.frame())
+  yv <- .rr_model_response(mf)
+  if (is.null(yv))
+    stop("bart: response variable is missing from formula/data.", call. = FALSE)
+  w <- stats::model.weights(mf)
+
+  # Missing factor values are filled here, before the indicator columns exist.
+  nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "bart")
+  mf <- nf$df
+  mm <- stats::model.matrix(formula, mf)
+  if ("(Intercept)" %in% colnames(mm))
+    mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
+  if (nf$force) attr(mm, "rr_na_force") <- TRUE
+
+  out <- bart.default(x = mm, y = yv, weights = w, na.action = na.action, ...)
+  out$na.modes <- nf$modes
+  out$call <- cl
+  tt <- stats::terms(formula, data = data)
+  out$terms <- tt
+  out$xlevels <- stats::.getXlevels(tt, mf)
+  out
+}
+
+#' @rdname bart
+#' @export
+bart.default <- function(x, y,
+                         family    = c("gaussian", "binomial"),
+                         n.trees   = 200L,
+                         n.samples = 1000L,
+                         n.burn    = 100L,
+                         n.chains  = 1L,
+                         n.thin    = 1L,
+                         k         = 2,
+                         power     = 2,
+                         base      = 0.95,
+                         sigdf     = 3,
+                         sigquant  = 0.9,
+                         sigest    = NULL,
+                         numcut    = 100L,
+                         usequants = FALSE,
+                         offset    = 0,
+                         min.leaf  = 1L,
+                         max.depth = 20L,
+                         proposal  = c("auto", "uniform", "likelihood"),
+                         weights   = NULL,
+                         seed      = NULL,
+                         nthreads  = 1L,
+                         keep.trees = TRUE,
+                         na.action = c("impute", "omit"),
+                         encoding  = c("onehot", "means", "integer", "auto"),
+                         encoding_spec = NULL,
+                         ...) {
+  na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
+  cl <- match.call()
+  family    <- match.arg(family)
+  na.action <- match.arg(na.action)
+  encoding  <- match.arg(encoding)
+  proposal  <- match.arg(proposal)
+  extra <- list(...)
+  # Move probabilities: grow, prune, and for proposal = "likelihood" redraw
+  # a cut; the rest changes a rule (its predictor too). Not part of the
+  # documented interface.
+  p_grow  <- if (is.null(extra$p.grow)) 0.25 else extra$p.grow
+  p_prune <- if (is.null(extra$p.prune)) 0.25 else extra$p.prune
+  p_cut   <- if (is.null(extra$p.cut)) 0.35 else extra$p.cut
+
+  # ---- Predictors -----------------------------------------------------------
+  encoding_info <- NULL
+  factor_info <- NULL
+  na_modes <- NULL
+  na_cat_rows <- NULL
+  if (is.data.frame(x)) {
+    nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = "bart")
+    x <- nf$df
+    na_modes <- nf$modes
+    na_force <- nf$force
+    na_cat_rows <- nf$na_rows
+    if (identical(encoding, "onehot") && is.null(encoding_spec)) {
+      nm_orig <- names(x)
+      is_cat <- vapply(x, function(z) is.factor(z) || is.character(z), logical(1L))
+      if (any(is_cat)) {
+        for (j in which(is_cat))
+          if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
+        mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
+        xmm <- stats::model.matrix(stats::terms(mf), mf)
+        if ("(Intercept)" %in% colnames(xmm))
+          xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
+        factor_info <- list(xlevels = lapply(x[is_cat], levels), orig_names = nm_orig,
+                            expanded_names = colnames(xmm))
+        x <- xmm
+      } else {
+        x <- as.matrix(x)
+        colnames(x) <- nm_orig
+      }
+    } else {
+      enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec, prefix = "bart")
+      x <- enc$x
+      encoding_info <- enc$encoding_info
+    }
+  }
+  if (!is.matrix(x) || !is.numeric(x))
+    stop("bart: x must be a numeric matrix or data frame.", call. = FALSE)
+  if (ncol(x) == 0L)
+    stop("bart: x must have at least 1 column.", call. = FALSE)
+  storage.mode(x) <- "double"
+
+  # ---- Response ---------------------------------------------------------------
+  ylevels <- NULL
+  if (identical(family, "binomial")) {
+    if (is.factor(y)) {
+      ylevels <- levels(y)
+      if (length(ylevels) != 2L)
+        stop("bart: y must be binary (0/1, logical, or 2-level factor) for ",
+             "family='binomial'.", call. = FALSE)
+      y <- as.numeric(y) - 1
+    } else if (is.logical(y)) {
+      y <- as.numeric(y)
+    } else if (is.numeric(y)) {
+      if (!all(y[!is.na(y)] %in% c(0, 1)))
+        stop("bart: y must be binary (0/1, logical, or 2-level factor) for ",
+             "family='binomial'.", call. = FALSE)
+      y <- as.numeric(y)
+    } else {
+      stop("bart: y must be binary (0/1, logical, or 2-level factor) for ",
+           "family='binomial'.", call. = FALSE)
+    }
+  } else {
+    if (!is.numeric(y))
+      stop("bart: y must be numeric for family='gaussian'.", call. = FALSE)
+    y <- as.numeric(y)
+  }
+  if (length(y) != nrow(x))
+    stop("bart: length(y) must equal nrow(x).", call. = FALSE)
+  if (anyNA(y) || any(!is.finite(y)))
+    stop("bart: missing or non-finite values in y are not allowed.", call. = FALSE)
+  if (!is.null(weights)) {
+    if (identical(family, "binomial"))
+      stop("bart: weights are supported for family='gaussian' only.", call. = FALSE)
+    if (!is.numeric(weights) || length(weights) != length(y))
+      stop("bart: weights must be numeric with one value per row.", call. = FALSE)
+    if (anyNA(weights) || any(!is.finite(weights)) || any(weights <= 0))
+      stop("bart: weights must be strictly positive and finite.", call. = FALSE)
+    weights <- as.numeric(weights)
+  }
+
+  # ---- Missing values ---------------------------------------------------------
+  if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
+  na_res <- .rr_na_action_x(x, y = y, weights = weights, na.action = na.action,
+                            prefix = "bart", min_rows = 3L, force_medians = na_force)
+  x <- na_res$x
+  y <- na_res$y
+  weights <- na_res$weights
+  na_medians <- na_res$na.medians
+  na_idx <- if (!is.null(na_res$keep)) which(!na_res$keep) else NULL
+
+  n <- nrow(x)
+  p <- ncol(x)
+  if (is.null(colnames(x))) colnames(x) <- paste0("V", seq_len(p))
+  if (identical(proposal, "auto"))
+    proposal <- if (n >= 4000L) "likelihood" else "uniform"
+
+  # ---- Settings ---------------------------------------------------------------
+  int1 <- function(v, name, min) {
+    v <- suppressWarnings(as.integer(v))
+    if (length(v) != 1L || is.na(v) || v < min)
+      stop("bart: ", name, " must be a single integer >= ", min, ".", call. = FALSE)
+    v
+  }
+  n.trees   <- int1(n.trees, "n.trees", 1L)
+  n.samples <- int1(n.samples, "n.samples", 1L)
+  n.burn    <- int1(n.burn, "n.burn", 0L)
+  n.chains  <- int1(n.chains, "n.chains", 1L)
+  n.thin    <- int1(n.thin, "n.thin", 1L)
+  numcut    <- int1(numcut, "numcut", 1L)
+  min.leaf  <- int1(min.leaf, "min.leaf", 1L)
+  max.depth <- int1(max.depth, "max.depth", 1L)
+  nthreads  <- int1(nthreads, "nthreads", 0L)
+  if (numcut > 255L) stop("bart: numcut must be at most 255.", call. = FALSE)
+  num1 <- function(v, name, lo, hi) {
+    if (!is.numeric(v) || length(v) != 1L || is.na(v) || v <= lo || v >= hi)
+      stop("bart: ", name, " must be a single number in (", lo, ", ", hi, ").", call. = FALSE)
+    v
+  }
+  k        <- num1(k, "k", 0, Inf)
+  power    <- num1(power, "power", 0, Inf)
+  base     <- num1(base, "base", 0, 1)
+  sigdf    <- num1(sigdf, "sigdf", 0, Inf)
+  sigquant <- num1(sigquant, "sigquant", 0, 1)
+  if (n < 2L * min.leaf)
+    stop("bart: need at least 2 * min.leaf rows.", call. = FALSE)
+
+  if (is.null(seed)) {
+    seed2 <- sample.int(.Machine$integer.max, 2L)
+  } else {
+    seed <- suppressWarnings(as.integer(seed))
+    if (length(seed) != 1L || is.na(seed))
+      stop("bart: seed must be a single integer.", call. = FALSE)
+    seed2 <- c(seed, 0L)
+  }
+
+  # ---- Cut points and bins ------------------------------------------------------
+  usequants <- isTRUE(usequants)
+  cuts <- lapply(seq_len(p), function(j) .bart_cuts(x[, j], numcut, usequants))
+  names(cuts) <- colnames(x)
+  xbin <- .bart_bin(x, cuts)
+  ncut <- lengths(cuts)
+
+  # ---- Scale of the response and the priors -------------------------------------
+  if (identical(family, "gaussian")) {
+    rng <- range(y)
+    yscale <- rng[2L] - rng[1L]
+    if (!(yscale > 0)) yscale <- 1
+    shift <- rng[1L] + 0.5 * yscale
+    ys <- (y - shift) / yscale
+    tau <- (0.5 / (k * sqrt(n.trees)))^2
+    if (is.null(sigest)) {
+      sigest <- stats::sd(y)
+      if (n > p + 5L) {
+        w_ls <- if (is.null(weights)) rep(1, n) else weights
+        ls <- tryCatch(stats::lm.wfit(cbind(1, x), y, w_ls), error = function(e) NULL)
+        if (!is.null(ls) && ls$df.residual > 0) {
+          s_ls <- sqrt(sum(w_ls * ls$residuals^2) / ls$df.residual)
+          if (is.finite(s_ls) && s_ls > 0) sigest <- s_ls
+        }
+      }
+    } else {
+      sigest <- num1(sigest, "sigest", 0, Inf)
+    }
+    if (!is.finite(sigest) || sigest <= 0) sigest <- 1
+    sig_s <- sigest / yscale
+    lambda <- sig_s^2 * stats::qchisq(1 - sigquant, sigdf) / sigdf
+    offset <- 0
+  } else {
+    if (!is.numeric(offset) || length(offset) != 1L || !is.finite(offset))
+      stop("bart: offset must be a single finite number.", call. = FALSE)
+    if (all(y == y[1L]))
+      stop("bart: y has a single class; the probit model is undefined.", call. = FALSE)
+    yscale <- 1
+    shift <- 0
+    ys <- y
+    tau <- (3 / (k * sqrt(n.trees)))^2
+    sig_s <- 1
+    lambda <- 1
+    sigest <- NULL
+  }
+
+  eng <- bart_fit_cpp(
+    xbin = xbin, ncut = as.integer(ncut), y = ys, w = weights,
+    binary = identical(family, "binomial"),
+    ntree = n.trees, nburn = n.burn, nsamp = n.samples,
+    thin = n.thin, nchain = n.chains,
+    alpha = base, beta = power, tau = tau, nu = sigdf, lambda = lambda,
+    sigma = sig_s, offset = offset,
+    min_leaf = min.leaf, max_depth = max.depth,
+    p_grow = p_grow, p_prune = p_prune, p_cut = p_cut,
+    scored = identical(proposal, "likelihood"),
+    seed = as.integer(seed2), nthreads = nthreads, keep_trees = isTRUE(keep.trees)
+  )
+
+  varcount <- eng$varcount
+  colnames(varcount) <- colnames(x)
+  accept <- eng$accept
+  colnames(accept) <- c("grow", "prune", "change", "switch")
+
+  out <- list(
+    fitted.values   = if (identical(family, "binomial")) as.numeric(eng$prob)
+                      else shift + yscale * as.numeric(eng$fit),
+    linear.predictors = if (identical(family, "binomial")) offset + as.numeric(eng$fit)
+                        else NULL,
+    sigma           = if (identical(family, "gaussian")) yscale * as.numeric(eng$sigma)
+                      else NULL,
+    varcount        = varcount,
+    accept          = accept,
+    trees           = if (isTRUE(keep.trees))
+                        list(code = eng$code, right = eng$right, mu = eng$mu,
+                             tree_start = eng$tree_start)
+                      else NULL,
+    cuts            = cuts,
+    numcut          = numcut,
+    usequants       = usequants,
+    proposal        = proposal,
+    family          = family,
+    ylevels         = ylevels,
+    n.trees         = n.trees,
+    n.samples       = n.samples,
+    n.burn          = n.burn,
+    n.chains        = n.chains,
+    n.thin          = n.thin,
+    n.draws         = n.samples * n.chains,
+    k = k, power = power, base = base, sigdf = sigdf, sigquant = sigquant,
+    sigest          = sigest,
+    scale           = yscale,
+    shift           = shift,
+    offset          = offset,
+    y               = y,
+    weights         = weights,
+    n               = n,
+    p               = p,
+    predictor_names = colnames(x),
+    seed            = seed,
+    call            = cl,
+    terms           = NULL,
+    xlevels         = NULL,
+    na.dropped      = na_idx,
+    na.action       = na.action,
+    na.medians      = na_medians,
+    na.modes        = na_modes,
+    factor_info     = factor_info,
+    encoding_info   = encoding_info
+  )
+  class(out) <- "bart_rr"
+  out
+}
+
+# ============================================================================
+#  Cut points and bins
+# ============================================================================
+
+# Cut points of one predictor. With no more distinct values than `numcut`
+# allows: the midpoints between neighbouring values, so that every cut
+# separates at least one row from the rest and a two-valued predictor has
+# one cut. Otherwise `numcut` points evenly spaced strictly inside the range
+# of the predictor, or (usequants) its quantiles.
+.bart_cuts <- function(xj, numcut, usequants = FALSE) {
+  u <- unique(sort.int(xj, method = "radix"))
+  nu <- length(u)
+  if (nu < 2L) return(numeric(0))
+  if (nu - 1L <= numcut)
+    return((u[-1L] + u[-nu]) / 2)
+  if (usequants) {
+    q <- unique(.bgam_quantile7(xj, seq_len(numcut) / (numcut + 1)))
+    return(q[q < u[nu]])
+  }
+  u[1L] + (u[nu] - u[1L]) * seq_len(numcut) / (numcut + 1)
+}
+
+# Bins of the columns of x: the number of cut points strictly below each
+# value, so that "x <= cuts[c]" is "bin <= c - 1".
+.bart_bin <- function(x, cuts) {
+  xbin <- matrix(0L, nrow(x), ncol(x))
+  for (j in seq_len(ncol(x)))
+    if (length(cuts[[j]]))
+      xbin[, j] <- findInterval(x[, j], cuts[[j]], left.open = TRUE)
+  xbin
+}
+
+# ============================================================================
+#  predict / print / summary
+# ============================================================================
+
+# newdata as the numeric matrix the fit was made on (same columns, factors
+# expanded and missing values filled the way they were at fit time), and a
+# mask of rows whose missing values could not be filled.
+.bart_newdata <- function(object, newdata) {
+  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+    newdata <- .rr_encode_apply_na(newdata, object, prefix = "bart")
+  } else if (is.data.frame(newdata)) {
+    if (!is.null(object$terms)) {
+      tt <- stats::delete.response(object$terms)
+      for (vn in names(object$xlevels)) {
+        if (vn %in% names(newdata)) {
+          bad <- setdiff(unique(as.character(newdata[[vn]])),
+                         c(object$xlevels[[vn]], NA_character_))
+          if (length(bad))
+            stop("bart: newdata has factor level(s) not seen in training: ",
+                 paste(bad, collapse = ", "), call. = FALSE)
+        }
+      }
+      mf <- stats::model.frame(tt, newdata, xlev = object$xlevels %||% list(),
+                               na.action = stats::na.pass)
+      mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
+      mm <- stats::model.matrix(tt, mf)
+      if ("(Intercept)" %in% colnames(mm))
+        mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
+      newdata <- mm
+    } else if (!is.null(object$factor_info)) {
+      fi <- object$factor_info
+      if (!all(fi$orig_names %in% colnames(newdata)))
+        stop("bart: newdata is missing columns: ",
+             paste(setdiff(fi$orig_names, colnames(newdata)), collapse = ", "), call. = FALSE)
+      nd <- .rr_na_fill_cat_new(newdata[, fi$orig_names, drop = FALSE], object$na.modes)$df
+      for (jn in names(fi$xlevels)) {
+        col_chr <- as.character(nd[[jn]])
+        bad <- setdiff(unique(col_chr), c(fi$xlevels[[jn]], NA_character_))
+        if (length(bad))
+          stop("bart: newdata has factor level(s) not seen in training: ",
+               paste(bad, collapse = ", "), call. = FALSE)
+        nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]])
+      }
+      mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
+      mm <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
+      newdata <- mm[, fi$expanded_names, drop = FALSE]
+    } else {
+      pn <- object$predictor_names
+      if (!all(pn %in% colnames(newdata)))
+        stop("bart: newdata is missing columns: ",
+             paste(setdiff(pn, colnames(newdata)), collapse = ", "), call. = FALSE)
+      newdata <- as.matrix(.rr_na_fill_cat_new(newdata[, pn, drop = FALSE], object$na.modes)$df)
+    }
+  }
+  if (!is.matrix(newdata) || !is.numeric(newdata))
+    stop("bart: newdata must be a numeric matrix or data frame.", call. = FALSE)
+  storage.mode(newdata) <- "double"
+  imp <- .rr_na_impute_newdata(newdata, object$na.medians, prefix = "bart")
+  if (ncol(imp$x) != object$p)
+    stop("bart: newdata has ", ncol(imp$x), " columns; expected ", object$p, ".",
+         call. = FALSE)
+  list(x = imp$x, na_mask = imp$na_rows_mask)
+}
+
+#' Predictions from a `bart` fit
+#'
+#' Evaluates the stored posterior draws of the regression function at new
+#' rows.
+#'
+#' @param object An object of class `"bart_rr"`, as returned by [bart()] with
+#'   `keep.trees = TRUE`.
+#' @param newdata A numeric matrix or data frame with the predictors used in
+#'   the fit. With `newdata = NULL` and `type = "response"` the fitted values
+#'   stored with the fit are returned.
+#' @param type `"response"` (default): the posterior mean of the regression
+#'   function, or of the probability that `y = 1` for a binomial fit.
+#'   `"link"`: for a binomial fit, the posterior mean on the probit scale.
+#'   `"draws"`: a matrix with one row per posterior draw and one column per
+#'   row of `newdata`.
+#' @param interval `"none"` (default), `"credible"` for an interval for the
+#'   regression function, or `"prediction"` (gaussian fits) for an interval
+#'   for a new observation, which adds the residual noise of each draw. The
+#'   noise is drawn with R's random number generator.
+#' @param level Coverage of the interval. Default `0.95`.
+#' @param nthreads Number of threads; `1L` (default) = serial, `0` = all
+#'   available. The result does not depend on it.
+#' @param ... Unused.
+#'
+#' @return A numeric vector; with an interval, a matrix with columns `fit`,
+#'   `lwr` and `upr`; with `type = "draws"`, a draws-by-rows matrix. Rows of
+#'   `newdata` with missing values that cannot be filled give `NA`.
+#'
+#' @seealso [bart()]
+#' @export
+predict.bart_rr <- function(object, newdata = NULL,
+                         type = c("response", "link", "draws"),
+                         interval = c("none", "credible", "prediction"),
+                         level = 0.95, nthreads = 1L, ...) {
+  type <- match.arg(type)
+  interval <- match.arg(interval)
+  binary <- identical(object$family, "binomial")
+  if (identical(type, "link") && !binary) type <- "response"
+  if (identical(interval, "prediction") && binary)
+    stop("bart: prediction intervals are available for family='gaussian' only.",
+         call. = FALSE)
+  if (!is.numeric(level) || length(level) != 1L || is.na(level) || level <= 0 || level >= 1)
+    stop("bart: level must be a single number in (0, 1).", call. = FALSE)
+
+  if (is.null(newdata) && identical(interval, "none") && !identical(type, "draws")) {
+    if (identical(type, "link")) return(object$linear.predictors)
+    return(object$fitted.values)
+  }
+  if (is.null(object$trees))
+    stop("bart: the fit was made with keep.trees = FALSE and cannot predict.", call. = FALSE)
+  if (is.null(newdata))
+    stop("bart: newdata is required for intervals and draws.", call. = FALSE)
+
+  nd <- .bart_newdata(object, newdata)
+  xbin <- .bart_bin(nd$x, object$cuts)
+  want_draws <- identical(type, "draws") || identical(interval, "prediction")
+  probs <- if (identical(interval, "credible")) c((1 - level) / 2, (1 + level) / 2) else numeric(0)
+  tr <- object$trees
+  res <- bart_predict_cpp(tr$code, tr$right, tr$mu, tr$tree_start, object$n.trees, xbin,
+                          probs, binary, identical(type, "link"), object$offset,
+                          object$scale, object$shift, want_draws, as.integer(nthreads))
+  has_na <- length(nd$na_mask) && any(nd$na_mask)
+
+  if (identical(type, "draws")) {
+    out <- res$draws
+    if (identical(interval, "prediction"))
+      out <- out + object$sigma * matrix(stats::rnorm(length(out)), nrow(out))
+    if (has_na) out[, nd$na_mask] <- NA_real_
+    return(out)
+  }
+  fit <- as.numeric(res$mean)
+  if (identical(type, "link")) fit <- object$offset + fit
+  if (has_na) fit[nd$na_mask] <- NA_real_
+  if (identical(interval, "none")) return(fit)
+
+  if (identical(interval, "credible")) {
+    q <- res$quant
+    if (identical(type, "link")) q <- object$offset + q
+  } else {
+    ynew <- res$draws + object$sigma * matrix(stats::rnorm(length(res$draws)), nrow(res$draws))
+    q <- t(apply(ynew, 2L, stats::quantile, probs = c((1 - level) / 2, (1 + level) / 2),
+                 names = FALSE))
+  }
+  out <- cbind(fit = fit, lwr = q[, 1L], upr = q[, 2L])
+  if (has_na) out[nd$na_mask, ] <- NA_real_
+  out
+}
+
+#' @export
+print.bart_rr <- function(x, ...) {
+  cat("Call:\n")
+  print(x$call)
+  cat("\nbart fit:  family =", x$family, "\n")
+  cat("  n =", x$n, "  p (predictors) =", x$p, "\n")
+  cat("  trees =", x$n.trees, "  draws =", x$n.draws,
+      paste0("(", x$n.chains, " chain", if (x$n.chains > 1L) "s", " x ", x$n.samples, ")"),
+      "  burn-in =", x$n.burn, "\n")
+  if (!is.null(x$sigma))
+    cat("  residual sd: posterior mean", format(mean(x$sigma), digits = 4),
+        " (prior guess", format(x$sigest, digits = 4), ")\n")
+  vc <- colMeans(x$varcount)
+  top <- utils::head(sort(vc / max(sum(vc), 1), decreasing = TRUE), 5L)
+  cat("\nShare of splits, top predictors:\n")
+  for (nm in names(top)) cat(sprintf("  %-14s %.3f\n", nm, top[[nm]]))
+  invisible(x)
+}
+
+#' @export
+summary.bart_rr <- function(object, ...) {
+  vc <- colMeans(object$varcount)
+  out <- list(
+    call = object$call, family = object$family, n = object$n, p = object$p,
+    n.trees = object$n.trees, n.draws = object$n.draws, n.chains = object$n.chains,
+    sigma = if (is.null(object$sigma)) NULL
+            else c(mean = mean(object$sigma),
+                   stats::quantile(object$sigma, c(0.025, 0.975))),
+    split.share = sort(vc / max(sum(vc), 1), decreasing = TRUE),
+    accept = colMeans(object$accept, na.rm = TRUE)
+  )
+  class(out) <- "summary.bart_rr"
+  out
+}
+
+#' @export
+print.summary.bart_rr <- function(x, ...) {
+  cat("Call:\n")
+  print(x$call)
+  cat("\nfamily =", x$family, "  n =", x$n, "  p =", x$p, "  trees =", x$n.trees,
+      "  draws =", x$n.draws, "\n")
+  if (!is.null(x$sigma)) {
+    cat("\nResidual standard deviation (posterior):\n")
+    print(signif(x$sigma, 4))
+  }
+  cat("\nShare of splits by predictor:\n")
+  print(round(utils::head(x$split.share, 10L), 3))
+  cat("\nAcceptance rates of the moves:\n")
+  print(round(x$accept, 3))
+  invisible(x)
+}
