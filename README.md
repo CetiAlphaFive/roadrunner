@@ -309,4 +309,4 @@ plot(m2)
 
 GPL-3 (c) Jack T. Rametta. Some of the random forest code derives from the
 [ranger](https://github.com/imbs-hl/ranger) and [grf](https://github.com/grf-labs/grf)
-packages; we thank their authors.
+packages. Various tidbits are derived from the other reference packages, within their licenses. We thank the reference authors. 
