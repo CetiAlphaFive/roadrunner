@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9081</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9082</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,10 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9082" id="roadrunner-0009082">roadrunner 0.0.0.9082<a class="anchor" aria-label="anchor" href="#roadrunner-0009082"></a></h2>
+<ul><li>New <code><a href="../reference/frf_many.html">frf_many()</a></code>: one classification or probability forest per label vector on the same predictors, returning the out-of-bag class probabilities of each as an array. The predictors are prepared once, the fits run side by side on threads and no forest is stored, which suits refitting a forest on permuted labels. Each slice is identical to <code>frf(x, y, seed)$probabilities</code> for that label vector and seed, at any thread count.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9081" id="roadrunner-0009081">roadrunner 0.0.0.9081<a class="anchor" aria-label="anchor" href="#roadrunner-0009081"></a></h2>
 <div class="section level3">

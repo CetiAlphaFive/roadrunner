@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9081</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9082</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -145,17 +145,17 @@
 <td align="left">KRLS</td>
 <td align="left">kernel regularised least squares, exact</td>
 <td align="left">1,500 × 5</td>
-<td align="right">558 ms / 3.9 s (7.0×)</td>
-<td align="right">550 ms / 3.9 s (7.2×) †</td>
-<td align="left">MSE: 0.471 / 0.408</td>
+<td align="right">1.5 s / 3.9 s (2.6×)</td>
+<td align="right">449 ms / 3.9 s (8.6×) †</td>
+<td align="left">MSE: 0.386 / 0.408</td>
 </tr>
 <tr>
 <td align="left"><code><a href="reference/plda.html">plda()</a></code></td>
 <td align="left">penalizedLDA</td>
 <td align="left">penalised LDA, L1, K = 2</td>
 <td align="left">2,000 × 500</td>
-<td align="right">7.4 ms / 53 ms (7.2×)</td>
-<td align="right">7.3 ms / 53 ms (7.3×) †</td>
+<td align="right">2.4 ms / 52 ms (22×)</td>
+<td align="right">1.2 ms / 52 ms (45×) †</td>
 <td align="left">misclassification: 0.189 / 0.189</td>
 </tr>
 <tr>
@@ -172,8 +172,8 @@
 <td align="left"><code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm()</a></code></td>
 <td align="left">logistic regression, formula</td>
 <td align="left">200,000 × 20</td>
-<td align="right">510 ms / 474 ms (0.9×)</td>
-<td align="right">one thread only</td>
+<td align="right">164 ms / 503 ms (3.1×)</td>
+<td align="right">49 ms / 503 ms (10×) †</td>
 <td align="left">misclassification: 0.252 / 0.252</td>
 </tr>
 <tr>
@@ -190,8 +190,8 @@
 <td align="left">dbarts</td>
 <td align="left">BART, 4 chains of 250 draws</td>
 <td align="left">5,000 × 10</td>
-<td align="right">2.9 s / 5.5 s (1.9×)</td>
-<td align="right">738 ms / 1.7 s (2.3×)</td>
+<td align="right">2.9 s / 5.3 s (1.8×)</td>
+<td align="right">506 ms / 1.6 s (3.2×)</td>
 <td align="left">MSE: 1.11 / 1.10</td>
 </tr>
 <tr>
@@ -351,7 +351,7 @@
 <span><span class="va">X</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="fl">3</span><span class="op">)</span>, <span class="va">n</span>, <span class="fl">3</span><span class="op">)</span></span>
 <span><span class="va">y</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Trig.html" class="external-link">sin</a></span><span class="op">(</span><span class="va">X</span><span class="op">[</span>, <span class="fl">1</span><span class="op">]</span><span class="op">)</span> <span class="op">+</span> <span class="fl">0.5</span> <span class="op">*</span> <span class="va">X</span><span class="op">[</span>, <span class="fl">2</span><span class="op">]</span><span class="op">^</span><span class="fl">2</span> <span class="op">-</span> <span class="fl">0.3</span> <span class="op">*</span> <span class="va">X</span><span class="op">[</span>, <span class="fl">3</span><span class="op">]</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span>, sd <span class="op">=</span> <span class="fl">0.2</span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/krls.html">krls</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">y</span><span class="op">)</span>             <span class="co"># default sigma = ncol(X); lambda by LOO</span></span>
+<span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/krls.html">krls</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">y</span><span class="op">)</span>             <span class="co"># kernel width from the data; lambda by LOO</span></span>
 <span><span class="va">fit</span><span class="op">$</span><span class="va">avgderivatives</span>            <span class="co"># average marginal effects per variable</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="va">X</span><span class="op">)</span><span class="op">$</span><span class="va">fit</span>           <span class="co"># in-sample fitted values</span></span>
 <span></span>
@@ -359,7 +359,7 @@
 <span><span class="va">Xnew</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">20</span> <span class="op">*</span> <span class="fl">3</span><span class="op">)</span>, <span class="fl">20</span>, <span class="fl">3</span><span class="op">)</span></span>
 <span><span class="va">pr</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="va">Xnew</span>, se.fit <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">pr</span><span class="op">$</span><span class="va">fit</span><span class="op">)</span>; <span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">pr</span><span class="op">$</span><span class="va">se.fit</span><span class="op">)</span></span></code></pre></div>
-<p><code><a href="reference/krls.html">krls()</a></code> mirrors <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code> numerically (fits agree to ~1e-13 at matched <code>sigma</code> and <code>lambda</code>) and is 6-10x faster on benchmarks at <code>n &gt;= 500</code>.</p>
+<p>At the same <code>sigma</code> and <code>lambda</code> the fit agrees with <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code> to about 1e-13. The defaults differ: <code><a href="reference/krls.html">krls()</a></code> picks the kernel width from the data and stays exact at every size, and it runs on threads. <code>krls(loss = "logistic")</code> fits a binary outcome.</p>
 </div>
 <div class="section level3">
 <h3 id="penalized-lda-via-plda">Penalized LDA via <code>plda()</code>
@@ -405,13 +405,19 @@
 <span></span>
 <span><span class="va">hf</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/frf.html">frf</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, honesty <span class="op">=</span> <span class="cn">TRUE</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span>   <span class="co"># honest regression forest</span></span>
 <span><span class="fu"><a href="reference/split_frequencies.html">variable_importance</a></span><span class="op">(</span><span class="va">hf</span><span class="op">)</span></span></code></pre></div>
+<p><code><a href="reference/frf_many.html">frf_many()</a></code> fits one forest per label vector on the same predictors, side by side on threads, and returns the out-of-bag class probabilities of each. It suits permutation tests, where the same forest is refitted on shuffled labels many times.</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">x</span> <span class="op">&lt;-</span> <span class="va">iris</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">4</span><span class="op">]</span></span>
+<span><span class="va">perms</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">replicate</a></span><span class="op">(</span><span class="fl">20</span>, <span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">as.character</a></span><span class="op">(</span><span class="va">iris</span><span class="op">$</span><span class="va">Species</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>   <span class="co"># one column of labels per fit</span></span>
+<span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/frf_many.html">frf_many</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">perms</span>, seeds <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">20</span>, num.trees <span class="op">=</span> <span class="fl">200</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="va">p</span><span class="op">)</span>                                                       <span class="co"># rows x classes x fits</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="classifiers-ferns-enet-cart-lda-qda">Classifiers: <code>ferns()</code>, <code>enet()</code>, <code>cart()</code>, <code>lda()</code>, <code>qda()</code>
 <a class="anchor" aria-label="anchor" href="#classifiers-ferns-enet-cart-lda-qda"></a>
 </h3>
 <p>Small, fast classifiers for work that refits many times (permutation tests, cross-fitting).</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fe</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/ferns.html">ferns</a></span><span class="op">(</span><span class="va">Species</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">iris</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span>       <span class="co"># out-of-bag scores come with the fit</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fe</span>, type <span class="op">=</span> <span class="st">"scores"</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
@@ -430,7 +436,7 @@
 <a class="anchor" aria-label="anchor" href="#bayesian-additive-regression-trees-via-bart"></a>
 </h3>
 <p><code><a href="reference/bart.html">bart()</a></code> has the model, priors and defaults of <code><a href="https://rdrr.io/pkg/dbarts/man/bart.html" class="external-link">dbarts::bart()</a></code> and returns posterior draws, so predictions come with intervals. Chains run in parallel and a seeded fit does not depend on the thread count.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/bart.html">bart</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, n.chains <span class="op">=</span> <span class="fl">4</span>, seed <span class="op">=</span> <span class="fl">1</span>, nthreads <span class="op">=</span> <span class="fl">4</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">mtcars</span><span class="op">)</span>, interval <span class="op">=</span> <span class="st">"credible"</span><span class="op">)</span></span></code></pre></div>
 </div>
@@ -439,7 +445,7 @@
 <a class="anchor" aria-label="anchor" href="#causal-ensembles-via-meep"></a>
 </h3>
 <p><code><a href="reference/meep.html">meep()</a></code> cross-fits an ensemble of base learners and returns out-of-fold predictions designed to drop into Double Machine Learning (<code>DoubleML</code>) or causal forest (<code>grf</code>) implementations. The default learners are <code><a href="reference/ares.html">ares()</a></code>, <code><a href="reference/krls.html">krls()</a></code>, <code><a href="reference/ols.html">ols()</a></code>, <code><a href="reference/logreg.html">logreg()</a></code>, and <code><a href="reference/plda.html">plda()</a></code>, chosen automatically per nuisance by family: regression nuisances use <code>ares</code>/<code>krls</code>/<code>ols</code>, classification nuisances use <code>ares</code>/<code>krls</code>/<code>logreg</code>/<code>plda</code>. By default the cross-fitted propensity is isotonically calibrated (van der Laan et al. 2023) for more reliable DML/AIPW inference; disable with <code>calibrate = "none"</code>.</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1995</span><span class="op">)</span></span>
 <span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">800</span></span>
 <span><span class="va">X</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="fl">4</span>, <span class="op">-</span><span class="fl">2</span>, <span class="fl">2</span><span class="op">)</span>, <span class="va">n</span>, <span class="fl">4</span><span class="op">)</span></span>
@@ -454,7 +460,7 @@
 <span><span class="co"># hand the cross-fitted nuisances to a causal forest</span></span>
 <span><span class="co"># grf::causal_forest(X, Y, D, Y.hat = m$y_hat_oof, W.hat = m$d_hat_oof)</span></span></code></pre></div>
 <p>On smooth, structured signal the ensemble fits the nuisances more tightly than <code>grf</code>’s built-in regression forests (out-of-bag vs out-of-fold R-squared on the toy above):</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cf</span> <span class="op">&lt;-</span> <span class="fu">grf</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/grf/man/causal_forest.html" class="external-link">causal_forest</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, <span class="va">D</span>, seed <span class="op">=</span> <span class="fl">1995</span><span class="op">)</span></span>
 <span><span class="va">r2</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">p</span>, <span class="va">a</span><span class="op">)</span> <span class="fl">1</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="op">(</span><span class="va">a</span> <span class="op">-</span> <span class="va">p</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span> <span class="op">/</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="op">(</span><span class="va">a</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">a</span><span class="op">)</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span></span>
 <span></span>
@@ -467,7 +473,7 @@
 <span><span class="co">#&gt;    E[Y|X]      0.179       0.203</span></span>
 <span><span class="co">#&gt;    E[D|X]      0.162       0.199</span></span></code></pre></div>
 <p>Add random-forest and BART learners to the stack with <code>extra.learners</code> (the external packages stay optional – you install them yourself), and use <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for a quick read on each learner and the stack – ROC curves for binary nuisances, OOF R-squared and observed-vs-predicted for continuous ones:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">m2</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/meep.html">meep</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, treatment <span class="op">=</span> <span class="va">D</span>, folds <span class="op">=</span> <span class="fl">5</span>, seed <span class="op">=</span> <span class="fl">1995</span>,</span>
 <span>           extra.learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"forest"</span>, <span class="st">"BART"</span><span class="op">)</span><span class="op">)</span>   <span class="co"># ranger + dbarts</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">m2</span><span class="op">)</span></span></code></pre></div>

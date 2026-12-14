@@ -1,5 +1,17 @@
 # Changelog
 
+## roadrunner 0.0.0.9082
+
+- New
+  [`frf_many()`](https://cetialphafive.github.io/roadrunner/reference/frf_many.md):
+  one classification or probability forest per label vector on the same
+  predictors, returning the out-of-bag class probabilities of each as an
+  array. The predictors are prepared once, the fits run side by side on
+  threads and no forest is stored, which suits refitting a forest on
+  permuted labels. Each slice is identical to
+  `frf(x, y, seed)$probabilities` for that label vector and seed, at any
+  thread count.
+
 ## roadrunner 0.0.0.9081
 
 ### A more accurate and much faster `krls()`

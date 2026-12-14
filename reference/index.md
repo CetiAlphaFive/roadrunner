@@ -195,6 +195,8 @@ probability forests; identical for any number of threads.
   [`print(`*`<frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
   : Random forests for classification, regression, probability, quantile
   and survival
+- [`frf_many()`](https://cetialphafive.github.io/roadrunner/reference/frf_many.md)
+  : Many forests on the same predictors, one per label vector
 - [`predict(`*`<frf>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.frf.md)
   [`print(`*`<frf.prediction>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.frf.md)
   : Predict with an frf forest

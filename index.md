@@ -72,12 +72,12 @@ is measured on held-out rows.
 | Fitter | Reference | Task | Rows × columns | Fit, 1 thread | Fit, 8 threads | Accuracy |
 |:---|:---|:---|:---|---:|---:|:---|
 | [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md) | earth | MARS regression, degree 2 | 10,000 × 10 | 69 ms / 347 ms (5.0×) | 24 ms / 347 ms (14×) † | MSE: 1.09 / 1.13 |
-| [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md) | KRLS | kernel regularised least squares, exact | 1,500 × 5 | 558 ms / 3.9 s (7.0×) | 550 ms / 3.9 s (7.2×) † | MSE: 0.471 / 0.408 |
-| [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md) | penalizedLDA | penalised LDA, L1, K = 2 | 2,000 × 500 | 7.4 ms / 53 ms (7.2×) | 7.3 ms / 53 ms (7.3×) † | misclassification: 0.189 / 0.189 |
+| [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md) | KRLS | kernel regularised least squares, exact | 1,500 × 5 | 1.5 s / 3.9 s (2.6×) | 449 ms / 3.9 s (8.6×) † | MSE: 0.386 / 0.408 |
+| [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md) | penalizedLDA | penalised LDA, L1, K = 2 | 2,000 × 500 | 2.4 ms / 52 ms (22×) | 1.2 ms / 52 ms (45×) † | misclassification: 0.189 / 0.189 |
 | [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md) | [`lm()`](https://rdrr.io/r/stats/lm.html) | least squares, formula | 200,000 × 20 | 48 ms / 67 ms (1.4×) | 15 ms / 67 ms (4.5×) † | MSE: 1.35 / 1.35 |
-| [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md) | [`glm()`](https://rdrr.io/r/stats/glm.html) | logistic regression, formula | 200,000 × 20 | 510 ms / 474 ms (0.9×) | one thread only | misclassification: 0.252 / 0.252 |
+| [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md) | [`glm()`](https://rdrr.io/r/stats/glm.html) | logistic regression, formula | 200,000 × 20 | 164 ms / 503 ms (3.1×) | 49 ms / 503 ms (10×) † | misclassification: 0.252 / 0.252 |
 | [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md) | mboost | P-spline boosting, 200 steps | 5,000 × 6 | 10 ms / 168 ms (17×) | 10 ms / 168 ms (17×) † | MSE: 2.87 / 2.88 |
-| [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md) | dbarts | BART, 4 chains of 250 draws | 5,000 × 10 | 2.9 s / 5.5 s (1.9×) | 738 ms / 1.7 s (2.3×) | MSE: 1.11 / 1.10 |
+| [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md) | dbarts | BART, 4 chains of 250 draws | 5,000 × 10 | 2.9 s / 5.3 s (1.8×) | 506 ms / 1.6 s (3.2×) | MSE: 1.11 / 1.10 |
 | [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md) | ranger | forest, classification | 20,000 × 20 | 4.3 s / 27 s (6.3×) | 557 ms / 3.6 s (6.5×) | misclassification: 0.326 / 0.327 |
 | [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md) | ranger | forest, regression | 20,000 × 20 | 6.3 s / 28 s (4.4×) | 824 ms / 3.6 s (4.4×) | MSE: 1.39 / 1.44 |
 | [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md) | ranger | forest, class probabilities | 20,000 × 20 | 4.1 s / 26 s (6.4×) | 538 ms / 3.6 s (6.7×) | Brier score: 0.425 / 0.424 |
@@ -140,7 +140,7 @@ n <- 200
 X <- matrix(rnorm(n * 3), n, 3)
 y <- sin(X[, 1]) + 0.5 * X[, 2]^2 - 0.3 * X[, 3] + rnorm(n, sd = 0.2)
 
-fit <- krls(X, y)             # default sigma = ncol(X); lambda by LOO
+fit <- krls(X, y)             # kernel width from the data; lambda by LOO
 fit$avgderivatives            # average marginal effects per variable
 predict(fit, X)$fit           # in-sample fitted values
 
@@ -150,10 +150,12 @@ pr <- predict(fit, Xnew, se.fit = TRUE)
 head(pr$fit); head(pr$se.fit)
 ```
 
+At the same `sigma` and `lambda` the fit agrees with
+[`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html) to about 1e-13.
+The defaults differ:
 [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
-mirrors [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html)
-numerically (fits agree to ~1e-13 at matched `sigma` and `lambda`) and
-is 6-10x faster on benchmarks at `n >= 500`.
+picks the kernel width from the data and stays exact at every size, and
+it runs on threads. `krls(loss = "logistic")` fits a binary outcome.
 
 ### Penalized LDA via `plda()`
 
@@ -221,6 +223,20 @@ head(predict(rf, iris, type = "prob")$predictions)
 
 hf <- frf(mpg ~ ., data = mtcars, honesty = TRUE, seed = 1)   # honest regression forest
 variable_importance(hf)
+```
+
+[`frf_many()`](https://cetialphafive.github.io/roadrunner/reference/frf_many.md)
+fits one forest per label vector on the same predictors, side by side on
+threads, and returns the out-of-bag class probabilities of each. It
+suits permutation tests, where the same forest is refitted on shuffled
+labels many times.
+
+``` r
+
+x <- iris[1:4]
+perms <- replicate(20, sample(as.character(iris$Species)))   # one column of labels per fit
+p <- frf_many(x, perms, seeds = 1:20, num.trees = 200)
+dim(p)                                                       # rows x classes x fits
 ```
 
 ### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
