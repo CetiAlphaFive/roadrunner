@@ -15,7 +15,7 @@ the original (X, y) scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9080</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9081</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -449,8 +449,9 @@ Used only when <code>whichkernel</code> starts with <code>"poly"</code>.</p></dd
 
 <dt id="arg-loss">loss<a class="anchor" aria-label="anchor" href="#arg-loss"></a></dt>
 <dd><p>Loss function. <code>"ls"</code> (default) is kernel ridge least
-squares (the path through v0.0.0.9049). <code>"logistic"</code> optimises
-penalised binomial deviance via IRLS in coefficient space (since
+squares (the path through v0.0.0.9049). <code>"logistic"</code> minimises the
+binomial deviance plus <code>lambda * sum(coeffs^2)</code>, a ridge penalty on the
+kernel coefficients, by iteratively reweighted least squares (since
 v0.0.0.9050). Requires <code>y</code> strictly in <code>{0, 1}</code>. Incompatible with
 <code>approx = "nystrom"</code>, <code>lambda.method</code> in <code>c("gcv", "mll")</code>,
 <code>varmod != "none"</code>, and <code>predict(type = "variance")</code> — all error
@@ -587,15 +588,14 @@ unlike the hard-coded <code>sigma = p</code>) while avoiding over-smoothing.</p>
 <p>For <code>n &gt; 500</code> the pairwise distance matrix is <code>O(n^2)</code>; to keep the default
 cheap, a 500-row subsample is drawn with a fixed seed (<code>set.seed(2718)</code>) so
 the result is deterministic within a session.</p>
-<p><strong>Autotune-equals-default equivalence at well-fit settings</strong></p>
-<p>When autotune is enabled at settings where the default sigma is already near-
-optimal (e.g. additive and interaction DGPs at <code>n=500, p=10</code>), the autotune
-grid is centred on <code>sigma_anchor</code> and the CV argmin coincides with the grid
-centre.  The 1-SE rule then selects <code>sigma_anchor</code>, producing a fit identical
-to the non-autotuned default.  This is the expected behaviour — it confirms
-that the default sigma is well-chosen for these DGPs — not a failure of
-autotune.  Autotune yields improvements when the optimal sigma departs from
-the anchor (e.g. sparse / linear DGPs where a much wider kernel is better).</p>
+<p><strong>Autotune can return the default width</strong></p>
+<p>The autotune grid is centred on the default <code>sigma</code>. When the
+cross-validated loss is lowest at the grid centre, the 1-SE rule selects
+the default, and the fit is identical to the one without autotune. This is
+expected where the default is already well chosen, and is not a failure of
+autotune. Autotune changes the fit when a different width predicts better,
+most clearly on sparse or near-linear signals, where a much wider kernel
+wins.</p>
 <p>Since v0.0.0.9042 the autotune inner loop is parallelised over sigma
 candidates using <code>RcppParallel</code> (TBB). The pairwise squared-distance
 matrix is computed once per CV fold and reused across every sigma in
@@ -660,32 +660,32 @@ Analysis</em> 22(2):143–168.</p>
 <span class="r-in"><span><span class="va">fit</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Kernel Regularized Least Squares (KRLS)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   n = 100   p = 3 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   sigma = 3.813   lambda = 0.222    R^2  = 0.9563 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   sigma = 3.813   lambda = 0.0334    R^2  = 0.9752 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Average Marginal Effects:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>        age     income      score </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  0.6021180 -0.1008827 -0.2742915 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>         age      income       score </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  0.63884014 -0.09647939 -0.29149574 </span>
 <span class="r-in"><span><span class="va">fit</span><span class="op">$</span><span class="va">avgderivatives</span>           <span class="co"># average marginal effect per variable</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>           age     income      score</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] 0.602118 -0.1008827 -0.2742915</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>            age      income      score</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] 0.6388401 -0.09647939 -0.2914957</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Kernel Regularized Least Squares (KRLS)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   n = 100  p = 3  sigma = 3.813  lambda = 0.222  R^2 = 0.9563</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Effective df: 24.71</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   n = 100  p = 3  sigma = 3.813  lambda = 0.0334  R^2 = 0.9752</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Effective df: 38</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Average Marginal Effects:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>         Estimate  Std. Err  t value  Pr(&gt;|t|)    </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> age     0.602118  0.022834  26.3690 &lt; 2.2e-16 ***</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> income -0.100883  0.021381  -4.7182 7.822e-06 ***</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> score  -0.274292  0.020456 -13.4086 &lt; 2.2e-16 ***</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> age     0.638840  0.023402  27.2980 &lt; 2.2e-16 ***</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> income -0.096479  0.020016  -4.8202 5.185e-06 ***</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> score  -0.291496  0.019748 -14.7611 &lt; 2.2e-16 ***</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> ---</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Quartiles of Pointwise Marginal Effects:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>           age     income      score</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 25% 0.3618781 -0.6924617 -0.3714887</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 50% 0.7342455 -0.2581948 -0.3193604</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 75% 0.8978449  0.5280357 -0.2050795</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 25% 0.4754746 -0.6008473 -0.3891834</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 50% 0.7702698 -0.1837754 -0.2939748</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 75% 0.8639875  0.5092312 -0.2253649</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## Formula interface with mixed numeric + factor predictors.</span></span></span>
 <span class="r-in"><span><span class="va">df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>age <span class="op">=</span> <span class="va">X</span><span class="op">[</span>, <span class="fl">1</span><span class="op">]</span>, income <span class="op">=</span> <span class="va">X</span><span class="op">[</span>, <span class="fl">2</span><span class="op">]</span>,</span></span>
@@ -698,21 +698,21 @@ Analysis</em> 22(2):143–168.</p>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">colnames</a></span><span class="op">(</span><span class="va">Xnew</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">colnames</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">pr</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="va">Xnew</span>, se.fit <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">pr</span><span class="op">$</span><span class="va">fit</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>             [,1]</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1,]  1.62457968</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [2,]  0.01886781</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] -0.36472318</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [4,] -0.94094352</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [5,]  0.09923114</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [6,]  1.15424173</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>            [,1]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,]  1.5848851</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [2,]  0.1478878</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] -0.2889895</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [4,] -1.0200798</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [5,] -0.1713794</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [6,]  1.1831310</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">pr</span><span class="op">$</span><span class="va">se.fit</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>            [,1]</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] 0.08130310</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [2,] 0.11459798</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] 0.07798571</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [4,] 0.09297983</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [5,] 0.11479828</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [6,] 0.09957523</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] 0.07969493</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [2,] 0.17351787</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] 0.08553042</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [4,] 0.09601494</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [5,] 0.16210436</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [6,] 0.13080313</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

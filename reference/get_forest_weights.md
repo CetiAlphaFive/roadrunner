@@ -24,7 +24,8 @@ get_forest_weights(forest, newdata = NULL, num.threads = NULL)
 
 - num.threads:
 
-  Number of threads; `NULL` for all cores.
+  Number of threads. `NULL` takes `getOption("roadrunner.nthreads")`
+  when that is set and every core otherwise.
 
 ## Value
 

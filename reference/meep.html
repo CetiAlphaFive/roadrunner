@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9080</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9081</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -459,12 +459,12 @@ fold, <code>meep()</code> stops.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   ensemble: stack  |  tune: once</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Ensemble weights:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : ares=0.239  krls=0.356  ols=0.405  logreg=0.000  plda=0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: ares=0.312  krls=0.688  ols=0.000  logreg=0.000  plda=0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : ares=0.234  krls=0.574  ols=0.192  logreg=0.000  plda=0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: ares=0.398  krls=0.602  ols=0.000  logreg=0.000  plda=0.000</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> OOF loss (per nuisance, ensemble):</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : mse = 0.375</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: mse = 0.09409</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : mse = 0.3747</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: mse = 0.09462</span>
 <span class="r-in"><span><span class="co"># Hand the honest OOF nuisances to a causal forest:</span></span></span>
 <span class="r-in"><span><span class="co"># grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)</span></span></span>
 <span class="r-in"><span><span class="co"># }</span></span></span>

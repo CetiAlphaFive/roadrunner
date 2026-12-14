@@ -119,7 +119,9 @@ print(x, ...)
 
 - num.threads:
 
-  Number of threads; `NULL` for all cores. Results do not depend on it.
+  Number of threads. `NULL` takes `getOption("roadrunner.nthreads")`
+  when that is set and every core otherwise. Results do not depend on
+  it.
 
 - seed:
 

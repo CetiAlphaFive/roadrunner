@@ -164,7 +164,8 @@ print(x, ...)
 
 - num.threads:
 
-  Number of threads; `NULL` for all cores. The forest, its out-of-bag
+  Number of threads. `NULL` takes `getOption("roadrunner.nthreads")`
+  when that is set and every core otherwise. The forest, its out-of-bag
   output and its importance do not depend on it.
 
 - seed:

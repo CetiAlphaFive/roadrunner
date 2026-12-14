@@ -21,7 +21,7 @@ available as arguments and are off by default."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9080</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9081</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -206,7 +206,8 @@ with more than B distinct values are binned into at most B rank-quantile bins.</
 
 
 <dt id="arg-num-threads">num.threads<a class="anchor" aria-label="anchor" href="#arg-num-threads"></a></dt>
-<dd><p>Number of threads; <code>NULL</code> for all cores. The forest, its
+<dd><p>Number of threads. <code>NULL</code> takes <code>getOption("roadrunner.nthreads")</code>
+when that is set and every core otherwise. The forest, its
 out-of-bag output and its importance do not depend on it.</p></dd>
 
 

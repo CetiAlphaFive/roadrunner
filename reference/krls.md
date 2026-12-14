@@ -401,11 +401,13 @@ predict(
 - loss:
 
   Loss function. `"ls"` (default) is kernel ridge least squares (the
-  path through v0.0.0.9049). `"logistic"` optimises penalised binomial
-  deviance via IRLS in coefficient space (since v0.0.0.9050). Requires
-  `y` strictly in `{0, 1}`. Incompatible with `approx = "nystrom"`,
-  `lambda.method` in `c("gcv", "mll")`, `varmod != "none"`, and
-  `predict(type = "variance")` — all error at fit / predict time.
+  path through v0.0.0.9049). `"logistic"` minimises the binomial
+  deviance plus `lambda * sum(coeffs^2)`, a ridge penalty on the kernel
+  coefficients, by iteratively reweighted least squares (since
+  v0.0.0.9050). Requires `y` strictly in `{0, 1}`. Incompatible with
+  `approx = "nystrom"`, `lambda.method` in `c("gcv", "mll")`,
+  `varmod != "none"`, and `predict(type = "variance")` — all error at
+  fit / predict time.
 
 - trace:
 
@@ -564,17 +566,15 @@ For `n > 500` the pairwise distance matrix is `O(n^2)`; to keep the
 default cheap, a 500-row subsample is drawn with a fixed seed
 (`set.seed(2718)`) so the result is deterministic within a session.
 
-**Autotune-equals-default equivalence at well-fit settings**
+**Autotune can return the default width**
 
-When autotune is enabled at settings where the default sigma is already
-near- optimal (e.g. additive and interaction DGPs at `n=500, p=10`), the
-autotune grid is centred on `sigma_anchor` and the CV argmin coincides
-with the grid centre. The 1-SE rule then selects `sigma_anchor`,
-producing a fit identical to the non-autotuned default. This is the
-expected behaviour — it confirms that the default sigma is well-chosen
-for these DGPs — not a failure of autotune. Autotune yields improvements
-when the optimal sigma departs from the anchor (e.g. sparse / linear
-DGPs where a much wider kernel is better).
+The autotune grid is centred on the default `sigma`. When the
+cross-validated loss is lowest at the grid centre, the 1-SE rule selects
+the default, and the fit is identical to the one without autotune. This
+is expected where the default is already well chosen, and is not a
+failure of autotune. Autotune changes the fit when a different width
+predicts better, most clearly on sparse or near-linear signals, where a
+much wider kernel wins.
 
 Since v0.0.0.9042 the autotune inner loop is parallelised over sigma
 candidates using `RcppParallel` (TBB). The pairwise squared-distance
@@ -644,32 +644,32 @@ fit <- krls(X, y)
 fit
 #> Kernel Regularized Least Squares (KRLS)
 #>   n = 100   p = 3 
-#>   sigma = 3.813   lambda = 0.222    R^2  = 0.9563 
+#>   sigma = 3.813   lambda = 0.0334    R^2  = 0.9752 
 #> 
 #> Average Marginal Effects:
-#>        age     income      score 
-#>  0.6021180 -0.1008827 -0.2742915 
+#>         age      income       score 
+#>  0.63884014 -0.09647939 -0.29149574 
 fit$avgderivatives           # average marginal effect per variable
-#>           age     income      score
-#> [1,] 0.602118 -0.1008827 -0.2742915
+#>            age      income      score
+#> [1,] 0.6388401 -0.09647939 -0.2914957
 summary(fit)
 #> Kernel Regularized Least Squares (KRLS)
-#>   n = 100  p = 3  sigma = 3.813  lambda = 0.222  R^2 = 0.9563
-#>   Effective df: 24.71
+#>   n = 100  p = 3  sigma = 3.813  lambda = 0.0334  R^2 = 0.9752
+#>   Effective df: 38
 #> 
 #> Average Marginal Effects:
 #>         Estimate  Std. Err  t value  Pr(>|t|)    
-#> age     0.602118  0.022834  26.3690 < 2.2e-16 ***
-#> income -0.100883  0.021381  -4.7182 7.822e-06 ***
-#> score  -0.274292  0.020456 -13.4086 < 2.2e-16 ***
+#> age     0.638840  0.023402  27.2980 < 2.2e-16 ***
+#> income -0.096479  0.020016  -4.8202 5.185e-06 ***
+#> score  -0.291496  0.019748 -14.7611 < 2.2e-16 ***
 #> ---
 #> Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
 #> 
 #> Quartiles of Pointwise Marginal Effects:
 #>           age     income      score
-#> 25% 0.3618781 -0.6924617 -0.3714887
-#> 50% 0.7342455 -0.2581948 -0.3193604
-#> 75% 0.8978449  0.5280357 -0.2050795
+#> 25% 0.4754746 -0.6008473 -0.3891834
+#> 50% 0.7702698 -0.1837754 -0.2939748
+#> 75% 0.8639875  0.5092312 -0.2253649
 
 ## Formula interface with mixed numeric + factor predictors.
 df <- data.frame(age = X[, 1], income = X[, 2],
@@ -682,19 +682,19 @@ Xnew <- matrix(rnorm(20 * 3), 20, 3)
 colnames(Xnew) <- colnames(X)
 pr <- predict(fit, Xnew, se.fit = TRUE)
 head(pr$fit)
-#>             [,1]
-#> [1,]  1.62457968
-#> [2,]  0.01886781
-#> [3,] -0.36472318
-#> [4,] -0.94094352
-#> [5,]  0.09923114
-#> [6,]  1.15424173
+#>            [,1]
+#> [1,]  1.5848851
+#> [2,]  0.1478878
+#> [3,] -0.2889895
+#> [4,] -1.0200798
+#> [5,] -0.1713794
+#> [6,]  1.1831310
 head(pr$se.fit)
 #>            [,1]
-#> [1,] 0.08130310
-#> [2,] 0.11459798
-#> [3,] 0.07798571
-#> [4,] 0.09297983
-#> [5,] 0.11479828
-#> [6,] 0.09957523
+#> [1,] 0.07969493
+#> [2,] 0.17351787
+#> [3,] 0.08553042
+#> [4,] 0.09601494
+#> [5,] 0.16210436
+#> [6,] 0.13080313
 ```
