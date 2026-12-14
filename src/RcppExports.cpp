@@ -1607,6 +1607,34 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// forest_many_cpp
+SEXP forest_many_cpp(SEXP x, SEXP y, int K, int mtry, double min_node_size, SEXP min_node_class, double min_bucket, int max_depth, bool replace, int n_sample, int num_trees, SEXP seeds, int split_path, int max_bins, int num_threads, SEXP fac_k, bool extratrees, int num_random_splits, bool probability);
+RcppExport SEXP _roadrunner_forest_many_cpp(SEXP xSEXP, SEXP ySEXP, SEXP KSEXP, SEXP mtrySEXP, SEXP min_node_sizeSEXP, SEXP min_node_classSEXP, SEXP min_bucketSEXP, SEXP max_depthSEXP, SEXP replaceSEXP, SEXP n_sampleSEXP, SEXP num_treesSEXP, SEXP seedsSEXP, SEXP split_pathSEXP, SEXP max_binsSEXP, SEXP num_threadsSEXP, SEXP fac_kSEXP, SEXP extratreesSEXP, SEXP num_random_splitsSEXP, SEXP probabilitySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type x(xSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type y(ySEXP);
+    Rcpp::traits::input_parameter< int >::type K(KSEXP);
+    Rcpp::traits::input_parameter< int >::type mtry(mtrySEXP);
+    Rcpp::traits::input_parameter< double >::type min_node_size(min_node_sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type min_node_class(min_node_classSEXP);
+    Rcpp::traits::input_parameter< double >::type min_bucket(min_bucketSEXP);
+    Rcpp::traits::input_parameter< int >::type max_depth(max_depthSEXP);
+    Rcpp::traits::input_parameter< bool >::type replace(replaceSEXP);
+    Rcpp::traits::input_parameter< int >::type n_sample(n_sampleSEXP);
+    Rcpp::traits::input_parameter< int >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type seeds(seedsSEXP);
+    Rcpp::traits::input_parameter< int >::type split_path(split_pathSEXP);
+    Rcpp::traits::input_parameter< int >::type max_bins(max_binsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_threads(num_threadsSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type fac_k(fac_kSEXP);
+    Rcpp::traits::input_parameter< bool >::type extratrees(extratreesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_random_splits(num_random_splitsSEXP);
+    Rcpp::traits::input_parameter< bool >::type probability(probabilitySEXP);
+    rcpp_result_gen = Rcpp::wrap(forest_many_cpp(x, y, K, mtry, min_node_size, min_node_class, min_bucket, max_depth, replace, n_sample, num_trees, seeds, split_path, max_bins, num_threads, fac_k, extratrees, num_random_splits, probability));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_mars_fit_cpp", (DL_FUNC) &_roadrunner_mars_fit_cpp, 20},
@@ -1703,6 +1731,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_plda_fit_cpp", (DL_FUNC) &_roadrunner_plda_fit_cpp, 10},
     {"_roadrunner_plda_project_cpp", (DL_FUNC) &_roadrunner_plda_project_cpp, 4},
     {"_roadrunner_plda_cv_inner_cpp", (DL_FUNC) &_roadrunner_plda_cv_inner_cpp, 12},
+    {"_roadrunner_forest_many_cpp", (DL_FUNC) &_roadrunner_forest_many_cpp, 19},
     {NULL, NULL, 0}
 };
 

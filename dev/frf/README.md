@@ -13,6 +13,7 @@ here. A forest grown by `roadrunner::frf()` is identical, bit for bit, to the on
 | `src/frf/*.h` | frf's headers, byte-identical to `src/*.h` in frf |
 | `src/frf_<name>.cpp` | frf's `src/<name>.cpp`, byte-identical (R compiles only `src/*.cpp`) |
 | `src/frf_exports.cpp` | generated shims that register the engine's entry points with Rcpp |
+| `src/rr_forest_many.cpp` | roadrunner's own: the engine of `frf_many()`, written on the copied headers; a re-sync does not touch it |
 | `src/frf/vendor/` | the cpp11 0.5.5 headers the engine is written against, unchanged, with cpp11's MIT licence |
 | `R/frf.R`, `R/frf_<name>.R` | the R side, ported from frf's `R/frf.R` and `R/<name>.R` |
 | `dev/frf/UPSTREAM` | the frf commit the C++ was copied from |

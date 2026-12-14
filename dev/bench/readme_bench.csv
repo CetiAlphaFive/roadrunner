@@ -2,24 +2,25 @@
 "ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9078",10000,10,1,TRUE,3,0.06944,0.001706,"MSE",1.0939
 "ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9078",10000,10,8,TRUE,3,0.02436,0.001678,"MSE",1.0939
 "ares","ares()","MARS regression, degree 2","earth","5.3.6",10000,10,1,FALSE,3,0.3467,0.004507,"MSE",1.1342
-"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9078",1500,5,1,TRUE,3,0.558,0.0233,"MSE",0.47133
-"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9078",1500,5,8,TRUE,3,0.55,0.006895,"MSE",0.47133
-"krls","krls()","kernel regularised least squares, exact","KRLS","1.7.1",1500,5,1,FALSE,3,3.933,0.1399,"MSE",0.40815
-"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9078",2000,500,1,TRUE,3,0.007389,0.008698,"misclassification",0.1886
-"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9078",2000,500,8,TRUE,3,0.007287,0.008672,"misclassification",0.1886
-"plda","plda()","penalised LDA, L1, K = 2","penalizedLDA","1.1",2000,500,1,FALSE,3,0.05295,0.06306,"misclassification",0.1886
+"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9082",1500,5,1,TRUE,3,1.503,0.0244,"MSE",0.38617
+"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9082",1500,5,8,TRUE,3,0.4493,0.006844,"MSE",0.38617
+"krls","krls()","kernel regularised least squares, exact","KRLS","1.7.1",1500,5,1,FALSE,3,3.853,0.1477,"MSE",0.40815
+"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9082",2000,500,1,TRUE,3,0.002425,0.00876,"misclassification",0.1886
+"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9082",2000,500,8,TRUE,3,0.001154,0.009,"misclassification",0.1886
+"plda","plda()","penalised LDA, L1, K = 2","penalizedLDA","1.1",2000,500,1,FALSE,3,0.0523,0.06318,"misclassification",0.1886
 "ols","ols()","least squares, formula","roadrunner","0.0.0.9078",200000,20,1,TRUE,3,0.048,0.00288,"MSE",1.3477
 "ols","ols()","least squares, formula","roadrunner","0.0.0.9078",200000,20,8,TRUE,3,0.01485,0.002937,"MSE",1.3477
 "ols","ols()","least squares, formula","stats","4.6.1",200000,20,1,FALSE,3,0.06718,0.001658,"MSE",1.3477
-"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9078",200000,20,1,FALSE,3,0.51,0.003389,"misclassification",0.25185
-"logreg","logreg()","logistic regression, formula","stats","4.6.1",200000,20,1,FALSE,3,0.4737,0.001812,"misclassification",0.25185
+"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9082",200000,20,1,TRUE,3,0.1643,0.003129,"misclassification",0.25185
+"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9082",200000,20,8,TRUE,3,0.04919,0.003147,"misclassification",0.25185
+"logreg","logreg()","logistic regression, formula","stats","4.6.1",200000,20,1,FALSE,3,0.5033,0.00183,"misclassification",0.25185
 "bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9078",5000,6,1,TRUE,3,0.01016,0.005766,"MSE",2.8749
 "bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9078",5000,6,8,TRUE,3,0.01019,0.005784,"MSE",2.8749
 "bgam","bgam()","P-spline boosting, 200 steps","mboost","2.9.14",5000,6,1,FALSE,3,0.1683,0.4213,"MSE",2.8764
-"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9078",5000,10,1,TRUE,3,2.867,3.826,"MSE",1.1125
-"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9078",5000,10,8,TRUE,3,0.738,0.501,"MSE",1.1125
-"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.34",5000,10,1,TRUE,3,5.506,19.94,"MSE",1.0963
-"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.34",5000,10,8,TRUE,3,1.68,5.15,"MSE",1.0967
+"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9082",5000,10,1,TRUE,3,2.927,3.874,"MSE",1.1125
+"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9082",5000,10,8,TRUE,3,0.506,0.506,"MSE",1.1125
+"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.34",5000,10,1,TRUE,3,5.308,19.02,"MSE",1.0963
+"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.34",5000,10,8,TRUE,3,1.607,4.9,"MSE",1.0967
 "frf classification","frf()","forest, classification","roadrunner","0.0.0.9078",20000,20,1,TRUE,3,4.284,0.283,"misclassification",0.32635
 "frf classification","frf()","forest, classification","roadrunner","0.0.0.9078",20000,20,8,TRUE,3,0.557,0.03907,"misclassification",0.32635
 "frf classification","frf()","forest, classification","ranger","0.18.0",20000,20,1,TRUE,3,26.79,1.874,"misclassification",0.3268

@@ -64,7 +64,7 @@ lab <- sprintf("%s vs %s", tb$fitter, gsub("`", "", tb$ref))
 dup <- tb$fitter %in% tb$fitter[duplicated(tb$fitter)]
 lab[dup] <- sprintf("%s, %s", lab[dup], sub("^(honest )?forest, ", "\\1", tb$what[dup]))
 ticks <- 2^(-1:5)
-xlim <- log2(c(0.4, 60))
+xlim <- log2(c(0.4, 110))
 panel <- function(x, main, labels, star, note) {
   graphics::plot(NA, xlim = xlim, ylim = c(0.4, n + 0.6), axes = FALSE, xlab = "", ylab = "",
                  xaxs = "i", yaxs = "i", main = main)

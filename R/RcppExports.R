@@ -377,3 +377,7 @@ plda_cv_inner_cpp <- function(x, y, folds, nfold, G, K, lambda_grid, lambda2, pe
     .Call(`_roadrunner_plda_cv_inner_cpp`, x, y, folds, nfold, G, K, lambda_grid, lambda2, penalty, maxit, tol, nthreads)
 }
 
+forest_many_cpp <- function(x, y, K, mtry, min_node_size, min_node_class, min_bucket, max_depth, replace, n_sample, num_trees, seeds, split_path, max_bins, num_threads, fac_k, extratrees, num_random_splits, probability) {
+    .Call(`_roadrunner_forest_many_cpp`, x, y, K, mtry, min_node_size, min_node_class, min_bucket, max_depth, replace, n_sample, num_trees, seeds, split_path, max_bins, num_threads, fac_k, extratrees, num_random_splits, probability)
+}
+

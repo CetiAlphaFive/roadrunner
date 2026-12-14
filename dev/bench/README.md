@@ -13,8 +13,7 @@ Timing and agreement scripts. None of them is part of the test suite.
 Times are the median elapsed seconds of three runs (five for the tree), at
 `nthreads = 1` and `nthreads = 8`. A call under half a second is repeated and the
 time per call reported. Where a reference package has no thread argument, its
-one-thread time is used in the 8-thread column (marked †). `logreg()` has no thread
-argument either.
+one-thread time is used in the 8-thread column (marked †).
 
 The data are simulated at the sizes shown in the table, with Gaussian predictors
 (uniform for the MARS, boosting and BART rows, which use Friedman's first benchmark

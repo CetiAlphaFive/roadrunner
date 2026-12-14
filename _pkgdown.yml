@@ -62,6 +62,7 @@ reference:
   desc: "Random forests with the options of ranger and grf's regression and probability forests; identical for any number of threads."
   contents:
   - frf
+  - frf_many
   - predict.frf
   - importance
   - timepoints
