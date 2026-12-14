@@ -6,7 +6,7 @@
 [![Codecov test coverage](https://codecov.io/gh/CetiAlphaFive/roadrunner/graph/badge.svg)](https://app.codecov.io/gh/CetiAlphaFive/roadrunner)
 <!-- badges: end -->
 
-An ongoing project to build LLM-optimized, low-dependency versions of classical machine learning algorithms in R. Implementations are C++ or base R only. Useful for causal plug-ins (e.g., nuisance fits in DML) or simple predictive applications. 
+An ongoing project to build LLM-optimized, low-dependency versions of classical machine learning algorithms in R that are *as fast as possible.* Implementations are C++ or base R only. Useful for causal plug-ins (e.g., nuisance fits in DML) or simple predictive applications. 
 
 **This is quite experimental for now. Feel free to take from this repo but use at your own risk.**
 
