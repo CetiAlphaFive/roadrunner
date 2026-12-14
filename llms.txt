@@ -1,9 +1,9 @@
 # roadrunner [![roadrunner hex sticker](reference/figures/roadrunner_hex.png)](https://github.com/CetiAlphaFive/roadrunner/blob/main/man/figures/roadrunner_hex.png)
 
 An ongoing project to build LLM-optimized, low-dependency versions of
-classical machine learning algorithms in R. Implementations are C++ or
-base R only. Useful for causal plug-ins (e.g., nuisance fits in DML) or
-simple predictive applications.
+classical machine learning algorithms in R that are *as fast as
+possible.* Implementations are C++ or base R only. Useful for causal
+plug-ins (e.g., nuisance fits in DML) or simple predictive applications.
 
 **This is quite experimental for now. Feel free to take from this repo
 but use at your own risk.**
