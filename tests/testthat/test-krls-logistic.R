@@ -438,7 +438,9 @@ test_that("the cross-validation engine gives the cells of the single calls", {
       kte <- krls_kernel_pred_cpp(xs[te, , drop = FALSE], xs[tr, , drop = FALSE],
                                   rep(sig[si], p), 0L, 1)
       ref <- .krls_logistic_lambdasearch(ktr, y[tr], w_obs = if (weighted) wtr[tr, col])
-      expect_identical(cv$lam[si, col], ref$lambda)
+      # the two paths build the kernel on different threads, so the last
+      # digit of the penalty can differ between them on some platforms
+      expect_equal(cv$lam[si, col], ref$lambda, tolerance = 1e-12)
       eta <- pmin(pmax(as.numeric(kte %*% as.numeric(ref$fit$coeffs)), -30), 30)
       pr <- pmin(pmax(stats::plogis(eta), 1e-15), 1 - 1e-15)
       ll <- y[te] * log(pr) + (1 - y[te]) * log(1 - pr)
