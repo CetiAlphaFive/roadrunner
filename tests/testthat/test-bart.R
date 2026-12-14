@@ -181,7 +181,7 @@ test_that("a seed fixes the fit, whatever the thread count", {
 })
 
 test_that("large fits, whose row passes use threads, do not depend on the thread count", {
-  # From 8,192 rows the passes over the rows run in chunks on the threads of
+  # From 4,096 rows the passes over the rows run in chunks on the threads of
   # the chain; with several chains each chain gets a share of the threads.
   d <- .bart_friedman(9000L)
   for (pp in c("uniform", "likelihood")) {

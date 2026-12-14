@@ -1020,13 +1020,39 @@ BEGIN_RCPP
 END_RCPP
 }
 // krls_eig_cpp
-List krls_eig_cpp(const arma::mat& K);
-RcppExport SEXP _roadrunner_krls_eig_cpp(SEXP KSEXP) {
+List krls_eig_cpp(const arma::mat& K, int nthreads);
+RcppExport SEXP _roadrunner_krls_eig_cpp(SEXP KSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< const arma::mat& >::type K(KSEXP);
-    rcpp_result_gen = Rcpp::wrap(krls_eig_cpp(K));
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_eig_cpp(K, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// krls_eigvals_cpp
+Rcpp::NumericVector krls_eigvals_cpp(const arma::mat& K, int nthreads);
+RcppExport SEXP _roadrunner_krls_eigvals_cpp(SEXP KSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type K(KSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_eigvals_cpp(K, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// krls_vdvt_cpp
+arma::mat krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads);
+RcppExport SEXP _roadrunner_krls_vdvt_cpp(SEXP VSEXP, SEXP wSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type V(VSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type w(wSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_vdvt_cpp(V, w, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1251,6 +1277,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// krls_logistic_lambda_grid_cpp
+Rcpp::NumericVector krls_logistic_lambda_grid_cpp(double L, double U, int n_grid);
+RcppExport SEXP _roadrunner_krls_logistic_lambda_grid_cpp(SEXP LSEXP, SEXP USEXP, SEXP n_gridSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< double >::type L(LSEXP);
+    Rcpp::traits::input_parameter< double >::type U(USEXP);
+    Rcpp::traits::input_parameter< int >::type n_grid(n_gridSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_logistic_lambda_grid_cpp(L, U, n_grid));
+    return rcpp_result_gen;
+END_RCPP
+}
 // krls_logistic_grid_cpp
 Rcpp::List krls_logistic_grid_cpp(const arma::mat& K, const arma::vec& y, const arma::vec& grid, Rcpp::Nullable<Rcpp::NumericVector> w_obs, double tol, int max_iter, int max_halve, int nthreads);
 RcppExport SEXP _roadrunner_krls_logistic_grid_cpp(SEXP KSEXP, SEXP ySEXP, SEXP gridSEXP, SEXP w_obsSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP max_halveSEXP, SEXP nthreadsSEXP) {
@@ -1266,6 +1305,28 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type max_halve(max_halveSEXP);
     Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
     rcpp_result_gen = Rcpp::wrap(krls_logistic_grid_cpp(K, y, grid, w_obs, tol, max_iter, max_halve, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// krls_logistic_cv_cpp
+Rcpp::List krls_logistic_cv_cpp(const arma::mat& Xs, const arma::vec& y, const arma::imat& fid, int nfold, const arma::vec& sigma_grid, Rcpp::Nullable<Rcpp::NumericMatrix> wtr, Rcpp::Nullable<Rcpp::NumericVector> wte, int n_grid, double tol, int max_iter, int max_halve, int nthreads);
+RcppExport SEXP _roadrunner_krls_logistic_cv_cpp(SEXP XsSEXP, SEXP ySEXP, SEXP fidSEXP, SEXP nfoldSEXP, SEXP sigma_gridSEXP, SEXP wtrSEXP, SEXP wteSEXP, SEXP n_gridSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP max_halveSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type Xs(XsSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const arma::imat& >::type fid(fidSEXP);
+    Rcpp::traits::input_parameter< int >::type nfold(nfoldSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type sigma_grid(sigma_gridSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericMatrix> >::type wtr(wtrSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type wte(wteSEXP);
+    Rcpp::traits::input_parameter< int >::type n_grid(n_gridSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< int >::type max_iter(max_iterSEXP);
+    Rcpp::traits::input_parameter< int >::type max_halve(max_halveSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_logistic_cv_cpp(Xs, y, fid, nfold, sigma_grid, wtr, wte, n_grid, tol, max_iter, max_halve, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1604,7 +1665,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_frf_cpp_w4_perm", (DL_FUNC) &_roadrunner_frf_cpp_w4_perm, 4},
     {"_roadrunner_krls_kernel_cpp", (DL_FUNC) &_roadrunner_krls_kernel_cpp, 4},
     {"_roadrunner_krls_kernel_pred_cpp", (DL_FUNC) &_roadrunner_krls_kernel_pred_cpp, 5},
-    {"_roadrunner_krls_eig_cpp", (DL_FUNC) &_roadrunner_krls_eig_cpp, 1},
+    {"_roadrunner_krls_eig_cpp", (DL_FUNC) &_roadrunner_krls_eig_cpp, 2},
+    {"_roadrunner_krls_eigvals_cpp", (DL_FUNC) &_roadrunner_krls_eigvals_cpp, 2},
+    {"_roadrunner_krls_vdvt_cpp", (DL_FUNC) &_roadrunner_krls_vdvt_cpp, 3},
     {"_roadrunner_krls_solve_cpp", (DL_FUNC) &_roadrunner_krls_solve_cpp, 5},
     {"_roadrunner_krls_loo_loss_cpp", (DL_FUNC) &_roadrunner_krls_loo_loss_cpp, 5},
     {"_roadrunner_krls_gcv_loss_cpp", (DL_FUNC) &_roadrunner_krls_gcv_loss_cpp, 5},
@@ -1619,7 +1682,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_krls_nystrom_autotune_inner_cpp", (DL_FUNC) &_roadrunner_krls_nystrom_autotune_inner_cpp, 9},
     {"_roadrunner_krls_irls_logistic_cpp", (DL_FUNC) &_roadrunner_krls_irls_logistic_cpp, 8},
     {"_roadrunner_krls_logistic_loo_loss_cpp", (DL_FUNC) &_roadrunner_krls_logistic_loo_loss_cpp, 5},
+    {"_roadrunner_krls_logistic_lambda_grid_cpp", (DL_FUNC) &_roadrunner_krls_logistic_lambda_grid_cpp, 3},
     {"_roadrunner_krls_logistic_grid_cpp", (DL_FUNC) &_roadrunner_krls_logistic_grid_cpp, 8},
+    {"_roadrunner_krls_logistic_cv_cpp", (DL_FUNC) &_roadrunner_krls_logistic_cv_cpp, 12},
     {"_roadrunner_lda_fit_cpp", (DL_FUNC) &_roadrunner_lda_fit_cpp, 6},
     {"_roadrunner_lda_predict_cpp", (DL_FUNC) &_roadrunner_lda_predict_cpp, 6},
     {"_roadrunner_qda_fit_cpp", (DL_FUNC) &_roadrunner_qda_fit_cpp, 4},

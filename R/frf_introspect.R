@@ -259,7 +259,8 @@ getTerminalNodeIDs <- function(rf, dat) {
 #' `"multi_regression_frf"` or `"ll_regression_frf"` fit.
 #' @param newdata Test rows (as `predict`'s `data`). `NULL`: the training rows, out of
 #' bag (each row uses only the trees that did not draw it).
-#' @param num.threads Number of threads; `NULL` for all cores.
+#' @param num.threads Number of threads. `NULL` takes `getOption("roadrunner.nthreads")`
+#'   when that is set and every core otherwise.
 #'
 #' @details For test row i, a tree whose leaf for i holds estimation rows L (the in-bag
 #' rows, or with honesty the estimation half) gives row j in L the weight \eqn{w_j /

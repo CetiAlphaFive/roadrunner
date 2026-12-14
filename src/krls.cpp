@@ -34,6 +34,7 @@
 
 #include <RcppArmadillo.h>
 #include <RcppParallel.h>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <vector>
@@ -42,6 +43,7 @@
 #endif
 
 #include "rr_fpenv.h"
+#include "rr_dense.h"
 #include "rr_lapack.h"
 
 // RAII guard: pin BLAS (MKL/OpenBLAS via the OpenMP runtime) to a single
@@ -350,21 +352,65 @@ NumericMatrix krls_kernel_pred_cpp(const NumericMatrix& Xnew,
 // -------------------------------------------------------------------
 // Symmetric eigendecomposition, descending order (matches base::eigen).
 // -------------------------------------------------------------------
+//
+// The reduction to tridiagonal form and the tridiagonal problem are LAPACK's
+// (divide and conquer); the back-transformation of the eigenvectors, most of
+// the time of LAPACK's own driver, runs on threads (rr::sym_eig). nthreads
+// <= 0 uses the thread count RcppParallel is set to.
 // [[Rcpp::export]]
-List krls_eig_cpp(const arma::mat& K) {
-  arma::vec vals;
-  arma::mat vecs;
-  // dc divide-and-conquer is fast + accurate for dense symmetric.
-  const bool ok = arma::eig_sym(vals, vecs, K, "dc");
-  if (!ok) {
-    Rcpp::stop("krls_eig_cpp: eig_sym failed to converge");
+List krls_eig_cpp(const arma::mat& K, int nthreads = 0) {
+  const int n = (int)K.n_rows;
+  if (K.n_cols != K.n_rows) Rcpp::stop("krls_eig_cpp: K must be square");
+  // Descending order, to match KRLS (base::eigen returns descending
+  // eigenvalues). The results are written straight into R's memory.
+  Rcpp::NumericMatrix vals_r(n, 1), vecs_r(n, n);
+  bool ok = false;
+  {
+    arma::mat A = K;  // overwritten by the reduction
+    ok = rr::sym_eig(A.memptr(), n, REAL(vals_r), REAL(vecs_r), true,
+                     nthreads <= 0 ? -1 : nthreads);
   }
-  // eig_sym returns ascending; flip to match KRLS (uses base::eigen which
-  // returns descending eigenvalues).
-  vals = arma::flipud(vals);
-  vecs = arma::fliplr(vecs);
-  return List::create(_["values"]  = vals,
-                      _["vectors"] = vecs);
+  if (!ok) {  // LAPACK's driver, on its own
+    arma::vec vals;
+    arma::mat vecs;
+    if (!arma::eig_sym(vals, vecs, K, "dc"))
+      Rcpp::stop("krls_eig_cpp: eig_sym failed to converge");
+    vals = arma::flipud(vals);
+    vecs = arma::fliplr(vecs);
+    return List::create(_["values"]  = vals,
+                        _["vectors"] = vecs);
+  }
+  return List::create(_["values"]  = vals_r,
+                      _["vectors"] = vecs_r);
+}
+
+// The eigenvalues alone, in descending order: for a caller that needs the
+// spectrum but not the eigenvectors (the bracket of the logistic penalty
+// search needs only the largest).
+// [[Rcpp::export]]
+Rcpp::NumericVector krls_eigvals_cpp(const arma::mat& K, int nthreads = 0) {
+  const int n = (int)K.n_rows;
+  if (K.n_cols != K.n_rows) Rcpp::stop("krls_eigvals_cpp: K must be square");
+  Rcpp::NumericVector vals(n);
+  arma::mat A = K;  // overwritten by the reduction
+  if (!rr::sym_eigvals(A.memptr(), n, REAL(vals), nthreads <= 0 ? -1 : nthreads)) {
+    arma::vec v;
+    if (!arma::eig_sym(v, K)) Rcpp::stop("krls_eigvals_cpp: eig_sym failed to converge");
+    std::copy(v.begin(), v.end(), vals.begin());
+  }
+  std::reverse(vals.begin(), vals.end());
+  return vals;
+}
+
+// V diag(w) V' on threads, for the two n x n variance matrices of a fit.
+// [[Rcpp::export]]
+arma::mat krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads = 0) {
+  if (w.n_elem != V.n_cols) Rcpp::stop("krls_vdvt_cpp: w must have one entry per column of V");
+  const int n = (int)V.n_rows;
+  arma::mat C(n, n);
+  rr::vdvt(V.memptr(), n, (int)V.n_cols, w.memptr(), C.memptr(),
+           nthreads <= 0 ? -1 : nthreads);
+  return C;
 }
 
 // -------------------------------------------------------------------
@@ -390,8 +436,11 @@ List krls_solve_cpp(const arma::vec& d, const arma::mat& V,
                     const arma::mat& Vsq, const arma::vec& Vty,
                     double lambda) {
   arma::vec inv = 1.0 / (d + lambda);
-  arma::vec c   = V * (Vty % inv);
-  arma::vec g   = Vsq * inv;
+  arma::vec a   = Vty % inv;
+  arma::vec c(V.n_rows), g(V.n_rows);
+  // V a and (V o V) inv in one threaded pass over V (Vsq is not read)
+  rr::matvec_sq(V.memptr(), (int)V.n_rows, (int)V.n_cols, a.memptr(),
+                inv.memptr(), c.memptr(), g.memptr(), -1);
   arma::vec r   = c / g;
   return List::create(_["coeffs"]   = c,
                       _["Le"]       = arma::dot(r, r),
@@ -404,8 +453,10 @@ double krls_loo_loss_cpp(const arma::vec& d, const arma::mat& V,
                          const arma::mat& Vsq, const arma::vec& Vty,
                          double lambda) {
   arma::vec inv = 1.0 / (d + lambda);
-  arma::vec c   = V * (Vty % inv);
-  arma::vec g   = Vsq * inv;
+  arma::vec a   = Vty % inv;
+  arma::vec c(V.n_rows), g(V.n_rows);
+  rr::matvec_sq(V.memptr(), (int)V.n_rows, (int)V.n_cols, a.memptr(),
+                inv.memptr(), c.memptr(), g.memptr(), -1);
   arma::vec r   = c / g;
   return arma::dot(r, r);
 }
@@ -778,6 +829,17 @@ static void krls_one_sigma(const arma::mat& D_tr, const arma::mat& D_te,
   while (arma::sum(d / (d + L)) > q_R) {
     L *= L_step;
     if (L > 1e30) break;
+  }
+  // The climb brackets the smallest admissible penalty between the last two
+  // steps; bisect geometrically, as .krls_lower_penalty() does in R.
+  if (L > L0 && L_step > 1.0 && L <= 1e30) {
+    double lo = L / L_step, hi = L;
+    for (int it = 0; it < 60; ++it) {
+      const double mid = std::sqrt(lo * hi);
+      if (arma::sum(d / (d + mid)) > q_R) lo = mid; else hi = mid;
+      if (hi <= lo * (1.0 + 1e-10)) break;
+    }
+    L = hi;
   }
 
   // Upper bracket: shrink U from n until sum(d/(d+U)) >= 1
@@ -1291,24 +1353,28 @@ Rcpp::List krls_nystrom_autotune_inner_cpp(
 }
 
 // ---------------------------------------------------------------------------
-// Phase Q5 (v0.0.0.9050): logistic-loss IRLS path.
+// Logistic loss: penalised IRLS in coefficient space.
 //
-// Optimises penalised binomial deviance for KRLS in coefficient space:
-//   minimise    -2 * sum( y * log(p) + (1-y) * log(1-p) ) + lambda * c' K c
-// where p = 1 / (1 + exp(-K c)) and lambda is the ridge penalty.
+// Minimises
+//   -2 * sum( w_i [ y_i log(p_i) + (1-y_i) log(1-p_i) ] ) + lambda * c'c
+// where p = 1 / (1 + exp(-K c)): a ridge penalty on the coefficients.
 //
-// Per-iteration Newton step (option ii in spec): solve
+// A Newton step is the weighted least-squares problem
 //   (K W K + lambda I) c = K W z
-// with weights W = p*(1-p) and working response z = eta + (y - p) / W.
-// Direct Cholesky-backed solve via Armadillo `solve_opts::likely_sympd`.
+// with weights W = p*(1-p) and working response z = eta + (y - p) / W. It is
+// solved in the equivalent form
+//   (S K^2 S + lambda I) v = S z,    c = K S v,    S = diag(sqrt(W)),
+// which gives the same c and needs K^2 once for all steps and all penalties
+// instead of the product K W K at every step: a step is then one Cholesky
+// factorisation. The matrix has the same condition number as K W K +
+// lambda I.
 //
 // Numerical safety:
 //   - W floored at 1e-8 (prevents singular step under saturation).
 //   - eta clipped to [-30, 30] (prevents `exp` overflow).
-//   - Step-halving on deviance increase, up to 5 halvings per iter.
-//   - Perfect-separation detection: warn + return last finite iterate
-//     when ||c||_inf > 1e6 OR penalised dev < 1e-10.
-//   - 50 outer iteration cap.
+//   - Step-halving when the penalised deviance rises, up to 5 halvings per
+//     iteration.
+//   - Perfect-separation detection: warn + return last finite iterate.
 // ---------------------------------------------------------------------------
 
 static inline arma::vec krls_clamp_eta(const arma::vec& eta, double lo, double hi) {
@@ -1324,10 +1390,10 @@ static inline arma::vec krls_sigmoid_safe(const arma::vec& eta) {
 }
 
 // Penalised binomial deviance (the IRLS objective):
-//   -2 * sum( w_i [ y_i log(p_i) + (1-y_i) log(1-p_i) ] ) + lambda * c' K c.
+//   -2 * sum( w_i [ y_i log(p_i) + (1-y_i) log(1-p_i) ] ) + lambda * pen,
+// pen being c'c: the function whose Newton step the loop below solves.
 static double krls_pen_binomial_dev(const arma::vec& y, const arma::vec& p,
-                                    const arma::vec& Kc, const arma::vec& c,
-                                    const arma::vec& w_vec,
+                                    double pen, const arma::vec& w_vec,
                                     double lambda, bool weighted) {
   const arma::uword n = y.n_elem;
   const double eps = 1e-15;
@@ -1338,8 +1404,7 @@ static double krls_pen_binomial_dev(const arma::vec& y, const arma::vec& p,
     const double wi = weighted ? w_vec(i) : 1.0;
     dev += wi * term;
   }
-  const double pen = lambda * arma::dot(c, Kc);   // c' K c
-  return -2.0 * dev + pen;
+  return -2.0 * dev + lambda * pen;
 }
 
 // What one penalised logistic fit leaves behind.
@@ -1351,22 +1416,27 @@ struct KrlsIrlsOut {
   bool redo = false;   // quiet mode only: refit with quiet = false
 };
 
-// Penalised IRLS for one lambda. With `quiet` set the function prints
-// nothing and calls nothing of R, so it may run on a worker thread; a linear
-// system it will not solve silently (not positive definite, or condition
-// number beyond the precision) sets out.redo and ends the fit, and the caller
-// repeats it with quiet = false on the main thread.
-static void krls_irls_core(const arma::mat& K, const arma::vec& y,
+// Penalised IRLS for one lambda; G is K^2. With `quiet` set the function
+// prints nothing and calls nothing of R, so it may run on a worker thread; a
+// linear system it will
+// not solve silently (not positive definite, or condition number beyond the
+// precision) sets out.redo and ends the fit, and the caller repeats it with
+// quiet = false on the main thread.
+static void krls_irls_core(const arma::mat& K, const arma::mat& G,
+                           const arma::vec& y,
                            double lambda, const arma::vec& w_vec,
                            bool weighted, double tol, int max_iter,
                            int max_halve, int trace, bool quiet,
                            KrlsIrlsOut& out) {
   const arma::uword n = K.n_rows;
+  const int ni = (int)n;
+  const double dbl_eps = std::numeric_limits<double>::epsilon();
   arma::vec c(n, arma::fill::zeros);
+  arma::vec u(n, arma::fill::zeros);      // c = K u
+  arma::vec Kc(n, arma::fill::zeros);     // K c = G u
   arma::vec eta(n, arma::fill::zeros);
   arma::vec p = krls_sigmoid_safe(eta);
-  arma::vec Kc = K * c;                             // == 0 initially
-  double dev = krls_pen_binomial_dev(y, p, Kc, c, w_vec, lambda, weighted);
+  double dev = krls_pen_binomial_dev(y, p, arma::dot(c, c), w_vec, lambda, weighted);
 
   arma::vec c_last_finite = c;
   arma::vec eta_last_finite = eta;
@@ -1374,10 +1444,26 @@ static void krls_irls_core(const arma::mat& K, const arma::vec& y,
   double dev_last_finite = dev;
   int iter_last_finite = 0;
 
-  const arma::mat I_n = arma::eye<arma::mat>(n, n);
   bool converged = false;
   bool separated = false;
   int iter_done = 0;
+
+  arma::mat A(n, n);
+  arma::vec s(n), v(n);
+  // S G S + lambda I and its Cholesky factor, in A. Returns false when the
+  // matrix is not safely positive definite.
+  auto factor = [&](const arma::vec& W) {
+    for (arma::uword i = 0; i < n; ++i) s[i] = std::sqrt(W[i]);
+    rr::scaled_shifted(G.memptr(), ni, s.memptr(), lambda, A.memptr());
+    double rcond = 0.0;
+    return rr::spd_factor(A.memptr(), ni, rcond) && (rcond >= dbl_eps);
+  };
+  // The same matrix with both triangles, for Armadillo's solvers.
+  auto full_system = [&]() {
+    rr::scaled_shifted(G.memptr(), ni, s.memptr(), lambda, A.memptr());
+    for (arma::uword j = 0; j < n; ++j)
+      for (arma::uword i = j + 1; i < n; ++i) A(j, i) = A(i, j);
+  };
 
   for (int it = 1; it <= max_iter; ++it) {
     // W = p*(1-p) (with case weights baked in for the LHS), floored.
@@ -1390,57 +1476,62 @@ static void krls_irls_core(const arma::mat& K, const arma::vec& y,
     denom.transform([](double v) { return v < 1e-8 ? 1e-8 : v; });
     arma::vec z = eta + (y - p) / denom;
 
-    // Solve (K W K + lambda I) c_new = K W z
-    arma::mat KW = K.each_row() % W.t();           // K * diag(W); n x n
-    arma::mat A  = KW * K + lambda * I_n;
-    arma::vec b  = KW * z;
-
-    arma::vec c_new;
-    if (quiet) {
-      // The same factorisation and solve as below, called directly; a
-      // system that is not safely positive definite is left to the caller.
-      arma::mat Af = A;
-      c_new = b;
-      double rcond = 0.0;
-      if (!rr::spd_solve(Af.memptr(), (int)n, c_new.memptr(), 1, rcond) ||
-          !(rcond >= std::numeric_limits<double>::epsilon())) {
+    // (S G S + lambda I) v = S z by the package's own Cholesky and
+    // substitutions: the same on a worker thread and on the main thread. A
+    // system that is not safely positive definite is left to the caller on
+    // a worker thread, and goes to Armadillo's solver (which warns and
+    // falls back on an approximate solution) on the main thread.
+    if (factor(W)) {
+      v = s % z;
+      rr::lower_solve(A.memptr(), ni, v.memptr(), 0);
+      rr::lower_t_solve(A.memptr(), ni, v.memptr());
+    } else {
+      if (quiet) {
         out.redo = true;
         return;
       }
-    } else {
-      bool solved = arma::solve(c_new, A, b, arma::solve_opts::likely_sympd);
+      full_system();
+      const arma::vec rhs = s % z;
+      bool solved = arma::solve(v, A, rhs, arma::solve_opts::likely_sympd);
       if (!solved) {
-        solved = arma::solve(c_new, A, b);
+        solved = arma::solve(v, A, rhs);
         if (!solved) { separated = true; break; }
       }
     }
+    arma::vec u_try = s % v;
+    arma::vec Kc_try(n), c_try(n);
+    rr::matvec_cols(G.memptr(), ni, u_try.memptr(), Kc_try.memptr());
+    rr::matvec_cols(K.memptr(), ni, u_try.memptr(), c_try.memptr());
 
-    // Step-halving on penalised deviance increase.
-    arma::vec c_try = c_new;
-    arma::vec eta_try, p_try, Kc_try;
+    // Step-halving on penalised deviance increase. c and K c are linear in
+    // u, so a halved step is the average with the current iterate.
+    arma::vec eta_try, p_try;
     double dev_try = std::numeric_limits<double>::infinity();
     bool any_finite = false;
     bool accepted = false;
     arma::vec c_best = c;
+    arma::vec u_best = u;
     arma::vec eta_best = eta;
     arma::vec p_best = p;
     arma::vec Kc_best = Kc;
     double dev_best = dev;
     for (int h = 0; h <= max_halve; ++h) {
-      Kc_try  = K * c_try;
       eta_try = krls_clamp_eta(Kc_try, -30.0, 30.0);
       p_try   = krls_sigmoid_safe(Kc_try);
-      dev_try = krls_pen_binomial_dev(y, p_try, Kc_try, c_try, w_vec, lambda, weighted);
+      dev_try = krls_pen_binomial_dev(y, p_try, arma::dot(c_try, c_try), w_vec,
+                                      lambda, weighted);
       if (std::isfinite(dev_try)) {
         any_finite = true;
         // Track the best (lowest dev) finite candidate seen so far.
         if (dev_try < dev_best) {
-          c_best = c_try; eta_best = eta_try; p_best = p_try;
+          c_best = c_try; u_best = u_try; eta_best = eta_try; p_best = p_try;
           Kc_best = Kc_try; dev_best = dev_try;
         }
         if (dev_try <= dev + 1e-12) { accepted = true; break; }
       }
-      c_try = 0.5 * (c_try + c);
+      c_try  = 0.5 * (c_try + c);
+      u_try  = 0.5 * (u_try + u);
+      Kc_try = 0.5 * (Kc_try + Kc);
     }
     if (!any_finite) { separated = true; break; }
     // If no halve achieved descent, fall back to the best candidate seen.
@@ -1452,7 +1543,7 @@ static void krls_irls_core(const arma::mat& K, const arma::vec& y,
         iter_done = it - 1;
         break;
       }
-      c_try = c_best; eta_try = eta_best; p_try = p_best;
+      c_try = c_best; u_try = u_best; eta_try = eta_best; p_try = p_best;
       Kc_try = Kc_best; dev_try = dev_best;
     }
 
@@ -1469,14 +1560,14 @@ static void krls_irls_core(const arma::mat& K, const arma::vec& y,
     }
 
     // Convergence checks (pre-commit)
-    const double c_norm_old = std::max(arma::norm(c, 2),
-                                       std::numeric_limits<double>::epsilon());
+    const double c_norm_old = std::max(arma::norm(c, 2), dbl_eps);
     const double c_change   = arma::norm(c_try - c, 2) / c_norm_old;
     const double dev_change_rel = std::abs(dev_try - dev) /
                                     std::max(std::abs(dev), 1.0);
 
     // commit
     c   = c_try;
+    u   = u_try;
     eta = eta_try;
     p   = p_try;
     Kc  = Kc_try;
@@ -1515,30 +1606,43 @@ static void krls_irls_core(const arma::mat& K, const arma::vec& y,
   if (weighted) W_final = W_final % w_vec;
   W_final.transform([](double v) { return v < 1e-8 ? 1e-8 : v; });
 
-  // H_diag = diag( K (K W K + lambda I)^{-1} K )
-  arma::mat KW_f = K.each_row() % W_final.t();
-  arma::mat A_f  = KW_f * K + lambda * I_n;
-  arma::mat Ainv_K;
-  bool ok_h;
-  if (quiet) {
-    Ainv_K = K;
-    double rcond = 0.0;
-    ok_h = rr::spd_solve(A_f.memptr(), (int)n, Ainv_K.memptr(), (int)n, rcond) &&
-           (rcond >= std::numeric_limits<double>::epsilon());
-    if (!ok_h) {
-      out.redo = true;
-      return;
-    }
-  } else {
-    ok_h = arma::solve(Ainv_K, A_f, K, arma::solve_opts::likely_sympd);
-    if (!ok_h) ok_h = arma::solve(Ainv_K, A_f, K);
-  }
+  // H_diag = diag( K (K W K + lambda I)^{-1} K ), the leverages divided by
+  // W. With M = S G S and B = M + lambda I = L L', the leverage of row i is
+  //   [M B^{-1}]_ii = 1 - lambda [B^{-1}]_ii,
+  // and [B^{-1}]_ii is the sum of squares of column i of L^{-1}. Where the
+  // subtraction would lose digits (a leverage under 1e-4) the entry is
+  // computed as (L^{-1} m_i)'(L^{-1} e_i) instead, m_i being column i of M.
+  // A matrix that is not safely positive definite is handled as in the
+  // loop above.
   arma::vec H_diag(n, arma::fill::zeros);
-  if (ok_h) {
-    arma::mat H = K * Ainv_K;
-    H_diag = arma::diagvec(H);
+  if (factor(W_final)) {
+    arma::vec x(n), mi(n);
+    const double* Lm = A.memptr();
+    for (int i = 0; i < ni; ++i) {
+      const double a = rr::lower_inv_col_sumsq(Lm, ni, i, x.memptr());
+      double h = 1.0 - lambda * a;
+      if (!(h >= 1e-4)) {
+        const double* g = G.colptr(i);
+        for (int k = 0; k < ni; ++k) mi[k] = (s[k] * s[i]) * g[k];
+        rr::lower_solve(Lm, ni, mi.memptr(), 0);
+        h = rr::dot_from(mi.memptr(), x.memptr(), i, ni);
+      }
+      H_diag[i] = h / W_final[i];
+    }
+  } else if (quiet) {
+    out.redo = true;
+    return;
   } else {
-    H_diag.fill(NA_REAL);
+    full_system();
+    arma::mat Binv;
+    bool ok_h = arma::inv_sympd(Binv, A);
+    if (!ok_h) ok_h = arma::inv(Binv, A);
+    if (ok_h) {
+      for (arma::uword i = 0; i < n; ++i)
+        H_diag[i] = (1.0 - lambda * Binv(i, i)) / W_final[i];
+    } else {
+      H_diag.fill(NA_REAL);
+    }
   }
 
   out.c = c;
@@ -1550,6 +1654,15 @@ static void krls_irls_core(const arma::mat& K, const arma::vec& y,
   out.iter = iter_done;
   out.converged = converged;
   out.separated = separated;
+}
+
+// K^2, the matrix every step of a fit works with.
+static arma::mat krls_k_squared(const arma::mat& K, int nthreads) {
+  const int n = (int)K.n_rows;
+  arma::mat G(n, n);
+  const std::vector<double> ones((std::size_t)n, 1.0);
+  rr::vdvt(K.memptr(), n, n, ones.data(), G.memptr(), nthreads);
+  return G;
 }
 
 static Rcpp::List krls_irls_list(const KrlsIrlsOut& f) {
@@ -1587,7 +1700,8 @@ Rcpp::List krls_irls_logistic_cpp(const arma::mat& K, const arma::vec& y,
   }
 
   KrlsIrlsOut f;
-  krls_irls_core(K, y, lambda, w_vec, weighted, tol, max_iter, max_halve,
+  const arma::mat G = krls_k_squared(K, -1);
+  krls_irls_core(K, G, y, lambda, w_vec, weighted, tol, max_iter, max_halve,
                  trace, /*quiet=*/false, f);
   if (f.separated) {
     Rcpp::warning(
@@ -1629,6 +1743,34 @@ double krls_logistic_loo_loss_cpp(const arma::vec& eta, const arma::vec& y,
   return -2.0 * dev;
 }
 
+// The penalties the leave-one-out search tries between L and U: n_grid
+// values equally spaced in the logarithm, the two ends exact.
+static std::vector<double> krls_logit_lambda_grid(double L, double U, int n_grid) {
+  std::vector<double> g((std::size_t)std::max(n_grid, 0));
+  if (n_grid < 1) return g;
+  const double lo = std::log(L), hi = std::log(U);
+  g[0] = L;
+  if (n_grid == 1) return g;
+  const double by = (hi - lo) / (double)(n_grid - 1);
+  for (int i = 1; i < n_grid - 1; ++i) g[i] = std::exp(lo + (double)i * by);
+  g[n_grid - 1] = U;
+  return g;
+}
+
+// The bracket of that search from the largest eigenvalue of K.
+static inline void krls_logit_bracket(double dmax, double& L, double& U) {
+  if (!std::isfinite(dmax) || !(dmax > 0.0)) dmax = 1.0;
+  L = std::max(dmax * 1e-6, 1e-10);
+  U = std::max(dmax * 10.0, L * 100.0);
+  if (U <= L) U = L * 10.0;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector krls_logistic_lambda_grid_cpp(double L, double U, int n_grid = 12) {
+  if (!(L > 0) || !(U > 0)) Rcpp::stop("krls_logistic_lambda_grid_cpp: L and U must be positive");
+  return Rcpp::wrap(krls_logit_lambda_grid(L, U, n_grid));
+}
+
 // ---------------------------------------------------------------------------
 // The fits of a grid of penalties, side by side.
 //
@@ -1645,6 +1787,7 @@ double krls_logistic_loo_loss_cpp(const arma::vec& eta, const arma::vec& y,
 
 struct KrlsGridWorker : public RcppParallel::Worker {
   const arma::mat& K;
+  const arma::mat& G;
   const arma::vec& y;
   const arma::vec& grid;
   const arma::vec& w_vec;
@@ -1655,12 +1798,14 @@ struct KrlsGridWorker : public RcppParallel::Worker {
   std::vector<unsigned char>& failed;
   rr::FpEnv fp;   // the calling thread's floating-point settings
 
-  KrlsGridWorker(const arma::mat& K_, const arma::vec& y_,
+  KrlsGridWorker(const arma::mat& K_, const arma::mat& G_,
+                 const arma::vec& y_,
                  const arma::vec& grid_, const arma::vec& w_, bool weighted_,
                  double tol_, int max_iter_, int max_halve_,
                  std::vector<KrlsIrlsOut>& fits_,
                  std::vector<unsigned char>& failed_)
-    : K(K_), y(y_), grid(grid_), w_vec(w_), weighted(weighted_), tol(tol_),
+    : K(K_), G(G_), y(y_), grid(grid_), w_vec(w_),
+      weighted(weighted_), tol(tol_),
       max_iter(max_iter_), max_halve(max_halve_), fits(fits_),
       failed(failed_) {}
 
@@ -1669,7 +1814,7 @@ struct KrlsGridWorker : public RcppParallel::Worker {
     BlasThreadGuard guard(true);
     for (std::size_t i = begin; i < end; ++i) {
       try {
-        krls_irls_core(K, y, grid[i], w_vec, weighted, tol, max_iter,
+        krls_irls_core(K, G, y, grid[i], w_vec, weighted, tol, max_iter,
                        max_halve, 0, /*quiet=*/true, fits[i]);
       } catch (...) {
         failed[i] = 1;
@@ -1704,13 +1849,16 @@ Rcpp::List krls_logistic_grid_cpp(const arma::mat& K, const arma::vec& y,
   for (std::size_t i = 0; i < ng; ++i)
     if (!(grid[i] > 0)) failed[i] = 1;   // as krls_irls_logistic_cpp: an error
 
-  // Fits in flight: each holds about seven n x n matrices. Whether the grid
+  // K^2 once for the whole grid.
+  const arma::mat G = krls_k_squared(K, std::max(1, nthreads));
+
+  // Fits in flight: each holds about two n x n matrices. Whether the grid
   // runs side by side is decided by the size of the problem alone, and then
   // every fit uses the linear algebra library on one thread, whatever
   // `nthreads` is: the result must not depend on the number of threads. A
   // problem too large for two fits at once runs one fit after the other and
   // leaves the threads to the library.
-  const double per_fit = 7.0 * 8.0 * (double)n * (double)n;
+  const double per_fit = 2.0 * 8.0 * (double)n * (double)n;
   const double cap = std::max(1.0, std::floor(4.0e9 / per_fit));
   const bool side_by_side = cap >= 2.0;
   int workers = std::max(1, nthreads);
@@ -1719,7 +1867,7 @@ Rcpp::List krls_logistic_grid_cpp(const arma::mat& K, const arma::vec& y,
 
   BlasThreadGuard guard(side_by_side);
   if (side_by_side) {
-    KrlsGridWorker worker(K, y, grid, w_vec, weighted, tol, max_iter,
+    KrlsGridWorker worker(K, G, y, grid, w_vec, weighted, tol, max_iter,
                           max_halve, fits, failed);
     if (workers > 1)
       RcppParallel::parallelFor(0, ng, worker, /*grainSize=*/1, workers);
@@ -1734,7 +1882,7 @@ Rcpp::List krls_logistic_grid_cpp(const arma::mat& K, const arma::vec& y,
       // On this thread, as a single call would do it.
       fits[i] = KrlsIrlsOut();
       try {
-        krls_irls_core(K, y, grid[i], w_vec, weighted, tol, max_iter,
+        krls_irls_core(K, G, y, grid[i], w_vec, weighted, tol, max_iter,
                        max_halve, 0, /*quiet=*/false, fits[i]);
       } catch (...) {
         continue;
@@ -1746,4 +1894,244 @@ Rcpp::List krls_logistic_grid_cpp(const arma::mat& K, const arma::vec& y,
     out[i] = f;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// The cross-validation of the kernel width for the logistic loss, in one
+// call.
+//
+// For every fold (a column of `fid` holds the fold of each row for one
+// repetition) and every width in `sigma_grid` the cell is what the R code
+// does one cell at a time: the Gaussian kernel of the training rows, the
+// bracket from its largest eigenvalue, the grid of penalties, a fit per
+// penalty, the penalty with the smallest leave-one-out deviance, and the
+// deviance of that fit on the held-out rows. The cells are independent and
+// run on the threads, each on one thread; the arithmetic of a cell is the
+// same as in the single calls, so its penalty is the same number and its
+// deviance agrees to rounding (the held-out predictions are summed here
+// rather than by the linear algebra library).
+//
+// `wtr` (n x columns) holds the training weights of each column, already
+// normalised, and `w` the weights used for the held-out rows; both NULL for
+// an unweighted fit. Returns `dev` and `lam` (widths x columns, NA where a
+// cell has no result) and `todo`, TRUE for a cell that met a linear system
+// it will not solve silently and is left to the caller.
+// ---------------------------------------------------------------------------
+
+struct KrlsLogitCvCell {
+  int col;       // column of the results
+  int sig;       // index into the grid of widths
+  int rep;       // column of fid
+  int fold;      // the held-out fold
+};
+
+struct KrlsLogitCvWorker : public RcppParallel::Worker {
+  const arma::mat& D;          // squared distances, n x n
+  const arma::vec& y;
+  const arma::imat& fid;
+  const arma::vec& sigma_grid;
+  const arma::mat* wtr;        // nullptr: unweighted
+  const arma::vec* wte;
+  const std::vector<KrlsLogitCvCell>& cells;
+  int n_grid, max_iter, max_halve;
+  double tol;
+  arma::mat& dev;
+  arma::mat& lam;
+  arma::umat& todo;
+  rr::FpEnv fp;
+
+  KrlsLogitCvWorker(const arma::mat& D_, const arma::vec& y_, const arma::imat& fid_,
+                    const arma::vec& sigma_grid_, const arma::mat* wtr_,
+                    const arma::vec* wte_, const std::vector<KrlsLogitCvCell>& cells_,
+                    int n_grid_, double tol_, int max_iter_, int max_halve_,
+                    arma::mat& dev_, arma::mat& lam_, arma::umat& todo_)
+    : D(D_), y(y_), fid(fid_), sigma_grid(sigma_grid_), wtr(wtr_), wte(wte_),
+      cells(cells_), n_grid(n_grid_), max_iter(max_iter_), max_halve(max_halve_),
+      tol(tol_), dev(dev_), lam(lam_), todo(todo_) {}
+
+  void one(const KrlsLogitCvCell& cl) {
+    const arma::uword n = D.n_rows;
+    std::vector<arma::uword> tr, te;
+    for (arma::uword i = 0; i < n; ++i)
+      (fid(i, cl.rep) == cl.fold ? te : tr).push_back(i);
+    const int m = (int)tr.size();
+    const double inv_sigma = 1.0 / sigma_grid[cl.sig];
+
+    arma::mat K((arma::uword)m, (arma::uword)m);
+    for (int a = 0; a < m; ++a) {
+      K(a, a) = 1.0;
+      const double* d = D.colptr(tr[a]);
+      for (int b = a + 1; b < m; ++b) {
+        const double v = std::exp(-d[tr[b]] * inv_sigma);
+        K(a, b) = v;
+        K(b, a) = v;
+      }
+    }
+    arma::vec ytr((arma::uword)m), wv((arma::uword)m, arma::fill::ones);
+    for (int a = 0; a < m; ++a) ytr[a] = y[tr[a]];
+    const bool weighted = wtr != nullptr;
+    if (weighted) for (int a = 0; a < m; ++a) wv[a] = (*wtr)(tr[a], cl.col);
+
+    // the bracket
+    double dmax = 1.0;
+    {
+      arma::mat A = K;
+      std::vector<double> vals((std::size_t)m);
+      if (!rr::sym_eigvals(A.memptr(), m, vals.data(), 1)) {
+        todo(cl.sig, cl.col) = 1;
+        return;
+      }
+      dmax = *std::max_element(vals.begin(), vals.end());
+    }
+    double L = 0.0, U = 0.0;
+    krls_logit_bracket(dmax, L, U);
+    const std::vector<double> grid = krls_logit_lambda_grid(L, U, n_grid);
+
+    const arma::mat G = krls_k_squared(K, 1);
+    double best_loo = std::numeric_limits<double>::infinity();
+    int best = -1;
+    arma::vec best_c;
+    for (int g = 0; g < n_grid; ++g) {
+      KrlsIrlsOut f;
+      try {
+        krls_irls_core(K, G, ytr, grid[g], wv, weighted, tol, max_iter,
+                       max_halve, 0, /*quiet=*/true, f);
+      } catch (...) {
+        continue;
+      }
+      if (f.redo) {
+        todo(cl.sig, cl.col) = 1;
+        return;
+      }
+      if (!f.H_diag.is_finite()) continue;
+      const double loo = krls_logistic_loo_loss_cpp(f.eta, ytr, f.p, f.W, f.H_diag);
+      if (!std::isfinite(loo)) continue;
+      if (loo < best_loo) {
+        best_loo = loo;
+        best = g;
+        best_c = f.c;
+      }
+    }
+    if (best < 0) return;   // no usable fit: the cell stays NA
+
+    // deviance on the held-out rows
+    const double eps = 1e-15;
+    double sum = 0.0, wsum = 0.0;
+    for (std::size_t t = 0; t < te.size(); ++t) {
+      const double* d = D.colptr(te[t]);
+      double eta = 0.0;
+      for (int b = 0; b < m; ++b) eta += std::exp(-d[tr[b]] * inv_sigma) * best_c[b];
+      eta = std::min(std::max(eta, -30.0), 30.0);
+      double pr = 1.0 / (1.0 + std::exp(-eta));
+      pr = std::min(std::max(pr, eps), 1.0 - eps);
+      const double yi = y[te[t]];
+      const double term = yi * std::log(pr) + (1.0 - yi) * std::log(1.0 - pr);
+      if (weighted) {
+        const double wi = (*wte)[te[t]];
+        sum += wi * term;
+        wsum += wi;
+      } else {
+        sum += term;
+      }
+    }
+    dev(cl.sig, cl.col) = weighted
+      ? -2.0 * sum / std::max(wsum, std::numeric_limits<double>::epsilon())
+      : -2.0 * sum / (double)te.size();
+    lam(cl.sig, cl.col) = grid[best];
+  }
+
+  void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
+    BlasThreadGuard guard(true);
+    for (std::size_t i = begin; i < end; ++i) {
+      try {
+        one(cells[i]);
+      } catch (...) {
+        todo(cells[i].sig, cells[i].col) = 1;
+      }
+    }
+  }
+};
+
+// [[Rcpp::export]]
+Rcpp::List krls_logistic_cv_cpp(const arma::mat& Xs, const arma::vec& y,
+                                const arma::imat& fid, int nfold,
+                                const arma::vec& sigma_grid,
+                                Rcpp::Nullable<Rcpp::NumericMatrix> wtr = R_NilValue,
+                                Rcpp::Nullable<Rcpp::NumericVector> wte = R_NilValue,
+                                int n_grid = 12, double tol = 1e-6,
+                                int max_iter = 50, int max_halve = 5,
+                                int nthreads = 1) {
+  const arma::uword n = Xs.n_rows, p = Xs.n_cols;
+  if (y.n_elem != n || fid.n_rows != n)
+    Rcpp::stop("krls_logistic_cv_cpp: y and fid must have one entry per row of Xs");
+  const int nrep = (int)fid.n_cols, nsig = (int)sigma_grid.n_elem;
+  const int ncol = nrep * nfold;
+  const bool weighted = wtr.isNotNull() && wte.isNotNull();
+  arma::mat wtr_m;
+  arma::vec wte_v;
+  if (weighted) {
+    wtr_m = Rcpp::as<arma::mat>(wtr.get());
+    wte_v = Rcpp::as<arma::vec>(wte.get());
+    if (wtr_m.n_rows != n || (int)wtr_m.n_cols != ncol || wte_v.n_elem != n)
+      Rcpp::stop("krls_logistic_cv_cpp: weights of the wrong size");
+  }
+  for (int s = 0; s < nsig; ++s)
+    if (!(sigma_grid[s] > 0)) Rcpp::stop("krls_logistic_cv_cpp: widths must be positive");
+
+  // squared distances, each as the kernel routine sums it
+  arma::mat D(n, n);
+  for (arma::uword i = 0; i < n; ++i) {
+    D(i, i) = 0.0;
+    for (arma::uword j = i + 1; j < n; ++j) {
+      double acc = 0.0;
+      for (arma::uword k = 0; k < p; ++k) {
+        const double d = Xs(i, k) - Xs(j, k);
+        acc += d * d;
+      }
+      D(i, j) = acc;
+      D(j, i) = acc;
+    }
+  }
+
+  arma::mat dev((arma::uword)nsig, (arma::uword)ncol), lam((arma::uword)nsig, (arma::uword)ncol);
+  dev.fill(NA_REAL);
+  lam.fill(NA_REAL);
+  arma::umat todo((arma::uword)nsig, (arma::uword)ncol, arma::fill::zeros);
+
+  std::vector<KrlsLogitCvCell> cells;
+  int m_max = 0;
+  for (int r = 0; r < nrep; ++r) {
+    for (int k = 1; k <= nfold; ++k) {
+      int nte = 0;
+      for (arma::uword i = 0; i < n; ++i) nte += fid(i, r) == k;
+      const int ntr = (int)n - nte;
+      if (nte == 0 || ntr < 3) continue;   // as the R loop: the column stays NA
+      m_max = std::max(m_max, ntr);
+      for (int s = 0; s < nsig; ++s)
+        cells.push_back({r * nfold + (k - 1), s, r, k});
+    }
+  }
+  if (!cells.empty()) {
+    // A cell holds about four m x m matrices; the cells in flight stay
+    // within about 4 GB. Each cell runs on one thread whatever `nthreads`
+    // is, so the result does not depend on it.
+    const double per_cell = 4.0 * 8.0 * (double)m_max * (double)m_max;
+    int workers = std::max(1, nthreads);
+    workers = (int)std::min<double>(workers, std::max(1.0, std::floor(4.0e9 / per_cell)));
+    workers = std::min<int>(workers, (int)cells.size());
+    BlasThreadGuard guard(true);
+    KrlsLogitCvWorker worker(D, y, fid, sigma_grid, weighted ? &wtr_m : nullptr,
+                             weighted ? &wte_v : nullptr, cells, n_grid, tol,
+                             max_iter, max_halve, dev, lam, todo);
+    if (workers > 1)
+      RcppParallel::parallelFor(0, cells.size(), worker, /*grainSize=*/1, workers);
+    else
+      worker(0, cells.size());
+  }
+  Rcpp::LogicalMatrix todo_r(nsig, ncol);
+  for (int s = 0; s < nsig; ++s)
+    for (int c = 0; c < ncol; ++c) todo_r(s, c) = todo(s, c) != 0;
+  return Rcpp::List::create(Rcpp::Named("dev") = dev, Rcpp::Named("lam") = lam,
+                            Rcpp::Named("todo") = todo_r);
 }

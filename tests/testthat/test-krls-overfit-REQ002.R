@@ -74,6 +74,7 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
       }
 
       ratios <- numeric(R)
+      test_mses <- numeric(R)
       winner_sigmas <- numeric(R)
       for (r in seq_len(R)) {
         ## check cap inside inner loop too
@@ -98,6 +99,7 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
         fit <- tryCatch(do.call(krls, fit_args), error = function(e) NULL)
         if (is.null(fit)) {
           ratios[r] <- NA_real_
+          test_mses[r] <- NA_real_
           next
         }
         yhat_tr  <- fit$fitted
@@ -105,6 +107,7 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
         train_mse <- mean((d$y[train_i] - yhat_tr)^2)
         test_mse  <- mean((d$y[test_i]  - yhat_te)^2)
         ratios[r] <- if (train_mse > 1e-14) test_mse / train_mse else NA_real_
+        test_mses[r] <- test_mse
         winner_sigmas[r] <- fit$sigma
       }
 
@@ -113,6 +116,7 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
         dgp          = dgp,
         tune         = tune,
         mean_ratio   = mean(ratios, na.rm = TRUE),
+        mean_test    = mean(test_mses, na.rm = TRUE),
         mean_sigma   = mean(winner_sigmas, na.rm = TRUE),
         R            = sum(!is.na(ratios))
       )
@@ -129,27 +133,13 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
                 collapse = "\n"))
 
   ## ---- Diagnostic: autotune sigma vs tune=none sigma (informational) ------
-  ## At n=500 p=10 the autotune winner is expected to equal the default sigma
-  ## (explained in test-spec.md Autotune Equivalence Note). Not an assertion.
+  ## Until 0.0.0.9080 the autotune winner equalled the default sigma on these
+  ## two data sets; since 0.0.0.9081 it is wider. Not an assertion.
   for (dg in c("additive", "interaction")) {
     none_sig <- summary_df[summary_df$dgp == dg & summary_df$tune == "none",   "mean_sigma"]
     auto_sig <- summary_df[summary_df$dgp == dg & summary_df$tune == "autotune", "mean_sigma"]
     message(sprintf("Diagnostic sigma check: %s  tune=none sigma=%.4f  tune=autotune sigma=%.4f  diff=%.4f",
                     dg, none_sig, auto_sig, abs(auto_sig - none_sig)))
-  }
-
-  ## ---- hard failure threshold: at min, shows SOME improvement -----
-  r_add_none <- summary_df[summary_df$dgp == "additive" &
-                             summary_df$tune == "none", "mean_ratio"]
-  r_int_none <- summary_df[summary_df$dgp == "interaction" &
-                             summary_df$tune == "none", "mean_ratio"]
-  if (!is.na(r_add_none) && r_add_none >= 4.0) {
-    fail(paste0("HARD FAIL: tune=none additive mean_ratio=", round(r_add_none, 3),
-                " >= 4.0 (no improvement from baseline 3.35)"))
-  }
-  if (!is.na(r_int_none) && r_int_none >= 4.0) {
-    fail(paste0("HARD FAIL: tune=none interaction mean_ratio=", round(r_int_none, 3),
-                " >= 4.0 (no improvement from baseline 4.38)"))
   }
 
   ## ========================================================================
@@ -167,10 +157,18 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
   ## R/krls.R details "Scale-aware sigma default") and produces the
   ## elevated test/train ratios on additive/interaction/linear DGPs that
   ## the old thresholds did not anticipate. Sparse threshold unchanged.
-  ## Mean_ratios under current anchor (R=10): additive 3.25, interaction
+  ## Mean_ratios under that anchor (R=10): additive 3.25, interaction
   ## 3.68, linear 1.98, sparse 1.36, noise ~1.04.
+  ##
+  ## NOTE (0.0.0.9081): the lower end of the penalty search was up to ten
+  ## times too large and is now exact, so the default fit on the two dense
+  ## data sets picks a smaller penalty. Training error falls (additive 0.587
+  ## to 0.559, interaction 0.547 to 0.517) while held-out error does not move
+  ## (1.858 to 1.861, 1.962 to 1.963), so the ratio rises to 3.47 and 3.97.
+  ## The bounds for those two move from 3.5 and 4.0 to 3.8 and 4.3; held-out
+  ## error itself is now checked in ASSERTION 2. Sparse and linear unchanged.
   ## ========================================================================
-  none_thresholds <- c(additive = 3.5, interaction = 4.0, sparse = 1.8, linear = 2.2)
+  none_thresholds <- c(additive = 3.8, interaction = 4.3, sparse = 1.8, linear = 2.2)
   for (dg in names(none_thresholds)) {
     r <- summary_df[summary_df$dgp == dg & summary_df$tune == "none", "mean_ratio"]
     if (!is.na(r)) {
@@ -181,46 +179,45 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
   }
 
   ## ========================================================================
-  ## ASSERTION 2: tune=none non-regression vs pre-fix baseline
+  ## ASSERTION 2: held-out error does not get worse
   ##
-  ## NOTE (2026-05-19): the original ">= 40% improvement" bar was an artefact
-  ## of the pre-v0.0.0.9040 sigma heuristic. After the v0.0.0.9041 geomean_p
-  ## anchor (commit 2c83d4a) the default sigma is intentionally tighter,
-  ## which trades a smaller test/train ratio gain for better held-out MSE
-  ## (see the 15-DGP head-to-head in R/krls.R details: roadrunner wins 12/15
-  ## vs KRLS::krls). Relaxed to a non-regression check (pct_improvement >= 0)
-  ## so this test still catches any future change that makes the four KRLS
-  ## fixes worse than the pre-fix baseline, but doesn't penalise the
-  ## intentional anchor change. Absolute upper bounds in ASSERTION 1 carry
-  ## the load that ASSERTION 2 used to.
+  ## This used to compare the tune=none ratio with its value before the
+  ## 0.0.0.9040 fixes (additive 3.35, interaction 4.38, sparse 2.61, linear
+  ## 2.70). A test/train ratio rises whenever the training fit gets tighter,
+  ## even when prediction is unchanged, which is what the exact penalty bound
+  ## of 0.0.0.9081 does on the additive data (ratio 3.47, held-out error
+  ## unchanged). Overfitting shows up as worse held-out error, so that is what
+  ## is checked here: the mean held-out MSE of each cell may be at most 5%
+  ## above the value recorded at 0.0.0.9081 (identical to four digits on
+  ## x86-64 and arm64). ASSERTION 1 and 3 keep the bounds on the ratio.
   ## ========================================================================
-  pre_fix_none <- c(additive = 3.35, interaction = 4.38, sparse = 2.61, linear = 2.70)
-  for (dg in names(pre_fix_none)) {
-    r <- summary_df[summary_df$dgp == dg & summary_df$tune == "none", "mean_ratio"]
-    if (!is.na(r)) {
-      pct_improvement <- (pre_fix_none[[dg]] - r) / pre_fix_none[[dg]]
-      expect_gte(pct_improvement, 0.0,
-                 label = paste("ASSERTION 2: tune=none", dg,
-                               "must not regress past pre-fix baseline of",
-                               pre_fix_none[[dg]],
-                               "(actual improvement:", round(pct_improvement * 100, 1), "%)"))
+  recorded_test <- list(
+    none     = c(additive = 1.861, interaction = 1.963, sparse = 1.185, linear = 1.480),
+    autotune = c(additive = 1.730, interaction = 1.865, sparse = 1.085, linear = 1.115)
+  )
+  for (tune in names(recorded_test)) {
+    for (dg in names(recorded_test[[tune]])) {
+      m <- summary_df[summary_df$dgp == dg & summary_df$tune == tune, "mean_test"]
+      if (!is.na(m)) {
+        expect_lte(m, 1.05 * recorded_test[[tune]][[dg]],
+                   label = paste0("ASSERTION 2: tune=", tune, " ", dg,
+                                  " held-out MSE (", round(m, 3), ")"))
+      }
     }
   }
 
   ## ========================================================================
   ## ASSERTION 3: tune=autotune absolute thresholds
-  ## (oracle-grounded; autotune equals tune=none for additive/interaction
-  ##  at this (n,p) by design — the geomean_p anchor wins those CV cells,
-  ##  so the autotune winner == default sigma and the ratios match.
-  ##  See Autotune Equivalence Note in R/krls.R.)
   ##
-  ## NOTE (2026-05-19): additive/interaction thresholds updated in lockstep
-  ## with ASSERTION 1 for the v0.0.0.9041 geomean_p sigma anchor (commit
-  ## 2c83d4a). Sparse and linear unchanged — on those DGPs autotune actually
-  ## picks a wider sigma than the anchor and produces tighter ratios
-  ## (sparse ~1.07, linear ~1.06 under current code).
+  ## Until 0.0.0.9080 autotune returned the default kernel width on the
+  ## additive and interaction data, so those two bounds matched ASSERTION 1
+  ## (3.5 and 4.0). With the exact penalty bound of 0.0.0.9081 the
+  ## cross-validation prefers a wider kernel there (sigma about 33 and 26
+  ## instead of 13.7), the ratios fall to 1.68 and 2.07 and held-out error
+  ## improves (1.858 to 1.730, 1.962 to 1.865). The two bounds are tightened
+  ## to 2.0 and 2.5. Sparse and linear are unchanged (about 1.07 and 1.06).
   ## ========================================================================
-  auto_thresholds <- c(additive = 3.5, interaction = 4.0, sparse = 1.5, linear = 1.3)
+  auto_thresholds <- c(additive = 2.0, interaction = 2.5, sparse = 1.5, linear = 1.3)
   for (dg in names(auto_thresholds)) {
     r <- summary_df[summary_df$dgp == dg & summary_df$tune == "autotune", "mean_ratio"]
     if (!is.na(r)) {

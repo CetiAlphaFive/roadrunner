@@ -225,8 +225,16 @@ krls_kernel_pred_cpp <- function(Xnew, Xtrain, sigma_vec, kernel_type = 0L, kern
     .Call(`_roadrunner_krls_kernel_pred_cpp`, Xnew, Xtrain, sigma_vec, kernel_type, kernel_c)
 }
 
-krls_eig_cpp <- function(K) {
-    .Call(`_roadrunner_krls_eig_cpp`, K)
+krls_eig_cpp <- function(K, nthreads = 0L) {
+    .Call(`_roadrunner_krls_eig_cpp`, K, nthreads)
+}
+
+krls_eigvals_cpp <- function(K, nthreads = 0L) {
+    .Call(`_roadrunner_krls_eigvals_cpp`, K, nthreads)
+}
+
+krls_vdvt_cpp <- function(V, w, nthreads = 0L) {
+    .Call(`_roadrunner_krls_vdvt_cpp`, V, w, nthreads)
 }
 
 krls_solve_cpp <- function(d, V, Vsq, Vty, lambda) {
@@ -285,8 +293,16 @@ krls_logistic_loo_loss_cpp <- function(eta, y, p, W, H_diag) {
     .Call(`_roadrunner_krls_logistic_loo_loss_cpp`, eta, y, p, W, H_diag)
 }
 
+krls_logistic_lambda_grid_cpp <- function(L, U, n_grid = 12L) {
+    .Call(`_roadrunner_krls_logistic_lambda_grid_cpp`, L, U, n_grid)
+}
+
 krls_logistic_grid_cpp <- function(K, y, grid, w_obs = NULL, tol = 1e-6, max_iter = 50L, max_halve = 5L, nthreads = 1L) {
     .Call(`_roadrunner_krls_logistic_grid_cpp`, K, y, grid, w_obs, tol, max_iter, max_halve, nthreads)
+}
+
+krls_logistic_cv_cpp <- function(Xs, y, fid, nfold, sigma_grid, wtr = NULL, wte = NULL, n_grid = 12L, tol = 1e-6, max_iter = 50L, max_halve = 5L, nthreads = 1L) {
+    .Call(`_roadrunner_krls_logistic_cv_cpp`, Xs, y, fid, nfold, sigma_grid, wtr, wte, n_grid, tol, max_iter, max_halve, nthreads)
 }
 
 lda_fit_cpp <- function(x, y, K, prior, tol, nthreads) {

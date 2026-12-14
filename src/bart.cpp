@@ -190,14 +190,14 @@ struct BartData {
 
   // The passes over the rows work on chunks: chunk c is rows cb[c] ..
   // cb[c + 1] - 1, each chunk fills its own tables, and the tables are
-  // added in chunk order. The cut depends on n alone (one chunk below 8192
+  // added in chunk order. The cut depends on n alone (one chunk below 4096
   // rows), so a result does not depend on the number of threads.
   int nchunk = 1;
   std::vector<int> cb;
   int threads = 1;                // threads for the passes of one chain
 
   void set_chunks() {
-    nchunk = (n >= 8192) ? std::min(16, n / 2048) : 1;
+    nchunk = (n >= 4096) ? std::min(16, n / 2048) : 1;
     cb.resize(nchunk + 1);
     // Chunks start at a multiple of four rows (the passes split their sums
     // by row index mod 4).

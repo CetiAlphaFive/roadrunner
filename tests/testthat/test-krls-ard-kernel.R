@@ -33,7 +33,10 @@ test_that("ARD: scalar sigma path is byte-identical to v0.0.0.9044 snapshot", {
               "Baseline snapshot baseline_v9044.rds missing.")
 
   baseline <- readRDS(snap_file)
-  fit <- krls(baseline$X, baseline$y, derivative = TRUE, vcov = TRUE)
+  ## At the snapshot's penalty: the default search now ends at a smaller one
+  ## (the exact lower end of its bracket, not the power of ten above it).
+  fit <- krls(baseline$X, baseline$y, lambda = baseline$lambda,
+              derivative = TRUE, vcov = TRUE)
 
   # Back-compat: BLAS-derived fields use a tight numeric tolerance to
   # survive ULP-level differences across BLAS implementations (the

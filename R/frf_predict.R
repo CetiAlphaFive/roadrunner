@@ -30,7 +30,8 @@
 #' = TRUE` in the fit) or `"se"` (standard errors, as ranger: regression, or per class
 #' for a probability forest; needs `data` and `keep.inbag = TRUE` in the fit; the result
 #' has `predictions`, the mean of the tree predictions, and `se`).
-#' @param num.threads Number of threads; `NULL` for all cores.
+#' @param num.threads Number of threads. `NULL` takes `getOption("roadrunner.nthreads")`
+#'   when that is set and every core otherwise.
 #' @param x A `"frf.prediction"` object.
 #' @param ... Unused: `predict` warns, naming any argument given here.
 #' @param newdata grf's name for `data`; give one of the two.

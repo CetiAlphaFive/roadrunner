@@ -113,7 +113,7 @@
 #'   random number generator.
 #' @param nthreads Number of threads. `0` (the default) uses
 #'   `getOption("roadrunner.nthreads")` when that is set and every available
-#'   thread otherwise; `1` = serial. Chains run side by side; with 8,192 rows or more the
+#'   thread otherwise; `1` = serial. Chains run side by side; with 4,096 rows or more the
 #'   threads left over (all of them with one chain) share the passes over the
 #'   rows inside each chain. The result is identical for every value.
 #' @param keep.trees If `TRUE` (default), the sampled trees are stored so

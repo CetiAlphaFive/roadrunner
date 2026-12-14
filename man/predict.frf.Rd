@@ -51,7 +51,8 @@ for a fit with \code{quantreg = TRUE}; without \code{data}, out of bag, which ne
 for a probability forest; needs \code{data} and \code{keep.inbag = TRUE} in the fit; the result
 has \code{predictions}, the mean of the tree predictions, and \code{se}).}
 
-\item{num.threads}{Number of threads; \code{NULL} for all cores.}
+\item{num.threads}{Number of threads. \code{NULL} takes \code{getOption("roadrunner.nthreads")}
+when that is set and every core otherwise.}
 
 \item{...}{Unused: \code{predict} warns, naming any argument given here.}
 

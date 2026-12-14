@@ -31,3 +31,24 @@ test_that("predict.frf() checks its arguments", {
   expect_error(predict(nf, x), "write.forest")
   expect_error(importance(fit), "no variable importance")
 })
+
+test_that("forests take their thread count from options(roadrunner.nthreads) when none is given", {
+  old <- options(roadrunner.nthreads = 2L)
+  on.exit(options(old), add = TRUE)
+  expect_identical(roadrunner:::resolve_threads(NULL), 2L)
+  # a value in the call wins over the option
+  expect_identical(roadrunner:::resolve_threads(1L), 1L)
+  f <- frf(mpg ~ ., data = mtcars, num.trees = 5, seed = 1)
+  expect_identical(f$num.threads, 2L)
+  f1 <- frf(mpg ~ ., data = mtcars, num.trees = 5, seed = 1, num.threads = 1)
+  expect_identical(f1$num.threads, 1L)
+  expect_identical(f$predictions, f1$predictions)
+  # an unset, zero or unusable option falls back to every core
+  options(roadrunner.nthreads = NULL)
+  all_cores <- roadrunner:::resolve_threads(NULL)
+  expect_gte(all_cores, 1L)
+  for (bad in list(0L, -1L, NA, "x", c(2L, 3L))) {
+    options(roadrunner.nthreads = bad)
+    expect_identical(roadrunner:::resolve_threads(NULL), all_cores)
+  }
+})

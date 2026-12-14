@@ -13,7 +13,8 @@ get_forest_weights(forest, newdata = NULL, num.threads = NULL)
 \item{newdata}{Test rows (as \code{predict}'s \code{data}). \code{NULL}: the training rows, out of
 bag (each row uses only the trees that did not draw it).}
 
-\item{num.threads}{Number of threads; \code{NULL} for all cores.}
+\item{num.threads}{Number of threads. \code{NULL} takes \code{getOption("roadrunner.nthreads")}
+when that is set and every core otherwise.}
 }
 \value{
 A sparse \code{Matrix::dgCMatrix}, test rows x training rows (the rows trained

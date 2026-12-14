@@ -121,7 +121,8 @@ number of observations (ranger's class-wise sampling).}
 \item{max.bins}{\code{NULL} (exact mode, the default) or a whole number B >= 2: columns
 with more than B distinct values are binned into at most B rank-quantile bins.}
 
-\item{num.threads}{Number of threads; \code{NULL} for all cores. The forest, its
+\item{num.threads}{Number of threads. \code{NULL} takes \code{getOption("roadrunner.nthreads")}
+when that is set and every core otherwise. The forest, its
 out-of-bag output and its importance do not depend on it.}
 
 \item{seed}{Random seed: a whole number, or a 64-bit seed as \code{"0x"} followed by 16

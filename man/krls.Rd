@@ -313,8 +313,9 @@ with a one-shot warning).}
 Used only when \code{whichkernel} starts with \code{"poly"}.}
 
 \item{loss}{Loss function. \code{"ls"} (default) is kernel ridge least
-squares (the path through v0.0.0.9049). \code{"logistic"} optimises
-penalised binomial deviance via IRLS in coefficient space (since
+squares (the path through v0.0.0.9049). \code{"logistic"} minimises the
+binomial deviance plus \code{lambda * sum(coeffs^2)}, a ridge penalty on the
+kernel coefficients, by iteratively reweighted least squares (since
 v0.0.0.9050). Requires \code{y} strictly in \verb{\{0, 1\}}. Incompatible with
 \code{approx = "nystrom"}, \code{lambda.method} in \code{c("gcv", "mll")},
 \code{varmod != "none"}, and \code{predict(type = "variance")} — all error
@@ -450,16 +451,15 @@ For \code{n > 500} the pairwise distance matrix is \code{O(n^2)}; to keep the de
 cheap, a 500-row subsample is drawn with a fixed seed (\code{set.seed(2718)}) so
 the result is deterministic within a session.
 
-\strong{Autotune-equals-default equivalence at well-fit settings}
+\strong{Autotune can return the default width}
 
-When autotune is enabled at settings where the default sigma is already near-
-optimal (e.g. additive and interaction DGPs at \verb{n=500, p=10}), the autotune
-grid is centred on \code{sigma_anchor} and the CV argmin coincides with the grid
-centre.  The 1-SE rule then selects \code{sigma_anchor}, producing a fit identical
-to the non-autotuned default.  This is the expected behaviour — it confirms
-that the default sigma is well-chosen for these DGPs — not a failure of
-autotune.  Autotune yields improvements when the optimal sigma departs from
-the anchor (e.g. sparse / linear DGPs where a much wider kernel is better).
+The autotune grid is centred on the default \code{sigma}. When the
+cross-validated loss is lowest at the grid centre, the 1-SE rule selects
+the default, and the fit is identical to the one without autotune. This is
+expected where the default is already well chosen, and is not a failure of
+autotune. Autotune changes the fit when a different width predicts better,
+most clearly on sparse or near-linear signals, where a much wider kernel
+wins.
 
 Since v0.0.0.9042 the autotune inner loop is parallelised over sigma
 candidates using \code{RcppParallel} (TBB). The pairwise squared-distance

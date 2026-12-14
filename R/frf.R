@@ -56,7 +56,8 @@
 #' number of observations (ranger's class-wise sampling).
 #' @param max.bins `NULL` (exact mode, the default) or a whole number B >= 2: columns
 #' with more than B distinct values are binned into at most B rank-quantile bins.
-#' @param num.threads Number of threads; `NULL` for all cores. The forest, its
+#' @param num.threads Number of threads. `NULL` takes `getOption("roadrunner.nthreads")`
+#'   when that is set and every core otherwise. The forest, its
 #' out-of-bag output and its importance do not depend on it.
 #' @param seed Random seed: a whole number, or a 64-bit seed as `"0x"` followed by 16
 #' hex digits. With `NULL` a seed is drawn from R's RNG, so `set.seed()` gives
@@ -1031,8 +1032,13 @@ check_count <- function(v, name, min) {
   as.integer(v)
 }
 
+# NULL means getOption("roadrunner.nthreads") when that is a positive number, else every
+# core.  A value given in the call always wins.
 resolve_threads <- function(num.threads) {
   if (is.null(num.threads)) {
+    opt <- getOption("roadrunner.nthreads", 0L)
+    opt <- if (is.numeric(opt) && length(opt) == 1L) suppressWarnings(as.integer(opt)) else NA
+    if (!is.na(opt) && opt > 0L) return(opt)
     num.threads <- frf_cpp_hardware_threads()
     lim <- Sys.getenv("_R_CHECK_LIMIT_CORES_", "")
     if (nzchar(lim) && !identical(toupper(lim), "FALSE")) num.threads <- min(num.threads, 2L)

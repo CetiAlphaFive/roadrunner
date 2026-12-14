@@ -1,3 +1,74 @@
+# roadrunner 0.0.0.9081
+
+## A more accurate and much faster `krls()`
+
+- **The penalty search started too high.** The lower end of the search for `lambda` is the
+  smallest penalty that keeps the effective degrees of freedom under a cut-off set by the
+  eigenvalues. It was found by multiplying by ten until that held, which left it up to ten
+  times too large, and the leave-one-out search often ends at that end. It is now the
+  exact value. A default `krls()` fit therefore chooses a smaller penalty than before in
+  many cases and predicts better: on Friedman's function with 10 predictors, held-out
+  error went from 2.02 to 1.58 at 1,000 rows (KRLS 1.7-1 gets 1.71) and from 2.24 to 1.52
+  at 5,000 rows.
+- **The exact fit no longer waits on single-threaded library routines.** The symmetric
+  eigen-decomposition (reduction to tridiagonal form and transformation of the
+  eigenvectors back), the two n x n variance matrices and the leave-one-out search now
+  run on the package's own threaded code; LAPACK is still used for the tridiagonal
+  eigenproblem, by the method of multiple relatively robust representations from 1,000
+  rows on, with divide and conquer as the fallback. A fit is the same for every thread
+  count and agrees with the previous engine to about 1e-13 at the same penalty.
+- **`krls(loss = "logistic")`** takes each Newton step with one Cholesky factorisation.
+  The step `(K W K + lambda I) c = K W z` is solved in the equivalent form
+  `(S K^2 S + lambda I) v = S z`, `c = K S v`, with `S = diag(sqrt(W))`: `K^2` is formed
+  once for all steps and all penalties of a grid, where `K W K` was formed at every
+  step, and the leverages come from the same factor. The fit is the same minimum (see
+  the fix below) and is identical for every thread count.
+- **Tuning the kernel width of a logistic fit runs in one threaded call.**
+  `krls(loss = "logistic", autotune = TRUE)` evaluated every fold and width one after
+  the other, with threads only across the twelve penalties of each. All (fold, width)
+  cells now run side by side, each with the same arithmetic as before, so the chosen
+  width and penalty do not depend on the thread count. `meep()` on a binary outcome
+  spends nearly all its time here.
+
+Fit times with R's reference BLAS and LAPACK on ten threads, 10 predictors. With a
+tuned, threaded BLAS the picture differs: on eight cores with MKL, `meep()` on a binary
+outcome is still faster (18 s to 8 s), but an exact `krls()` fit from about 2,000 rows
+(5,000 rows: 7.7 s to 12.9 s) and a logistic fit at 2,000 rows (6 s to 18 s) are slower
+than before, because the library's own factorisations beat the package's there.
+
+| | 0.0.0.9080 | 0.0.0.9081 |
+|---|---|---|
+| `krls()`, 500 rows | 0.14 s | 0.05 s |
+| `krls()`, 2,000 rows | 8.3 s | 0.8 s |
+| `krls()`, 5,000 rows | 129 s | 7.7 s |
+| `krls(loss = "logistic")`, 500 rows | 0.92 s | 0.36 s |
+| `meep()`, binary outcome, 500 rows | 85 s | 5.8 s |
+
+## `krls(loss = "logistic")` now reaches its minimum
+
+- **Fits at larger penalties stopped early.** The solver takes Newton steps for the
+  binomial deviance plus `lambda * sum(coeffs^2)`, but decided whether a step was an
+  improvement with a different penalty term. At moderate and large `lambda` it therefore
+  rejected good steps and stopped after one to three iterations, with fitted
+  probabilities up to 0.25 away from the minimum it reports. It now checks the function
+  it minimises. Fits at small `lambda` are unchanged; the others change, and so can the
+  `lambda` the leave-one-out search picks. Held-out accuracy on the test problems is the
+  same within noise. The help page now states the penalty.
+
+## `bart()` uses threads inside a chain from 4,096 rows
+
+The passes over the rows of a chain ran on threads from 8,192 rows; they now do from
+4,096 (the chunks are still 2,048 rows or more). 5,000 rows, one chain, ten threads:
+1.6 s to 1.15 s. A seeded fit with 4,096 to 8,191 rows differs from the previous version
+in the last digits, and is the same for every thread count.
+
+## Forests read `options(roadrunner.nthreads)`
+
+- `frf()`, the other forest fitters and their `predict()` methods now take their thread
+  count from `options(roadrunner.nthreads = )` when `num.threads` is not given, as every
+  other fitter does. Without the option they use every core, as before, and a value given
+  in the call still wins. Results do not depend on the thread count.
+
 # roadrunner 0.0.0.9080
 
 - `ols()`, `logreg()`, `bgam()` and `bart()` now use every available thread by default

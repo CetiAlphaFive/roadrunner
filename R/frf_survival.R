@@ -463,7 +463,8 @@ timepoints.frf.prediction <- function(x, ...) {
 #' @param poisson.mtry Draw the number of variables per node from a Poisson distribution
 #'   with mean `mtry`, as grf.
 #' @param max.depth,max.bins,na.action,respect.unordered.factors As in [frf()].
-#' @param num.threads Number of threads; `NULL` for all cores. Results do not depend on
+#' @param num.threads Number of threads. `NULL` takes `getOption("roadrunner.nthreads")`
+#'   when that is set and every core otherwise. Results do not depend on
 #'   it.
 #' @param seed Seed; `NULL` draws one from R's random number generator.
 #' @param object,x A `"survival_frf"` fit.

@@ -354,3 +354,109 @@ test_that("the penalty grid engine gives the single fits, for every thread count
   expect_identical(f1$coeffs, f4$coeffs)
   expect_identical(f1$lambda, f4$lambda)
 })
+
+test_that("a logistic fit is the minimum of its objective at every penalty", {
+  # The fit minimises -2 loglik + lambda * sum(coeffs^2). A plain Newton
+  # iteration in base R finds the same minimum; large penalties used to stop
+  # after a step or two, far from it.
+  set.seed(32)
+  n <- 150L
+  x <- matrix(stats::rnorm(n * 4L), n)
+  y <- stats::rbinom(n, 1, stats::plogis(sin(2 * x[, 1]) + x[, 2] * x[, 3]))
+  w <- stats::runif(n, 0.5, 2)
+  worst_p <- 0
+  for (sig in c(2, 8, 60)) {
+    k <- krls_kernel_cpp(scale(x), rep(sig, 4L), 0L, 1)
+    dmax <- max(krls_eigvals_cpp(k))
+    for (lam in dmax * 10^c(-3, -1, 0, 1)) {
+      for (wts in list(NULL, w)) {
+        ww <- if (is.null(wts)) rep(1, n) else wts
+        obj <- function(cc) {
+          p <- stats::plogis(as.numeric(k %*% cc))
+          -2 * sum(ww * (y * log(p) + (1 - y) * log(1 - p))) + lam * sum(cc^2)
+        }
+        cc <- rep(0, n)
+        for (it in 1:40) {
+          eta <- as.numeric(k %*% cc)
+          p <- stats::plogis(eta)
+          wt <- ww * p * (1 - p)
+          z <- eta + (y - p) / (p * (1 - p))
+          cc <- as.numeric(solve(k %*% (wt * k) + lam * diag(n), k %*% (wt * z)))
+        }
+        p <- stats::plogis(as.numeric(k %*% cc))
+        wt <- ww * p * (1 - p)
+        h <- diag(k %*% solve(k %*% (wt * k) + lam * diag(n), k))
+        # at the default tolerance
+        f <- krls_irls_logistic_cpp(k, y, lambda = lam, w_obs = wts)
+        expect_true(f$converged)
+        expect_lt(obj(as.numeric(f$coeffs)) - obj(cc), 1e-6 * obj(cc))
+        expect_lt(max(abs(as.numeric(f$p) - p)), 2e-3)
+        # and at a tight one
+        f <- krls_irls_logistic_cpp(k, y, lambda = lam, w_obs = wts, tol = 1e-13,
+                                    max_iter = 200L)
+        worst_p <- max(worst_p, max(abs(as.numeric(f$p) - p)))
+        expect_lt(max(abs(as.numeric(f$p) - p)), 1e-6)
+        expect_lt(max(abs(as.numeric(f$H_diag) - h) / h), 1e-4)
+      }
+    }
+  }
+})
+
+test_that("the cross-validation engine gives the cells of the single calls", {
+  set.seed(34)
+  n <- 110L
+  p <- 3L
+  x <- matrix(stats::rnorm(n * p), n)
+  y <- stats::rbinom(n, 1, stats::plogis(sin(2 * x[, 1]) + x[, 2]))
+  xs <- scale(x)
+  w <- stats::runif(n, 0.5, 2)
+  nfold <- 4L
+  fid <- cbind(rep_len(seq_len(nfold), n)[sample.int(n)],
+               rep_len(seq_len(nfold), n)[sample.int(n)])
+  storage.mode(fid) <- "integer"
+  sig <- c(0.8, 3, 20)
+  for (weighted in c(FALSE, TRUE)) {
+    wtr <- NULL
+    if (weighted) {
+      wtr <- matrix(NA_real_, n, nfold * ncol(fid))
+      for (r in seq_len(ncol(fid))) for (k in seq_len(nfold)) {
+        tr <- which(fid[, r] != k)
+        wtr[tr, (r - 1L) * nfold + k] <- w[tr] / mean(w[tr])
+      }
+    }
+    wte <- if (weighted) w else NULL
+    cv <- krls_logistic_cv_cpp(xs, y, fid, nfold, sig, wtr = wtr, wte = wte, nthreads = 1L)
+    expect_identical(cv, krls_logistic_cv_cpp(xs, y, fid, nfold, sig, wtr = wtr, wte = wte,
+                                              nthreads = 4L))
+    expect_false(any(cv$todo))
+    expect_identical(dim(cv$dev), c(length(sig), nfold * ncol(fid)))
+    for (r in seq_len(ncol(fid))) for (k in c(1L, 3L)) for (si in seq_along(sig)) {
+      col <- (r - 1L) * nfold + k
+      tr <- which(fid[, r] != k)
+      te <- which(fid[, r] == k)
+      ktr <- krls_kernel_cpp(xs[tr, , drop = FALSE], rep(sig[si], p), 0L, 1)
+      kte <- krls_kernel_pred_cpp(xs[te, , drop = FALSE], xs[tr, , drop = FALSE],
+                                  rep(sig[si], p), 0L, 1)
+      ref <- .krls_logistic_lambdasearch(ktr, y[tr], w_obs = if (weighted) wtr[tr, col])
+      expect_identical(cv$lam[si, col], ref$lambda)
+      eta <- pmin(pmax(as.numeric(kte %*% as.numeric(ref$fit$coeffs)), -30), 30)
+      pr <- pmin(pmax(stats::plogis(eta), 1e-15), 1 - 1e-15)
+      ll <- y[te] * log(pr) + (1 - y[te]) * log(1 - pr)
+      dev <- if (weighted) -2 * sum(w[te] * ll) / sum(w[te]) else -2 * mean(ll)
+      expect_equal(cv$dev[si, col], dev, tolerance = 1e-10)
+    }
+  }
+  # a fold with no rows leaves its column empty, as the loop in R does
+  fid0 <- fid
+  fid0[fid0[, 1] == 2L, 1] <- 1L
+  cv0 <- krls_logistic_cv_cpp(xs, y, fid0, nfold, sig, nthreads = 2L)
+  expect_true(all(is.na(cv0$dev[, 2L])))
+  expect_false(anyNA(cv0$dev[, -2L]))
+  # the tuned fit is the same for every thread count
+  f1 <- suppressWarnings(krls(x, y, loss = "logistic", autotune = TRUE, seed.cv = 3L,
+                              derivative = FALSE, vcov = FALSE, nthreads = 1L))
+  f4 <- suppressWarnings(krls(x, y, loss = "logistic", autotune = TRUE, seed.cv = 3L,
+                              derivative = FALSE, vcov = FALSE, nthreads = 4L))
+  expect_identical(f1$sigma, f4$sigma)
+  expect_identical(f1$coeffs, f4$coeffs)
+})

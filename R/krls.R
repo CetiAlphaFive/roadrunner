@@ -275,8 +275,9 @@
 #'   (default) uses `|avgderivatives[k]|`; `"vsq"` uses
 #'   `mean(derivatives[, k]^2)`, a slightly more robust signal.
 #' @param loss Loss function. `"ls"` (default) is kernel ridge least
-#'   squares (the path through v0.0.0.9049). `"logistic"` optimises
-#'   penalised binomial deviance via IRLS in coefficient space (since
+#'   squares (the path through v0.0.0.9049). `"logistic"` minimises the
+#'   binomial deviance plus `lambda * sum(coeffs^2)`, a ridge penalty on the
+#'   kernel coefficients, by iteratively reweighted least squares (since
 #'   v0.0.0.9050). Requires `y` strictly in `{0, 1}`. Incompatible with
 #'   `approx = "nystrom"`, `lambda.method` in `c("gcv", "mll")`,
 #'   `varmod != "none"`, and `predict(type = "variance")` — all error
@@ -307,16 +308,15 @@
 #' cheap, a 500-row subsample is drawn with a fixed seed (`set.seed(2718)`) so
 #' the result is deterministic within a session.
 #'
-#' **Autotune-equals-default equivalence at well-fit settings**
+#' **Autotune can return the default width**
 #'
-#' When autotune is enabled at settings where the default sigma is already near-
-#' optimal (e.g. additive and interaction DGPs at `n=500, p=10`), the autotune
-#' grid is centred on `sigma_anchor` and the CV argmin coincides with the grid
-#' centre.  The 1-SE rule then selects `sigma_anchor`, producing a fit identical
-#' to the non-autotuned default.  This is the expected behaviour — it confirms
-#' that the default sigma is well-chosen for these DGPs — not a failure of
-#' autotune.  Autotune yields improvements when the optimal sigma departs from
-#' the anchor (e.g. sparse / linear DGPs where a much wider kernel is better).
+#' The autotune grid is centred on the default `sigma`. When the
+#' cross-validated loss is lowest at the grid centre, the 1-SE rule selects
+#' the default, and the fit is identical to the one without autotune. This is
+#' expected where the default is already well chosen, and is not a failure of
+#' autotune. Autotune changes the fit when a different width predicts better,
+#' most clearly on sparse or near-linear signals, where a much wider kernel
+#' wins.
 #'
 #' Since v0.0.0.9042 the autotune inner loop is parallelised over sigma
 #' candidates using `RcppParallel` (TBB). The pairwise squared-distance
@@ -1603,9 +1603,7 @@ krls.default <- function(X, y,
         } else U
         L_grid <- if (is.null(L)) {
           q  <- which.min(abs(dvals - (max(dvals) / 1000)))
-          Lloc  <- .Machine$double.eps
-          while (sum(dvals / (dvals + Lloc)) > q) Lloc <- Lloc * 10
-          Lloc
+          .krls_lower_penalty(dvals, q)
         } else max(L, .Machine$double.eps)
         if (U_grid <= L_grid) {
           U_grid <- max(L_grid * 10, L_grid + 1)
@@ -1791,9 +1789,8 @@ krls.default <- function(X, y,
       ## Replaces two O(n^3) gemms involving K with two O(n^3 / 2) dsyrk
       ## calls; no K is touched on this path. Result is symmetric by
       ## construction.
-      sw          <- sqrt(w)
-      vcovmatc    <- tcrossprod(t(t(V) * sw))
-      vcovmatyhat <- tcrossprod(t(t(V) * (dvals * sw)))
+      vcovmatc    <- krls_vdvt_cpp(V, w)
+      vcovmatyhat <- krls_vdvt_cpp(V, dvals^2 * w)
     }
   }
 
@@ -2617,6 +2614,27 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
 ## tol: changed from 1e-3 * n (n-dependent) to 1e-6 (fixed, 6-digit precision).
 ## L bracket: changed from linear 0.05-step climb to log-scale x10 climb for
 ## robustness across a wide range of eigenvalue scales.
+## The smallest penalty L whose effective degrees of freedom, sum(d / (d + L)),
+## do not exceed q: the lower end of the penalty search.
+.krls_lower_penalty <- function(dvals, q) {
+  dof <- function(L) sum(dvals / (dvals + L))
+  L <- .Machine$double.eps
+  while (dof(L) > q) L <- L * 10
+  if (L > .Machine$double.eps) {
+    ## geometric bisection with sqrt(), which rounds the same on every
+    ## platform (exp() and log() need not)
+    lo <- L / 10
+    hi <- L
+    for (it in seq_len(60L)) {
+      mid <- sqrt(lo * hi)
+      if (dof(mid) > q) lo <- mid else hi <- mid
+      if (hi <= lo * (1 + 1e-10)) break
+    }
+    L <- hi
+  }
+  L
+}
+
 .krls_lambdasearch <- function(dvals, V, Vsq, Vty, n_y,
                                L = NULL, U = NULL, tol = NULL,
                                method = "loo", yty = NULL,
@@ -2643,8 +2661,12 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   }
   if (is.null(L)) {
     q  <- which.min(abs(dvals - (max(dvals) / 1000)))
-    L  <- .Machine$double.eps
-    while (sum(dvals / (dvals + L)) > q) L <- L * 10  ## Fix 2b: was L + 0.05
+    ## The lower end is the smallest penalty whose effective degrees of
+    ## freedom, sum(d / (d + L)), do not exceed q. They fall as L grows, so
+    ## climb by factors of ten to bracket that penalty and then bisect.
+    ## (Stopping at the power of ten left L up to ten times too large, and
+    ## the search, which often ends at L, with it.)
+    L <- .krls_lower_penalty(dvals, q)
   } else {
     stopifnot(is.numeric(L), length(L) == 1, L >= 0)
   }
@@ -2693,10 +2715,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                         max_halve = 5L, nthreads = 1L) {
   n <- length(y)
   if (is.null(L) || is.null(U)) {
-    dvals <- tryCatch({
-      eo <- krls_eig_cpp(K)
-      as.numeric(eo$values)
-    }, error = function(e) NULL)
+    dvals <- tryCatch(as.numeric(krls_eigvals_cpp(K)),
+                      error = function(e) NULL)
     if (is.null(dvals) || length(dvals) == 0L) {
       dmax <- as.numeric(max(diag(K)))
     } else {
@@ -2707,7 +2727,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
     if (is.null(U)) U <- max(dmax * 10, L * 100)
   }
   if (U <= L) U <- L * 10
-  grid <- exp(seq(log(L), log(U), length.out = as.integer(n_grid)))
+  grid <- as.numeric(krls_logistic_lambda_grid_cpp(L, U, as.integer(n_grid)))
   dev_grid <- rep(NA_real_, length(grid))
   fits <- vector("list", length(grid))
   ## The penalties are independent fits: the engine runs them side by side
@@ -2771,8 +2791,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
 
       ## Default grid: 12 log-spaced from a kernel-driven bracket.
       if (is.null(lambda.grid)) {
-        eo_tmp <- krls_eig_cpp(K)
-        dmax <- max(as.numeric(eo_tmp$values))
+        dmax <- max(as.numeric(krls_eigvals_cpp(K)))
         if (!is.finite(dmax) || dmax <= 0) dmax <- 1.0
         lambda.grid <- exp(seq(log(max(dmax * 1e-6, 1e-10)),
                                 log(max(dmax * 10, 1e-6)),
@@ -3485,8 +3504,35 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   pruned_n  <- 0L
   nthreads_used_final <- 1L
   col_at <- 1L
+  ## The folds of every repetition, drawn in the order the loop uses them.
+  fid_all <- lapply(seq_len(ncross_at),
+                    function(cc_at) build_folds_at(n_at, nfold_at, stratify))
+  ## Logistic loss with one Gaussian width per cell: every (fold, width)
+  ## cell in one threaded call. A cell it leaves (`todo`) goes through the
+  ## loop below, as does every other kernel.
+  logit_cv <- NULL
+  if (isTRUE(is_logistic) && is_gaussian && n_sig >= 1L &&
+      all(is.finite(autotune.grid)) && all(autotune.grid > 0)) {
+    wtr_all <- NULL
+    if (!is.null(w_norm)) {
+      wtr_all <- matrix(NA_real_, n_at, nfold_at * ncross_at)
+      for (cc_at in seq_len(ncross_at)) for (k in seq_len(nfold_at)) {
+        tr <- which(fid_all[[cc_at]] != k)
+        ww <- w_norm[tr]; m <- mean(ww)
+        wtr_all[tr, (cc_at - 1L) * nfold_at + k] <- if (m > 0) ww / m else ww
+      }
+    }
+    logit_cv <- tryCatch(
+      krls_logistic_cv_cpp(Xs, as.numeric(ys),
+                           matrix(as.integer(unlist(fid_all)), nrow = n_at),
+                           as.integer(nfold_at), as.numeric(autotune.grid),
+                           wtr = wtr_all,
+                           wte = if (is.null(w_norm)) NULL else as.numeric(w_norm),
+                           nthreads = as.integer(nthreads)),
+      error = function(e) NULL)
+  }
   for (cc_at in seq_len(ncross_at)) {
-    fid_at <- build_folds_at(n_at, nfold_at, stratify)
+    fid_at <- fid_all[[cc_at]]
     for (k in seq_len(nfold_at)) {
       test_i  <- which(fid_at == k)
       train_i <- which(fid_at != k)
@@ -3512,6 +3558,11 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
         nthreads_used_final  <- as.integer(inner$nthreads_used)
       } else {
         for (si in seq_along(autotune.grid)) {
+          if (!is.null(logit_cv) && !isTRUE(logit_cv$todo[si, col_at])) {
+            mse_mat_at[si, col_at] <- logit_cv$dev[si, col_at]
+            lam_mat_at[si, col_at] <- logit_cv$lam[si, col_at]
+            next
+          }
           cell      <- autotune.grid[si]
           ## Gaussian: cell is sigma. Non-Gaussian: cell is poly_c (or
           ## sentinel 1.0 for linear). sig_s_vec is dummy for non-Gaussian.

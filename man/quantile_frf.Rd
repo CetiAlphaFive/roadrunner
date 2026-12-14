@@ -75,7 +75,8 @@ with mean \code{mtry}, as grf.}
 
 \item{max.depth, max.bins, na.action, respect.unordered.factors}{As in \code{\link[=frf]{frf()}}.}
 
-\item{num.threads}{Number of threads; \code{NULL} for all cores. Results do not depend on
+\item{num.threads}{Number of threads. \code{NULL} takes \code{getOption("roadrunner.nthreads")}
+when that is set and every core otherwise. Results do not depend on
 it.}
 
 \item{seed}{Seed; \code{NULL} draws one from R's random number generator.}
