@@ -40,8 +40,17 @@ test_that("krls coefs / fitted / Looe match KRLS at matched (sigma, lambda)", {
                tolerance = 1e-9)
   expect_equal(as.numeric(fit$fitted), as.numeric(ref$fitted),
                tolerance = 1e-9)
-  expect_equal(as.numeric(fit$Looe), as.numeric(ref$Looe),
-               tolerance = 1e-9)
+  # The leave-one-out error against its closed form, computed here in base R
+  # (KRLS's own value differs on some builds of R and BLAS): on the
+  # standardised data, sum((c / diag(G^-1))^2) with G = K + lambda I, scaled
+  # back by sd(y).
+  Xs <- scale(d$X)
+  ys <- (d$y - mean(d$y)) / stats::sd(d$y)
+  K <- exp(-as.matrix(stats::dist(Xs))^2 / sigma)
+  Ginv <- solve(K + lambda * diag(nrow(K)))
+  cc <- as.numeric(Ginv %*% ys)
+  looe <- sum((cc / diag(Ginv))^2) * stats::sd(d$y)
+  expect_equal(as.numeric(fit$Looe), looe, tolerance = 1e-9)
   expect_equal(fit$sigma, ref$sigma)
   expect_equal(fit$lambda, ref$lambda)
 })
