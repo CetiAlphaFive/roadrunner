@@ -340,6 +340,17 @@ any number of threads.
 
   Predictions from a `bart` fit
 
+## Boosted trees with categorical predictors: boosted_trees()
+
+Gradient boosting on symmetric trees with ordered target statistics and
+combinations for categorical predictors, after CatBoost, with its
+defaults; a seeded fit is identical for any number of threads.
+
+- [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
+  : Boosted trees with native categorical predictors
+- [`predict(`*`<boosted_trees>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.boosted_trees.md)
+  : Predictions of boosted trees
+
 ## Discriminant analysis: lda(), qda()
 
 Linear and quadratic discriminant analysis with plug-in estimates;

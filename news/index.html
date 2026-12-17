@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9082</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9083</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,23 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9083" id="roadrunner-0009083">roadrunner 0.0.0.9083<a class="anchor" aria-label="anchor" href="#roadrunner-0009083"></a></h2>
+<div class="section level3">
+<h3 id="new-boosted_trees-gradient-boosting-with-native-categorical-predictors-0-0-0-9083">New: <code>boosted_trees()</code>, gradient boosting with native categorical predictors<a class="anchor" aria-label="anchor" href="#new-boosted_trees-gradient-boosting-with-native-categorical-predictors-0-0-0-9083"></a></h3>
+<ul><li>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code> fits gradient-boosted symmetric (oblivious) trees in the manner of CatBoost, written from the CatBoost papers and public documentation, with CatBoost’s defaults: 1,000 trees of depth 6, the learning rate set from the number of rows and iterations, <code>l2_leaf_reg = 3</code>, minimal variance sampling, the cosine score, 254 borders per numeric predictor.</li>
+<li>
+<strong>Categorical predictors are used as they are.</strong> Factor, character and logical columns are replaced by ordered target statistics (priors 0, 0.5 and 1) and a counter statistic. A row’s statistic is computed from the rows before it in a random permutation, so its own response never enters it; <code>permutation_count</code> permutations each keep their own running model, one of them supplying the leaf values. Predictors with at most <code>one_hot_max_size</code> levels are split by level. While a tree is grown, what it has already split on is combined with every categorical predictor (<code>max_ctr_complexity</code>). New levels and missing values at prediction time are handled as values never seen.</li>
+<li>Squared error (<code>"RMSE"</code>) and binary classification (<code>"Logloss"</code>); row weights; missing numeric values (below every value); an evaluation set with early stopping; predictor importance; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> on the response, link or class scale.</li>
+<li>
+<strong>Checked against CatBoost 1.2.10.</strong> With the random parts off (<code>random_strength = 0</code>, <code>bootstrap_type = "No"</code>, and <code>has_time = TRUE</code> when there are target statistics) a fit reproduces CatBoost’s predictions to its single precision, up to ties between equivalent splits: numeric predictors, one-hot predictors, target statistics, combinations and the model-size penalty (<code>model_size_reg</code>). With the random parts on, the two differ as two seeds do. At the defaults, on three test problems with 3,000 rows, the held-out error for squared error was 0.435, 0.818 and 0.248 against CatBoost’s 0.424, 0.823 and 0.238, and lower than CatBoost’s on all three for a binary response.</li>
+<li>The defaults that CatBoost sets from the data are set the same way: the learning rate from the rows and iterations (0.03 when <code>l2_leaf_reg</code> is given, another rule with an evaluation set), combinations from 200 iterations on.</li>
+<li>
+<strong>Speed.</strong> On an 8-core x86 machine at the defaults (1,000 trees), against CatBoost 1.2.10 timed the same way, <code><a href="../reference/boosted_trees.html">boosted_trees()</a></code> fit 1.1 to 2.3 times faster on one thread and 1.0 to 1.8 times faster on eight on 20,000 rows, with and without categorical predictors; on 100,000 rows with four categorical predictors CatBoost was faster on eight threads (12.5 s against 16.6 s). The fitting engine was made faster again after that comparison, without changing any fit: on ten threads of an ARM machine the mean fit time over three test problems (3,000 to 100,000 rows, with and without categorical predictors) fell from 1.41 s to 0.71 s, and on one thread from 2.95 s to 2.23 s.</li>
+<li>A seeded fit is the same for every thread count.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9082" id="roadrunner-0009082">roadrunner 0.0.0.9082<a class="anchor" aria-label="anchor" href="#roadrunner-0009082"></a></h2>
 <ul><li>New <code><a href="../reference/frf_many.html">frf_many()</a></code>: one classification or probability forest per label vector on the same predictors, returning the out-of-bag class probabilities of each as an array. The predictors are prepared once, the fits run side by side on threads and no forest is stored, which suits refitting a forest on permuted labels. Each slice is identical to <code>frf(x, y, seed)$probabilities</code> for that label vector and seed, at any thread count.</li>

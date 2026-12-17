@@ -1,5 +1,58 @@
 # Changelog
 
+## roadrunner 0.0.0.9083
+
+### New: `boosted_trees()`, gradient boosting with native categorical predictors
+
+- [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
+  fits gradient-boosted symmetric (oblivious) trees in the manner of
+  CatBoost, written from the CatBoost papers and public documentation,
+  with CatBoost’s defaults: 1,000 trees of depth 6, the learning rate
+  set from the number of rows and iterations, `l2_leaf_reg = 3`, minimal
+  variance sampling, the cosine score, 254 borders per numeric
+  predictor.
+- **Categorical predictors are used as they are.** Factor, character and
+  logical columns are replaced by ordered target statistics (priors 0,
+  0.5 and 1) and a counter statistic. A row’s statistic is computed from
+  the rows before it in a random permutation, so its own response never
+  enters it; `permutation_count` permutations each keep their own
+  running model, one of them supplying the leaf values. Predictors with
+  at most `one_hot_max_size` levels are split by level. While a tree is
+  grown, what it has already split on is combined with every categorical
+  predictor (`max_ctr_complexity`). New levels and missing values at
+  prediction time are handled as values never seen.
+- Squared error (`"RMSE"`) and binary classification (`"Logloss"`); row
+  weights; missing numeric values (below every value); an evaluation set
+  with early stopping; predictor importance;
+  [`predict()`](https://rdrr.io/r/stats/predict.html) on the response,
+  link or class scale.
+- **Checked against CatBoost 1.2.10.** With the random parts off
+  (`random_strength = 0`, `bootstrap_type = "No"`, and `has_time = TRUE`
+  when there are target statistics) a fit reproduces CatBoost’s
+  predictions to its single precision, up to ties between equivalent
+  splits: numeric predictors, one-hot predictors, target statistics,
+  combinations and the model-size penalty (`model_size_reg`). With the
+  random parts on, the two differ as two seeds do. At the defaults, on
+  three test problems with 3,000 rows, the held-out error for squared
+  error was 0.435, 0.818 and 0.248 against CatBoost’s 0.424, 0.823 and
+  0.238, and lower than CatBoost’s on all three for a binary response.
+- The defaults that CatBoost sets from the data are set the same way:
+  the learning rate from the rows and iterations (0.03 when
+  `l2_leaf_reg` is given, another rule with an evaluation set),
+  combinations from 200 iterations on.
+- **Speed.** On an 8-core x86 machine at the defaults (1,000 trees),
+  against CatBoost 1.2.10 timed the same way,
+  [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
+  fit 1.1 to 2.3 times faster on one thread and 1.0 to 1.8 times faster
+  on eight on 20,000 rows, with and without categorical predictors; on
+  100,000 rows with four categorical predictors CatBoost was faster on
+  eight threads (12.5 s against 16.6 s). The fitting engine was made
+  faster again after that comparison, without changing any fit: on ten
+  threads of an ARM machine the mean fit time over three test problems
+  (3,000 to 100,000 rows, with and without categorical predictors) fell
+  from 1.41 s to 0.71 s, and on one thread from 2.95 s to 2.23 s.
+- A seeded fit is the same for every thread count.
+
 ## roadrunner 0.0.0.9082
 
 - New

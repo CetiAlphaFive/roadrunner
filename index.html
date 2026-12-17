@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9082</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9083</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -58,7 +58,7 @@
 
 <p>A project that builds LLM-optimized, low-or-no-dependency versions of classical machine learning algorithms in R that are <em>as fast as possible.</em> My goal is to maintain the fastest and lowest dependency implementations of these available on the internet. C++ and base R only. Useful for causal plug-ins (e.g., nuisance fits in DML) or simple predictive applications.</p>
 <p><strong>This is quite experimental for now. Feel free to take from this repo but use at your own risk.</strong></p>
-<p><code>roadrunner</code> ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. For the moment, twelve algorithms:</p>
+<p><code>roadrunner</code> ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. For the moment, thirteen algorithms:</p>
 <ul>
 <li>
 <strong><code><a href="reference/ares.html">ares()</a></code></strong> – Multivariate Adaptive Regression Splines (MARS).</li>
@@ -82,6 +82,8 @@
 <strong><code><a href="reference/cart.html">cart()</a></code></strong> – A single classification tree (CART).</li>
 <li>
 <strong><code><a href="reference/bart.html">bart()</a></code></strong> – Bayesian additive regression trees (BART).</li>
+<li>
+<strong><code><a href="reference/boosted_trees.html">boosted_trees()</a></code></strong> – Gradient-boosted symmetric trees with native categorical predictors (in the manner of CatBoost).</li>
 <li>
 <strong><code><a href="reference/lda.html">lda()</a></code></strong>, <strong><code><a href="reference/qda.html">qda()</a></code></strong> – Linear and quadratic discriminant analysis.</li>
 </ul>
@@ -442,11 +444,29 @@
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">mtcars</span><span class="op">)</span>, interval <span class="op">=</span> <span class="st">"credible"</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level3">
+<h3 id="boosted-trees-with-categorical-predictors-via-boosted_trees">Boosted trees with categorical predictors via <code>boosted_trees()</code>
+<a class="anchor" aria-label="anchor" href="#boosted-trees-with-categorical-predictors-via-boosted_trees"></a>
+</h3>
+<p><code><a href="reference/boosted_trees.html">boosted_trees()</a></code> is gradient boosting on symmetric trees with CatBoost’s defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row’s own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count.</p>
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span></span>
+<span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">2000</span></span>
+<span><span class="va">d</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>x <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span><span class="op">)</span>,</span>
+<span>                city <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"city%02d"</span>, <span class="fl">1</span><span class="op">:</span><span class="fl">40</span><span class="op">)</span>, <span class="va">n</span>, <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>                plan <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"basic"</span>, <span class="st">"plus"</span>, <span class="st">"pro"</span><span class="op">)</span>, <span class="va">n</span>, <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">y</span> <span class="op">&lt;-</span> <span class="va">d</span><span class="op">$</span><span class="va">x</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">40</span><span class="op">)</span><span class="op">[</span><span class="va">d</span><span class="op">$</span><span class="va">city</span><span class="op">]</span> <span class="op">+</span> <span class="op">(</span><span class="va">d</span><span class="op">$</span><span class="va">plan</span> <span class="op">==</span> <span class="st">"pro"</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/boosted_trees.html">boosted_trees</a></span><span class="op">(</span><span class="va">d</span>, <span class="va">y</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
+<span><span class="va">fit</span><span class="op">$</span><span class="va">importance</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>x <span class="op">=</span> <span class="fl">0</span>, city <span class="op">=</span> <span class="st">"city07"</span>, plan <span class="op">=</span> <span class="st">"pro"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>x <span class="op">=</span> <span class="fl">0</span>, city <span class="op">=</span> <span class="st">"a new city"</span>, plan <span class="op">=</span> <span class="st">"pro"</span><span class="op">)</span><span class="op">)</span>   <span class="co"># unseen levels are fine</span></span></code></pre></div>
+</div>
+<div class="section level3">
 <h3 id="causal-ensembles-via-meep">Causal ensembles via <code>meep()</code>
 <a class="anchor" aria-label="anchor" href="#causal-ensembles-via-meep"></a>
 </h3>
 <p><code><a href="reference/meep.html">meep()</a></code> cross-fits an ensemble of base learners and returns out-of-fold predictions designed to drop into Double Machine Learning (<code>DoubleML</code>) or causal forest (<code>grf</code>) implementations. The default learners are <code><a href="reference/ares.html">ares()</a></code>, <code><a href="reference/krls.html">krls()</a></code>, <code><a href="reference/ols.html">ols()</a></code>, <code><a href="reference/logreg.html">logreg()</a></code>, and <code><a href="reference/plda.html">plda()</a></code>, chosen automatically per nuisance by family: regression nuisances use <code>ares</code>/<code>krls</code>/<code>ols</code>, classification nuisances use <code>ares</code>/<code>krls</code>/<code>logreg</code>/<code>plda</code>. By default the cross-fitted propensity is isotonically calibrated (van der Laan et al. 2023) for more reliable DML/AIPW inference; disable with <code>calibrate = "none"</code>.</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1995</span><span class="op">)</span></span>
 <span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">800</span></span>
 <span><span class="va">X</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="fl">4</span>, <span class="op">-</span><span class="fl">2</span>, <span class="fl">2</span><span class="op">)</span>, <span class="va">n</span>, <span class="fl">4</span><span class="op">)</span></span>
@@ -461,7 +481,7 @@
 <span><span class="co"># hand the cross-fitted nuisances to a causal forest</span></span>
 <span><span class="co"># grf::causal_forest(X, Y, D, Y.hat = m$y_hat_oof, W.hat = m$d_hat_oof)</span></span></code></pre></div>
 <p>On smooth, structured signal the ensemble fits the nuisances more tightly than <code>grf</code>’s built-in regression forests (out-of-bag vs out-of-fold R-squared on the toy above):</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cf</span> <span class="op">&lt;-</span> <span class="fu">grf</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/grf/man/causal_forest.html" class="external-link">causal_forest</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, <span class="va">D</span>, seed <span class="op">=</span> <span class="fl">1995</span><span class="op">)</span></span>
 <span><span class="va">r2</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">p</span>, <span class="va">a</span><span class="op">)</span> <span class="fl">1</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="op">(</span><span class="va">a</span> <span class="op">-</span> <span class="va">p</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span> <span class="op">/</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="op">(</span><span class="va">a</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">a</span><span class="op">)</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span></span>
 <span></span>
@@ -474,7 +494,7 @@
 <span><span class="co">#&gt;    E[Y|X]      0.179       0.203</span></span>
 <span><span class="co">#&gt;    E[D|X]      0.162       0.199</span></span></code></pre></div>
 <p>Add random-forest and BART learners to the stack with <code>extra.learners</code> (the external packages stay optional – you install them yourself), and use <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for a quick read on each learner and the stack – ROC curves for binary nuisances, OOF R-squared and observed-vs-predicted for continuous ones:</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">m2</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/meep.html">meep</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, treatment <span class="op">=</span> <span class="va">D</span>, folds <span class="op">=</span> <span class="fl">5</span>, seed <span class="op">=</span> <span class="fl">1995</span>,</span>
 <span>           extra.learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"forest"</span>, <span class="st">"BART"</span><span class="op">)</span><span class="op">)</span>   <span class="co"># ranger + dbarts</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">m2</span><span class="op">)</span></span></code></pre></div>
