@@ -3,7 +3,7 @@
 ##
 ## Run from the package source directory:  Rscript dev/bench/readme_bench.R
 ## Needs the reference packages (earth, KRLS, penalizedLDA, mboost, dbarts, ranger, grf, rFerns,
-## glmnet, rpart, MASS, survival); a task whose reference is not installed is skipped.
+## glmnet, rpart, MASS, survival, catboost); a task whose reference is not installed is skipped.
 ## Writes dev/bench/readme_bench.csv (one row per task, package and thread count);
 ## dev/bench/readme_table.R turns it into the README table and figure.
 ##
@@ -84,6 +84,31 @@ yk <- k_of(xk); yk_t <- k_of(xk_t)
 ## penalised discriminant analysis: 500 predictors
 n_p <- nn(2000L); yp <- rep(1:3, length.out = n_p); xp <- shift_x(n_p, 500L, yp)
 yp_t <- rep(1:3, length.out = n_test %/% 4L); xp_t <- shift_x(length(yp_t), 500L, yp_t)
+
+## gradient boosting with categorical predictors: 10 Gaussian predictors and 4 factors
+## with 8, 40, 200 and 1,000 levels
+n_bt <- nn(20000L)
+eff_bt <- lapply(c(8L, 40L, 200L, 1000L), function(k) rnorm(k, sd = 0.8))
+tab_bt <- matrix(rnorm(8 * 40, sd = 0.7), 8)
+cat_x <- function(n) {
+  d <- as.data.frame(gauss(n, 10L))
+  for (j in 1:4) {
+    k <- length(eff_bt[[j]])
+    d[[paste0("c", j)]] <- factor(sample(k, n, TRUE), levels = seq_len(k))
+  }
+  d
+}
+cat_f <- function(d) d$x1 + sin(2 * d$x2) + d$x3 * d$x4 + eff_bt[[1]][d$c1] + eff_bt[[2]][d$c2] +
+  eff_bt[[3]][d$c3] + eff_bt[[4]][d$c4] + tab_bt[cbind(as.integer(d$c1), as.integer(d$c2))]
+dbt <- cat_x(n_bt); dbt_t <- cat_x(n_test)
+ybt <- cat_f(dbt) + rnorm(n_bt); ybt_t <- cat_f(dbt_t) + rnorm(n_test)
+fbt <- cat_f(dbt); sbt <- function(f) (f - mean(fbt)) / sd(fbt) * 1.5
+ybtb <- rbinom(n_bt, 1, plogis(sbt(fbt))); ybtb_t <- rbinom(n_test, 1, plogis(sbt(cat_f(dbt_t))))
+cb_fit <- function(d, y, loss, th) {
+  catboost::catboost.train(catboost::catboost.load_pool(d, label = y),
+                           params = list(loss_function = loss, thread_count = th, random_seed = 1,
+                                         logging_level = "Silent", allow_writing_files = FALSE))
+}
 
 ## ---- accuracy ----------------------------------------------------------------
 err_of <- function(truth) function(pred) mean(as.character(pred) != as.character(truth))
@@ -233,6 +258,24 @@ tasks <- list(
            list(r$predictions, r$failure.times)
          }),
     cindex, ref_threaded = TRUE),
+  boosted = task("boosted_trees()", "catboost", "boosted trees, 4 factors", n_bt, 14L, "MSE",
+    list(fit = function(th) boosted_trees(dbt, ybt, seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, dbt_t, nthreads = th)),
+    list(fit = function(th) cb_fit(dbt, ybt, "RMSE", th),
+         pred = function(m, th) catboost::catboost.predict(m, catboost::catboost.load_pool(dbt_t),
+                                                           thread_count = th)),
+    mse_of(ybt_t), ref_threaded = TRUE),
+  boosted_bin = task("boosted_trees()", "catboost", "boosted trees, 4 factors, binary", n_bt, 14L, "log loss",
+    list(fit = function(th) boosted_trees(dbt, factor(ybtb), seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, dbt_t, nthreads = th)),
+    list(fit = function(th) cb_fit(dbt, ybtb, "Logloss", th),
+         pred = function(m, th) catboost::catboost.predict(m, catboost::catboost.load_pool(dbt_t),
+                                                           prediction_type = "Probability",
+                                                           thread_count = th)),
+    function(p) {
+      p <- pmin(pmax(as.numeric(p), 1e-12), 1 - 1e-12)
+      -mean(ybtb_t * log(p) + (1 - ybtb_t) * log(1 - p))
+    }, ref_threaded = TRUE),
   ferns = task("ferns()", "rFerns", "random ferns, 500 of depth 5", n_big, 20L, "misclassification",
     list(fit = function(th) ferns(x = dcls[-1], y = ycls, ferns = 500L, depth = 5L, seed = 1L, nthreads = th),
          pred = function(m, th) predict(m, dcls_t)),

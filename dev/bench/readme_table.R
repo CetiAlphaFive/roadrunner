@@ -62,9 +62,11 @@ n <- nrow(tb)
 cols <- rev(rep(pal, length.out = n))
 lab <- sprintf("%s vs %s", tb$fitter, gsub("`", "", tb$ref))
 dup <- tb$fitter %in% tb$fitter[duplicated(tb$fitter)]
-lab[dup] <- sprintf("%s, %s", lab[dup], sub("^(honest )?forest, ", "\\1", tb$what[dup]))
-ticks <- 2^(-1:5)
-xlim <- log2(c(0.4, 110))
+lab[dup] <- sprintf("%s, %s", lab[dup],
+                    sub("^boosted trees, (4 factors, )?", "", sub("^(honest )?forest, ", "\\1", tb$what[dup])))
+top <- max(c(tb$speedup, tb$speedup_hi), na.rm = TRUE)
+ticks <- 2^(-1:ceiling(log2(top)))
+xlim <- log2(c(0.4, 2.6 * top))
 panel <- function(x, main, labels, star, note) {
   graphics::plot(NA, xlim = xlim, ylim = c(0.4, n + 0.6), axes = FALSE, xlab = "", ylab = "",
                  xaxs = "i", yaxs = "i", main = main)
@@ -80,9 +82,9 @@ panel <- function(x, main, labels, star, note) {
 }
 grDevices::png(png_file, width = 1200, height = 820, res = 120, type = "cairo")
 ## margins are in lines of 24 px: the widths give both panels the same plotting width
-graphics::layout(matrix(1:2, nrow = 1), widths = c(732, 468))
+graphics::layout(matrix(1:2, nrow = 1), widths = c(762, 438))
 graphics::par(oma = c(2.6, 0, 0, 0))
-graphics::par(mar = c(3, 12, 2.6, 0.6))
+graphics::par(mar = c(3, 14.5, 2.6, 0.6))
 panel(tb$speedup, "1 thread", TRUE, rep(FALSE, n), "")
 graphics::par(mar = c(3, 0.6, 2.6, 1))
 panel(tb$speedup_hi, sprintf("%d threads", hi), FALSE, tb$ref_serial, "no thread option")

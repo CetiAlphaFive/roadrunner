@@ -10,8 +10,8 @@ Timing and agreement scripts. None of them is part of the test suite.
 
 ## How the README comparison was run
 
-Times are the median elapsed seconds of three runs (five for the tree), at
-`nthreads = 1` and `nthreads = 8`. A call under half a second is repeated and the
+Times are the median elapsed seconds of three runs, at `nthreads = 1` and
+`nthreads = 8`. A call under half a second is repeated and the
 time per call reported. Where a reference package has no thread argument, its
 one-thread time is used in the 8-thread column (marked †).
 
@@ -38,6 +38,10 @@ exceptions, made so that both sides do the same work:
   and the predictions come from `predict()`. With four chains the 8-thread column
   uses four of the threads.
 - `enet()` and `cv.glmnet()` use `alpha = 0.5` and the same five folds.
+- `boosted_trees()` and `catboost.train()` both run at their defaults (1,000 trees of
+  depth 6) with seed 1, on 10 Gaussian predictors and 4 factors with 8, 40, 200 and
+  1,000 levels; CatBoost's data set is built inside the timed call, as `boosted_trees()`
+  encodes its own.
 - Both ferns models have 500 ferns of depth 5.
 - Forests have 500 trees and `seed = 1`. Against ranger both sides run at their
   defaults, which differ in places (in regression `frf()` tries 6 variables per
@@ -61,9 +65,14 @@ rFerns in distribution, not draw for draw.
 
 ## Machine and versions
 
-An 8-core Intel Core i7-10700K, the job pinned to the 8 physical cores with nothing
-else running; R 4.6.1 with Intel MKL as BLAS, held to one thread; GCC 16.2.
-roadrunner 0.0.0.9078 and every reference package (earth 5.3.6, KRLS 1.7-1,
-penalizedLDA 1.1, mboost 2.9-14, dbarts 0.9.34, ranger 0.18.0, grf 2.6.1, rFerns 6.0.0,
-glmnet 5.2, rpart 4.1.27, MASS 7.3-66) were built from source with `-O2`. penalizedLDA is
-archived on CRAN and came from the CRAN archive.
+An NVIDIA GB10 (Arm), the job pinned to 10 of its Cortex-X925 cores (`taskset`) with
+another user's light desktop session running; R 4.6.2 with R's reference BLAS and LAPACK
+3.12; GCC 13.3. roadrunner 0.0.0.9083 was built from source with `-O2`. Reference
+packages: earth 5.3.6, KRLS 1.7-1, penalizedLDA 1.1, mboost 2.9-15, dbarts 0.9-34, ranger
+0.18.0, grf 2.6.1, rFerns 6.0.0, glmnet 5.2, rpart 4.1.27, MASS 7.3-66, survival 3.8-12
+and catboost 1.2.10. earth, mboost, dbarts and grf are the CRAN binaries for Ubuntu
+24.04 on Arm (Posit Package Manager), since that machine has no Fortran compiler;
+penalizedLDA, archived on CRAN, came from the CRAN archive; catboost is the official
+release build for Linux on Arm; the rest were built from source with `-O2`. KRLS spends
+its time in LAPACK's eigendecomposition, so its time here, with the reference LAPACK,
+is several times what it is with a tuned BLAS.
