@@ -256,6 +256,41 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// boost_fit_cpp
+Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc, const Rcpp::IntegerVector& ccard, const Rcpp::NumericVector& y, const Rcpp::NumericVector& w, const Rcpp::List& par, const Rcpp::NumericMatrix& Xf_ev, const Rcpp::IntegerMatrix& Xc_ev, const Rcpp::NumericVector& y_ev, const Rcpp::NumericVector& w_ev);
+RcppExport SEXP _roadrunner_boost_fit_cpp(SEXP XfSEXP, SEXP XcSEXP, SEXP ccardSEXP, SEXP ySEXP, SEXP wSEXP, SEXP parSEXP, SEXP Xf_evSEXP, SEXP Xc_evSEXP, SEXP y_evSEXP, SEXP w_evSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type Xf(XfSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerMatrix& >::type Xc(XcSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type ccard(ccardSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type w(wSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type par(parSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type Xf_ev(Xf_evSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerMatrix& >::type Xc_ev(Xc_evSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y_ev(y_evSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type w_ev(w_evSEXP);
+    rcpp_result_gen = Rcpp::wrap(boost_fit_cpp(Xf, Xc, ccard, y, w, par, Xf_ev, Xc_ev, y_ev, w_ev));
+    return rcpp_result_gen;
+END_RCPP
+}
+// boost_predict_cpp
+Rcpp::NumericVector boost_predict_cpp(const Rcpp::List& model, const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc, int ntree, int nthreads);
+RcppExport SEXP _roadrunner_boost_predict_cpp(SEXP modelSEXP, SEXP XfSEXP, SEXP XcSEXP, SEXP ntreeSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type model(modelSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type Xf(XfSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerMatrix& >::type Xc(XcSEXP);
+    Rcpp::traits::input_parameter< int >::type ntree(ntreeSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(boost_predict_cpp(model, Xf, Xc, ntree, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cart_fit_cpp
 Rcpp::List cart_fit_cpp(SEXP xs, Rcpp::IntegerVector type, Rcpp::IntegerVector nlev, Rcpp::IntegerVector y, int K, double cp, int minsplit, int minbucket, int maxdepth, int nthreads, Rcpp::CharacterVector names, Rcpp::List levels, Rcpp::CharacterVector classes, Rcpp::IntegerVector seen);
 RcppExport SEXP _roadrunner_cart_fit_cpp(SEXP xsSEXP, SEXP typeSEXP, SEXP nlevSEXP, SEXP ySEXP, SEXP KSEXP, SEXP cpSEXP, SEXP minsplitSEXP, SEXP minbucketSEXP, SEXP maxdepthSEXP, SEXP nthreadsSEXP, SEXP namesSEXP, SEXP levelsSEXP, SEXP classesSEXP, SEXP seenSEXP) {
@@ -1650,6 +1685,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_bgam_boost_cpp", (DL_FUNC) &_roadrunner_bgam_boost_cpp, 11},
     {"_roadrunner_bgam_cv_cpp", (DL_FUNC) &_roadrunner_bgam_cv_cpp, 12},
     {"_roadrunner_bgam_predict_cpp", (DL_FUNC) &_roadrunner_bgam_predict_cpp, 3},
+    {"_roadrunner_boost_fit_cpp", (DL_FUNC) &_roadrunner_boost_fit_cpp, 10},
+    {"_roadrunner_boost_predict_cpp", (DL_FUNC) &_roadrunner_boost_predict_cpp, 5},
     {"_roadrunner_cart_fit_cpp", (DL_FUNC) &_roadrunner_cart_fit_cpp, 14},
     {"_roadrunner_cart_predict_cpp", (DL_FUNC) &_roadrunner_cart_predict_cpp, 6},
     {"_roadrunner_cart_predict_df_cpp", (DL_FUNC) &_roadrunner_cart_predict_df_cpp, 6},

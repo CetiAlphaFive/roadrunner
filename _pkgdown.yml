@@ -111,6 +111,11 @@ reference:
   contents:
   - bart
   - predict.bart_rr
+- title: "Boosted trees with categorical predictors: boosted_trees()"
+  desc: "Gradient boosting on symmetric trees with ordered target statistics and combinations for categorical predictors, after CatBoost, with its defaults; a seeded fit is identical for any number of threads."
+  contents:
+  - boosted_trees
+  - predict.boosted_trees
 - title: "Discriminant analysis: lda(), qda()"
   desc: "Linear and quadratic discriminant analysis with plug-in estimates; posteriors equal to MASS's, bitwise reproducible."
   contents:

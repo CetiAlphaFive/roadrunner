@@ -10,7 +10,7 @@ A project that builds LLM-optimized, low-or-no-dependency versions of classical 
 
 **This is quite experimental for now. Feel free to take from this repo but use at your own risk.**
 
-`roadrunner` ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. For the moment, twelve algorithms:
+`roadrunner` ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. For the moment, thirteen algorithms:
 
 - **`ares()`** -- Multivariate Adaptive Regression Splines (MARS).
 - **`krls()`** -- Kernel Regularized Least Squares (KRLS).
@@ -23,6 +23,7 @@ A project that builds LLM-optimized, low-or-no-dependency versions of classical 
 - **`enet()`** -- Elastic-net logistic regression with a cross-validated penalty.
 - **`cart()`** -- A single classification tree (CART).
 - **`bart()`** -- Bayesian additive regression trees (BART).
+- **`boosted_trees()`** -- Gradient-boosted symmetric trees with native categorical predictors (in the manner of CatBoost).
 - **`lda()`**, **`qda()`** -- Linear and quadratic discriminant analysis.
 
 Plus **`meep()`** -- a cross-fitted, stacked ensemble of these built-in algorithms and optionally external learners (`ranger` random forests and `dbarts` BART), built for Double Machine Learning and causal-forest nuisance estimation.
@@ -204,6 +205,24 @@ predict(ld, iris[c(1, 51, 101), ])                    # posterior probabilities
 ```r
 fit <- bart(mpg ~ ., data = mtcars, n.chains = 4, seed = 1, nthreads = 4)
 predict(fit, head(mtcars), interval = "credible")
+```
+
+### Boosted trees with categorical predictors via `boosted_trees()`
+
+`boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count.
+
+```r
+set.seed(1)
+n <- 2000
+d <- data.frame(x = rnorm(n),
+                city = factor(sample(sprintf("city%02d", 1:40), n, TRUE)),
+                plan = sample(c("basic", "plus", "pro"), n, TRUE))
+y <- d$x + rnorm(40)[d$city] + (d$plan == "pro") + rnorm(n)
+
+fit <- boosted_trees(d, y, seed = 1)
+fit$importance
+predict(fit, data.frame(x = 0, city = "city07", plan = "pro"))
+predict(fit, data.frame(x = 0, city = "a new city", plan = "pro"))   # unseen levels are fine
 ```
 
 ### Causal ensembles via `meep()`
