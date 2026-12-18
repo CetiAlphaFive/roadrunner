@@ -37,7 +37,18 @@ fitc <- function(label, loss) {
                                                thread_count = 1L, allow_writing_files = FALSE)))
   as.numeric(catboost.predict(mod, catboost.load_pool(dc)))
 }
+## Ordered boosting on the first problem, rows in their own order.
+oargs <- c(args, list(boosting_type = "Ordered", has_time = TRUE))
+oargs$iterations <- 8L
+oargs$depth <- 3L
+fito <- function(label, loss) {
+  m <- catboost.train(catboost.load_pool(d, label = label),
+                      params = c(oargs, list(loss_function = loss, logging_level = "Silent",
+                                             thread_count = 1L, allow_writing_files = FALSE)))
+  as.numeric(catboost.predict(m, catboost.load_pool(d)))
+}
 saveRDS(list(d = d, y = y, yb = yb, args = args, rmse = fit(y, "RMSE"), logloss = fit(yb, "Logloss"),
+             oargs = oargs, ormse = fito(y, "RMSE"), ologloss = fito(yb, "Logloss"),
              dc = dc, yc = yc, ycb = ycb, cargs = cargs, crmse = fitc(yc, "RMSE"),
              clogloss = fitc(ycb, "Logloss"),
              catboost = as.character(utils::packageVersion("catboost"))),

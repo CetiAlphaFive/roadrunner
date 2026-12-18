@@ -25,8 +25,10 @@
 // count(c) / (largest count + 1), does not use the response.
 //
 // Determinism. Every random number is a hash of the seed and of what it is
-// for (tree, row, candidate split), and every sum is formed by one thread in
-// row order, so a fit is the same for every thread count.
+// for (tree, row, candidate split), and every sum over rows is formed in an
+// order the thread count does not change (in row order, or in row order
+// within fixed chunks of 8192 rows, the chunks' sums added in chunk order),
+// so a fit is the same for every thread count.
 // [[Rcpp::depends(RcppParallel)]]
 #include "fpcontract.h"  // first: see the header
 #include <Rcpp.h>
@@ -51,6 +53,7 @@
 #include <vector>
 
 #include "rr_fpenv.h"
+#include "bt_pool.h"
 
 namespace {
 
@@ -218,6 +221,8 @@ struct Proj {
   const std::uint32_t* fsbits = nullptr;    // the joint value of its numeric splits per row (while built)
   bool live = false;                        // codes and counter are in memory
   int stamp = -1;                           // last tree that listed it
+  std::uint64_t tag = 0;                    // the tag of its statistics (from its name)
+  int next_same = -1;                       // the next projection with the same lookup hash
 };
 
 std::string proj_name(const Proj& p) {
@@ -277,6 +282,7 @@ struct Params {
   bool use_best = true;
   bool has_time = false;   // the rows' own order instead of random permutations
   double model_size_reg = 0.5;
+  bool ordered = false;    // boosting_type = "Ordered"
 };
 
 // A candidate predictor at one level of a tree.
@@ -539,8 +545,106 @@ struct LevelWorker : public RcppParallel::Worker {
     out[ci] = best;
   }
 
+  // Ordered boosting: the step a row is scored with comes only from rows
+  // before it in the permutation. The permutation is cut into segments;
+  // segment j's model is fitted on its first blen[j] rows (the body) and
+  // scores the rows from blen[j] to tlen[j] (the tail). A tail row's step
+  // is the mean gradient of the body rows in its leaf under that model, and
+  // the score compares these steps with the tail rows' own gradients.
+  struct Ordered {
+    const int* order = nullptr;            // the rows in permutation order
+    int nseg = 0;
+    const int* blen = nullptr;
+    const int* tlen = nullptr;
+    const std::size_t* boff = nullptr;     // where segment j's body starts in bgb
+    const double* bgb = nullptr;           // weight * gradient of the body rows, segment by segment
+  };
+  const Ordered* ord = nullptr;
+
+  // num, den and div of a candidate under ordered boosting, as score_sums().
+  void ordered_sums(const Cand& c, double* num, double* den, unsigned char* div, Dense& z) const {
+    const int nb = c.nbins;
+    const int ncut = c.type == 1 ? nb : nb - 1;
+    for (int k = 0; k < ncut; ++k) { num[k] = 0.0; den[k] = 0.0; div[k] = 0; }
+    const std::size_t sz = (std::size_t)nleaf * nb * 2;
+    z.h.resize(2 * sz);
+    double* hb = z.h.data();
+    double* ht = hb + sz;
+    const int* lf = leaf.data();
+    const double* g = bg.data();
+    const double* w = bw.data();
+    const std::uint8_t* bins = c.bins;
+    const int* order = ord->order;
+    const double lam = lambda;
+    for (int j = 0; j < ord->nseg; ++j) {
+      std::fill(hb, hb + 2 * sz, 0.0);
+      const int b = ord->blen[j], e = ord->tlen[j];
+      const double* gb = ord->bgb + ord->boff[j];
+      for (int p = 0; p < b; ++p) {
+        const int i = order[p];
+        const double wi = w[i];
+        if (!(wi > 0.0)) continue;
+        double* cell = hb + ((std::size_t)lf[i] * nb + bins[i]) * 2;
+        cell[0] += gb[p];
+        cell[1] += wi;
+      }
+      for (int p = b; p < e; ++p) {
+        const int i = order[p];
+        const double wi = w[i];
+        if (!(wi > 0.0)) continue;
+        double* cell = ht + ((std::size_t)lf[i] * nb + bins[i]) * 2;
+        cell[0] += g[i];
+        cell[1] += wi;
+      }
+      // the last segment holds every row: whether a border divides a leaf
+      // is read there
+      const bool last = j == ord->nseg - 1;
+      for (int l = 0; l < nleaf; ++l) {
+        const double* bl = hb + (std::size_t)l * nb * 2;
+        const double* tl = ht + (std::size_t)l * nb * 2;
+        double bs = 0.0, bwt = 0.0, ts = 0.0, tw = 0.0;
+        for (int k = 0; k < nb; ++k) {
+          bs += bl[2 * k];
+          bwt += bl[2 * k + 1];
+          ts += tl[2 * k];
+          tw += tl[2 * k + 1];
+        }
+        if (tw == 0.0 && !(last && bwt > 0.0)) continue;   // adds nothing
+        double cbs = 0.0, cbw = 0.0, cts = 0.0, ctw = 0.0;
+        for (int k = 0; k < ncut; ++k) {
+          double s0b, w0b, s0t, w0t;
+          if (c.type == 1) {   // one level against the rest
+            s0b = bs - bl[2 * k];
+            w0b = bwt - bl[2 * k + 1];
+            s0t = ts - tl[2 * k];
+            w0t = tw - tl[2 * k + 1];
+          } else {
+            cbs += bl[2 * k];
+            cbw += bl[2 * k + 1];
+            cts += tl[2 * k];
+            ctw += tl[2 * k + 1];
+            s0b = cbs;
+            w0b = cbw;
+            s0t = cts;
+            w0t = ctw;
+          }
+          const double s1b = bs - s0b, w1b = bwt - w0b, s1t = ts - s0t, w1t = tw - w0t;
+          const double a0 = s0b / (w0b + lam), a1 = s1b / (w1b + lam);
+          num[k] += s0t * a0 + s1t * a1;
+          den[k] += w0t * a0 * a0 + w1t * a1 * a1;
+          if (last) div[k] |= (unsigned char)((w0b + w0t > 0.0) & (w1b + w1t > 0.0));
+        }
+      }
+    }
+  }
+
   // The best split of candidate c0 (a numeric or one-level predictor).
   void one(std::size_t c0, Dense& dense, Scratch& scratch) const {
+    if (ord) {
+      ordered_sums(cands[c0], dense.num.data(), dense.den.data(), dense.div.data(), dense);
+      pick(cands[c0], dense.num.data(), dense.den.data(), dense.div.data(), c0);
+      return;
+    }
     const int* lf = leaf.data();
     const double* g = bg.data();
     const double* w = bw.data();
@@ -609,6 +713,12 @@ struct LevelWorker : public RcppParallel::Worker {
   // bins) in one pass over the rows: num, den and div of each, ncut values
   // each, one after the other. Their factors and noise come later, in pick().
   void four(const Cand* c4, double* num, double* den, unsigned char* div, Dense& dense) const {
+    if (ord) {
+      const int ncut4 = c4[0].nbins - 1;
+      for (int j = 0; j < 4; ++j)
+        ordered_sums(c4[j], num + j * ncut4, den + j * ncut4, div + j * ncut4, dense);
+      return;
+    }
     const int* lf = leaf.data();
     const double* g = bg.data();
     const double* w = bw.data();
@@ -688,13 +798,17 @@ struct Fitter {
   std::vector<std::vector<std::uint8_t>> pcls;    // tcls of the rows in the order of each permutation
   std::vector<std::vector<int>> ppos;             // the position of each row in each permutation
   std::vector<Proj> projs;
-  std::unordered_map<std::string, int> proj_of;
+  std::unordered_map<std::uint64_t, int> proj_of;   // lookup hash -> first projection with it
   std::map<std::vector<std::pair<int, int>>, std::vector<std::uint32_t>> fsbits_cache;   // per tree
   std::vector<Tree> trees;
   // hash tables of build_codes(), one per build running at once
   mutable std::mutex tables_mu;
   mutable std::vector<std::unique_ptr<KeyTable>> tables;
+  // the workers of the parallel passes, while fit() runs with more than one
+  // thread; none otherwise, and the passes run on the calling thread
+  std::unique_ptr<rr::BtPool> pool;
   std::vector<double> F, Fev, evhist;
+  std::vector<double> ofit;   // ordered boosting: each training row's prediction from rows before it
   double bias = 0.0, wsum = 0.0;
   int best_iter = 0;
 
@@ -706,12 +820,18 @@ struct Fitter {
   // statistics are built by build_codes() and build_ts()). -1 when its joint
   // values would not fit in an exact integer.
   int get_proj(const std::vector<int>& cats, const std::vector<std::pair<int, int>>& fs) {
+    // a hash of the combination finds it; equal elements confirm it
+    std::uint64_t h = mix64((std::uint64_t)cats.size() * 0x10001ull + (std::uint64_t)fs.size());
+    for (int c : cats) h = mix64(h ^ (std::uint64_t)(std::uint32_t)c);
+    for (const auto& f : fs)
+      h = mix64(h ^ (((std::uint64_t)(std::uint32_t)f.first << 32) | (std::uint64_t)(std::uint32_t)f.second));
+    auto it = proj_of.find(h);
+    const int head = it != proj_of.end() ? it->second : -1;
+    for (int k = head; k >= 0; k = projs[(std::size_t)k].next_same)
+      if (projs[(std::size_t)k].cats == cats && projs[(std::size_t)k].fs == fs) return k;
     Proj p;
     p.cats = cats;
     p.fs = fs;
-    const std::string name = proj_name(p);
-    auto it = proj_of.find(name);
-    if (it != proj_of.end()) return it->second;
     double place = 1.0;
     for (int c : cats) {
       p.stride.push_back(place);
@@ -725,9 +845,13 @@ struct Fitter {
     p.place = place;
     p.ts.assign((std::size_t)P.nperm * 3, std::vector<std::uint8_t>());
     p.ev.assign(4, std::vector<std::uint8_t>());
+    std::uint64_t nh = 1469598103934665603ull;   // FNV-1a of the name
+    for (unsigned char ch : proj_name(p)) nh = (nh ^ ch) * 1099511628211ull;
+    p.tag = ((std::uint64_t)2 << 40) + (mix64(nh) % ((std::uint64_t)1 << 36)) * 4;
+    p.next_same = head;
     projs.push_back(std::move(p));
     const int id = (int)projs.size() - 1;
-    proj_of.emplace(name, id);
+    proj_of[h] = id;
     return id;
   }
 
@@ -736,6 +860,13 @@ struct Fitter {
   // different projections can be built at the same time. Rebuilding a
   // projection whose arrays were dropped gives the same ids again.
   void build_codes(Proj& p) const {
+    build_dedup(p);
+    build_counts(p);
+  }
+
+  // The first stage of build_codes(): the ids of the joint values (p.keys)
+  // and the codes of the training rows (p.code). build_ts() needs only this.
+  void build_dedup(Proj& p) const {
     const int n = tr.n;
     p.code.resize(n);
     p.keys.clear();
@@ -793,6 +924,13 @@ struct Fitter {
       std::lock_guard<std::mutex> lock(tables_mu);
       tables.push_back(std::move(map));
     }
+  }
+
+  // The second stage of build_codes(), after build_dedup(): the counts of
+  // each id over all rows and the counter statistic. Reads p.code and
+  // writes only what build_ts() does not read, so the two can run at once.
+  void build_counts(Proj& p) const {
+    const int n = tr.n;
     const int m = (int)p.keys.size();
     p.cnt1.assign(m, 0);
     p.tot.assign(m, 0);
@@ -857,28 +995,15 @@ struct Fitter {
   // Makes the listed projections ready for permutation r (or for every
   // permutation with r < 0), several at a time.
   void prepare(const std::vector<int>& list, int r) {
-    struct W : public RcppParallel::Worker {
-      Fitter& f;
-      const std::vector<int>& list;
-      int r;
-      rr::FpEnv fp;
-      W(Fitter& f_, const std::vector<int>& l_, int r_) : f(f_), list(l_), r(r_) {}
-      void operator()(std::size_t b, std::size_t e) {
-        fp.apply();
-        for (std::size_t k = b; k < e; ++k) {
-          Proj& p = f.projs[list[k]];
-          if (!p.live) f.build_codes(p);
-          if (r >= 0) f.build_ts(p, r);
-          else for (int q = 0; q < f.P.nperm; ++q) f.build_ts(p, q);
-        }
-      }
-    };
     const std::vector<int> todo = pending(list, r);
     if (todo.empty()) return;
     set_fsbits(todo);
-    W w(*this, todo, r);
-    if (P.nthreads > 1 && todo.size() > 1) RcppParallel::parallelFor(0, todo.size(), w, 1, P.nthreads);
-    else w(0, todo.size());
+    on_pool(todo.size(), true, [&](std::size_t k) {
+      Proj& p = projs[todo[k]];
+      if (!p.live) build_codes(p);
+      if (r >= 0) build_ts(p, r);
+      else for (int q = 0; q < P.nperm; ++q) build_ts(p, q);
+    });
   }
 
   // The listed projections that are not ready for permutation r (for every
@@ -907,22 +1032,15 @@ struct Fitter {
       auto it = fsbits_cache.find(p.fs);
       if (it == fsbits_cache.end()) {
         std::vector<std::uint32_t> bits(tr.n, 0u);
-        struct BW : public RcppParallel::Worker {
-          const Fitter& f;
-          const std::vector<std::pair<int, int>>& fs;
-          std::uint32_t* bits;
-          BW(const Fitter& f_, const std::vector<std::pair<int, int>>& fs_, std::uint32_t* b_) : f(f_), fs(fs_), bits(b_) {}
-          void operator()(std::size_t lo, std::size_t hi) {
-            for (std::size_t e = 0; e < fs.size(); ++e) {
-              const std::uint8_t* b = f.tr.fbin[fs[e].first].data();
-              const int border = fs[e].second;
-              for (std::size_t i = lo; i < hi; ++i) bits[i] |= (std::uint32_t)(b[i] > border) << e;
-            }
+        const std::vector<std::pair<int, int>>& fs = p.fs;
+        std::uint32_t* bp = bits.data();
+        per_row((std::size_t)tr.n, true, [&](std::size_t lo, std::size_t hi) {
+          for (std::size_t e = 0; e < fs.size(); ++e) {
+            const std::uint8_t* b = tr.fbin[fs[e].first].data();
+            const int border = fs[e].second;
+            for (std::size_t i = lo; i < hi; ++i) bp[i] |= (std::uint32_t)(b[i] > border) << e;
           }
-        };
-        BW bwk(*this, p.fs, bits.data());
-        if (P.nthreads > 1 && tr.n >= 16384) RcppParallel::parallelFor(0, (std::size_t)tr.n, bwk, 8192, P.nthreads);
-        else bwk(0, (std::size_t)tr.n);
+        });
         it = fsbits_cache.emplace(p.fs, std::move(bits)).first;
       }
       p.fsbits = it->second.data();
@@ -990,20 +1108,14 @@ struct Fitter {
   // Runs f(lo, hi) over the rows [0, n): on P.nthreads threads, in fixed
   // chunks, when par is set and n is large. f may only compute values of row
   // i from row i, so the result is the same for every thread count; sums over
-  // rows stay outside, on the calling thread, in row order.
+  // rows go through per_chunk, one partial sum per fixed chunk.
   template <class F> void per_row(std::size_t n, bool par, const F& f) const {
-    struct RW : public RcppParallel::Worker {
-      const F& f;
-      rr::FpEnv fp;
-      explicit RW(const F& f_) : f(f_) {}
-      void operator()(std::size_t lo, std::size_t hi) {
-        fp.apply();
-        f(lo, hi);
-      }
-    };
-    if (par && P.nthreads > 1 && n >= 16384) {
-      RW rw(f);
-      RcppParallel::parallelFor(0, n, rw, 8192, P.nthreads);
+    if (par && pool && n >= 16384) {
+      const std::size_t nck = (n + kRowChunk - 1) / kRowChunk;
+      pool->run((int)nck, [&](int k) {
+        const std::size_t lo = (std::size_t)k * kRowChunk;
+        f(lo, std::min(n, lo + kRowChunk));
+      });
     } else {
       f((std::size_t)0, n);
     }
@@ -1017,20 +1129,17 @@ struct Fitter {
   // when par is set and there is more than one chunk. f may write only what
   // belongs to chunk k; the caller combines the chunks in chunk order.
   template <class F> void per_chunk(std::size_t nchunk, bool par, const F& f) const {
-    struct CW : public RcppParallel::Worker {
-      const F& f;
-      rr::FpEnv fp;
-      explicit CW(const F& f_) : f(f_) {}
-      void operator()(std::size_t lo, std::size_t hi) {
-        fp.apply();
-        for (std::size_t k = lo; k < hi; ++k) f(k);
-      }
-    };
-    if (par && P.nthreads > 1 && nchunk > 1) {
-      CW cw(f);
-      RcppParallel::parallelFor(0, nchunk, cw, 1, P.nthreads);
+    on_pool(nchunk, par, f);
+  }
+
+  // Runs f(k) for every task k in [0, ntask): on the pool when par is set
+  // and there is one, else in order on the calling thread. The tasks may
+  // run in any order and at once.
+  template <class F> void on_pool(std::size_t ntask, bool par, const F& f) const {
+    if (par && pool && ntask > 1) {
+      pool->run((int)ntask, [&](int k) { f((std::size_t)k); });
     } else {
-      for (std::size_t k = 0; k < nchunk; ++k) f(k);
+      for (std::size_t k = 0; k < ntask; ++k) f(k);
     }
   }
 
@@ -1040,20 +1149,28 @@ struct Fitter {
     const std::size_t n = f.size();
     g.resize(n);
     h.resize(n);
+    const double* fp = f.data();
+    const double* yp = yy.data();
+    double* gp = g.data();
+    double* hp = h.data();
     if (P.loss == 0) {
-      for (std::size_t i = 0; i < n; ++i) { g[i] = yy[i] - f[i]; h[i] = 1.0; }
+      gradient_rows(fp, yp, gp, hp, 0, n);
     } else {
-      const double* fp = f.data();
-      const double* yp = yy.data();
-      double* gp = g.data();
-      double* hp = h.data();
-      per_row(n, par, [&](std::size_t lo, std::size_t hi) {
-        for (std::size_t i = lo; i < hi; ++i) {
-          const double p = 1.0 / (1.0 + std::exp(-fp[i]));
-          gp[i] = yp[i] - p;
-          hp[i] = p * (1.0 - p);
-        }
-      });
+      per_row(n, par, [&](std::size_t lo, std::size_t hi) { gradient_rows(fp, yp, gp, hp, lo, hi); });
+    }
+  }
+
+  // The gradients and hessians of the rows [lo, hi), each from its own row.
+  void gradient_rows(const double* fp, const double* yp, double* gp, double* hp,
+                     std::size_t lo, std::size_t hi) const {
+    if (P.loss == 0) {
+      for (std::size_t i = lo; i < hi; ++i) { gp[i] = yp[i] - fp[i]; hp[i] = 1.0; }
+    } else {
+      for (std::size_t i = lo; i < hi; ++i) {
+        const double p = 1.0 / (1.0 + std::exp(-fp[i]));
+        gp[i] = yp[i] - p;
+        hp[i] = p * (1.0 - p);
+      }
     }
   }
 
@@ -1074,10 +1191,19 @@ struct Fitter {
     return P.loss == 0 ? std::sqrt(s / sw) : s / sw;
   }
 
+  // Scratch of sample(), kept by fit() across its trees so it is not
+  // allocated and cleared for each tree; every slot is written before it
+  // is read.
+  struct SampleScratch {
+    std::vector<double> gh, ctop, csum, ctot, cpart;
+    std::vector<int> bk, ccnt;
+  };
+
   // Sampling weights of the rows for one tree.
-  void sample(int t, const std::vector<double>& g, std::vector<double>& b) const {
+  void sample(int t, const std::vector<double>& g, std::vector<double>& b, SampleScratch& sc) const {
     const int n = tr.n;
-    b.assign(n, 1.0);
+    // every branch but "none" writes each row's weight
+    if (P.bootstrap >= 1 && P.bootstrap <= 3) b.resize(n); else b.assign(n, 1.0);
     const std::uint64_t T = (std::uint64_t)t;
     double* bp = b.data();
     const std::uint64_t seed = P.seed;
@@ -1098,16 +1224,87 @@ struct Fitter {
       // min(1, ghat / mu), ghat = sqrt(g^2 + reg), and weighted by the
       // inverse; mu makes the expected sample subsample * n. reg is the
       // squared mean absolute gradient.
-      double mean_abs = 0.0;
-      for (int i = 0; i < n; ++i) mean_abs += std::fabs(g[i]);
+      //
+      // The largest ghat is the one of the largest |g| (each step from |g|
+      // to ghat rounds monotonically, and fpcontract.h keeps both
+      // expressions unfused), so it is known before ghat is.
+      // the mean and the largest |g|: a sum and a largest value per fixed
+      // chunk of rows, the chunks' sums added in chunk order
+      const std::size_t nck = ((std::size_t)n + kRowChunk - 1) / kRowChunk;
+      double mean_abs = 0.0, gabs = 0.0;
+      {
+        std::vector<double>& cp = sc.cpart;
+        cp.resize(2 * nck);
+        const double* gp = g.data();
+        double* cpp = cp.data();
+        per_chunk(nck, n >= 16384, [&](std::size_t c) {
+          const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+          double sa = 0.0, ma = 0.0;
+          for (std::size_t i = lo; i < hi; ++i) {
+            const double a = std::fabs(gp[i]);
+            sa += a;
+            ma = std::max(ma, a);
+          }
+          cpp[2 * c] = sa;
+          cpp[2 * c + 1] = ma;
+        });
+        for (std::size_t c = 0; c < nck; ++c) {
+          mean_abs += cpp[2 * c];
+          gabs = std::max(gabs, cpp[2 * c + 1]);
+        }
+      }
       mean_abs /= (double)n;
       const double reg = mean_abs * mean_abs;
-      std::vector<double> gh(n);
+      const double target = P.subsample * (double)n;
+      const bool part = P.subsample < 1.0;
+      const int nbk = 2048;
+      const double gmax = n > 0 ? std::sqrt(gabs * gabs + reg) : 0.0;
+      const double scale = gmax > 0.0 ? (double)nbk / gmax : 0.0;
+      // ghat, and (for mu) each row's bucket by size and each fixed chunk
+      // of rows' counts, sums and largest value per bucket, and its total
+      std::vector<double>& gh = sc.gh;
+      std::vector<int>& bk = sc.bk;
+      std::vector<int>& ccnt = sc.ccnt;
+      std::vector<double>& ctop = sc.ctop;
+      std::vector<double>& csum = sc.csum;
+      std::vector<double>& ctot = sc.ctot;
+      gh.resize(n);
+      if (part) {
+        bk.resize(n);
+        ccnt.resize(nck * nbk);
+        ctop.resize(nck * nbk);
+        csum.resize(nck * nbk);
+        ctot.resize(nck);
+      }
       {
         const double* gp = g.data();
         double* ghp = gh.data();
-        per_row((std::size_t)n, true, [&](std::size_t lo, std::size_t hi) {
+        int* bkp = bk.data();
+        int* ccp = ccnt.data();
+        double* ctp = ctop.data();
+        double* csp = csum.data();
+        double* cto = ctot.data();
+        per_chunk(nck, n >= 16384, [&](std::size_t c) {
+          const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
           for (std::size_t i = lo; i < hi; ++i) ghp[i] = std::sqrt(gp[i] * gp[i] + reg);
+          if (!part) return;
+          int* cc = ccp + c * nbk;
+          double* ct = ctp + c * nbk;
+          double* cs = csp + c * nbk;
+          std::fill(cc, cc + nbk, 0);
+          std::fill(ct, ct + nbk, 0.0);
+          std::fill(cs, cs + nbk, 0.0);
+          double tot = 0.0;
+          for (std::size_t i = lo; i < hi; ++i) {
+            int k = (int)(ghp[i] * scale);
+            if (k >= nbk) k = nbk - 1;
+            bkp[i] = k;
+            cc[k] += 1;
+            if (ghp[i] > ct[k]) ct[k] = ghp[i];
+            cs[k] += ghp[i];
+            tot += ghp[i];
+          }
+          cto[c] = tot;
         });
       }
       // mu: with the k largest kept for certain, mu = (sum of the rest) /
@@ -1115,22 +1312,27 @@ struct Fitter {
       // above that. The values are bucketed by size, the buckets scanned
       // from the top, and only the bucket where the condition turns is
       // sorted.
-      const double target = P.subsample * (double)n;
       double mu = std::numeric_limits<double>::infinity();
-      if (P.subsample < 1.0) {
-        const int nbk = 2048;
-        double gmax = 0.0, total = 0.0;
-        for (int i = 0; i < n; ++i) { gmax = std::max(gmax, gh[i]); total += gh[i]; }
-        const double scale = gmax > 0.0 ? (double)nbk / gmax : 0.0;
-        std::vector<int> cnt(nbk, 0), bk(n);
-        std::vector<double> sum(nbk, 0.0), top(nbk, 0.0);
-        for (int i = 0; i < n; ++i) {
-          int k = (int)(gh[i] * scale);
-          if (k >= nbk) k = nbk - 1;
-          bk[i] = k;
-          cnt[k] += 1;
-          sum[k] += gh[i];
-          if (gh[i] > top[k]) top[k] = gh[i];
+      if (part) {
+        // counts, sums and largest values over the chunks, in chunk order
+        std::vector<int> cnt(ccnt.begin(), ccnt.begin() + (nck > 0 ? nbk : 0));
+        std::vector<double> top(ctop.begin(), ctop.begin() + (nck > 0 ? nbk : 0));
+        cnt.resize(nbk, 0);
+        top.resize(nbk, 0.0);
+        for (std::size_t c = 1; c < nck; ++c) {
+          const int* cc = ccnt.data() + c * nbk;
+          const double* ct = ctop.data() + c * nbk;
+          for (int k = 0; k < nbk; ++k) {
+            cnt[k] += cc[k];
+            if (ct[k] > top[k]) top[k] = ct[k];
+          }
+        }
+        double total = 0.0;
+        std::vector<double> sum(nbk, 0.0);
+        for (std::size_t c = 0; c < nck; ++c) {
+          const double* cs = csum.data() + c * nbk;
+          for (int k = 0; k < nbk; ++k) sum[k] += cs[k];
+          total += ctot[c];
         }
         std::vector<int> used;   // the buckets that hold values, from the top
         for (int bkt = nbk - 1; bkt >= 0; --bkt) if (cnt[bkt] > 0) used.push_back(bkt);
@@ -1150,10 +1352,21 @@ struct Fitter {
             rest = rest2;
             continue;
           }
-          // It turns inside this bucket: its values one by one, largest first.
-          std::vector<double> in;
-          in.reserve(cnt[bkt]);
-          for (int i = 0; i < n; ++i) if (bk[i] == bkt) in.push_back(gh[i]);
+          // It turns inside this bucket: its values one by one, largest
+          // first. Each chunk writes its values at its own offset.
+          std::vector<std::size_t> off(nck + 1, 0);
+          for (std::size_t c = 0; c < nck; ++c) off[c + 1] = off[c] + (std::size_t)ccnt[c * nbk + bkt];
+          std::vector<double> in(off[nck]);
+          {
+            const int* bkp = bk.data();
+            const double* ghp = gh.data();
+            double* inp = in.data();
+            per_chunk(nck, n >= 16384, [&](std::size_t c) {
+              const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+              std::size_t w = off[c];
+              for (std::size_t i = lo; i < hi; ++i) if (bkp[i] == bkt) inp[w++] = ghp[i];
+            });
+          }
           std::sort(in.begin(), in.end());
           bool found = false;
           for (int j = (int)in.size() - 1; j >= 0; --j) {
@@ -1177,6 +1390,15 @@ struct Fitter {
   }
 
   void fit() {
+    // the workers live while the trees are grown, and are stopped however
+    // fit() is left
+    struct PoolScope {
+      std::unique_ptr<rr::BtPool>& p;
+      PoolScope(std::unique_ptr<rr::BtPool>& p_, int nthreads) : p(p_) {
+        if (nthreads > 1) p.reset(new rr::BtPool(nthreads));
+      }
+      ~PoolScope() { p.reset(); }
+    } pool_scope(pool, P.nthreads);
     const int n = tr.n;
     if (has_ev) Fev.assign(ev.n, bias);
     std::vector<double> g, h, b, bg(n), bw(n);
@@ -1184,7 +1406,11 @@ struct Fitter {
     // per level: the sampled rows in the smaller child of each parent leaf,
     // and the per-chunk counts behind rows_small and lcnt
     std::vector<int> rows_small, ck_lcnt;
-    std::vector<std::size_t> ck_cnt;
+    std::vector<std::size_t> ck_cnt, ck_rows;
+    // per fixed chunk of rows: sum of weights and of weighted squared
+    // gradients; the update's per-leaf sums
+    std::vector<double> ck_sw, upart;
+    SampleScratch sscratch;
     std::vector<unsigned char> sampled(n);
     const double lambda = P.l2 * wsum / (double)n;
     double best_metric = std::numeric_limits<double>::infinity();
@@ -1198,42 +1424,136 @@ struct Fitter {
     // permutation's ordered statistics. Permutation 0 gives the leaf values
     // that are kept; a tree's structure is chosen on one of the others, from
     // its own gradients. Without target statistics they would all be equal.
-    const int np = big.empty() ? 1 : P.nperm;
+    const bool ord = P.ordered;
+    const int np = big.empty() && !ord ? 1 : P.nperm;
     const int nstruct = std::max(1, np - 1);
-    std::vector<std::vector<double>> Fp(np, std::vector<double>(n, bias));
+    std::vector<std::vector<double>> Fp(ord ? 1 : np, std::vector<double>(n, bias));
     std::vector<std::vector<double>> gbuf(np), hbuf(np);
     std::vector<std::vector<int>> lbuf(np);
+    // Ordered boosting: the segments of a permutation (bodies of 1, 2, 4,
+    // ... rows, each tail as long again), and for each permutation that
+    // chooses structures one model per segment, kept on the segment's rows
+    // in permutation order.
+    std::vector<int> oblen, otlen;
+    std::vector<std::size_t> oboff, oaoff;
+    std::size_t obtot = 0, oatot = 0;
+    if (ord) {
+      for (int b = 1; b < n;) {
+        const int e = (int)std::min<long long>(2LL * b, (long long)n);
+        oblen.push_back(b);
+        otlen.push_back(e);
+        oboff.push_back(obtot);
+        oaoff.push_back(oatot);
+        obtot += (std::size_t)b;
+        oatot += (std::size_t)e;
+        b = e;
+      }
+    }
+    const int nseg = (int)oblen.size();
+    const int ofirst = np > 1 ? 1 : 0;   // the permutations with ordered models
+    std::vector<std::vector<double>> oA(np);
+    if (ord) for (int q = ofirst; q < np; ++q) oA[q].assign(oatot, bias);
+    std::vector<double> obgb(obtot);
+    LevelWorker::Ordered octx;
+    const int loss = P.loss;
+    auto grad1 = [loss](double f, double yy) {
+      return loss == 0 ? yy - f : yy - 1.0 / (1.0 + std::exp(-f));
+    };
 
     for (int t = 0; t < P.iterations; ++t) {
       if (t % 16 == 0) Rcpp::checkUserInterrupt();
       // the permutation whose ordered statistics choose this tree
       const int r = np > 1
         ? 1 + (int)(hkey(P.seed, 0x54, (std::uint64_t)t, 0) % (std::uint64_t)nstruct) : 0;
-      gradients(Fp[r], y, g, h, true);
-      sample(t, g, b);
-      rows.clear();
+      if (ord) {
+        // each row's gradient under the model of the segment whose tail
+        // holds it; the first row has only the starting value. The body
+        // rows' gradients under each segment's model, for the scores.
+        g.resize(n);
+        const int* order = perm[r].data();
+        const double* A = oA[r].data();
+        const double* yp = y.data();
+        double* gp = g.data();
+        double* bgp = obgb.data();
+        if (n > 0) gp[order[0]] = grad1(bias, yp[order[0]]);
+        for (int j = 0; j < nseg; ++j) {
+          const double* Aj = A + oaoff[j];
+          double* bj = bgp + oboff[j];
+          const int bl = oblen[j];
+          per_row((std::size_t)otlen[j], true, [&](std::size_t lo, std::size_t hi) {
+            for (std::size_t p = lo; p < hi; ++p) {
+              const int i = order[p];
+              const double v = grad1(Aj[p], yp[i]);
+              if ((int)p < bl) bj[p] = v; else gp[i] = v;
+            }
+          });
+        }
+      } else {
+        gradients(Fp[r], y, g, h, true);
+      }
+      sample(t, g, b, sscratch);
+      // the weights, every row back in leaf 0, and the sampled rows: each
+      // fixed chunk of rows keeps its sampled rows in place at the chunk's
+      // start, and the chunks are moved together in chunk order, so the
+      // rows stay in row order
       {
+        const std::size_t nck = ((std::size_t)n + kRowChunk - 1) / kRowChunk;
+        rows.resize(n);
+        ck_rows.assign(nck, 0);
+        ck_sw.resize(2 * nck);
         const double* bp = b.data();
         const double* wp = w.data();
         const double* gp = g.data();
         double* bwp = bw.data();
         double* bgp = bg.data();
         unsigned char* sp = sampled.data();
-        per_row((std::size_t)n, true, [&](std::size_t lo, std::size_t hi) {
+        int* lfp = leaf.data();
+        int* out = rows.data();
+        std::size_t* cc = ck_rows.data();
+        double* csw = ck_sw.data();
+        per_chunk(nck, n >= 16384, [&](std::size_t k) {
+          const std::size_t lo = k * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+          std::size_t wr = lo;
+          double s1 = 0.0, s2 = 0.0;   // over the sampled rows
           for (std::size_t i = lo; i < hi; ++i) {
             bwp[i] = bp[i] * wp[i];
             bgp[i] = bwp[i] * gp[i];
-            sp[i] = bwp[i] > 0.0;
+            const bool s = bwp[i] > 0.0;
+            sp[i] = s;
+            lfp[i] = 0;
+            out[wr] = (int)i;
+            wr += s;
+            s1 += s ? bwp[i] : 0.0;
+            s2 += s ? bwp[i] * gp[i] * gp[i] : 0.0;
           }
+          cc[k] = wr - lo;
+          csw[2 * k] = s1;
+          csw[2 * k + 1] = s2;
         });
+        std::size_t wr = 0;
+        for (std::size_t k = 0; k < nck; ++k) {
+          if (wr != k * kRowChunk) std::memmove(out + wr, out + k * kRowChunk, cc[k] * sizeof(int));
+          wr += cc[k];
+        }
+        rows.resize(wr);
       }
       double sw = 0.0, sg2 = 0.0;
-      for (int i = 0; i < n; ++i) {
-        if (sampled[i]) {
-          rows.push_back(i);
-          sw += bw[i];
-          sg2 += bw[i] * g[i] * g[i];
+      for (std::size_t k = 0; k < ck_sw.size() / 2; ++k) {
+        sw += ck_sw[2 * k];
+        sg2 += ck_sw[2 * k + 1];
+      }
+      if (ord) {   // the body gradients take the rows' sampling weights
+        const int* order = perm[r].data();
+        for (int j = 0; j < nseg; ++j) {
+          double* bj = obgb.data() + oboff[j];
+          for (int p = 0; p < oblen[j]; ++p) bj[p] *= bw[order[p]];
         }
+        octx.order = order;
+        octx.nseg = nseg;
+        octx.blen = oblen.data();
+        octx.tlen = otlen.data();
+        octx.boff = oboff.data();
+        octx.bgb = obgb.data();
       }
       const double sdg = sw > 0.0 ? std::sqrt(sg2 / sw) : 0.0;
       const double noise_sd = P.random_strength * sdg / (1.0 + P.lr * (double)t);
@@ -1241,7 +1561,6 @@ struct Fitter {
       Tree tree;
       std::fill(fhist_level.begin(), fhist_level.end(), -1);
       fsbits_cache.clear();
-      std::fill(leaf.begin(), leaf.end(), 0);
       for (int level = 0; level < P.depth; ++level) {
         std::vector<Cand> cands;
         for (int f = 0; f < tr.pf; ++f) {
@@ -1338,6 +1657,7 @@ struct Fitter {
         std::vector<BestOf> best(nplain);
         LevelWorker worker(cands, rows, bg, bw, leaf, lcnt, rows_small, small_upper, 1 << level, lambda, noise_sd,
                            P.score, P.seed, (std::uint64_t)t, (std::uint64_t)level, best);
+        if (ord) worker.ord = &octx;
         const int ncut = P.ctr_borders;
         std::vector<double> pnum(pl.size() * 4 * ncut), pden(pl.size() * 4 * ncut);
         std::vector<unsigned char> pdiv(pl.size() * 4 * ncut);
@@ -1357,53 +1677,112 @@ struct Fitter {
             for (std::size_t j = 0; j < pl.size(); ++j) if (rank[j] == q) tasks.push_back(-1 - (int)j);
           for (std::size_t k = 0; k < nplain; ++k) tasks.push_back((int)k);
         }
-        struct FW : public RcppParallel::Worker {
-          Fitter& f;
-          const LevelWorker& lw;
-          const std::vector<int>& tasks;
-          const std::vector<int>& pl;
-          int r;
-          double* num;
-          double* den;
-          unsigned char* div;
-          std::atomic<std::size_t> next;
-          rr::FpEnv fp;
-          FW(Fitter& f_, const LevelWorker& lw_, const std::vector<int>& tasks_, const std::vector<int>& pl_,
-             int r_, double* num_, double* den_, unsigned char* div_)
-            : f(f_), lw(lw_), tasks(tasks_), pl(pl_), r(r_), num(num_), den(den_), div(div_), next(0) {}
-          // each call takes the next task until none is left
-          void operator()(std::size_t, std::size_t) {
-            fp.apply();
+        // one slot per thread, each with its own scratch; a slot takes the
+        // next task until none is left.
+        //
+        // With more than one slot, a combination built from scratch is built
+        // in two stages after its ids: build_ts() on the slot that built the
+        // ids, and build_counts() (which build_ts() does not need) offered to
+        // a slot that has run out of tasks. A slot without tasks takes
+        // offered stages until every build has offered its own; the builder
+        // runs its stage itself when no slot has taken it. Whichever of the
+        // two stages ends last adds up the four statistics. Only which thread
+        // runs a pass changes, never the pass.
+        {
+          std::atomic<std::size_t> next(0);
+          double* num = pnum.data();
+          double* den = pden.data();
+          unsigned char* div = pdiv.data();
+          const LevelWorker& lw = worker;
+          const std::size_t nslot = std::min(tasks.size(), (std::size_t)(pool ? pool->threads() : 1));
+          const int nb = ncut + 1;
+          // the combinations of pl built in two stages; per combination of
+          // pl, its stage state (0: not offered, 1: offered, 2: taken) and the
+          // number of its stages done
+          std::vector<std::size_t> staged;
+          if (nslot > 1)
+            for (std::size_t j = 0; j < pl.size(); ++j)
+              if (!projs[pl[j]].live) staged.push_back(j);
+          std::unique_ptr<std::atomic<int>[]> stage(new std::atomic<int>[pl.size() + 1]);
+          std::unique_ptr<std::atomic<int>[]> ndone(new std::atomic<int>[pl.size() + 1]);
+          for (std::size_t j = 0; j <= pl.size(); ++j) {
+            stage[j].store(0, std::memory_order_relaxed);
+            ndone[j].store(0, std::memory_order_relaxed);
+          }
+          std::atomic<int> unoffered((int)staged.size());
+          std::atomic<bool> failed(false);
+          auto add_four = [&](std::size_t j, LevelWorker::Dense& dense) {
+            const int pi = pl[j];
+            const Proj& p = projs[pi];
+            if (p.keys.size() < 2) return;
+            Cand c4[4];
+            for (int q = 0; q < 4; ++q)
+              c4[q] = {2, pi, q, q < 3 ? p.ts[(std::size_t)r * 3 + q].data() : p.counter.data(), nb, 0, 1.0,
+                       nullptr, nullptr, nullptr};
+            const std::size_t off = j * 4 * ncut;
+            lw.four(c4, num + off, den + off, div + off, dense);
+          };
+          on_pool(nslot, true, [&](std::size_t) {
             LevelWorker::Dense dense;
             LevelWorker::Scratch scratch;
-            const int ncut = f.P.ctr_borders, nb = ncut + 1;
-            for (;;) {
-              const std::size_t k = next.fetch_add(1);
-              if (k >= tasks.size()) break;
-              if (tasks[k] >= 0) {
-                lw.one((std::size_t)tasks[k], dense, scratch);
-                continue;
+            try {
+              for (;;) {
+                const std::size_t k = next.fetch_add(1);
+                if (k >= tasks.size()) break;
+                if (tasks[k] >= 0) {
+                  lw.one((std::size_t)tasks[k], dense, scratch);
+                  continue;
+                }
+                const std::size_t j = (std::size_t)(-1 - tasks[k]);
+                Proj& p = projs[pl[j]];
+                if (!p.live && nslot > 1) {
+                  build_dedup(p);
+                  stage[j].store(1, std::memory_order_release);
+                  unoffered.fetch_sub(1, std::memory_order_acq_rel);
+                  build_ts(p, r);
+                  int e = 1;
+                  if (stage[j].compare_exchange_strong(e, 2, std::memory_order_acq_rel)) {
+                    build_counts(p);
+                  } else if (ndone[j].fetch_add(1, std::memory_order_acq_rel) == 0) {
+                    continue;   // the other stage ends last and adds up
+                  }
+                } else {
+                  if (!p.live) build_codes(p);
+                  build_ts(p, r);
+                }
+                add_four(j, dense);
               }
-              const std::size_t j = (std::size_t)(-1 - tasks[k]);
-              const int pi = pl[j];
-              Proj& p = f.projs[pi];
-              if (!p.live) f.build_codes(p);
-              f.build_ts(p, r);
-              if (p.keys.size() < 2) continue;
-              Cand c4[4];
-              for (int q = 0; q < 4; ++q)
-                c4[q] = {2, pi, q, q < 3 ? p.ts[(std::size_t)r * 3 + q].data() : p.counter.data(), nb, 0, 1.0,
-                         nullptr, nullptr, nullptr};
-              const std::size_t off = j * 4 * ncut;
-              lw.four(c4, num + off, den + off, div + off, dense);
+              // out of tasks: take the offered stages until every build has
+              // offered its own
+              for (unsigned spins = 0; !staged.empty();) {
+                if (failed.load(std::memory_order_relaxed)) break;
+                const bool last = unoffered.load(std::memory_order_acquire) == 0;
+                bool took = false;
+                for (std::size_t j : staged) {
+                  if (stage[j].load(std::memory_order_relaxed) != 1) continue;
+                  int e = 1;
+                  if (!stage[j].compare_exchange_strong(e, 2, std::memory_order_acq_rel)) continue;
+                  build_counts(projs[pl[j]]);
+                  if (ndone[j].fetch_add(1, std::memory_order_acq_rel) == 1) add_four(j, dense);
+                  took = true;
+                  break;
+                }
+                if (took) {
+                  spins = 0;
+                } else if (last) {
+                  break;
+                } else if (spins++ < 32u) {
+                  BT_POOL_CPU_RELAX();
+                } else {
+                  std::this_thread::yield();
+                }
+              }
+            } catch (...) {
+              failed.store(true);
+              throw;
             }
-          }
-        };
-        FW fw(*this, worker, tasks, pl, r, pnum.data(), pden.data(), pdiv.data());
-        if (P.nthreads > 1 && tasks.size() > 1)
-          RcppParallel::parallelFor(0, std::min(tasks.size(), (std::size_t)P.nthreads), fw, 1, P.nthreads);
-        else
-          fw(0, 1);
+          });
+        }
         // U of the model-size penalty: the most joint values among this
         // level's candidates
         double msr_U = 1.0;
@@ -1413,9 +1792,7 @@ struct Fitter {
           projs[pi].stamp = t;
           const Proj& p = projs[pi];
           if (p.keys.size() < 2) continue;
-          std::uint64_t nh = 1469598103934665603ull;   // FNV-1a of the name
-          for (unsigned char ch : proj_name(p)) nh = (nh ^ ch) * 1099511628211ull;
-          const std::uint64_t tag = ((std::uint64_t)2 << 40) + (mix64(nh) % ((std::uint64_t)1 << 36)) * 4;
+          const std::uint64_t tag = p.tag;
           // A statistic whose table is not in the model yet would add
           // u = (its distinct values) entries: its score is scaled by
           // (1 + u / U)^(-model_size_reg). The ordered statistics of a
@@ -1497,8 +1874,8 @@ struct Fitter {
       // statistics; each other permutation builds its own here, writing
       // only its own ts vectors.
       auto update = [&](int q) {
-        std::vector<double>& gq = q == r ? g : gbuf[q];
-        std::vector<double>& hq = q == r ? h : hbuf[q];
+        std::vector<double>& gq = q == r && !ord ? g : gbuf[q];
+        std::vector<double>& hq = q == r && !ord ? h : hbuf[q];
         const std::vector<int>* lp = &leaf;
         if (q != r && has_ts) {
           for (int pi : chosen) build_ts(projs[pi], q);
@@ -1526,8 +1903,40 @@ struct Fitter {
           lp = &lq;
         }
         const int* lf = lp->data();
-        if (q != r) gradients(Fp[q], y, gq, hq);
         std::vector<double> sg(nl, 0.0), sh(nl, 0.0), lv(nl);
+        if (ord && q >= ofirst) {
+          // each segment's model: one Newton step per leaf on its body rows,
+          // added to all its rows
+          const int* oq = perm[q].data();
+          double* A = oA[q].data();
+          const double* yp = y.data();
+          const double* wp = w.data();
+          for (int j = 0; j < nseg; ++j) {
+            double* Aj = A + oaoff[j];
+            std::fill(sg.begin(), sg.end(), 0.0);
+            std::fill(sh.begin(), sh.end(), 0.0);
+            for (int p = 0; p < oblen[j]; ++p) {
+              const int i = oq[p];
+              double gi, hi;
+              if (loss == 0) {
+                gi = yp[i] - Aj[p];
+                hi = 1.0;
+              } else {
+                const double pr = 1.0 / (1.0 + std::exp(-Aj[p]));
+                gi = yp[i] - pr;
+                hi = pr * (1.0 - pr);
+              }
+              sg[lf[i]] += wp[i] * gi;
+              sh[lf[i]] += wp[i] * hi;
+            }
+            for (int l = 0; l < nl; ++l) lv[l] = P.lr * sg[l] / (sh[l] + lambda);
+            for (int p = 0; p < otlen[j]; ++p) Aj[p] += lv[lf[oq[p]]];
+          }
+        }
+        if (ord && q != 0) return;
+        if (ord || q != r) gradients(Fp[q], y, gq, hq);
+        std::fill(sg.begin(), sg.end(), 0.0);
+        std::fill(sh.begin(), sh.end(), 0.0);
         for (int i = 0; i < n; ++i) {
           sg[lf[i]] += w[i] * gq[i];
           sh[lf[i]] += w[i] * hq[i];
@@ -1541,21 +1950,153 @@ struct Fitter {
           for (int i = 0; i < n; ++i) tree.leafw[lf[i]] += w[i];
         }
       };
-      if (np > 1 && P.nthreads > 1) {
-        struct PW : public RcppParallel::Worker {
-          const std::function<void(int)>& f;
-          rr::FpEnv fp;
-          explicit PW(const std::function<void(int)>& f_) : f(f_) {}
-          void operator()(std::size_t b, std::size_t e) {
-            fp.apply();
-            for (std::size_t q = b; q < e; ++q) f((int)q);
+      if (ord) {
+        if (np > 1 && pool) {
+          on_pool((std::size_t)np, true, [&](std::size_t q) { update((int)q); });
+        } else {
+          for (int q = np - 1; q >= 0; --q) update(q);
+        }
+      } else {
+        // Plain boosting: the same update in at most three passes, each over
+        // many tasks; every sum over a permutation's rows is one partial sum
+        // per fixed chunk of rows, the chunks added in chunk order between
+        // the passes.
+        //  1. the other permutations' statistics of the chosen combinations
+        //     and their gradients, and permutation r's sums (its leaves and
+        //     gradients are ready); without statistics among the splits the
+        //     other permutations' leaves are r's, and their sums are here too
+        //  2. with statistics among the splits, their leaves and their sums
+        //  3. every permutation's new values
+        const std::size_t nck = ((std::size_t)n + kRowChunk - 1) / kRowChunk;
+        std::vector<int> others;
+        for (int q = 0; q < np; ++q) if (q != r) others.push_back(q);
+        const std::size_t no = others.size();
+        // the statistics still missing: only those split on read them (the
+        // counter is the same for every permutation)
+        std::vector<std::pair<int, int>> bts;   // (combination, permutation)
+        for (int q : others)
+          for (int pi : chosen) {
+            bool need = false;
+            for (const Split& s : tree.splits) need = need || (s.type == 2 && s.idx == pi && s.kind != 3);
+            if (need && projs[pi].ts[(std::size_t)q * 3].empty()) bts.emplace_back(pi, q);
+          }
+        for (int q : others) {
+          gbuf[q].resize(n);
+          hbuf[q].resize(n);
+          if (has_ts) lbuf[q].resize(n);
+        }
+        auto leaves_of = [&](int q) -> const int* {
+          return q != r && has_ts ? lbuf[q].data() : leaf.data();
+        };
+        // per permutation and chunk: the sums of w g, w h and (permutation 0
+        // under log loss) w per leaf, padded to a cache line. With many
+        // leaves (a chunk's three tables above an eighth of its rows: depth 9
+        // and up) each permutation's sums are one task over all its rows, in
+        // row order, after its leaves and gradients.
+        const bool fine = 3 * (std::size_t)nl <= kRowChunk / 8;
+        const std::size_t nsc = fine ? nck : 1;
+        const std::size_t pst = (3 * (std::size_t)nl + 7) / 8 * 8;
+        upart.resize((std::size_t)np * nsc * pst);
+        auto chunk_sums = [&](int q, std::size_t k) {
+          const std::size_t lo = fine ? k * kRowChunk : 0;
+          const std::size_t hi = fine ? std::min((std::size_t)n, lo + kRowChunk) : (std::size_t)n;
+          const int* lf = leaves_of(q);
+          const double* gq = (q == r ? g : gbuf[q]).data();
+          const double* hq = (q == r ? h : hbuf[q]).data();
+          const double* wp = w.data();
+          double* sg = upart.data() + ((std::size_t)q * nsc + k) * pst;
+          double* sh = sg + nl;
+          double* sw = sh + nl;
+          const bool lw = q == 0 && loss != 0;
+          std::fill(sg, sg + (lw ? 3 : 2) * (std::size_t)nl, 0.0);
+          if (lw) {
+            for (std::size_t i = lo; i < hi; ++i) {
+              sg[lf[i]] += wp[i] * gq[i];
+              sh[lf[i]] += wp[i] * hq[i];
+              sw[lf[i]] += wp[i];
+            }
+          } else {
+            for (std::size_t i = lo; i < hi; ++i) {
+              sg[lf[i]] += wp[i] * gq[i];
+              sh[lf[i]] += wp[i] * hq[i];
+            }
           }
         };
-        const std::function<void(int)> fn = update;
-        PW pw(fn);
-        RcppParallel::parallelFor(0, (std::size_t)np, pw, 1, P.nthreads);
-      } else {
-        for (int q = np - 1; q >= 0; --q) update(q);
+        std::vector<std::vector<double>> lvq(np);
+        // permutation q's leaf values from its chunks' sums; permutation 0's
+        // are the tree's, with the weight in each leaf (the sum of the
+        // hessians under squared error, where each is 1)
+        auto finish = [&](int q) {
+          const bool lw = q == 0 && loss != 0;
+          std::vector<double> sg(nl, 0.0), sh(nl, 0.0), sw(lw ? nl : 0, 0.0);
+          for (std::size_t k = 0; k < nsc; ++k) {
+            const double* p = upart.data() + ((std::size_t)q * nsc + k) * pst;
+            for (int l = 0; l < nl; ++l) {
+              sg[l] += p[l];
+              sh[l] += p[nl + l];
+            }
+            if (lw) for (int l = 0; l < nl; ++l) sw[l] += p[2 * nl + l];
+          }
+          std::vector<double>& lv = lvq[q];
+          lv.resize(nl);
+          for (int l = 0; l < nl; ++l) lv[l] = P.lr * sg[l] / (sh[l] + lambda);
+          if (q == 0) {
+            tree.leaf = lv;
+            tree.leafw = loss == 0 ? sh : sw;
+          }
+        };
+        auto add = [&](int q, std::size_t k) {
+          const std::size_t lo = k * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+          const int* lf = leaves_of(q);
+          const double* lv = lvq[q].data();
+          double* fq = Fp[q].data();
+          for (std::size_t i = lo; i < hi; ++i) fq[i] += lv[lf[i]];
+        };
+        const double* yp = y.data();
+        on_pool(bts.size() + (fine ? nck : 0) + no * nck, true, [&](std::size_t k) {
+          if (k < bts.size()) { build_ts(projs[bts[k].first], bts[k].second); return; }
+          k -= bts.size();
+          if (fine) {
+            if (k < nck) { chunk_sums(r, k); return; }
+            k -= nck;
+          }
+          const int q = others[k / nck];
+          const std::size_t c = k % nck;
+          const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+          gradient_rows(Fp[q].data(), yp, gbuf[q].data(), hbuf[q].data(), lo, hi);
+          if (fine && !has_ts) chunk_sums(q, c);
+        });
+        if (has_ts) {
+          on_pool(no * nck, true, [&](std::size_t k) {
+            const int q = others[k / nck];
+            const std::size_t c = k % nck;
+            const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+            int* lw = lbuf[q].data();
+            std::fill(lw + lo, lw + hi, 0);
+            // split by split: each split's column resolved once
+            for (int j = 0; j < d; ++j) {
+              const Split& s = tree.splits[j];
+              const int sb = s.bin;
+              if (s.type == 1) {
+                const int* cc = tr.ccode[s.idx].data();
+                for (std::size_t i = lo; i < hi; ++i) lw[i] |= (cc[i] == sb) << j;
+              } else {
+                const std::uint8_t* bs;
+                if (s.type == 0) {
+                  bs = tr.fbin[s.idx].data();
+                } else {
+                  const Proj& p = projs[s.idx];
+                  bs = s.kind == 3 ? p.counter.data() : p.ts[(std::size_t)q * 3 + s.kind].data();
+                }
+                for (std::size_t i = lo; i < hi; ++i) lw[i] |= (bs[i] > sb) << j;
+              }
+            }
+            if (fine) chunk_sums(q, c);
+          });
+        }
+        if (!fine) on_pool((std::size_t)np, true, [&](std::size_t q) { chunk_sums((int)q, 0); });
+        for (int q = 0; q < np; ++q) finish(q);
+        on_pool((std::size_t)np * nck, true, [&](std::size_t k) { add((int)(k / nck), k % nck); });
       }
       for (const Split& s : tree.splits) if (s.type == 2) projs[s.idx].used += 1;
       if (has_ev) {
@@ -1582,6 +2123,19 @@ struct Fitter {
       trees.push_back(std::move(tree));
       evict(t, 96);
       if (has_ev && P.od_wait > 0 && (int)trees.size() - best_iter >= P.od_wait) break;
+    }
+    if (ord && n > 0) {
+      // each row's value from the model of the segment whose tail holds it,
+      // averaged over the permutations that chose structures
+      ofit.assign(n, 0.0);
+      for (int q = ofirst; q < np; ++q) {
+        const int* oq = perm[q].data();
+        const double* A = oA[q].data();
+        ofit[oq[0]] += bias;
+        for (int j = 0; j < nseg; ++j)
+          for (int p = oblen[j]; p < otlen[j]; ++p) ofit[oq[p]] += A[oaoff[j] + p];
+      }
+      for (double& v : ofit) v /= (double)(np - ofirst);
     }
     if (!has_ev) best_iter = (int)trees.size();
     if (has_ev && P.use_best) {
@@ -1670,6 +2224,7 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
   P.use_best = Rcpp::as<bool>(par["use_best_model"]);
   P.has_time = Rcpp::as<bool>(par["has_time"]);
   P.model_size_reg = Rcpp::as<double>(par["model_size_reg"]);
+  if (par.containsElementNamed("ordered")) P.ordered = Rcpp::as<bool>(par["ordered"]);
   if (P.has_time) P.nperm = 1;
 
   Fitter fit(P);
@@ -1801,7 +2356,8 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
     Rcpp::Named("projections") = pout, Rcpp::Named("ctr_border_count") = P.ctr_borders,
     Rcpp::Named("importance") = Rcpp::NumericVector(imp.begin(), imp.end()),
     Rcpp::Named("eval_metric") = Rcpp::NumericVector(fit.evhist.begin(), fit.evhist.end()),
-    Rcpp::Named("best_iteration") = fit.best_iter);
+    Rcpp::Named("best_iteration") = fit.best_iter,
+    Rcpp::Named("ordered_fitted") = Rcpp::NumericVector(fit.ofit.begin(), fit.ofit.end()));
 }
 
 namespace {

@@ -49,12 +49,17 @@
 #' the bucket sizes by greedy bisection. A fit is therefore not identical to
 #' CatBoost's with the same seed.
 #'
+#' With `boosting_type = "Ordered"` under the same conditions a fit follows
+#' CatBoost's for its first trees and can drift from it later; held-out error
+#' is at parity.
+#'
 #' @param x A data frame or numeric matrix of predictors, or a formula.
 #' @param y The response: numeric for squared error; a factor, logical or
 #'   character vector with two values (or a 0/1 numeric vector together with
 #'   `loss_function = "Logloss"`) for binary classification.
 #' @param data,subset,na.action For the formula method. Missing predictor
-#'   values are kept (see `nan_mode` below); rows with a missing response are
+#'   values are kept (a missing number is below every border, a missing
+#'   level is a level of its own); rows with a missing response are
 #'   dropped.
 #' @param loss_function `"RMSE"` or `"Logloss"`; chosen from `y` when `NULL`.
 #' @param iterations Number of trees.
@@ -86,6 +91,13 @@
 #' @param has_time `TRUE` when the rows are in time order: the ordered
 #'   statistics then follow the rows' own order instead of random
 #'   permutations.
+#' @param boosting_type `"Plain"` or `"Ordered"`. Ordered boosting chooses
+#'   each tree on gradients that a row's own response has not shaped: a row's
+#'   gradient comes from a model fitted only on the rows before it in a
+#'   random permutation (one model per segment of 1, 2, 4, ... rows), and a
+#'   split is scored by how well the leaf means of earlier rows predict the
+#'   later rows' gradients. The leaf values kept in the model are those of
+#'   plain boosting. Slower than `"Plain"`; it can help on small data.
 #' @param model_size_reg Penalty on bringing a new table of target statistics
 #'   into the model: the score of a split on a statistic whose table the model
 #'   does not hold yet is multiplied by `(1 + u / U)^(-model_size_reg)`, `u`
@@ -112,7 +124,13 @@
 #'   `importance` of each predictor (the change of the prediction when its
 #'   splits are undone, scaled to sum to 100), `learning_rate`,
 #'   `best_iteration`, the loss on the evaluation set per tree (`eval_metric`)
-#'   and what is needed to encode new data.
+#'   and what is needed to encode new data. With `boosting_type = "Ordered"`,
+#'   also `ordered_fitted`: for each training row, the prediction (on the
+#'   scale of `predict(type = "response")`) of the models that were fitted
+#'   without its response, averaged over the permutations that chose the
+#'   trees, after all trees. They are not held-out predictions: the tree
+#'   structures were chosen on all rows, and a row early in a permutation
+#'   gets its value from models fitted on few rows.
 #'
 #' @references
 #' Prokhorenkova, L., Gusev, G., Vorobev, A., Dorogush, A. V. and Gulin, A.
@@ -292,6 +310,7 @@ boosted_trees.default <- function(x, y,
                                   max_ctr_complexity = NULL,
                                   permutation_count = 4L,
                                   has_time = FALSE,
+                                  boosting_type = c("Plain", "Ordered"),
                                   model_size_reg = 0.5,
                                   score_function = c("Cosine", "L2"),
                                   cat_features = NULL,
@@ -307,6 +326,7 @@ boosted_trees.default <- function(x, y,
   l2_given <- !missing(l2_leaf_reg)
   bootstrap_type <- match.arg(bootstrap_type)
   score_function <- match.arg(score_function)
+  boosting_type <- match.arg(boosting_type)
   nthreads <- .rr_threads(nthreads, "boosted_trees")
   enc <- .bt_encode(x, cat_features)
   n <- nrow(enc$xf)
@@ -390,15 +410,21 @@ boosted_trees.default <- function(x, y,
               permutation_count = permutation_count,
               score = if (score_function == "Cosine") 0L else 1L, seed = as.numeric(seed),
               nthreads = nthreads, od_wait = od_wait, use_best_model = isTRUE(use_best_model),
-              has_time = isTRUE(has_time), model_size_reg = model_size_reg)
+              has_time = isTRUE(has_time), model_size_reg = model_size_reg,
+              ordered = boosting_type == "Ordered")
   model <- boost_fit_cpp(enc$xf, enc$xc, ccard, yn, w, par, ev$xf, ev$xc, yev, wev)
   nm <- c(enc$info$names[!enc$info$is_cat], enc$info$names[enc$info$is_cat])
   imp <- stats::setNames(model$importance, nm)[enc$info$names]
   model$importance <- NULL
+  ofit <- model$ordered_fitted
+  model$ordered_fitted <- NULL
+  if (boosting_type == "Ordered" && loss_function == "Logloss") ofit <- stats::plogis(ofit)
   structure(list(model = model, info = enc$info, loss_function = loss_function, levels = ylev,
                  importance = imp, learning_rate = learning_rate,
                  iterations = length(model$tree_depth), best_iteration = model$best_iteration,
-                 eval_metric = model$eval_metric, seed = seed, params = par, call = cl),
+                 eval_metric = model$eval_metric,
+                 ordered_fitted = if (boosting_type == "Ordered") ofit,
+                 seed = seed, params = par, call = cl),
             class = "boosted_trees")
 }
 

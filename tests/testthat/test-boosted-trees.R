@@ -46,6 +46,12 @@ test_that("without its random parts a fit reproduces CatBoost's predictions", {
   expect_true(any(lengths(lapply(fc$model$projections, function(p) c(p$cats, p$fs_feature))) > 1L))
   fcb <- do.call(boosted_trees, c(list(ref$dc, factor(ref$ycb)), a))
   expect_equal(predict(fcb, ref$dc, type = "link"), ref$clogloss, tolerance = 1e-5)
+  # ordered boosting, rows in their own order
+  a <- c(ref$oargs, list(seed = 1L, nthreads = 1L))
+  fo <- do.call(boosted_trees, c(list(ref$d, ref$y), a))
+  expect_equal(predict(fo, ref$d), ref$ormse, tolerance = 1e-5)
+  fob <- do.call(boosted_trees, c(list(ref$d, factor(ref$yb)), a))
+  expect_equal(predict(fob, ref$d, type = "link"), ref$ologloss, tolerance = 1e-5)
 })
 
 test_that("a fit is the same for every thread count and every repeat", {
@@ -246,4 +252,32 @@ test_that("a categorical column predicts the same as a factor, as text, or with 
                      predict(boosted_trees(z$d, z$y, iterations = 5, depth = depth, max_ctr_complexity = 2L,
                                            learning_rate = f$learning_rate, seed = 1, nthreads = 1), te))
   }
+})
+
+test_that("ordered boosting is the same for every thread count and returns ordered fits", {
+  set.seed(4)
+  n <- 3000L
+  d <- data.frame(a = rnorm(n), b = runif(n), g = factor(sample(letters[1:9], n, TRUE)))
+  d$a[sample(n, 200L)] <- NA
+  eta <- sin(2 * ifelse(is.na(d$a), 0, d$a)) + (as.integer(d$g) %% 3) * 0.6
+  y <- eta + rnorm(n, sd = 0.5)
+  yb <- factor(rbinom(n, 1, plogis(eta - 0.6)))
+  args <- list(iterations = 60L, boosting_type = "Ordered", seed = 9L)
+  f1 <- do.call(boosted_trees, c(list(d, y), args, list(nthreads = 1L)))
+  f3 <- do.call(boosted_trees, c(list(d, y), args, list(nthreads = 3L)))
+  expect_identical(predict(f1, d, type = "link"), predict(f3, d, type = "link"))
+  expect_identical(f1$ordered_fitted, f3$ordered_fitted)
+  expect_length(f1$ordered_fitted, n)
+  expect_true(cor(f1$ordered_fitted, eta) > 0.5)
+  fp <- boosted_trees(d, y, iterations = 60L, seed = 9L, nthreads = 1L)
+  expect_null(fp$ordered_fitted)
+  expect_false(identical(predict(fp, d), predict(f1, d)))
+  fb <- do.call(boosted_trees, c(list(d, yb), args, list(nthreads = 2L)))
+  expect_true(all(fb$ordered_fitted > 0 & fb$ordered_fitted < 1))
+  expect_identical(predict(fb, d, type = "link"),
+                   predict(do.call(boosted_trees, c(list(d, yb), args, list(nthreads = 1L))), d, type = "link"))
+  # without categorical predictors the permutations still order the rows
+  fn1 <- boosted_trees(d[c("a", "b")], y, iterations = 30L, boosting_type = "Ordered", seed = 2L, nthreads = 1L)
+  fn3 <- boosted_trees(d[c("a", "b")], y, iterations = 30L, boosting_type = "Ordered", seed = 2L, nthreads = 3L)
+  expect_identical(predict(fn1, d, type = "link"), predict(fn3, d, type = "link"))
 })
