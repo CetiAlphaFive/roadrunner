@@ -1,5 +1,31 @@
 # Changelog
 
+## roadrunner 0.0.0.9085
+
+### `boosted_trees()`: ordered boosting
+
+- New argument `boosting_type = c("Plain", "Ordered")`. Ordered boosting
+  (Prokhorenkova et al. 2018) chooses each tree on gradients from models
+  fitted only on the rows before a row in a random permutation, one
+  model per segment of 1, 2, 4, … rows, and scores a split by how well
+  the leaf means of earlier rows predict the later rows’ gradients. The
+  leaf values kept are those of plain boosting. With its random parts
+  switched off it reproduces CatBoost’s ordered fits over the first
+  trees; held-out error is at parity with CatBoost’s. It takes 1.5 to
+  2.5 times as long as `"Plain"`, which stays the default. Plain fits
+  are unchanged to the last bit.
+- An ordered fit also returns `ordered_fitted`: each training row’s
+  prediction from the models fitted without its response, averaged over
+  the permutations.
+- Fitting is faster with several threads: about 28% less time at 10
+  threads on 50,000 to 100,000 rows (mean over three cases, 0.72 s to
+  0.51 s), from one pool of worker threads kept for the whole fit and
+  more of each tree’s passes run in parallel. Fits are unchanged to the
+  last bit and the same for every thread count; one-thread fits take the
+  same time as before.
+- The help for missing values no longer refers to an argument the
+  function does not have.
+
 ## roadrunner 0.0.0.9084
 
 ### `boosted_trees()`: faster prediction

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9084</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9085</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,17 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9085" id="roadrunner-0009085">roadrunner 0.0.0.9085<a class="anchor" aria-label="anchor" href="#roadrunner-0009085"></a></h2>
+<div class="section level3">
+<h3 id="boosted_trees-ordered-boosting-0-0-0-9085">
+<code>boosted_trees()</code>: ordered boosting<a class="anchor" aria-label="anchor" href="#boosted_trees-ordered-boosting-0-0-0-9085"></a></h3>
+<ul><li>New argument <code>boosting_type = c("Plain", "Ordered")</code>. Ordered boosting (Prokhorenkova et al. 2018) chooses each tree on gradients from models fitted only on the rows before a row in a random permutation, one model per segment of 1, 2, 4, … rows, and scores a split by how well the leaf means of earlier rows predict the later rows’ gradients. The leaf values kept are those of plain boosting. With its random parts switched off it reproduces CatBoost’s ordered fits over the first trees; held-out error is at parity with CatBoost’s. It takes 1.5 to 2.5 times as long as <code>"Plain"</code>, which stays the default. Plain fits are unchanged to the last bit.</li>
+<li>An ordered fit also returns <code>ordered_fitted</code>: each training row’s prediction from the models fitted without its response, averaged over the permutations.</li>
+<li>Fitting is faster with several threads: about 28% less time at 10 threads on 50,000 to 100,000 rows (mean over three cases, 0.72 s to 0.51 s), from one pool of worker threads kept for the whole fit and more of each tree’s passes run in parallel. Fits are unchanged to the last bit and the same for every thread count; one-thread fits take the same time as before.</li>
+<li>The help for missing values no longer refers to an argument the function does not have.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9084" id="roadrunner-0009084">roadrunner 0.0.0.9084<a class="anchor" aria-label="anchor" href="#roadrunner-0009084"></a></h2>
 <div class="section level3">

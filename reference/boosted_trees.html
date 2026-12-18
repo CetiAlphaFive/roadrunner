@@ -17,7 +17,7 @@ and combinations of categorical predictors are built while a tree is grown."></h
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9084</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9085</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -85,6 +85,7 @@ and combinations of categorical predictors are built while a tree is grown.</p>
 <span>  max_ctr_complexity <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  permutation_count <span class="op">=</span> <span class="fl">4L</span>,</span>
 <span>  has_time <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  boosting_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Plain"</span>, <span class="st">"Ordered"</span><span class="op">)</span>,</span>
 <span>  model_size_reg <span class="op">=</span> <span class="fl">0.5</span>,</span>
 <span>  score_function <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Cosine"</span>, <span class="st">"L2"</span><span class="op">)</span>,</span>
 <span>  cat_features <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -112,7 +113,8 @@ and combinations of categorical predictors are built while a tree is grown.</p>
 
 <dt id="arg-data-subset-na-action">data, subset, na.action<a class="anchor" aria-label="anchor" href="#arg-data-subset-na-action"></a></dt>
 <dd><p>For the formula method. Missing predictor
-values are kept (see <code>nan_mode</code> below); rows with a missing response are
+values are kept (a missing number is below every border, a missing
+level is a level of its own); rows with a missing response are
 dropped.</p></dd>
 
 
@@ -201,6 +203,16 @@ statistics then follow the rows' own order instead of random
 permutations.</p></dd>
 
 
+<dt id="arg-boosting-type">boosting_type<a class="anchor" aria-label="anchor" href="#arg-boosting-type"></a></dt>
+<dd><p><code>"Plain"</code> or <code>"Ordered"</code>. Ordered boosting chooses
+each tree on gradients that a row's own response has not shaped: a row's
+gradient comes from a model fitted only on the rows before it in a
+random permutation (one model per segment of 1, 2, 4, ... rows), and a
+split is scored by how well the leaf means of earlier rows predict the
+later rows' gradients. The leaf values kept in the model are those of
+plain boosting. Slower than <code>"Plain"</code>; it can help on small data.</p></dd>
+
+
 <dt id="arg-model-size-reg">model_size_reg<a class="anchor" aria-label="anchor" href="#arg-model-size-reg"></a></dt>
 <dd><p>Penalty on bringing a new table of target statistics
 into the model: the score of a split on a statistic whose table the model
@@ -250,7 +262,13 @@ thread otherwise.</p></dd>
 <code>importance</code> of each predictor (the change of the prediction when its
 splits are undone, scaled to sum to 100), <code>learning_rate</code>,
 <code>best_iteration</code>, the loss on the evaluation set per tree (<code>eval_metric</code>)
-and what is needed to encode new data.</p>
+and what is needed to encode new data. With <code>boosting_type = "Ordered"</code>,
+also <code>ordered_fitted</code>: for each training row, the prediction (on the
+scale of <code>predict(type = "response")</code>) of the models that were fitted
+without its response, averaged over the permutations that chose the
+trees, after all trees. They are not held-out predictions: the tree
+structures were chosen on all rows, and a row early in a permutation
+gets its value from models fitted on few rows.</p>
     </div>
     <div class="section level2">
     <h2 id="categorical-predictors">Categorical predictors<a class="anchor" aria-label="anchor" href="#categorical-predictors"></a></h2>
@@ -287,6 +305,9 @@ sampling uses the squared mean absolute gradient as its regulariser; and
 the borders of a numeric predictor maximise the sum of the logarithms of
 the bucket sizes by greedy bisection. A fit is therefore not identical to
 CatBoost's with the same seed.</p>
+<p>With <code>boosting_type = "Ordered"</code> under the same conditions a fit follows
+CatBoost's for its first trees and can drift from it later; held-out error
+is at parity.</p>
     </div>
     <div class="section level2">
     <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>

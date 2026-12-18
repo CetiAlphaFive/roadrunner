@@ -42,6 +42,7 @@ boosted_trees(
   max_ctr_complexity = NULL,
   permutation_count = 4L,
   has_time = FALSE,
+  boosting_type = c("Plain", "Ordered"),
   model_size_reg = 0.5,
   score_function = c("Cosine", "L2"),
   cat_features = NULL,
@@ -67,8 +68,9 @@ boosted_trees(
 
 - data, subset, na.action:
 
-  For the formula method. Missing predictor values are kept (see
-  `nan_mode` below); rows with a missing response are dropped.
+  For the formula method. Missing predictor values are kept (a missing
+  number is below every border, a missing level is a level of its own);
+  rows with a missing response are dropped.
 
 - weights:
 
@@ -151,6 +153,16 @@ boosted_trees(
   `TRUE` when the rows are in time order: the ordered statistics then
   follow the rows' own order instead of random permutations.
 
+- boosting_type:
+
+  `"Plain"` or `"Ordered"`. Ordered boosting chooses each tree on
+  gradients that a row's own response has not shaped: a row's gradient
+  comes from a model fitted only on the rows before it in a random
+  permutation (one model per segment of 1, 2, 4, ... rows), and a split
+  is scored by how well the leaf means of earlier rows predict the later
+  rows' gradients. The leaf values kept in the model are those of plain
+  boosting. Slower than `"Plain"`; it can help on small data.
+
 - model_size_reg:
 
   Penalty on bringing a new table of target statistics into the model:
@@ -197,7 +209,14 @@ An object of class `"boosted_trees"`: the trees (`model`), the
 `importance` of each predictor (the change of the prediction when its
 splits are undone, scaled to sum to 100), `learning_rate`,
 `best_iteration`, the loss on the evaluation set per tree
-(`eval_metric`) and what is needed to encode new data.
+(`eval_metric`) and what is needed to encode new data. With
+`boosting_type = "Ordered"`, also `ordered_fitted`: for each training
+row, the prediction (on the scale of `predict(type = "response")`) of
+the models that were fitted without its response, averaged over the
+permutations that chose the trees, after all trees. They are not
+held-out predictions: the tree structures were chosen on all rows, and a
+row early in a permutation gets its value from models fitted on few
+rows.
 
 ## Categorical predictors
 
@@ -231,6 +250,10 @@ squared mean absolute gradient as its regulariser; and the borders of a
 numeric predictor maximise the sum of the logarithms of the bucket sizes
 by greedy bisection. A fit is therefore not identical to CatBoost's with
 the same seed.
+
+With `boosting_type = "Ordered"` under the same conditions a fit follows
+CatBoost's for its first trees and can drift from it later; held-out
+error is at parity.
 
 ## References
 
