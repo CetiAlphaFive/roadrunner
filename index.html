@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9083</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9084</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -274,8 +274,8 @@
 <td align="left">catboost</td>
 <td align="left">boosted trees, 4 factors</td>
 <td align="left">20,000 × 14</td>
-<td align="right">4.7 s / 9.4 s (2.0×)</td>
-<td align="right">1.5 s / 3.5 s (2.4×)</td>
+<td align="right">4.6 s / 9.1 s (2.0×)</td>
+<td align="right">1.4 s / 3.4 s (2.4×)</td>
 <td align="left">MSE: 1.50 / 1.52</td>
 </tr>
 <tr>
@@ -283,8 +283,8 @@
 <td align="left">catboost</td>
 <td align="left">boosted trees, 4 factors, binary</td>
 <td align="left">20,000 × 14</td>
-<td align="right">4.9 s / 15 s (3.1×)</td>
-<td align="right">1.5 s / 6.1 s (4.0×)</td>
+<td align="right">4.7 s / 15 s (3.1×)</td>
+<td align="right">1.5 s / 6.0 s (4.1×)</td>
 <td align="left">log loss: 0.567 / 0.568</td>
 </tr>
 <tr>
@@ -465,7 +465,7 @@
 <h3 id="boosted-trees-with-categorical-predictors-via-boosted_trees">Boosted trees with categorical predictors via <code>boosted_trees()</code>
 <a class="anchor" aria-label="anchor" href="#boosted-trees-with-categorical-predictors-via-boosted_trees"></a>
 </h3>
-<p><code><a href="reference/boosted_trees.html">boosted_trees()</a></code> is gradient boosting on symmetric trees with CatBoost’s defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row’s own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count.</p>
+<p><code><a href="reference/boosted_trees.html">boosted_trees()</a></code> is gradient boosting on symmetric trees with CatBoost’s defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row’s own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost’s in the comparison above (20,000 rows, 1,000 trees: 0.030 s against 0.093 s on one thread, 0.005 s against 0.020 s on eight).</p>
 <div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span></span>
 <span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">2000</span></span>

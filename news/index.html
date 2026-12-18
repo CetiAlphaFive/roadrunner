@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9083</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9084</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,15 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9084" id="roadrunner-0009084">roadrunner 0.0.0.9084<a class="anchor" aria-label="anchor" href="#roadrunner-0009084"></a></h2>
+<div class="section level3">
+<h3 id="boosted_trees-faster-prediction-0-0-0-9084">
+<code>boosted_trees()</code>: faster prediction<a class="anchor" aria-label="anchor" href="#boosted_trees-faster-prediction-0-0-0-9084"></a></h3>
+<ul><li>
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> on a <code><a href="../reference/boosted_trees.html">boosted_trees()</a></code> fit is about 34 times faster at 10 threads and 37 times faster on one thread (100,000 rows, 300 trees, with and without categorical predictors). Predictions are unchanged to the last bit, and the same for every thread count. Rows are processed in blocks, tree by tree; each split condition is evaluated once per block; the target statistics of categorical predictors are read from tables built once per call; factor columns are coded through their levels instead of their strings, and the data are no longer copied into matrices first.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9083" id="roadrunner-0009083">roadrunner 0.0.0.9083<a class="anchor" aria-label="anchor" href="#roadrunner-0009083"></a></h2>
 <div class="section level3">
