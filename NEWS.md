@@ -1,3 +1,15 @@
+# roadrunner 0.0.0.9084
+
+## `boosted_trees()`: faster prediction
+
+- `predict()` on a `boosted_trees()` fit is about 34 times faster at 10 threads and 37
+  times faster on one thread (100,000 rows, 300 trees, with and without categorical
+  predictors). Predictions are unchanged to the last bit, and the same for every thread
+  count. Rows are processed in blocks, tree by tree; each split condition is evaluated
+  once per block; the target statistics of categorical predictors are read from tables
+  built once per call; factor columns are coded through their levels instead of their
+  strings, and the data are no longer copied into matrices first.
+
 # roadrunner 0.0.0.9083
 
 ## New: `boosted_trees()`, gradient boosting with native categorical predictors

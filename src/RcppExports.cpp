@@ -277,17 +277,20 @@ BEGIN_RCPP
 END_RCPP
 }
 // boost_predict_cpp
-Rcpp::NumericVector boost_predict_cpp(const Rcpp::List& model, const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc, int ntree, int nthreads);
-RcppExport SEXP _roadrunner_boost_predict_cpp(SEXP modelSEXP, SEXP XfSEXP, SEXP XcSEXP, SEXP ntreeSEXP, SEXP nthreadsSEXP) {
+Rcpp::NumericVector boost_predict_cpp(const Rcpp::List& model, const Rcpp::List& xnum, const Rcpp::List& xcat, const Rcpp::List& cmap, const Rcpp::IntegerVector& cna, int n, int ntree, int nthreads);
+RcppExport SEXP _roadrunner_boost_predict_cpp(SEXP modelSEXP, SEXP xnumSEXP, SEXP xcatSEXP, SEXP cmapSEXP, SEXP cnaSEXP, SEXP nSEXP, SEXP ntreeSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< const Rcpp::List& >::type model(modelSEXP);
-    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type Xf(XfSEXP);
-    Rcpp::traits::input_parameter< const Rcpp::IntegerMatrix& >::type Xc(XcSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type xnum(xnumSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type xcat(xcatSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type cmap(cmapSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type cna(cnaSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
     Rcpp::traits::input_parameter< int >::type ntree(ntreeSEXP);
     Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
-    rcpp_result_gen = Rcpp::wrap(boost_predict_cpp(model, Xf, Xc, ntree, nthreads));
+    rcpp_result_gen = Rcpp::wrap(boost_predict_cpp(model, xnum, xcat, cmap, cna, n, ntree, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1686,7 +1689,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_bgam_cv_cpp", (DL_FUNC) &_roadrunner_bgam_cv_cpp, 12},
     {"_roadrunner_bgam_predict_cpp", (DL_FUNC) &_roadrunner_bgam_predict_cpp, 3},
     {"_roadrunner_boost_fit_cpp", (DL_FUNC) &_roadrunner_boost_fit_cpp, 10},
-    {"_roadrunner_boost_predict_cpp", (DL_FUNC) &_roadrunner_boost_predict_cpp, 5},
+    {"_roadrunner_boost_predict_cpp", (DL_FUNC) &_roadrunner_boost_predict_cpp, 8},
     {"_roadrunner_cart_fit_cpp", (DL_FUNC) &_roadrunner_cart_fit_cpp, 14},
     {"_roadrunner_cart_predict_cpp", (DL_FUNC) &_roadrunner_cart_predict_cpp, 6},
     {"_roadrunner_cart_predict_df_cpp", (DL_FUNC) &_roadrunner_cart_predict_df_cpp, 6},

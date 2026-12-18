@@ -67,8 +67,8 @@ cell is roadrunner / reference, and accuracy is measured on held-out rows.
 | `quantile_frf()` | grf | forest, quantiles | 20,000 × 20 | 15 s / 20 s (1.3×) | 1.9 s / 2.6 s (1.4×) | pinball loss: 0.308 / 0.308 |
 | `probability_frf()` | grf | honest forest, class probabilities | 20,000 × 20 | 6.3 s / 29 s (4.6×) | 797 ms / 4.0 s (5.1×) | Brier score: 0.421 / 0.421 |
 | `survival_frf()` | grf | honest forest, survival | 5,000 × 20 | 9.9 s / 10 s (1.1×) | 1.2 s / 1.3 s (1.1×) | C-index: 0.701 / 0.701 |
-| `boosted_trees()` | catboost | boosted trees, 4 factors | 20,000 × 14 | 4.7 s / 9.4 s (2.0×) | 1.5 s / 3.5 s (2.4×) | MSE: 1.50 / 1.52 |
-| `boosted_trees()` | catboost | boosted trees, 4 factors, binary | 20,000 × 14 | 4.9 s / 15 s (3.1×) | 1.5 s / 6.1 s (4.0×) | log loss: 0.567 / 0.568 |
+| `boosted_trees()` | catboost | boosted trees, 4 factors | 20,000 × 14 | 4.6 s / 9.1 s (2.0×) | 1.4 s / 3.4 s (2.4×) | MSE: 1.50 / 1.52 |
+| `boosted_trees()` | catboost | boosted trees, 4 factors, binary | 20,000 × 14 | 4.7 s / 15 s (3.1×) | 1.5 s / 6.0 s (4.1×) | log loss: 0.567 / 0.568 |
 | `ferns()` | rFerns | random ferns, 500 of depth 5 | 20,000 × 20 | 43 ms / 74 ms (1.7×) | 8.1 ms / 74 ms (9.1×) | misclassification: 0.344 / 0.349 |
 | `enet()` | glmnet | elastic-net logistic, 5-fold CV | 20,000 × 50 | 606 ms / 513 ms (0.8×) | 117 ms / 513 ms (4.4×) † | log loss: 0.510 / 0.510 |
 | `cart()` | rpart | classification tree | 20,000 × 20 | 15 ms / 56 ms (3.7×) | 7.8 ms / 56 ms (7.1×) † | misclassification: 0.389 / 0.389 |
@@ -212,7 +212,7 @@ predict(fit, head(mtcars), interval = "credible")
 
 ### Boosted trees with categorical predictors via `boosted_trees()`
 
-`boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count.
+`boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost's in the comparison above (20,000 rows, 1,000 trees: 0.030 s against 0.093 s on one thread, 0.005 s against 0.020 s on eight).
 
 ```r
 set.seed(1)

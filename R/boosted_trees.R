@@ -5,6 +5,7 @@
 #   2. boosted_trees.formula()    -- formula -> data frame dispatch
 #   3. boosted_trees.default()    -- validation, encoding, the engine (src/boost.cpp)
 #   4. .bt_encode()               -- numeric matrix and category codes of a data set
+#      .bt_columns()              -- the same, as columns for predict()
 #   5. predict.boosted_trees(), print.boosted_trees()
 #
 # Engines: boost_fit_cpp, boost_predict_cpp.
@@ -195,11 +196,70 @@ boosted_trees.formula <- function(x, data = NULL, subset = NULL, na.action = NUL
   cats <- x[info$is_cat]
   xc <- matrix(0L, nrow(x), length(cats))
   for (j in seq_along(cats)) {
-    code <- match(as.character(cats[[j]]), info$levels[[j]]) - 1L   # NA matches an NA level
-    code[is.na(code)] <- -1L
+    v <- cats[[j]]
+    lv <- info$levels[[j]]
+    if (is.factor(v)) {
+      # Match each level once, then index by the integer codes: the same
+      # codes as matching every value's string, without making the strings.
+      map <- match(levels(v), lv) - 1L   # an NA level matches an NA level
+      map[is.na(map)] <- -1L
+      code <- map[as.integer(v)]
+      if (anyNA(code)) code[is.na(code)] <- match(NA_character_, lv, nomatch = 0L) - 1L
+    } else {
+      code <- match(as.character(v), lv) - 1L   # NA matches an NA level
+      code[is.na(code)] <- -1L
+    }
     xc[, j] <- code
   }
   list(xf = xf, xc = xc, info = info)
+}
+
+# The columns of newdata for predict(), coded as .bt_encode() codes them but
+# without building its matrices: a list of the numeric columns as doubles
+# (a plain double column as it is), and a list of the categorical ones. A
+# factor column is passed as its integer codes with, in `map`, the zero-based
+# training code of each of its levels (-1: not in the training data) and, in
+# `na`, the code of NA; the C++ side applies them. Any other categorical
+# column is coded here, its `map` NULL.
+.bt_columns <- function(x, info) {
+  if (is.matrix(x)) {
+    if (is.null(colnames(x))) colnames(x) <- paste0("V", seq_len(ncol(x)))
+    x <- as.data.frame(x, stringsAsFactors = FALSE)
+  }
+  if (!is.data.frame(x)) stop("boosted_trees: x must be a data frame or a matrix.", call. = FALSE)
+  miss <- setdiff(info$names, names(x))
+  if (length(miss)) stop("boosted_trees: newdata lacks column ", miss[1L], ".", call. = FALSE)
+  n <- nrow(x)
+  cols <- .subset(x, info$names)
+  num <- cols[!info$is_cat]
+  for (j in seq_along(num)) {
+    v <- num[[j]]
+    if (!is.double(v) || !is.null(oldClass(v))) num[j] <- list(as.numeric(v))
+  }
+  cats <- cols[info$is_cat]
+  map <- vector("list", length(cats))
+  na <- integer(length(cats))
+  for (j in seq_along(cats)) {
+    v <- cats[[j]]
+    lv <- info$levels[[j]]
+    if (is.factor(v)) {
+      m <- match(levels(v), lv) - 1L   # an NA level matches an NA level
+      m[is.na(m)] <- -1L
+      a <- match(NA_character_, lv, nomatch = 0L) - 1L
+      if (typeof(v) == "integer") {
+        map[j] <- list(m)
+        na[j] <- a
+        next
+      }
+      code <- m[as.integer(v)]
+      if (anyNA(code)) code[is.na(code)] <- a
+    } else {
+      code <- match(as.character(v), lv) - 1L   # NA matches an NA level
+      code[is.na(code)] <- -1L
+    }
+    cats[j] <- list(code)
+  }
+  list(num = num, cat = cats, map = map, na = na, n = n)
 }
 
 # The automatic learning rate: a power law in rows and iterations, as the
@@ -364,9 +424,9 @@ predict.boosted_trees <- function(object, newdata, type = c("response", "link", 
     mf <- stats::model.frame(object$terms, newdata, na.action = stats::na.pass)
     newdata <- mf[, attr(object$terms, "term.labels"), drop = FALSE]
   }
-  enc <- .bt_encode(newdata, info = object$info)
+  cols <- .bt_columns(newdata, object$info)
   nt <- if (is.null(ntree_end)) object$iterations else min(as.integer(ntree_end), object$iterations)
-  f <- boost_predict_cpp(object$model, enc$xf, enc$xc, nt, nthreads)
+  f <- boost_predict_cpp(object$model, cols$num, cols$cat, cols$map, cols$na, cols$n, nt, nthreads)
   if (type == "link" || (type == "response" && object$loss_function == "RMSE")) return(f)
   if (object$loss_function != "Logloss")
     stop("predict.boosted_trees: type = \"class\" needs a classification fit.", call. = FALSE)

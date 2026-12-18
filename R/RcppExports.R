@@ -57,8 +57,8 @@ boost_fit_cpp <- function(Xf, Xc, ccard, y, w, par, Xf_ev, Xc_ev, y_ev, w_ev) {
     .Call(`_roadrunner_boost_fit_cpp`, Xf, Xc, ccard, y, w, par, Xf_ev, Xc_ev, y_ev, w_ev)
 }
 
-boost_predict_cpp <- function(model, Xf, Xc, ntree, nthreads) {
-    .Call(`_roadrunner_boost_predict_cpp`, model, Xf, Xc, ntree, nthreads)
+boost_predict_cpp <- function(model, xnum, xcat, cmap, cna, n, ntree, nthreads) {
+    .Call(`_roadrunner_boost_predict_cpp`, model, xnum, xcat, cmap, cna, n, ntree, nthreads)
 }
 
 cart_fit_cpp <- function(xs, type, nlev, y, K, cp, minsplit, minbucket, maxdepth, nthreads, names, levels, classes, seen) {

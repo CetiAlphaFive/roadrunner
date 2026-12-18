@@ -1806,102 +1806,758 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
 
 namespace {
 
+// Joint values above this many possible values (and above 4 per id) go
+// through a hash table rather than a direct table, as in build_codes().
+const std::uint64_t kDirectMin = 65536;
+
+// A read-only view of a vector: a pointer and a length.
+template <class T>
+struct CSpan {
+  const T* p = nullptr;
+  std::size_t n = 0;
+  const T* begin() const { return p; }
+  const T* end() const { return p + n; }
+  std::size_t size() const { return n; }
+  const T& operator[](std::size_t i) const { return p[i]; }
+};
+
+// A projection at prediction time, its vectors read where the model holds
+// them (one stored as another type is converted, into own_i / own_d).
+struct PredProj {
+  CSpan<int> cats, fsf, fsb, cnt1, tot;   // fs: (fsf[j], fsb[j]) as Proj::fs
+  CSpan<double> stride, keys;
+  int maxtot = 0;
+  Rcpp::RObject hold;   // the model's list of the projection, kept while read
+  std::vector<std::vector<int>> own_i;
+  std::vector<std::vector<double>> own_d;
+  CSpan<int> ints(SEXP v) {
+    if (TYPEOF(v) == INTSXP) return {INTEGER(v), (std::size_t)Rf_xlength(v)};
+    own_i.push_back(Rcpp::as<std::vector<int>>(v));
+    return {own_i.back().data(), own_i.back().size()};
+  }
+  CSpan<double> doubles(SEXP v) {
+    if (TYPEOF(v) == REALSXP) return {REAL(v), (std::size_t)Rf_xlength(v)};
+    own_d.push_back(Rcpp::as<std::vector<double>>(v));
+    return {own_d.back().data(), own_d.back().size()};
+  }
+  // (moving a vector of own_i / own_d keeps its storage, so the views stay)
+  void read(SEXP x) {
+    const Rcpp::List p(x);
+    hold = p;
+    own_i.reserve(5);
+    own_d.reserve(2);
+    cats = ints(p["cats"]);
+    fsf = ints(p["fs_feature"]);
+    fsb = ints(p["fs_border"]);
+    stride = doubles(p["stride"]);
+    keys = doubles(p["keys"]);
+    cnt1 = ints(p["cnt1"]);
+    tot = ints(p["tot"]);
+    maxtot = Rcpp::as<int>(p["maxtot"]);
+    if (fsb.size() != fsf.size() || stride.size() < cats.size() + fsf.size() || tot.size() < cnt1.size())
+      Rcpp::stop("boost_predict_cpp: a projection of the model has vectors of inconsistent lengths.");
+  }
+};
+
+// proj_key() for a projection at prediction time.
+template <class GetCat, class GetBin>
+inline bool proj_key(const PredProj& p, GetCat cat, GetBin fbin, std::uint64_t& key) {
+  double k = 0.0;
+  std::size_t e = 0;
+  for (int c : p.cats) {
+    const int v = cat(c);
+    if (v < 0) return false;
+    k += p.stride[e++] * (double)v;
+  }
+  for (std::size_t j = 0; j < p.fsf.size(); ++j)
+    k += p.stride[e++] * (fbin(p.fsf[j]) > p.fsb[j] ? 1.0 : 0.0);
+  key = (std::uint64_t)k;
+  return true;
+}
+
+// A projection's joint value -> id at prediction time: a direct table
+// indexed by the joint value when the largest one is small enough, else an
+// open-addressing table. -1: not in the training data.
+struct KeyLookup {
+  std::vector<int> direct;
+  KeyTable map;
+  bool use_map = false;
+  void build(const CSpan<double>& keys) {
+    std::uint64_t maxkey = 0;
+    for (double k : keys) maxkey = std::max(maxkey, (std::uint64_t)k);
+    const std::uint64_t n = keys.size();
+    use_map = n > 0 && maxkey >= std::max(kDirectMin, 4 * n);
+    if (use_map) {
+      map.reset((int)n);
+      for (std::size_t e = 0; e < keys.size(); ++e) {
+        const std::uint64_t k = (std::uint64_t)keys[e];
+        const std::size_t s = map.find(k);
+        if (map.id[s] < 0) { map.key[s] = k; map.id[s] = (int)e; }
+      }
+    } else if (n > 0) {
+      direct.assign((std::size_t)maxkey + 1, -1);
+      for (std::size_t e = 0; e < keys.size(); ++e) {
+        int& d = direct[(std::size_t)(std::uint64_t)keys[e]];
+        if (d < 0) d = (int)e;
+      }
+    }
+  }
+  int find(std::uint64_t k) const {
+    if (use_map) return map.id[map.find(k)];
+    return k < direct.size() ? direct[(std::size_t)k] : -1;
+  }
+};
+
+// A projection's numeric splits at prediction time, each as the predictor,
+// the border its bin must exceed and the element's stride. The borders are
+// increasing, so a bin is above border b exactly when the value is above
+// borders[b]; a missing value is in bin 0 and above no border.
+struct NumSplit {
+  int f;
+  double thr, stride;
+  std::uint64_t ustride;   // the stride as an integer
+};
+// The strides are integers whose product with the codes stays below 2^53
+// (the fit refuses a projection whose joint values would not), so the joint
+// value can be summed in 64-bit integers, as the fit does, with the same
+// result as a sum in doubles.
+struct PredSplits {
+  std::vector<NumSplit> fs;
+  std::vector<std::uint64_t> cstride;   // the categorical elements' strides
+  bool exact = true;   // every border index is in range; else bins are searched
+  void build(const PredProj& p, const std::vector<std::vector<double>>& borders) {
+    const std::size_t nc = p.cats.size();
+    for (std::size_t e = 0; e < nc; ++e) cstride.push_back((std::uint64_t)p.stride[e]);
+    for (std::size_t j = 0; j < p.fsf.size(); ++j) {
+      const int f = p.fsf[j], b = p.fsb[j];
+      if (b < 0 || f < 0 || (std::size_t)f >= borders.size()) { exact = false; continue; }
+      const double thr = (std::size_t)b < borders[f].size()
+        ? borders[f][(std::size_t)b] : std::numeric_limits<double>::infinity();
+      fs.push_back({f, thr, p.stride[nc + j], (std::uint64_t)p.stride[nc + j]});
+    }
+  }
+};
+
+// proj_key() with each numeric element compared to its border's value.
+template <class GetCat, class GetX>
+inline bool proj_key_x(const PredProj& p, const PredSplits& ps, GetCat cat, GetX xval,
+                       std::uint64_t& key) {
+  double k = 0.0;
+  std::size_t e = 0;
+  for (int c : p.cats) {
+    const int v = cat(c);
+    if (v < 0) return false;
+    k += p.stride[e++] * (double)v;
+  }
+  for (const NumSplit& s : ps.fs) k += s.stride * (xval(s.f) > s.thr ? 1.0 : 0.0);
+  key = (std::uint64_t)k;
+  return true;
+}
+
+// One split of the trees at prediction time: type 0 is a numeric predictor
+// above thr (its border's value; a missing value is above no border), type 1
+// a categorical predictor equal to bin, any other a statistic (idx: its place
+// in gmem) above bin.
+struct PredSplit {
+  int type, idx, bin;
+  double thr;
+};
+
+// A run of numeric conditions on one column, conds[c0 .. c0 + nt), whose
+// values thr are strictly increasing, nt <= 127. A row's rank, the number
+// of them its value is above, is found by one binary search; condition
+// c0 + j then holds exactly when the rank is above j, since a value above
+// a threshold is above every smaller one. rthr[toff ..] holds the values
+// and +infinity up to 2^lev > nt places, which no value is above.
+struct RankRun {
+  int col;
+  std::uint32_t c0, nt;
+  int lev;
+  std::size_t toff;
+};
+const std::uint32_t kRankMax = 127;
+
+// The distinct conditions of the splits: a split's (type, idx, bin), its
+// condition cond[s] in conds, which are ordered by type and column; the
+// numeric ones in runs found by rank where they can be, and the others,
+// rest, one by one.
+struct PredConds {
+  std::vector<PredSplit> conds;
+  std::vector<std::uint32_t> cond;   // one per split
+  std::vector<RankRun> runs;
+  std::vector<double> rthr;
+  std::vector<std::uint32_t> rest;
+  // the numeric conditions of a column, ordered by bin, in runs of at most
+  // kRankMax; a run whose values do not increase strictly (a bin out of
+  // range has the value +infinity) is left to the conditions one by one
+  void build_runs() {
+    const std::size_t nc = conds.size();
+    std::size_t c = 0;
+    while (c < nc) {
+      if (conds[c].type != 0) { rest.push_back((std::uint32_t)c++); continue; }
+      std::size_t e = c + 1;
+      while (e < nc && e - c < kRankMax && conds[e].type == 0 && conds[e].idx == conds[c].idx) ++e;
+      bool inc = true;
+      for (std::size_t k = c + 1; k < e; ++k) inc = inc && conds[k - 1].thr < conds[k].thr;
+      if (!inc) {
+        for (std::size_t k = c; k < e; ++k) rest.push_back((std::uint32_t)k);
+      } else {
+        RankRun r;
+        r.col = conds[c].idx;
+        r.c0 = (std::uint32_t)c;
+        r.nt = (std::uint32_t)(e - c);
+        r.lev = 0;
+        while (((std::uint32_t)1 << r.lev) <= r.nt) ++r.lev;
+        r.toff = rthr.size();
+        for (std::size_t k = c; k < e; ++k) rthr.push_back(conds[k].thr);
+        rthr.resize(r.toff + ((std::size_t)1 << r.lev), std::numeric_limits<double>::infinity());
+        runs.push_back(r);
+      }
+      c = e;
+    }
+  }
+  void build(const std::vector<PredSplit>& sp) {
+    const std::size_t ns = sp.size();
+    std::vector<std::uint32_t> ord(ns);
+    for (std::size_t s = 0; s < ns; ++s) ord[s] = (std::uint32_t)s;
+    auto less = [&](std::uint32_t a, std::uint32_t b) {
+      const PredSplit& x = sp[a];
+      const PredSplit& y = sp[b];
+      if (x.type != y.type) return x.type < y.type;
+      if (x.idx != y.idx) return x.idx < y.idx;
+      if (x.bin != y.bin) return x.bin < y.bin;
+      return a < b;
+    };
+    std::sort(ord.begin(), ord.end(), less);
+    cond.assign(ns, 0);
+    for (std::size_t i = 0; i < ns; ++i) {
+      const PredSplit& x = sp[ord[i]];
+      if (conds.empty() || conds.back().type != x.type || conds.back().idx != x.idx ||
+          conds.back().bin != x.bin)
+        conds.push_back(x);
+      cond[ord[i]] = (std::uint32_t)(conds.size() - 1);
+    }
+    build_runs();
+  }
+};
+
+// Rows are taken in blocks of up to kPredBlock. For each block, the bins of
+// the statistics are found projection by projection over all its rows, then
+// the trees are evaluated one at a time over all its rows, each split
+// reading its column for the whole block. Every row keeps its own sum,
+// started at the bias and given the trees' leaf values in tree order.
+const std::size_t kPredBlock = 256;
+
+// A categorical column of newdata: its codes and, when `map` is not null,
+// the map of a factor's integer codes 1..nmap to the training codes, any
+// other code (NA) giving `na`.
+struct PredCat {
+  const int* x;
+  const int* map;
+  unsigned nmap;
+  int na;
+};
+
+// The elements of a keyed group for the rows of a block: NC categorical
+// codes with their strides, then NN numeric columns with their borders'
+// values and strides (the joint value as the separate passes of
+// PredictWorker sum it).
+struct KeyedCols {
+  const int* c[2];
+  std::uint64_t cs[2];
+  const double* x[4];
+  double thr[4];
+  std::uint64_t us[4];
+};
+const std::size_t kKeyedMaxCat = 2, kKeyedMaxNum = 4;
+
+// One pass over the rows of a keyed group: each row's joint value, its
+// slot in the group's table (lim for a row with a negative code or a joint
+// value from lim on) and the bins of its gs statistics, copied from the
+// slot's place in src to dst[e * bs + r]; G1: gs is 1. The elements are
+// copied into locals first: a store through dst may alias anything, the
+// locals nothing.
+template <int NC, int NN, bool G1>
+void keyed_rows(const KeyedCols& kc, std::size_t m, std::uint64_t lim, std::size_t gs,
+                const std::uint8_t* src, std::uint8_t* dst, std::size_t bs) {
+  const int* c0 = kc.c[0];
+  const int* c1 = kc.c[1];
+  const std::uint64_t s0 = kc.cs[0], s1 = kc.cs[1];
+  const double* x0 = kc.x[0];
+  const double* x1 = kc.x[1];
+  const double* x2 = kc.x[2];
+  const double* x3 = kc.x[3];
+  const double t0 = kc.thr[0], t1 = kc.thr[1], t2 = kc.thr[2], t3 = kc.thr[3];
+  const std::uint64_t u0 = kc.us[0], u1 = kc.us[1], u2 = kc.us[2], u3 = kc.us[3];
+  for (std::size_t r = 0; r < m; ++r) {
+    const int v0 = c0[r];
+    bool ok = v0 >= 0;
+    std::uint64_t k = s0 * (std::uint64_t)(std::int64_t)v0;
+    if constexpr (NC > 1) {
+      const int v1 = c1[r];
+      ok = ok && v1 >= 0;
+      k += s1 * (std::uint64_t)(std::int64_t)v1;
+    }
+    if constexpr (NN > 0) k += (std::uint64_t)(x0[r] > t0) * u0;
+    if constexpr (NN > 1) k += (std::uint64_t)(x1[r] > t1) * u1;
+    if constexpr (NN > 2) k += (std::uint64_t)(x2[r] > t2) * u2;
+    if constexpr (NN > 3) k += (std::uint64_t)(x3[r] > t3) * u3;
+    const std::uint64_t s = ok ? std::min<std::uint64_t>(k, lim) : lim;
+    if constexpr (G1) dst[r] = src[(std::size_t)s];
+    else {
+      const std::uint8_t* t = src + (std::size_t)s * gs;
+      for (std::size_t e = 0; e < gs; ++e) dst[e * bs + r] = t[e];
+    }
+  }
+}
+
+// keyed_rows for the group's numbers of elements, 1 <= nc <= kKeyedMaxCat
+// and nn <= kKeyedMaxNum (other groups use the separate passes).
+template <bool G1>
+void keyed_rows_n(const KeyedCols& kc, std::size_t nc, std::size_t nn, std::size_t m,
+                  std::uint64_t lim, std::size_t gs, const std::uint8_t* src, std::uint8_t* dst,
+                  std::size_t bs) {
+  using F = void (*)(const KeyedCols&, std::size_t, std::uint64_t, std::size_t,
+                     const std::uint8_t*, std::uint8_t*, std::size_t);
+  static const F fn[kKeyedMaxCat][kKeyedMaxNum + 1] = {
+    {keyed_rows<1, 0, G1>, keyed_rows<1, 1, G1>, keyed_rows<1, 2, G1>, keyed_rows<1, 3, G1>,
+     keyed_rows<1, 4, G1>},
+    {keyed_rows<2, 0, G1>, keyed_rows<2, 1, G1>, keyed_rows<2, 2, G1>, keyed_rows<2, 3, G1>,
+     keyed_rows<2, 4, G1>}};
+  fn[nc - 1][nn](kc, m, lim, gs, src, dst, bs);
+}
+
 struct PredictWorker : public RcppParallel::Worker {
-  const Rcpp::NumericMatrix& Xf;
-  const Rcpp::IntegerMatrix& Xc;
+  const std::vector<const double*>& xf;   // the numeric columns
+  const std::vector<PredCat>& xc;         // the categorical columns
   const std::vector<std::vector<double>>& borders;
-  const std::vector<Proj>& projs;
+  const std::vector<PredProj>& projs;
+  const std::vector<KeyLookup>& lookup;
+  const std::vector<PredSplits>& psplits;
   const int* tdepth;
-  const Rcpp::IntegerMatrix& splits;
+  const std::vector<PredSplit>& sp;   // the splits of the trees, in order
+  const PredConds& pc;                // their distinct conditions
   const double* leaf;
   int ntree, nb;
   double bias;
   // the statistics the trees use: (projection, kind)
   const std::vector<std::pair<int, int>>& feats;
-  const std::vector<int>& feat_of_split;
+  // the same statistics grouped by projection: group g is projection
+  // gproj[g] and the statistics gmem[gbeg[g] .. gbeg[g + 1])
+  const std::vector<int>& gproj;
+  const std::vector<int>& gbeg;
+  const std::vector<int>& gmem;
+  // when not empty, the bins of group g for id i (i = the projection's
+  // number of ids: not in the training data) at
+  // tab[goff[g] + i * size of g ...], in the order of gmem; or, for a
+  // group with gslot[g] >= 0, the bins of joint value i (i = gslot[g]: any
+  // joint value from gslot[g] on, or not known) at the same place
+  const std::uint8_t* tab;   // nullptr: no table
+  const std::vector<std::size_t>& goff;
+  const std::vector<std::int64_t>& gslot;
   double* out;
   rr::FpEnv fp;
 
-  PredictWorker(const Rcpp::NumericMatrix& Xf_, const Rcpp::IntegerMatrix& Xc_,
+  PredictWorker(const std::vector<const double*>& xf_, const std::vector<PredCat>& xc_,
                 const std::vector<std::vector<double>>& borders_,
-                const std::vector<Proj>& projs_, const int* tdepth_,
-                const Rcpp::IntegerMatrix& splits_, const double* leaf_, int ntree_,
+                const std::vector<PredProj>& projs_, const std::vector<KeyLookup>& lookup_,
+                const std::vector<PredSplits>& psplits_, const int* tdepth_,
+                const std::vector<PredSplit>& sp_, const PredConds& pc_, const double* leaf_, int ntree_,
                 int nb_, double bias_, const std::vector<std::pair<int, int>>& feats_,
-                const std::vector<int>& fos_, double* out_)
-    : Xf(Xf_), Xc(Xc_), borders(borders_), projs(projs_), tdepth(tdepth_),
-      splits(splits_), leaf(leaf_), ntree(ntree_), nb(nb_), bias(bias_),
-      feats(feats_), feat_of_split(fos_), out(out_) {}
+                const std::vector<int>& gproj_,
+                const std::vector<int>& gbeg_, const std::vector<int>& gmem_,
+                const std::uint8_t* tab_, const std::vector<std::size_t>& goff_,
+                const std::vector<std::int64_t>& gslot_, double* out_)
+    : xf(xf_), xc(xc_), borders(borders_), projs(projs_), lookup(lookup_),
+      psplits(psplits_), tdepth(tdepth_), sp(sp_), pc(pc_), leaf(leaf_), ntree(ntree_), nb(nb_), bias(bias_),
+      feats(feats_), gproj(gproj_), gbeg(gbeg_), gmem(gmem_),
+      tab(tab_), goff(goff_), gslot(gslot_), out(out_) {}
 
   void operator()(std::size_t begin, std::size_t end) {
     fp.apply();
-    std::vector<int> fb(feats.size());
-    for (std::size_t i = begin; i < end; ++i) {
-      const int row = (int)i;
-      for (std::size_t k = 0; k < feats.size(); ++k) {
-        const Proj& p = projs[feats[k].first];
-        std::uint64_t key = 0;
-        int c1 = 0, ct = 0;
-        if (proj_key(p, [&](int c) { return Xc(row, c); },
-                     [&](int f) { return bin_of(Xf(row, f), borders[f]); }, key)) {
-          auto f = p.ids.find(key);
-          if (f != p.ids.end()) { c1 = p.cnt1[f->second]; ct = p.tot[f->second]; }
+    if (end <= begin) return;
+    const std::size_t bs = std::min(kPredBlock, end - begin);
+    // the bins of the statistics, statistic-major in the order of gmem:
+    // fb[e * bs + r] for row r of the block
+    // (8 bytes beyond the last statistic: the word reads below may pass
+    // the end of a column by up to 7 bytes)
+    std::vector<std::uint8_t> fb(feats.size() * bs + 8);
+    // each condition's value, 0 or 1, for the rows of the block:
+    // cb[c * bw + r], every byte up to the block's whole words written
+    // before it is read
+    const std::size_t bw = (bs + 7) / 8 * 8;
+    const std::size_t nc = pc.conds.size();
+    std::unique_ptr<std::uint8_t[]> cbuf(new std::uint8_t[nc * bw + 8]);
+    std::uint8_t* cb = cbuf.get();
+    std::vector<std::size_t> coff(pc.cond.size());
+    for (std::size_t s = 0; s < coff.size(); ++s) coff[s] = (std::size_t)pc.cond[s] * bw;
+    std::vector<std::uint64_t> kb(bs);
+    std::vector<double> f(bw);
+    std::vector<std::uint8_t> ok(bs);
+    std::vector<int> ids(bs);
+    std::vector<std::size_t> sl(bs);
+    std::vector<std::uint32_t> lb(bs);
+    std::vector<std::uint8_t> rkb(bw);   // the rows' ranks in a run
+    // the codes of each categorical column for the rows of the block: a
+    // factor's mapped into cbk, any other read where it is
+    const std::size_t ncat = xc.size();
+    std::vector<int> cbk;
+    {
+      std::size_t nmapped = 0;
+      for (const PredCat& c : xc) nmapped += c.map != nullptr;
+      cbk.resize(nmapped * bs);
+    }
+    std::vector<const int*> cp(ncat);
+    const bool use_tab = tab != nullptr;
+    // every bin is in [0, nb]: with nb <= 127 a statistic split can compare
+    // the bins of 8 rows in one 64-bit word
+    const bool swar = nb >= 0 && nb <= 127;
+    for (std::size_t b0 = begin; b0 < end; b0 += bs) {
+      const std::size_t m = std::min(bs, end - b0);
+      for (std::size_t c = 0, k = 0; c < ncat; ++c) {
+        const PredCat& pcc = xc[c];
+        if (pcc.map == nullptr) { cp[c] = pcc.x + b0; continue; }
+        int* dst = cbk.data() + (k++) * bs;
+        const int* src = pcc.x + b0;
+        const int* map = pcc.map;
+        const unsigned nmap = pcc.nmap;
+        const int na = pcc.na;
+        for (std::size_t r = 0; r < m; ++r) {
+          const unsigned v = (unsigned)src[r] - 1u;   // NA and codes < 1 wrap past nmap
+          dst[r] = v < nmap ? map[v] : na;
         }
-        fb[k] = feats[k].second == 3
-          ? ctr_bin((double)ct / ((double)p.maxtot + 1.0), nb)
-          : ctr_bin(((double)c1 + kPrior[feats[k].second]) / ((double)ct + 1.0), nb);
+        cp[c] = dst;
       }
-      double f = bias;
-      int si = 0;
-      std::size_t li = 0;
+      for (std::size_t g = 0; g < gproj.size(); ++g) {
+        const PredProj& p = projs[gproj[g]];
+        const KeyLookup& lk = lookup[gproj[g]];
+        const PredSplits& ps = psplits[gproj[g]];
+        const std::size_t gs = (std::size_t)(gbeg[g + 1] - gbeg[g]);
+        // the group's table is indexed by the joint value: one read per
+        // statistic, with no id between
+        const bool keyed = use_tab && gslot[g] >= 0;
+        const std::uint64_t lim = keyed ? (std::uint64_t)gslot[g] : 0;
+        const std::size_t ncat_g = ps.cstride.size(), nnum_g = ps.fs.size();
+        if (keyed && ps.exact && ncat_g >= 1 && ncat_g <= kKeyedMaxCat && nnum_g <= kKeyedMaxNum) {
+          // the joint value, slot and bins of each row in one pass
+          KeyedCols kc{};
+          for (std::size_t e = 0; e < ncat_g; ++e) {
+            kc.c[e] = cp[(std::size_t)p.cats[e]];
+            kc.cs[e] = ps.cstride[e];
+          }
+          for (std::size_t j = 0; j < nnum_g; ++j) {
+            const NumSplit& s = ps.fs[j];
+            kc.x[j] = xf[(std::size_t)s.f] + b0;
+            kc.thr[j] = s.thr;
+            kc.us[j] = s.ustride;
+          }
+          const std::uint8_t* src = tab + goff[g];
+          std::uint8_t* dst = fb.data() + (std::size_t)gbeg[g] * bs;
+          if (gs == 1) keyed_rows_n<true>(kc, ncat_g, nnum_g, m, lim, gs, src, dst, bs);
+          else keyed_rows_n<false>(kc, ncat_g, nnum_g, m, lim, gs, src, dst, bs);
+          continue;
+        } else if (ps.exact) {
+          // the joint value of each row, element by element
+          // (in 64-bit integers: a row with a negative code wraps, and is
+          // not used)
+          for (std::size_t r = 0; r < m; ++r) { kb[r] = 0; ok[r] = 1; }
+          std::size_t e = 0;
+          for (int c : p.cats) {
+            const int* col = cp[(std::size_t)c];
+            const std::uint64_t s = ps.cstride[e++];
+            for (std::size_t r = 0; r < m; ++r) {
+              const int v = col[r];
+              ok[r] &= (std::uint8_t)(v >= 0);
+              kb[r] += s * (std::uint64_t)(std::int64_t)v;
+            }
+          }
+          for (const NumSplit& s : ps.fs) {
+            const double* col = xf[(std::size_t)s.f] + b0;
+            const std::uint64_t st = s.ustride;
+            for (std::size_t r = 0; r < m; ++r) kb[r] += (std::uint64_t)(col[r] > s.thr) * st;
+          }
+          if (keyed) {
+            for (std::size_t r = 0; r < m; ++r)
+              sl[r] = (std::size_t)(ok[r] ? std::min<std::uint64_t>(kb[r], lim) : lim) * gs;
+          } else {
+            for (std::size_t r = 0; r < m; ++r)
+              ids[r] = ok[r] ? lk.find(kb[r]) : -1;
+          }
+        } else {
+          for (std::size_t r = 0; r < m; ++r) {
+            const std::size_t row = b0 + r;
+            std::uint64_t key = 0;
+            const bool known = proj_key(p, [&](int c) { return cp[(std::size_t)c][r]; },
+                                        [&](int f) { return bin_of(xf[(std::size_t)f][row], borders[f]); },
+                                        key);
+            if (keyed)
+              sl[r] = (std::size_t)(known ? std::min<std::uint64_t>(key, lim) : lim) * gs;
+            else
+              ids[r] = known ? lk.find(key) : -1;
+          }
+        }
+        if (keyed) {
+          for (std::size_t e = 0; e < gs; ++e) {
+            const std::uint8_t* src = tab + goff[g] + e;
+            std::uint8_t* dst = fb.data() + ((std::size_t)gbeg[g] + e) * bs;
+            for (std::size_t r = 0; r < m; ++r) dst[r] = src[sl[r]];
+          }
+          continue;
+        }
+        if (use_tab) {
+          const std::size_t unseen = p.cnt1.size();
+          for (std::size_t e = 0; e < gs; ++e) {
+            const std::uint8_t* src = tab + goff[g] + e;
+            std::uint8_t* dst = fb.data() + ((std::size_t)gbeg[g] + e) * bs;
+            for (std::size_t r = 0; r < m; ++r) {
+              const std::size_t ti = ids[r] >= 0 ? (std::size_t)ids[r] : unseen;
+              dst[r] = src[ti * gs];
+            }
+          }
+          continue;
+        }
+        for (std::size_t r = 0; r < m; ++r) {
+          int c1 = 0, ct = 0;
+          if (ids[r] >= 0) { c1 = p.cnt1[ids[r]]; ct = p.tot[ids[r]]; }
+          for (int e = gbeg[g]; e < gbeg[g + 1]; ++e) {
+            const int k = gmem[e];
+            fb[(std::size_t)e * bs + r] = feats[k].second == 3
+              ? ctr_bin((double)ct / ((double)p.maxtot + 1.0), nb)
+              : ctr_bin(((double)c1 + kPrior[feats[k].second]) / ((double)ct + 1.0), nb);
+          }
+        }
+      }
+      const std::size_t mw = (m + 7) / 8 * 8;
+      const std::uint64_t hi = 0x8080808080808080ULL;
+      // the numeric conditions of each run from the rows' ranks
+      for (const RankRun& k : pc.runs) {
+        const double* col = xf[(std::size_t)k.col] + b0;
+        const double* thr = pc.rthr.data() + k.toff;
+        const std::uint32_t top = (std::uint32_t)1 << k.lev;
+        std::uint8_t* rk = rkb.data();
+        // a binary search for every row of the block, one step at a time:
+        // before the step of h, each row's value x is above every value of
+        // thr[0 .. rk) and above none from thr[rk + 2h] on; the last place,
+        // thr[top - 1], is +infinity, so rk ends at most top - 1 <= 127
+        for (std::size_t r = 0; r < m; ++r) rk[r] = 0;
+        for (std::uint32_t h = top >> 1; h > 0; h >>= 1) {
+          const double* th = thr + (h - 1);
+          const std::uint8_t hb = (std::uint8_t)h;
+          for (std::size_t r = 0; r < m; ++r)
+            rk[r] += hb & (std::uint8_t)(0u - (std::uint32_t)(col[r] > th[rk[r]]));
+        }
+        for (std::size_t r = 0; r < m; ++r) rk[r] += (std::uint8_t)(col[r] > thr[rk[r]]);
+        for (std::size_t r = m; r < mw; ++r) rk[r] = 0;
+        // with each rank v <= 127 and 1 <= j + 1 <= 127, the byte
+        // (v | 0x80) - (j + 1) does not borrow, and its high bit is set
+        // exactly when v > j
+        for (std::uint32_t j = 0; j < k.nt; ++j) {
+          std::uint8_t* dst = cb + (std::size_t)(k.c0 + j) * bw;
+          const std::uint64_t sub = (std::uint64_t)(j + 1) * 0x0101010101010101ULL;
+          for (std::size_t r = 0; r < mw; r += 8) {
+            std::uint64_t v;
+            std::memcpy(&v, rk + r, 8);
+            v = (((v | hi) - sub) & hi) >> 7;
+            std::memcpy(dst + r, &v, 8);
+          }
+        }
+      }
+      // every other distinct condition once over the block
+      for (std::uint32_t c : pc.rest) {
+        const PredSplit& s = pc.conds[c];
+        std::uint8_t* dst = cb + c * bw;
+        if (s.type == 0) {
+          const double* col = xf[(std::size_t)s.idx] + b0;
+          const double thr = s.thr;
+          for (std::size_t r = 0; r < m; ++r) dst[r] = (std::uint8_t)(col[r] > thr);
+        } else if (s.type == 1) {
+          const int* col = cp[(std::size_t)s.idx];
+          const int bin = s.bin;
+          for (std::size_t r = 0; r < m; ++r) dst[r] = (std::uint8_t)(col[r] == bin);
+        } else if (swar && s.bin >= 0 && s.bin < 127) {
+          // with each bin v <= 127 and 1 <= bin + 1 <= 128, the byte
+          // (v | 0x80) - (bin + 1) is in [0, 254], so no lane borrows from
+          // the next, and its high bit is set exactly when v > bin
+          const std::uint8_t* col = fb.data() + (std::size_t)s.idx * bs;
+          const std::uint64_t sub = (std::uint64_t)(s.bin + 1) * 0x0101010101010101ULL;
+          for (std::size_t r = 0; r < mw; r += 8) {
+            std::uint64_t v;
+            std::memcpy(&v, col + r, 8);
+            v = (((v | hi) - sub) & hi) >> 7;
+            std::memcpy(dst + r, &v, 8);
+          }
+          continue;
+        } else {
+          const std::uint8_t* col = fb.data() + (std::size_t)s.idx * bs;
+          const int bin = s.bin;
+          for (std::size_t r = 0; r < m; ++r) dst[r] = (std::uint8_t)((int)col[r] > bin);
+        }
+        for (std::size_t r = m; r < mw; ++r) dst[r] = 0;
+      }
+      for (std::size_t r = 0; r < m; ++r) f[r] = bias;
+      std::size_t si = 0, li = 0;
       for (int t = 0; t < ntree; ++t) {
         const int d = tdepth[t];
-        int l = 0;
-        for (int k = 0; k < d; ++k, ++si) {
-          const int type = splits(si, 0), idx = splits(si, 1), bin = splits(si, 3);
-          int bt;
-          if (type == 0) {
-            const double x = Xf(row, idx);
-            bt = !std::isnan(x) && x > borders[idx][bin];
-          } else if (type == 1) {
-            bt = Xc(row, idx) == bin;
-          } else {
-            bt = fb[feat_of_split[si]] > bin;
+        if (d <= 8) {
+          // A byte holds a row's leaf index: the 0/1 bytes of a split's
+          // condition, shifted by its level k <= 7, stay in their lanes, so
+          // 8 rows are ORed in one 64-bit word, whatever the byte order.
+          const std::size_t* co = coff.data() + si;
+          const double* lv = leaf + li;
+          for (std::size_t r = 0; r < mw; r += 8) {
+            std::uint64_t w = 0;
+            for (int k = 0; k < d; ++k) {
+              std::uint64_t v;
+              std::memcpy(&v, cb + co[k] + r, 8);
+              w |= v << k;
+            }
+            std::uint8_t l[8];
+            std::memcpy(l, &w, 8);
+            const std::size_t e = std::min<std::size_t>(8, m - r);
+            for (std::size_t j = 0; j < e; ++j) f[r + j] += lv[l[j]];
           }
-          l |= bt << k;
+          si += (std::size_t)d;
+          li += (std::size_t)1 << d;
+          continue;
         }
-        f += leaf[li + l];
+        // a deeper tree: the leaf index needs more than a byte, so build it
+        // row by row from the same condition bytes
+        std::uint32_t* l = lb.data();
+        for (std::size_t r = 0; r < m; ++r) l[r] = 0;
+        for (int k = 0; k < d; ++k, ++si) {
+          const std::uint8_t* c = cb + coff[si];
+          for (std::size_t r = 0; r < m; ++r) l[r] |= (std::uint32_t)c[r] << k;
+        }
+        const double* lv = leaf + li;
+        for (std::size_t r = 0; r < m; ++r) f[r] += lv[l[r]];
         li += (std::size_t)1 << d;
       }
-      out[i] = f;
+      for (std::size_t r = 0; r < m; ++r) out[b0 + r] = f[r];
+    }
+  }
+};
+
+// Fills the bins of each group for every id of its projection, and for a
+// value not in the training data (no counts), with the expressions of
+// PredictWorker. A group with gslot[g] >= 0 is filled by joint value
+// instead: every joint value below gslot[g] and gslot[g] itself first get
+// the bins of a value not in the training data, then each id's joint value
+// the bins of that id, the ids from last to first, so that a joint value
+// listed twice keeps its first id, as KeyLookup does.
+struct BinTableWorker : public RcppParallel::Worker {
+  const std::vector<PredProj>& projs;
+  const std::vector<std::pair<int, int>>& feats;
+  const std::vector<int>& gproj;
+  const std::vector<int>& gbeg;
+  const std::vector<int>& gmem;
+  const std::vector<std::size_t>& goff;
+  const std::vector<std::int64_t>& gslot;
+  int nb;
+  std::uint8_t* tab;
+  rr::FpEnv fp;
+  BinTableWorker(const std::vector<PredProj>& projs_, const std::vector<std::pair<int, int>>& feats_,
+                 const std::vector<int>& gproj_, const std::vector<int>& gbeg_,
+                 const std::vector<int>& gmem_, const std::vector<std::size_t>& goff_,
+                 const std::vector<std::int64_t>& gslot_, int nb_, std::uint8_t* tab_)
+    : projs(projs_), feats(feats_), gproj(gproj_), gbeg(gbeg_), gmem(gmem_), goff(goff_),
+      gslot(gslot_), nb(nb_), tab(tab_) {}
+  // the bins of the group's statistics for counts c1 of ct
+  void bins(const PredProj& p, std::size_t g, std::size_t gs, int c1, int ct, std::uint8_t* dst) const {
+    for (std::size_t e = 0; e < gs; ++e) {
+      const int k = gmem[(std::size_t)gbeg[g] + e];
+      dst[e] = feats[k].second == 3
+        ? ctr_bin((double)ct / ((double)p.maxtot + 1.0), nb)
+        : ctr_bin(((double)c1 + kPrior[feats[k].second]) / ((double)ct + 1.0), nb);
+    }
+  }
+  void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
+    for (std::size_t g = begin; g < end; ++g) {
+      const PredProj& p = projs[gproj[g]];
+      const std::size_t gs = (std::size_t)(gbeg[g + 1] - gbeg[g]), m = p.cnt1.size();
+      std::uint8_t* dst = tab + goff[g];
+      if (gslot[g] >= 0) {
+        const std::size_t ns = (std::size_t)gslot[g];
+        bins(p, g, gs, 0, 0, dst + ns * gs);
+        for (std::size_t k = 0; k < ns; ++k) std::memcpy(dst + k * gs, dst + ns * gs, gs);
+        const CSpan<double>& keys = p.keys;
+        for (std::size_t id = std::min(m, keys.size()); id-- > 0;)
+          bins(p, g, gs, p.cnt1[id], p.tot[id], dst + (std::size_t)(std::uint64_t)keys[id] * gs);
+        continue;
+      }
+      for (std::size_t id = 0; id <= m; ++id, dst += gs)
+        bins(p, g, gs, id < m ? p.cnt1[id] : 0, id < m ? p.tot[id] : 0, dst);
+    }
+  }
+};
+
+// Decides, for each group, whether its table is indexed by joint value
+// (gslot[g]: the largest one + 1, the place of any value not in the
+// training data) or by id (-1): at most 16 bytes per id and statistic, or
+// 64 KiB per statistic.
+struct GroupSlotWorker : public RcppParallel::Worker {
+  const std::vector<PredProj>& projs;
+  const std::vector<int>& gproj;
+  std::vector<std::int64_t>& gslot;
+  GroupSlotWorker(const std::vector<PredProj>& projs_, const std::vector<int>& gproj_,
+                  std::vector<std::int64_t>& gslot_)
+    : projs(projs_), gproj(gproj_), gslot(gslot_) {}
+  void operator()(std::size_t begin, std::size_t end) {
+    for (std::size_t g = begin; g < end; ++g) {
+      const CSpan<double>& keys = projs[(std::size_t)gproj[g]].keys;
+      std::uint64_t maxkey = 0;
+      for (double k : keys) maxkey = std::max(maxkey, (std::uint64_t)k);
+      const std::uint64_t nk = keys.size();
+      if (nk == 0) { gslot[g] = 0; continue; }
+      gslot[g] = maxkey < std::max<std::uint64_t>(kDirectMin, 16 * nk) - 1 ? (std::int64_t)maxkey + 1 : -1;
     }
   }
 };
 
 }  // namespace
 
-// The model's value on the link scale for each row, from the first `ntree`
-// trees.
+// The model's value on the link scale for each of the `n` rows, from the
+// first `ntree` trees. `xnum`: the numeric columns, doubles; `xcat`: the
+// categorical columns, integers, with `cmap` and `cna` as .bt_columns()
+// gives them.
 // [[Rcpp::export]]
-Rcpp::NumericVector boost_predict_cpp(const Rcpp::List& model, const Rcpp::NumericMatrix& Xf,
-                                      const Rcpp::IntegerMatrix& Xc, int ntree, int nthreads) {
+Rcpp::NumericVector boost_predict_cpp(const Rcpp::List& model, const Rcpp::List& xnum,
+                                      const Rcpp::List& xcat, const Rcpp::List& cmap,
+                                      const Rcpp::IntegerVector& cna, int n, int ntree, int nthreads) {
+  if (n < 0) Rcpp::stop("boost_predict_cpp: n must be >= 0.");
+  std::vector<const double*> xf((std::size_t)xnum.size());
+  for (R_xlen_t j = 0; j < xnum.size(); ++j) {
+    SEXP v = xnum[j];
+    if (TYPEOF(v) != REALSXP || Rf_xlength(v) != n)
+      Rcpp::stop("boost_predict_cpp: numeric column %d is not a double vector of %d rows.", (int)j + 1, n);
+    xf[(std::size_t)j] = REAL(v);
+  }
+  if (cmap.size() != xcat.size() || cna.size() != xcat.size())
+    Rcpp::stop("boost_predict_cpp: xcat, cmap and cna differ in length.");
+  std::vector<PredCat> xc((std::size_t)xcat.size());
+  for (R_xlen_t j = 0; j < xcat.size(); ++j) {
+    SEXP v = xcat[j], mp = cmap[j];
+    if (TYPEOF(v) != INTSXP || Rf_xlength(v) != n)
+      Rcpp::stop("boost_predict_cpp: categorical column %d is not an integer vector of %d rows.", (int)j + 1, n);
+    PredCat& c = xc[(std::size_t)j];
+    c.x = INTEGER(v);
+    c.map = nullptr; c.nmap = 0; c.na = cna[j];
+    if (!Rf_isNull(mp)) {
+      if (TYPEOF(mp) != INTSXP) Rcpp::stop("boost_predict_cpp: level map %d is not an integer vector.", (int)j + 1);
+      c.map = INTEGER(mp);
+      c.nmap = (unsigned)Rf_xlength(mp);
+    }
+  }
   const Rcpp::List bl = model["borders"];
   std::vector<std::vector<double>> borders(bl.size());
   for (R_xlen_t f = 0; f < bl.size(); ++f) borders[f] = Rcpp::as<std::vector<double>>(bl[f]);
   const Rcpp::List pl = model["projections"];
-  std::vector<Proj> projs(pl.size());
+  std::vector<PredProj> projs(pl.size());
+  std::vector<KeyLookup> lookup(pl.size());
+  std::vector<PredSplits> psplits(pl.size());
   for (R_xlen_t k = 0; k < pl.size(); ++k) {
-    const Rcpp::List p = pl[k];
-    Proj& q = projs[k];
-    q.cats = Rcpp::as<std::vector<int>>(p["cats"]);
-    const std::vector<int> fsf = Rcpp::as<std::vector<int>>(p["fs_feature"]);
-    const std::vector<int> fsb = Rcpp::as<std::vector<int>>(p["fs_border"]);
-    for (std::size_t e = 0; e < fsf.size(); ++e) q.fs.emplace_back(fsf[e], fsb[e]);
-    q.stride = Rcpp::as<std::vector<double>>(p["stride"]);
-    const std::vector<double> keys = Rcpp::as<std::vector<double>>(p["keys"]);
-    for (std::size_t e = 0; e < keys.size(); ++e) q.ids.emplace((std::uint64_t)keys[e], (int)e);
-    q.cnt1 = Rcpp::as<std::vector<int>>(p["cnt1"]);
-    q.tot = Rcpp::as<std::vector<int>>(p["tot"]);
-    q.maxtot = Rcpp::as<int>(p["maxtot"]);
+    projs[k].read(pl[k]);
+    psplits[k].build(projs[k], borders);
   }
   const Rcpp::IntegerVector tdepth = model["tree_depth"];
   const Rcpp::IntegerMatrix splits = Rcpp::as<Rcpp::IntegerMatrix>(model["splits"]);
@@ -1919,11 +2575,79 @@ Rcpp::NumericVector boost_predict_cpp(const Rcpp::List& model, const Rcpp::Numer
       if (it == feats.end()) feats.push_back(f);
     }
   }
-  const int n = Xf.ncol() > 0 ? Xf.nrow() : Xc.nrow();
+  // group the statistics by projection, so a row's joint value is found
+  // once per projection however many statistics use it
+  std::vector<int> gproj, gbeg, gmem;
+  {
+    std::vector<int> gof(pl.size(), -1), gcount;
+    for (const auto& f : feats) {
+      if (gof[f.first] < 0) { gof[f.first] = (int)gproj.size(); gproj.push_back(f.first); gcount.push_back(0); }
+      ++gcount[gof[f.first]];
+    }
+    gbeg.assign(gproj.size() + 1, 0);
+    for (std::size_t g = 0; g < gproj.size(); ++g) gbeg[g + 1] = gbeg[g] + gcount[g];
+    gmem.assign(feats.size(), 0);
+    std::vector<int> pos(gbeg.begin(), gbeg.end() - 1);
+    std::vector<int> at(feats.size());
+    for (std::size_t k = 0; k < feats.size(); ++k) {
+      at[k] = pos[gof[feats[k].first]]++;
+      gmem[at[k]] = (int)k;
+    }
+    // the splits name a statistic by its place in gmem
+    for (int& f : fos) if (f >= 0) f = at[f];
+  }
+  const int nb = Rcpp::as<int>(model["ctr_border_count"]);
+  // the bins of every id, when that is less work than computing them for
+  // each row
+  std::vector<std::size_t> goff(gproj.size() + 1, 0);
+  for (std::size_t g = 0; g < gproj.size(); ++g)
+    goff[g + 1] = goff[g] + (projs[gproj[g]].cnt1.size() + 1) * (std::size_t)(gbeg[g + 1] - gbeg[g]);
+  // (uninitialized: BinTableWorker writes every byte)
+  std::unique_ptr<std::uint8_t[]> tab;
+  // with the table, a group whose largest joint value is small enough is
+  // indexed by joint value, with no lookup of the id
+  std::vector<std::int64_t> gslot(gproj.size(), -1);
+  const bool use_tab = !gproj.empty() && goff.back() <= (std::size_t)n * feats.size();
+  if (use_tab) {
+    GroupSlotWorker sw(projs, gproj, gslot);
+    if (nthreads > 1 && gproj.size() > 1)
+      RcppParallel::parallelFor(0, gproj.size(), sw, 1, nthreads);
+    else
+      sw(0, gproj.size());
+    for (std::size_t g = 0; g < gproj.size(); ++g) {
+      const std::size_t rows = gslot[g] >= 0 ? (std::size_t)gslot[g] + 1 : projs[gproj[g]].cnt1.size() + 1;
+      goff[g + 1] = goff[g] + rows * (std::size_t)(gbeg[g + 1] - gbeg[g]);
+    }
+    tab.reset(new std::uint8_t[goff.back()]);
+    BinTableWorker tw(projs, feats, gproj, gbeg, gmem, goff, gslot, nb, tab.get());
+    if (nthreads > 1 && gproj.size() > 1)
+      RcppParallel::parallelFor(0, gproj.size(), tw, 1, nthreads);
+    else
+      tw(0, gproj.size());
+  }
+  // the id lookups of the groups not indexed by joint value
+  for (std::size_t g = 0; g < gproj.size(); ++g)
+    if (gslot[g] < 0) lookup[(std::size_t)gproj[g]].build(projs[(std::size_t)gproj[g]].keys);
+  // the splits of the trees, decoded once
+  std::vector<PredSplit> sp((std::size_t)si);
+  for (int s = 0; s < si; ++s) {
+    PredSplit& q = sp[(std::size_t)s];
+    q.type = splits(s, 0); q.idx = splits(s, 1); q.bin = splits(s, 3); q.thr = 0.0;
+    if (q.type == 0) {
+      const std::vector<double>& b = borders[(std::size_t)q.idx];
+      q.thr = q.bin >= 0 && (std::size_t)q.bin < b.size() ? b[(std::size_t)q.bin]
+        : std::numeric_limits<double>::infinity();
+    } else if (q.type != 1) {
+      q.idx = fos[(std::size_t)s];
+    }
+  }
+  PredConds pc;
+  pc.build(sp);
   Rcpp::NumericVector out(n);
-  PredictWorker worker(Xf, Xc, borders, projs, tdepth.begin(), splits, leaf.begin(), ntree,
-                       Rcpp::as<int>(model["ctr_border_count"]), Rcpp::as<double>(model["bias"]),
-                       feats, fos, out.begin());
+  PredictWorker worker(xf, xc,
+                       borders, projs, lookup, psplits, tdepth.begin(), sp, pc, leaf.begin(), ntree,
+                       nb, Rcpp::as<double>(model["bias"]),
+                       feats, gproj, gbeg, gmem, tab.get(), goff, gslot, out.begin());
   if (nthreads > 1 && n > 256)
     RcppParallel::parallelFor(0, (std::size_t)n, worker, 256, nthreads);
   else

@@ -53,14 +53,14 @@
 "survival_frf","survival_frf()","honest forest, survival","roadrunner","0.0.0.9083",5000,20,8,TRUE,3,1.249,0.1785,"C-index",0.70132
 "survival_frf","survival_frf()","honest forest, survival","grf","2.6.1",5000,20,1,TRUE,3,10.44,1.568,"C-index",0.70112
 "survival_frf","survival_frf()","honest forest, survival","grf","2.6.1",5000,20,8,TRUE,3,1.349,0.2462,"C-index",0.70112
-"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9083",20000,14,1,TRUE,3,4.686,1.944,"MSE",1.5035
-"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9083",20000,14,8,TRUE,3,1.478,0.2192,"MSE",1.5035
-"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,1,TRUE,3,9.411,0.1132,"MSE",1.5155
-"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,8,TRUE,3,3.524,0.02048,"MSE",1.5155
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9083",20000,14,1,TRUE,3,4.864,1.035,"log loss",0.56697
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9083",20000,14,8,TRUE,3,1.529,0.144,"log loss",0.56697
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,1,TRUE,3,15,0.09345,"log loss",0.56836
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,8,TRUE,3,6.119,0.01741,"log loss",0.56836
+"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9084",20000,14,1,TRUE,3,4.557,0.02971,"MSE",1.5035
+"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9084",20000,14,8,TRUE,3,1.433,0.005204,"MSE",1.5035
+"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,1,TRUE,3,9.054,0.09336,"MSE",1.5155
+"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,8,TRUE,3,3.424,0.01953,"MSE",1.5155
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9084",20000,14,1,TRUE,3,4.726,0.02547,"log loss",0.56697
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9084",20000,14,8,TRUE,3,1.465,0.004483,"log loss",0.56697
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,1,TRUE,3,14.55,0.07977,"log loss",0.56836
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,8,TRUE,3,6.037,0.01605,"log loss",0.56836
 "ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9083",20000,20,1,TRUE,3,0.04279,0.03085,"misclassification",0.34395
 "ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9083",20000,20,8,TRUE,3,0.008054,0.004076,"misclassification",0.34395
 "ferns","ferns()","random ferns, 500 of depth 5","rFerns","6.0.0",20000,20,1,TRUE,3,0.07364,0.03062,"misclassification",0.349

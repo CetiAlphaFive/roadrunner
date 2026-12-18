@@ -195,3 +195,55 @@ test_that("the automatic learning rate follows rows and iterations", {
   expect_identical(boosted_trees(z$d, z$y, iterations = 5, seed = 1, nthreads = 1)$params$max_ctr_complexity, 1L)
   expect_identical(boosted_trees(z$d, z$y, iterations = 200, seed = 1, nthreads = 1)$params$max_ctr_complexity, 4L)
 })
+
+test_that("prediction is a plain sum over the stored symmetric trees, deep ones included", {
+  set.seed(2)
+  n <- 2000L
+  x <- data.frame(a = rnorm(n), b = runif(n), c = rnorm(n))
+  y <- x$a + sin(4 * x$b) + rnorm(n, sd = 0.3)
+  xt <- data.frame(a = rnorm(300L), b = runif(300L), c = rnorm(300L))
+  xt$a[c(3, 70)] <- NA
+  for (depth in c(3L, 10L)) {
+    m <- boosted_trees(x, y, iterations = 20L, depth = depth, seed = 1, nthreads = 2)
+    mod <- m$model
+    X <- as.matrix(xt)
+    f <- rep(mod$bias, nrow(X))
+    si <- 0L
+    li <- 0
+    for (d in mod$tree_depth) {
+      leaf <- numeric(nrow(X))
+      for (k in seq_len(d)) {
+        s <- mod$splits[si + k, ]   # type, column, kind, border (numeric: type 0)
+        expect_identical(s[1], 0L)
+        v <- X[, s[2] + 1L]
+        leaf <- leaf + (!is.na(v) & v > mod$borders[[s[2] + 1L]][s[4] + 1L]) * 2^(k - 1L)
+      }
+      f <- f + mod$leaf_values[li + leaf + 1]
+      si <- si + d
+      li <- li + 2^d
+    }
+    for (th in c(1L, 3L)) expect_identical(predict(m, xt, nthreads = th), f)
+  }
+})
+
+test_that("a categorical column predicts the same as a factor, as text, or with its levels reordered", {
+  z <- bt_data(1200L, 6L)
+  te <- bt_data(500L, 60L)$d
+  te$h <- as.character(te$h)
+  te$h[c(2, 9)] <- NA
+  te$h[5] <- "unseen"
+  for (depth in c(6L, 9L)) {
+    f <- boosted_trees(z$d, z$y, iterations = 40, depth = depth, max_ctr_complexity = 2L, seed = 1, nthreads = 2)
+    p <- predict(f, te, nthreads = 1)
+    tf <- te
+    tf$h <- factor(tf$h, levels = c("zz", rev(sort(unique(te$h)))))
+    tf$u <- factor(tf$u)
+    tf$g <- as.character(tf$g)
+    expect_identical(predict(f, tf, nthreads = 4), p)
+    expect_identical(predict(f, te, nthreads = 3), p)
+    expect_identical(predict(f, te[7, ], nthreads = 2), p[7])
+    expect_identical(predict(f, te, ntree_end = 5, nthreads = 2),
+                     predict(boosted_trees(z$d, z$y, iterations = 5, depth = depth, max_ctr_complexity = 2L,
+                                           learning_rate = f$learning_rate, seed = 1, nthreads = 1), te))
+  }
+})
