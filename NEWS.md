@@ -1,3 +1,66 @@
+# roadrunner 0.0.0.9094
+
+## New
+
+- `enet(family = "gaussian")` fits the elastic net for a continuous outcome, in C++ like the binomial path, with
+  glmnet's gaussian conventions: weights rescaled to sum one, standardised predictors, an unpenalised intercept,
+  `lambda_max` from the gradient at the weighted mean, a log-linear sequence of 100 values to `lambda_max` times 1e-4
+  (1e-2 with more columns than rows) with warm starts and the strong rule, and the path stopped once the gain in R^2 is
+  below 1e-5 of R^2 (after five values) or R^2 passes 0.999. Cross-validation follows `cv.glmnet(lambda = fit$lambda)`:
+  the full-data path first, then the training folds on exactly those lambdas, scored by the weighted squared error
+  (`cvm`, `cvsd`, `lambda.min`, `lambda.1se`). On the scale of `y` the penalty is `lambda * (alpha * |b|_1 + (1 -
+  alpha) / (2 sd(y)) * |b|_2^2)`, which is what glmnet minimises after it scales `y`. At `alpha = 0` the first lambda
+  is solved exactly, not recorded as the null model; glmnet's own first ridge solution is essentially null (its
+  coefficients are near 1e-36 against about 2e-3 here), so path comparisons with glmnet skip index 1 at `alpha = 0`. `predict()` returns the linear predictor for `type = "response"` and `"link"`; `print`,
+  `summary`, `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the same `foldid` and `thresh = 1e-14`
+  it matches `glmnet::glmnet()` and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients (path
+  lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1, with and without weights, without an intercept and
+  without standardising. Results are identical for any `nthreads`. Binomial results are unchanged (identical to
+  0.0.0.9093 on the fits compared, with `MKL_CBWR=COMPATIBLE`); the fit gains a `family` element, and an object fitted
+  before this version is treated as binomial. A numeric `y` that is not 0/1 now gets a message pointing to
+  `family = "gaussian"`.
+- `meep()` learner names `"lasso"` and `"ridge"` are `enet` with `alpha` fixed at 1 and 0, so one stack can hold a
+  lasso and a ridge (a stack column is keyed by learner name, so one `enet` could not appear twice); `"enet"` stays
+  (alpha 0.5 or `enet_args$alpha`). All three serve gaussian and binary nuisances, take weights, share `enet_args`
+  (`alpha` is owned by the name for lasso and ridge) and are listed by `meep_learners()` (15 rows now). They pass through
+  `UtopiaPlanitia::dr_learner(learners = ...)` unchanged. `enet` used to be binomial-only, so a gaussian nuisance
+  skipped it at weight 0.
+- `ols()` and `logreg()` gain `singular.ok = FALSE`. With `TRUE` a rank-deficient design is fitted on a maximal set of
+  independent columns chosen by a pivoted QR (LINPACK, tolerance 1e-7, as `lm()`): the dropped columns get `NA`
+  coefficients, predictions, `summary()` and bagging use the fitted columns, and the fit gains `$aliased` and `$dropped`.
+  The default still stops, and a full-rank design gives the same fit either way. The error message now suggests
+  `singular.ok = TRUE`.
+
+## Fixes
+
+- `ares()` no longer returns a rank-deficient selected basis. With default arguments the forward pass could admit both
+  mirror hinges of a second knot on a variable that already had a pair (four hinges and the intercept are exactly linearly
+  dependent), and the least-squares fit then returned coefficients near 1e12 and predictions near 1e14 without a message
+  (seen on a slider-like integer predictor with a predictor in the tens of thousands; about 3% of simulated designs of
+  that kind). The final basis is now checked with a pivoted QR (tolerance 1e-7); dependent columns are dropped from
+  `$bx`, `$selected.terms` and `$coefficients`, and the coefficients refitted on the rest. A full-rank basis is returned
+  unchanged, bit for bit (66 simulated fits identical to 0.0.0.9093). `$rss`, `$gcv` and the `$path.*` fields are not recomputed after a drop, and the bootstrap and
+  cross-validation sub-fits are not guarded.
+
+- `meep()`: the stacking step can no longer abort the call. A learner whose out-of-fold column held a few extreme values
+  (around 1e10) made the non-negative least-squares solve stop with "system is computationally singular", outside every
+  per-learner handler, and the whole `meep()` died. The solve now falls back to a column-scaled ridge and then a
+  pseudo-inverse, and if it still fails `meep()` warns, uses equal weights over the surviving learners for that
+  nuisance and logs `learner = "(stack)"` in `$fold_failures`. Rows with an infinite out-of-fold value are left out of the
+  stack. Weights are unchanged whenever the first solve worked. `ares()` itself is unchanged: on simulated data it
+  never produced the extreme column, so the trigger inferred from the logged condition numbers is not confirmed.
+- `meep()`: an out-of-fold prediction that is non-finite, or larger than 1e6 times the largest absolute response (at
+  least 1), is set to `NA` and recorded in `$fold_failures` with the learner's name ("predict: ... set to NA"), instead
+  of reaching the stack. A learner whose predictions are all non-finite fails the fold. The hyperparameter pick runs
+  inside the same handler as the fit.
+- `meep()`: `ols` and `logreg` fit with `singular.ok = TRUE`, so exact aliases (dummies that sum to one inside one arm)
+  and a constant column in a training fold no longer remove them from the fold ("rank-deficient model matrix"). A
+  `singular.ok` in `ols_args` / `logreg_args` wins.
+- `meep()`: naming a learner that cannot serve a nuisance's family (for example `learners = c("frf", "ols")` with a
+  binary treatment) now warns once, naming the learner and nuisance(s), instead of leaving it in the stack at weight 0.
+  No warning when `learners` is left at its default or is a list of adapters, or when `ols` is stacked with `logreg` or
+  `plda` (each covers the other's family). If no named learner can serve a nuisance the existing error stays.
+
 # roadrunner 0.0.0.9093
 
 ## Fixes

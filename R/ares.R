@@ -30,6 +30,13 @@
 #' and a data frame. The default method takes a numeric predictor matrix
 #' `x` and a numeric response vector `y`.
 #'
+#' The returned basis is rank-checked with a pivoted QR (tolerance `1e-7`):
+#' linearly dependent columns (for example both mirror hinges of a second
+#' knot on a variable that already has a pair) are dropped from `bx`,
+#' `selected.terms` and `coefficients`, which are refitted on the rest.
+#' `rss`, `gcv` and the `path.*` fields are not recomputed after a drop, and
+#' the bootstrap and cross-validation sub-fits are not guarded.
+#'
 #' Fits are deterministic across thread counts: at a fixed `seed.cv`,
 #' results are bit-for-bit identical regardless of `nthreads`.
 #'
@@ -655,6 +662,7 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   colnames(out$cuts) <- namesx
   colnames(out$bx) <- rownames(out$dirs)[out$selected.terms]
   names(out$coefficients) <- colnames(out$bx)
+  out <- .ares_drop_dependent(out, as.numeric(y), w_norm)
   out$fitted.values <- drop(out$bx %*% out$coefficients)
   out$residuals <- as.numeric(y) - out$fitted.values
   out$namesx <- namesx
@@ -2070,3 +2078,24 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   fit_full
 }
 
+# Backstop for the final least-squares fit: the forward pass rejects linearly
+# dependent hinges (src/ares.cpp qr_append_col), so $bx is normally full rank.
+# If it is not (QR rank below ncol, LINPACK tolerance 1e-7 relative to column
+# norms), keep a maximal independent set of columns (pivoted QR), drop the rest
+# from selected.terms/bx, and refit the coefficients on the kept set so no
+# coefficient is ~1e12. A full-rank basis is returned untouched.
+.ares_drop_dependent <- function(out, y, w = NULL) {
+  bx <- out$bx
+  if (is.null(bx) || ncol(bx) < 2L || nrow(bx) == 0L) return(out)
+  sw <- if (is.null(w)) NULL else sqrt(w)
+  bw <- if (is.null(sw)) bx else bx * sw
+  q <- qr(bw)
+  if (q$rank >= ncol(bx)) return(out)
+  keep <- sort(q$pivot[seq_len(q$rank)])
+  yw <- if (is.null(sw)) y else y * sw
+  cf <- qr.coef(qr(bw[, keep, drop = FALSE]), yw)
+  out$selected.terms <- out$selected.terms[keep]
+  out$bx <- bx[, keep, drop = FALSE]
+  out$coefficients <- stats::setNames(as.numeric(cf), colnames(out$bx))
+  out
+}

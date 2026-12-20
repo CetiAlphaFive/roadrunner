@@ -26,8 +26,9 @@
 #' well-conditioned design the solver forms the normal equations in C++
 #' and corrects their solution with one refinement step; any other design
 #' is solved by a Householder QR factorisation (LAPACK). A rank-deficient
-#' design matrix is rejected with a clear error rather than silently
-#' dropping columns.
+#' design matrix is rejected with a clear error by default; with
+#' `singular.ok = TRUE` the aliased columns are dropped as [stats::lm()]
+#' does (see `singular.ok`).
 #'
 #' A factor level with no training row (declared but unused, or absent after
 #' `subset`) gets no coefficient; `predict()` puts a new row carrying it at the
@@ -89,13 +90,25 @@
 #'   `"auto"`. Ignored for numeric-matrix `x` and the formula interface.
 #' @param encoding_spec Optional pre-built encoding recipe (from a prior
 #'   fit) applied in place of inferring one from `x`. Default `NULL`.
+#' @param singular.ok Logical, as in [stats::lm()]. `FALSE` (default): a
+#'   rank-deficient design is an error. `TRUE`: the model is fitted on a
+#'   maximal set of linearly independent columns chosen by a pivoted QR
+#'   (LINPACK, tolerance `1e-7`, so a column that is a combination of earlier
+#'   columns is the one dropped and the intercept is never dropped before later
+#'   columns); the dropped columns get `NA` coefficients, `predict()` uses the
+#'   fitted columns only, and the fit gains `$aliased` (a named logical over all
+#'   columns) and `$dropped`. `$X`, `$XtXinv`, `$vcov` and `$hatvalues` then
+#'   refer to the fitted columns, `$p` to all columns, and `$rank` and
+#'   `$df.residual` to the rank. A full-rank design gives the same fit either
+#'   way.
 #' @param ... Currently ignored.
 #' @return An object of class `"ols"`: a list with the fitted
 #'   `coefficients`, `fitted.values`, `residuals`, `sigma2` and `sigma`,
 #'   `df.residual`, the classical variance-covariance matrix `vcov`, the
 #'   numerical `rank`, `hatvalues`, `(X'WX)^-1` as `XtXinv`, the design
 #'   matrix `X` and response `y`, echoed `weights`, the `call`, and
-#'   (when requested) `$varmod` and `$boot` fields.
+#'   (when requested) `$varmod` and `$boot` fields, and `$aliased` (all
+#'   `FALSE` unless `singular.ok = TRUE` dropped columns).
 #' @references
 #' MacKinnon, J. G. and White, H. (1985). Some heteroskedasticity-consistent
 #' covariance matrix estimators with improved finite sample properties.
@@ -172,9 +185,12 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
                         varmod = c("none", "const", "lm"),
                         na.action = c("impute", "omit"),
                         encoding = c("onehot", "means", "integer", "auto"),
-                        encoding_spec = NULL, nthreads = 0L, ...) {
+                        encoding_spec = NULL, nthreads = 0L,
+                        singular.ok = FALSE, ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
+  if (!is.logical(singular.ok) || length(singular.ok) != 1L || is.na(singular.ok))
+    stop("ols: singular.ok must be TRUE or FALSE.", call. = FALSE)
   varmod <- match.arg(varmod)
   na.action <- match.arg(na.action)
   encoding <- match.arg(encoding)
@@ -313,7 +329,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   }
   p <- ncol(x)
   if (p < 1L) stop("ols: x must have at least one column.")
-  if (n <= p)
+  if (n <= p && !singular.ok)
     stop("ols: need more observations than columns (n = ", n,
          ", p = ", p, ").")
 
@@ -323,9 +339,25 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
 
   # ---- C++ fit ------------------------------------------------------------
   nthreads <- .rr_threads(nthreads, "ols")
-  eng <- ols_fit_cpp(x, y, if (is.null(weights)) numeric(0) else w_vec, nthreads)
-  coef <- as.numeric(eng$coefficients)
-  names(coef) <- colnames(x)
+  w_eng <- if (is.null(weights)) numeric(0) else w_vec
+  if (singular.ok) {
+    # Fit on a maximal independent set of columns chosen by a pivoted QR;
+    # a full-rank design goes through the engine unchanged.
+    sf <- .rr_singular_fit(x, if (is.null(weights)) 1 else sqrt(w_vec), "ols",
+                           function(xk) ols_fit_cpp(xk, y, w_eng, nthreads))
+    eng <- sf$eng
+    kept <- sf$kept
+    x_all <- x
+    x <- x[, kept, drop = FALSE]
+  } else {
+    eng <- ols_fit_cpp(x, y, w_eng, nthreads)
+    kept <- seq_len(p)
+    x_all <- x
+  }
+  aliased <- stats::setNames(!(seq_len(p) %in% kept), colnames(x_all))
+  coef <- rep(NA_real_, p)
+  coef[kept] <- as.numeric(eng$coefficients)
+  names(coef) <- colnames(x_all)
 
   out <- list(
     coefficients  = coef,
@@ -350,8 +382,11 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
     encoding_info = encoding_info,
     na.medians    = na_medians,
     na.modes      = na_modes,
-    na.action     = na.action
+    na.action     = na.action,
+    aliased       = aliased,
+    singular.ok   = singular.ok
   )
+  if (any(aliased)) out$dropped <- names(aliased)[aliased]
   dimnames(out$vcov) <- list(colnames(x), colnames(x))
   dimnames(out$XtXinv) <- list(colnames(x), colnames(x))
 
@@ -382,15 +417,17 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
     # replicate uses the rows it drew, weighted by how often; one that
     # collapses to a rank-deficient design (e.g. a rare dummy whose only
     # positive row was not drawn) is left NA rather than aborting the fit.
+    # With dropped (aliased) columns the replicates fit the kept columns and
+    # the dropped rows stay NA.
     blk <- max(1L, min(n_boot, as.integer(2^24 %/% n)))
     done <- 0L
     while (done < n_boot) {
       nb <- min(blk, n_boot - done)
       idx <- sample.int(n, n * nb, replace = TRUE)
-      boot_coef[, done + seq_len(nb)] <- ols_boot_cpp(x, y, w_vec, idx, nb, nthreads)
+      boot_coef[kept, done + seq_len(nb)] <- ols_boot_cpp(x, y, w_vec, idx, nb, nthreads)
       done <- done + nb
     }
-    rownames(boot_coef) <- colnames(x)
+    rownames(boot_coef) <- colnames(x_all)
     out$boot <- list(coefficients = boot_coef, n.boot = n_boot)
   }
 
@@ -405,4 +442,60 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   out$empty.levels <- empty_levels
   class(out) <- "ols"
   out
+}
+
+# ============================================================================
+#  Rank-deficient designs: singular.ok = TRUE (shared by ols and logreg)
+# ============================================================================
+
+# QR tolerances tried in turn: LINPACK's (as lm), then two looser ones used only
+# if the engine's own rank test still rejects the reduced design.
+.rr_qr_tols <- c(1e-7, 1e-6, 1e-5)
+
+# Columns kept by a pivoted QR (LINPACK dqrdc2, as lm): aliased columns are
+# moved to the end, so earlier columns win. Returned in original order.
+.rr_qr_kept <- function(xd, tol) {
+  q <- qr(xd, tol = tol)
+  sort(q$pivot[seq_len(q$rank)])
+}
+
+# Fit `fit(x[, kept])`, where `kept` comes from a pivoted QR of x * sw (sw: the
+# square-root weights, or 1). If the engine still reports a rank-deficient
+# design, retry with a looser QR tolerance. Returns list(eng, kept).
+.rr_singular_fit <- function(x, sw, prefix, fit) {
+  last <- NULL
+  for (tol in .rr_qr_tols) {
+    kept <- .rr_qr_kept(x * sw, tol)
+    if (!length(kept))
+      stop(prefix, ": the design has rank 0; there is nothing to fit.", call. = FALSE)
+    if (nrow(x) <= length(kept))
+      stop(prefix, ": need more observations than independent columns (n = ",
+           nrow(x), ", rank = ", length(kept), ").", call. = FALSE)
+    res <- tryCatch(list(eng = fit(x[, kept, drop = FALSE])),
+                    error = function(e) e)
+    if (!inherits(res, "error")) return(list(eng = res$eng, kept = kept))
+    if (!grepl("rank-deficient", conditionMessage(res), fixed = TRUE)) stop(res)
+    last <- res
+  }
+  stop(last)
+}
+
+# Logical over the coefficients of an ols / logreg fit: TRUE for the columns
+# that were fitted (all TRUE for a fit with no aliased column or from before
+# `singular.ok` existed).
+.rr_kept <- function(object) {
+  a <- object$aliased
+  if (is.null(a)) rep(TRUE, length(object$coefficients)) else !a
+}
+
+# Coefficients of the fitted (non-aliased) columns only: what multiplies the
+# reduced design.
+.rr_coef_kept <- function(object) {
+  object$coefficients[.rr_kept(object)]
+}
+
+# Names of the full design (all columns, including aliased ones) that newdata
+# must supply. For a full-rank fit these are colnames(object$X).
+.rr_design_names <- function(object) {
+  if (any(object$aliased)) names(object$coefficients) else colnames(object$X)
 }

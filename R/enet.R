@@ -1,4 +1,4 @@
-# enet -- elastic-net logistic regression with a cross-validated lambda
+# enet -- elastic-net regression (binomial or gaussian) with a cross-validated lambda
 #
 # File layout:
 #   1. enet()          -- S3 generic
@@ -14,11 +14,13 @@
 # thread and reduces the CV curve in fold order, so a fit is byte-identical for
 # any `nthreads`.
 
-#' Elastic-net logistic regression with a cross-validated lambda
+#' Elastic-net regression with a cross-validated lambda
 #'
 #' Fits the elastic-net penalised logistic regression path of Friedman, Hastie
 #' and Tibshirani (2010) and chooses the penalty `lambda` by K-fold
-#' cross-validation of the binomial deviance. The model minimises, over the
+#' cross-validation of the binomial deviance (`family = "binomial"`, the
+#' default) or of the squared error (`family = "gaussian"`, see below). The
+#' binomial model minimises, over the
 #' intercept \eqn{\beta_0}{b0} and coefficients \eqn{\beta}{b},
 #' \deqn{-\frac{1}{\sum_i w_i}\sum_i w_i \ell_i(\beta_0, \beta) +
 #'   \lambda\left[\frac{1-\alpha}{2}\|\beta\|_2^2 + \alpha\|\beta\|_1\right],}{
@@ -64,14 +66,52 @@
 #' whose results `enet()` reproduces given the same `foldid`. The full-data
 #' path and the folds are fitted in parallel over `nthreads`.
 #'
+#' **Gaussian family.** With `family = "gaussian"` the response is continuous
+#' and the model minimises, in glmnet's scaling,
+#' \deqn{\frac{1}{2}\sum_i \tilde w_i (y_i - \beta_0 - z_i^\top\beta)^2 +
+#'   \lambda\left[\alpha\|\beta\|_1 + \frac{1-\alpha}{2 s_y}\|\beta\|_2^2\right],}{
+#'   sum_i wt_i (y_i - b0 - z_i'b)^2 / 2 + lambda * (alpha * ||b||_1
+#'   + (1 - alpha) / (2 s_y) * ||b||_2^2),}
+#' where \eqn{\tilde w_i}{wt_i} are the weights rescaled to sum to one,
+#' \eqn{z_i}{z_i} the standardised predictors and \eqn{s_y}{s_y} the weighted
+#' standard deviation of `y` (about zero without an intercept). The factor
+#' \eqn{1/s_y}{1/s_y} on the ridge part is what glmnet's own rescaling of `y`
+#' produces: it fits `y / s_y` and reports `lambda` times \eqn{s_y}{s_y}, so
+#' the lasso part is the same on both scales and the ridge part is not. The
+#' response itself is not standardised and `lambda` is on the scale of `y`.
+#' \eqn{\lambda_{max}}{lambda_max} is the binomial formula with the gradient
+#' at the weighted mean of `y`. The loss is exactly quadratic, so each `lambda`
+#' needs one coordinate-descent solve (no Newton loop). At \eqn{\alpha = 0}{alpha = 0}
+#' (ridge) the first `lambda` is not the null model and is solved exactly (the
+#' coefficients are small but nonzero, about 2e-3 in a simulated check, and
+#' match the closed-form ridge solution); glmnet reports an essentially null
+#' first solution there (coefficients near 1e-36), so a path comparison with
+#' `glmnet()` at `alpha = 0` should skip index 1. A generated
+#' path stops early, after at least five values, once the \eqn{R^2}{R^2} gained
+#' between successive values is below \eqn{10^{-5}}{1e-5} of the current
+#' \eqn{R^2}{R^2}, or \eqn{R^2}{R^2} exceeds 0.999. Cross-validation
+#' proceeds in two stages, as in `cv.glmnet(lambda = fit$lambda)`: the
+#' full-data path is fitted first, then each training fold on exactly those
+#' `lambda` values (no interpolation); the held-out loss is the weighted
+#' squared error, `cvm` its weight-averaged mean over the folds, and `cvsd` the
+#' standard error over the folds. `dev.ratio` is \eqn{R^2}{R^2} and `nulldev`
+#' is the weighted total sum of squares about the weighted mean (about zero
+#' without an intercept). With `intercept = FALSE` and `standardize = TRUE`
+#' the scale is still the centred standard deviation, as in glmnet. Given the
+#' same `foldid` and a tight `thresh`, coefficients along the path and the
+#' CV choice agree with `glmnet::glmnet()` and `glmnet::cv.glmnet()`
+#' (`family = "gaussian"`).
+#'
 #' Missing predictor values follow `na.action`; a missing response is an
 #' error.
 #'
 #' @param x A numeric matrix or data frame of predictors, or a model formula
 #'   for the formula method.
-#' @param y A binary response of length `nrow(x)`: a 0/1 numeric vector, a
-#'   logical vector, or a factor with two levels (the second level is the
-#'   modelled class). Each class needs at least two observations.
+#' @param y For `family = "binomial"`, a binary response of length `nrow(x)`:
+#'   a 0/1 numeric vector, a logical vector, or a factor with two levels (the
+#'   second level is the modelled class); each class needs at least two
+#'   observations. For `family = "gaussian"`, a finite numeric vector (or a
+#'   logical, taken as 0/1) with at least two distinct values.
 #' @param data A data frame, for the formula method.
 #' @param alpha The elastic-net mixing parameter in \[0, 1\]: 1 is the lasso,
 #'   0 is ridge regression. Default `0.5`.
@@ -114,12 +154,14 @@
 #'   [rr_encode_factors()].
 #' @param encoding_spec Optional per-column encoding recipe passed to
 #'   [rr_encode_factors()].
+#' @param family `"binomial"` (default; logistic regression for a binary
+#'   response) or `"gaussian"` (linear regression for a continuous response).
 #' @param ... Arguments passed to `enet.default()` (formula method); ignored
 #'   otherwise.
 #' @return An object of class `"enet"`: a list with the path (`lambda`,
 #'   intercepts `a0`, coefficient matrix `beta` with one column per `lambda`,
 #'   number of nonzero coefficients `df`, fraction of null deviance explained
-#'   `dev.ratio`, and `nulldev`), the CV curve (`cvm`, `cvsd`, `cvup`, `cvlo`),
+#'   `dev.ratio` (\eqn{R^2}{R^2} for the gaussian family), and `nulldev`), the CV curve (`cvm`, `cvsd`, `cvup`, `cvlo`),
 #'   `lambda.min`, `lambda.1se`, their positions `index`, the `foldid` used,
 #'   and the settings of the fit.
 #' @references
@@ -144,6 +186,11 @@
 #' df <- data.frame(am = factor(mtcars$am), mtcars[c("wt", "hp", "qsec")])
 #' fit2 <- enet(am ~ ., data = df, seed = 1, nthreads = 1)
 #' predict(fit2, df[1:3, ], type = "class")
+#'
+#' # a continuous response
+#' yc <- x[, 1] - 0.5 * x[, 2] + rnorm(200)
+#' fit3 <- enet(x, yc, family = "gaussian", alpha = 1, seed = 1, nthreads = 1)
+#' coef(fit3, s = "lambda.1se")
 #' @export
 enet <- function(x, ...) UseMethod("enet")
 
@@ -186,7 +233,10 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
                          nthreads = 0L, thresh = 1e-7, maxit = 100000L,
                          na.action = c("impute", "omit"),
                          encoding = c("onehot", "means", "integer", "auto"),
-                         encoding_spec = NULL, ...) {
+                         encoding_spec = NULL,
+                         family = c("binomial", "gaussian"), ...) {
+  family <- match.arg(family)
+  gaussian <- identical(family, "gaussian")
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   na.action <- if (identical(na.action, c("impute", "omit"))) "impute" else match.arg(na.action)
@@ -220,7 +270,16 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
 
   # ---- Response ---------------------------------------------------------------
   y_levels <- NULL
-  if (is.factor(y)) {
+  if (gaussian) {
+    if (is.logical(y)) y <- as.numeric(y)
+    if (!is.numeric(y))
+      stop("enet: family = \"gaussian\" needs a numeric y.", call. = FALSE)
+    y <- as.numeric(y)
+    if (anyNA(y) || any(!is.finite(y)))
+      stop("enet: y contains NA or non-finite values.", call. = FALSE)
+    if (length(unique(y)) < 2L)
+      stop("enet: y is constant; there is nothing to fit.", call. = FALSE)
+  } else if (is.factor(y)) {
     y <- droplevels(y)
     lv <- levels(y)
     if (length(lv) > 2L)
@@ -236,7 +295,8 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
   } else if (is.numeric(y)) {
     if (any(y != 0 & y != 1, na.rm = TRUE))
       stop("enet: a numeric y must be coded 0/1; for more than two classes ",
-           "note that enet() fits binary (binomial) responses only.",
+           "note that enet() fits binary (binomial) responses only; ",
+           "use family = \"gaussian\" for a continuous response.",
            call. = FALSE)
     y <- as.numeric(y)
   } else {
@@ -276,10 +336,16 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     na_medians <- na_res$na.medians
     n <- nrow(x)
   }
-  n1 <- sum(y)
-  if (n1 < 2 || n - n1 < 2)
-    stop("enet: each class of y needs at least two observations.",
-         call. = FALSE)
+  if (gaussian) {
+    if (n < 3L)
+      stop("enet: family = \"gaussian\" needs at least three observations.",
+           call. = FALSE)
+  } else {
+    n1 <- sum(y)
+    if (n1 < 2 || n - n1 < 2)
+      stop("enet: each class of y needs at least two observations.",
+           call. = FALSE)
+  }
   w <- if (is.null(weights)) rep(1, n) else weights
 
   # ---- Settings ------------------------------------------------------------------
@@ -350,8 +416,8 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
   eng <- enet_cv_cpp(x, y, w, foldid, nfolds, as.numeric(alpha), lambda,
                      as.integer(nlambda), standardize, intercept,
                      as.numeric(thresh), as.numeric(maxit),
-                     as.integer(nthreads_eff))
-  .enet_check_status(eng, maxit)
+                     as.integer(nthreads_eff), if (gaussian) 1L else 0L)
+  .enet_check_status(eng, maxit, family)
 
   xnames <- colnames(x)
   if (is.null(xnames)) xnames <- paste0("V", seq_len(p))
@@ -385,6 +451,7 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     foldid        = foldid,
     nfolds        = nfolds,
     alpha         = as.numeric(alpha),
+    family        = family,
     standardize   = standardize,
     intercept     = intercept,
     nobs          = n,
@@ -442,16 +509,22 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
 
 # Turn the engine's status codes into errors and warnings (after the parallel
 # region, on the main thread).
-.enet_check_status <- function(eng, maxit) {
+.enet_check_status <- function(eng, maxit, family = "binomial") {
   st <- eng$status
+  gaussian <- identical(family, "gaussian")
   if (st == 2L)
-    stop("enet: y has a single class.", call. = FALSE)
+    stop(if (gaussian) "enet: y is constant; there is nothing to fit."
+         else "enet: y has a single class.", call. = FALSE)
   if (st == 3L)
     stop("enet: every column of x is constant; there is nothing to fit.",
          call. = FALSE)
   if (st == 9L || any(eng$fold_status == 9L))
     stop("enet: the fit failed (out of memory?).", call. = FALSE)
   bad <- which(eng$fold_status == 2L)
+  if (length(bad) && gaussian)
+    stop("enet: the training rows of fold ", bad[1L], " have a constant y; ",
+         "use fewer folds or a foldid that keeps y varying in every training ",
+         "set.", call. = FALSE)
   if (length(bad))
     stop("enet: the training rows of fold ", bad[1L], " hold a single class ",
          "of y; use fewer folds or a foldid that keeps both classes in every ",
@@ -576,7 +649,9 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
 #'   interpolated linearly in `lambda`; beyond the ends of the path the end
 #'   solution is used.
 #' @param type `"response"` (default) for probabilities of the second class,
-#'   `"link"` for log-odds, or `"class"` for the predicted class.
+#'   `"link"` for log-odds, or `"class"` for the predicted class. For a
+#'   gaussian fit `"response"` and `"link"` both return the linear predictor
+#'   and `"class"` is an error.
 #' @param ... Unused.
 #' @return A vector with one element per row of `newdata` (a factor for
 #'   `type = "class"` when `y` was a factor or logical); with several numeric
@@ -593,6 +668,9 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
 predict.enet <- function(object, newdata, s = c("lambda.min", "lambda.1se"),
                          type = c("response", "link", "class"), ...) {
   type <- match.arg(type)
+  gaussian <- identical(object$family, "gaussian")
+  if (gaussian && type == "class")
+    stop("enet: type = \"class\" needs a binomial fit.", call. = FALSE)
   if (missing(newdata) || is.null(newdata))
     stop("enet: newdata is required.", call. = FALSE)
   cf <- .enet_coef_matrix(object, s)
@@ -607,7 +685,7 @@ predict.enet <- function(object, newdata, s = c("lambda.min", "lambda.1se"),
   if (any(na_rows)) eta[na_rows, ] <- NA_real_
   out <- switch(type,
     link = eta,
-    response = 1 / (1 + exp(-eta)),
+    response = if (gaussian) eta else 1 / (1 + exp(-eta)),
     class = {
       cls <- (eta > 0) + 0L
       if (!is.null(object$y.levels)) {
@@ -657,10 +735,13 @@ coef.enet <- function(object, s = c("lambda.min", "lambda.1se"), ...) {
 #' print(enet(x, rbinom(100, 1, plogis(x[, 1])), seed = 1, nthreads = 1))
 #' @export
 print.enet <- function(x, ...) {
-  cat("Elastic-net logistic regression, alpha = ", format(x$alpha), "\n",
+  gaussian <- identical(x$family, "gaussian")
+  cat(if (gaussian) "Elastic-net linear regression, alpha = "
+      else "Elastic-net logistic regression, alpha = ", format(x$alpha), "\n",
       sep = "")
   cat(x$nfolds, "-fold cross-validation over ", length(x$lambda),
-      " lambda values (binomial deviance)\n\n", sep = "")
+      if (gaussian) " lambda values (mean squared error)\n\n"
+      else " lambda values (binomial deviance)\n\n", sep = "")
   i <- x$index
   tab <- data.frame(Lambda = x$lambda[i], Index = unname(i),
                     Measure = x$cvm[i], SE = x$cvsd[i], Nonzero = x$df[i],
@@ -684,6 +765,7 @@ summary.enet <- function(object, ...) {
   cf <- cbind(lambda.min = coef(object, s = "lambda.min"),
               lambda.1se = coef(object, s = "lambda.1se"))
   structure(list(call = object$call, alpha = object$alpha,
+                 family = if (is.null(object$family)) "binomial" else object$family,
                  nfolds = object$nfolds, nobs = object$nobs,
                  nlambda = length(object$lambda),
                  lambda.min = object$lambda.min,
@@ -698,14 +780,17 @@ summary.enet <- function(object, ...) {
 #' @param x A `"summary.enet"` object.
 #' @export
 print.summary.enet <- function(x, ...) {
-  cat("Elastic-net logistic regression, alpha = ", format(x$alpha), ", ",
+  gaussian <- identical(x$family, "gaussian")
+  cat(if (gaussian) "Elastic-net linear regression, alpha = "
+      else "Elastic-net logistic regression, alpha = ", format(x$alpha), ", ",
       x$nobs, " observations\n", sep = "")
   cat(x$nfolds, "-fold cross-validation over ", x$nlambda, " lambda values\n",
       sep = "")
-  cat(sprintf("  lambda.min = %.4g  (CV deviance %.4g, SE %.4g, deviance explained %.3f)\n",
-              x$lambda.min, x$cvm[1L], x$cvsd[1L], x$dev.ratio[1L]))
-  cat(sprintf("  lambda.1se = %.4g  (CV deviance %.4g, SE %.4g, deviance explained %.3f)\n",
-              x$lambda.1se, x$cvm[2L], x$cvsd[2L], x$dev.ratio[2L]))
+  cvlab <- if (gaussian) "CV mean squared error" else "CV deviance"
+  cat(sprintf("  lambda.min = %.4g  (%s %.4g, SE %.4g, deviance explained %.3f)\n",
+              x$lambda.min, cvlab, x$cvm[1L], x$cvsd[1L], x$dev.ratio[1L]))
+  cat(sprintf("  lambda.1se = %.4g  (%s %.4g, SE %.4g, deviance explained %.3f)\n",
+              x$lambda.1se, cvlab, x$cvm[2L], x$cvsd[2L], x$dev.ratio[2L]))
   cf <- x$coefficients
   keep <- rowSums(cf != 0) > 0 | rownames(cf) == "(Intercept)"
   cat("\nNonzero coefficients:\n")

@@ -76,11 +76,14 @@ test_that("R3a omit error names the non-native learner (ols), not the external f
   expect_false(grepl("forest", non_native, fixed = TRUE))
 })
 
-test_that("R3b enet with a continuous outcome: informative error", {
-  m <- tryCatch(mn_meep(d$X, d$Y, d$D, learners = "enet", folds = d$f, seed = 1), error = function(e) conditionMessage(e))
+test_that("R3b enet serves a continuous outcome; a learner that cannot (logreg) gives the informative error", {
+  m <- mn_meep(d$X, d$Y, d$D, learners = "enet", nuisances = "outcome", folds = d$f, seed = 1)
+  expect_false(anyNA(m$y_hat_oof))
+  expect_length(m$fold_failures, 0L)
+  m <- tryCatch(mn_meep(d$X, d$Y, d$D, learners = "logreg", nuisances = "outcome", folds = d$f, seed = 1),
+                error = function(e) conditionMessage(e))
   expect_match(m, "no applicable learner", fixed = TRUE)
-  expect_match(m, "enet", fixed = TRUE)
+  expect_match(m, "logreg", fixed = TRUE)
   expect_match(m, "binary", fixed = TRUE)
   expect_match(m, "continuous", fixed = TRUE)
-  for (nm in c("ares", "frf", "bart")) expect_match(m, nm, fixed = TRUE)
 })

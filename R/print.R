@@ -551,7 +551,8 @@ summary.ols <- function(object,
                         ...) {
   robust <- match.arg(robust)
   vcov <- .ols_vcov(object, robust)
-  est <- object$coefficients
+  kept <- .rr_kept(object)
+  est <- .rr_coef_kept(object)
   se <- sqrt(diag(vcov))
   tval <- est / se
   df <- object$df.residual
@@ -559,6 +560,13 @@ summary.ols <- function(object,
   coef_tab <- cbind(Estimate = est, `Std. Error` = se,
                     `t value` = tval, `Pr(>|t|)` = pval)
   rownames(coef_tab) <- names(est)
+  if (!all(kept)) {
+    # aliased columns appear as NA rows, as in summary.lm
+    full <- matrix(NA_real_, length(kept), 4L,
+                   dimnames = list(names(object$coefficients), colnames(coef_tab)))
+    full[kept, ] <- coef_tab
+    coef_tab <- full
+  }
 
   # R-squared. With weights, the total sum of squares is weighted around
   # the weighted mean; the intercept governs whether the mean is removed.
@@ -572,7 +580,7 @@ summary.ols <- function(object,
   rss <- object$rss
   r_squared <- if (tss > 0) 1 - rss / tss else NA_real_
   # df for the model: p minus the intercept when present.
-  p_model <- object$p - as.integer(has_int)
+  p_model <- sum(kept) - as.integer(has_int)
   adj_r_squared <- if (tss > 0 && df > 0)
     1 - (1 - r_squared) * (object$n - as.integer(has_int)) / df else
       NA_real_
@@ -816,13 +824,21 @@ summary.logreg <- function(object,
                            ...) {
   robust <- match.arg(robust)
   vcov <- .logreg_vcov(object, robust)
-  est <- object$coefficients
+  kept <- .rr_kept(object)
+  est <- .rr_coef_kept(object)
   se <- sqrt(diag(vcov))
   zval <- est / se
   pval <- 2 * stats::pnorm(-abs(zval))
   coef_tab <- cbind(Estimate = est, `Std. Error` = se,
                     `z value` = zval, `Pr(>|z|)` = pval)
   rownames(coef_tab) <- names(est)
+  if (!all(kept)) {
+    # aliased columns appear as NA rows, as in summary.glm
+    full <- matrix(NA_real_, length(kept), 4L,
+                   dimnames = list(names(object$coefficients), colnames(coef_tab)))
+    full[kept, ] <- coef_tab
+    coef_tab <- full
+  }
 
   structure(list(call = object$call, coefficients = coef_tab,
                  deviance = object$deviance,

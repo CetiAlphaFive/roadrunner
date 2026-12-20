@@ -57,7 +57,7 @@ gives an outcome-only fit (no \code{d_hat_oof}, no arm models).}
 \item{folds}{Either a single integer \code{K} (number of folds), or a
 length-n integer vector of fold ids that is honored verbatim.}
 
-\item{learners}{Character subset of \code{c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "tabpfn")} (see \emph{Learners by name}), or a named list of adapter closures
+\item{learners}{Character subset of \code{c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "tabpfn")} (see \emph{Learners by name}), or a named list of adapter closures
 (extensibility hook). The default is
 \code{c("ares", "krls", "ols", "logreg", "plda")}; \code{"bgam"} is opt-in.
 \code{ares} and \code{krls} are family-agnostic and apply to every nuisance.
@@ -232,8 +232,10 @@ call (when \code{"frf"} is among \code{learners}). The adapter owns \code{x}, \c
 \code{weights}.}
 
 \item{enet_args}{A named list of extra arguments spliced into every
-\code{\link[=enet]{enet()}} call (binomial nuisances only). The adapter owns \code{x}, \code{y} and
-\code{weights}.}
+\code{\link[=enet]{enet()}} call of \code{"enet"}, \code{"lasso"} and \code{"ridge"} (binomial and gaussian
+nuisances). The adapter owns \code{x}, \code{y}, \code{family} and \code{weights}, and for
+\code{"lasso"} and \code{"ridge"} also \code{alpha} (1 and 0); an \code{alpha} given here
+applies to \code{"enet"} only.}
 
 \item{tabpfn_args}{A named list of extra arguments spliced into the
 \code{tabpfn::tab_pfn()} call (the adapter owns \code{x} and \code{y}). When it has no
@@ -364,7 +366,7 @@ Defaults are unchanged. \code{nuisances = NULL}, \code{final_fit = "lazy"} and t
 default \code{learners} behave as before, and 20 calls checked against 0.0.0.9085
 were equal or within the release's own run-to-run noise (largest difference
 1.8e-14). Two kinds of call change on purpose: (1) a \code{learners} vector that
-includes \code{"frf"}, \code{"bart"}, \code{"boosted_trees"}, \code{"enet"} or \code{"tabpfn"} now
+includes \code{"frf"}, \code{"bart"}, \code{"boosted_trees"}, \code{"enet"}, \code{"lasso"}, \code{"ridge"} or \code{"tabpfn"} now
 fits that learner; on 0.0.0.9085 such a name was silently ignored when
 another name in the vector was valid; (2) a custom adapter whose \code{fit} or
 \code{predict} names a \code{seed} or \code{nthreads} argument now receives meep's \code{seed} /
@@ -405,14 +407,19 @@ frozen only for the families of the nuisances that are fitted.
 
 Besides \code{"ares"}, \code{"krls"}, \code{"ols"}, \code{"logreg"}, \code{"plda"} and \code{"bgam"},
 \code{learners} accepts \code{"frf"} (\code{\link[=frf]{frf()}}), \code{"bart"} (\code{\link[=bart]{bart()}}),
-\code{"boosted_trees"} (\code{\link[=boosted_trees]{boosted_trees()}}), \code{"enet"} (\code{\link[=enet]{enet()}}) and \code{"tabpfn"}
-(the CRAN package \pkg{tabpfn}; it needs a Python environment with the
+\code{"boosted_trees"} (\code{\link[=boosted_trees]{boosted_trees()}}), \code{"enet"}, \code{"lasso"} and \code{"ridge"}
+(\code{\link[=enet]{enet()}} with its default \code{alpha}, \code{alpha = 1} and \code{alpha = 0}) and
+\code{"tabpfn"} (the CRAN package \pkg{tabpfn}; it needs a Python environment with the
 TabPFN model, see \code{?tabpfn::tab_pfn}, and is slow per fit, has no
 observation weights and CPU row limits -- 5,000 rows on CPU for TabPFN
 v3.5 unless \code{ignore_pretraining_limits = TRUE} in \code{tabpfn_args}). These
 names match exactly (no partial matching). \code{frf}, \code{bart} and
-\code{boosted_trees} serve gaussian and binary nuisances, \code{enet} binary ones
-only, \code{tabpfn} both. \code{tune} does not apply to the new names: they are
+\code{boosted_trees} serve gaussian and binary nuisances, as do \code{enet}, \code{lasso},
+\code{ridge} (elastic-net linear or logistic regression) and \code{tabpfn}. \code{lasso}
+and \code{ridge} are \code{enet} with \code{alpha} fixed at 1 and 0, so that one stack can
+hold both (a stack column is keyed by learner name); they share \code{enet_args},
+which may not set \code{alpha} for them, while \code{enet} keeps \code{enet()}'s 0.5 or
+\code{enet_args$alpha}. \code{tune} does not apply to the new names: they are
 plain refits per fold. Observation weights: \code{bart} accepts them for a
 gaussian nuisance only, \code{tabpfn} not at all (both are checked before any
 fitting). \code{meep_learners()} returns this table, and the capabilities it
@@ -428,7 +435,7 @@ and a working Python environment, takes no weights, and is slow on a CPU.
 The capabilities are, in short: \code{frf}, \code{boosted_trees} and \code{tabpfn} take
 missing values and factors natively; \code{bart} takes missing values natively by
 default (its \code{na.action = "na.learn"}) and expands factors unless
-\code{bart_args = list(encoding = "native")}; \code{enet}, like the six original
+\code{bart_args = list(encoding = "native")}; \code{enet}, \code{lasso} and \code{ridge}, like the six original
 learners, gets missing values filled and factors expanded first (see
 \emph{Missing values and factors}). Weights are not accepted by \code{plda} or
 \code{tabpfn}, and by \code{bart} only for a gaussian nuisance. The full table is
@@ -442,8 +449,8 @@ natively. They are called \strong{without} \code{na.action}, \code{encoding} and
 \code{encoding_spec} and receive \code{X} exactly as supplied (in cross-fitting, the
 eager final fit and the lazy refit in \code{predict()}); a level absent from the
 training rows of an arm stays a known level. Every other built-in learner
-(\code{ares}, \code{krls}, \code{ols}, \code{logreg}, \code{plda}, \code{bgam}, and the new \code{bart} and
-\code{enet}) keeps receiving \code{na.action} / \code{encoding} / \code{encoding_spec}, fills or
+(\code{ares}, \code{krls}, \code{ols}, \code{logreg}, \code{plda}, \code{bgam}, and the new \code{bart},
+\code{enet}, \code{lasso} and \code{ridge}) keeps receiving \code{na.action} / \code{encoding} / \code{encoding_spec}, fills or
 drops missing values, and expands factors, exactly as before; a set of
 learners can mix both kinds. \code{bart} is the exception for missing values (next
 paragraph). The external \code{extra.learners} are never passed
@@ -516,7 +523,7 @@ and \code{logreg} for a factor level with no training row is not changed.
 \section{Seeds and threads}{
 
 When \code{seed} is not \code{NULL}, it is the seed of every fit of a learner that has
-one -- \code{frf}, \code{bart}, \code{boosted_trees}, \code{enet}, \code{tabpfn} (as \code{random_state})
+one -- \code{frf}, \code{bart}, \code{boosted_trees}, \code{enet}, \code{lasso}, \code{ridge}, \code{tabpfn} (as \code{random_state})
 and any custom adapter whose \code{fit} names a \code{seed} argument -- in every
 nuisance, every fold, the eager final fit and the lazy refit. A fit then
 depends on its training rows, the arguments and the seed, not on the
@@ -524,9 +531,9 @@ nuisance, the fold, the other learners or the thread count. The same \code{seed}
 is passed to every fit (every fold, every nuisance), which is what makes an
 arms-only forest equal a hand-written fold loop. A \code{seed} in a
 learner's own \verb{*_args} wins. \code{nthreads} reaches \code{frf} (as \code{num.threads},
-also in \code{predict}), \code{boosted_trees}, \code{enet}, \code{bart} and any adapter whose
+also in \code{predict}), \code{boosted_trees}, \code{enet}, \code{lasso}, \code{ridge}, \code{bart} and any adapter whose
 \code{fit} / \code{predict} names an \code{nthreads} argument. \code{frf}, \code{bart} (with a
-seed), \code{boosted_trees} and \code{enet} return the same fit for every thread
+seed), \code{boosted_trees}, \code{enet}, \code{lasso} and \code{ridge} return the same fit for every thread
 count; no such promise is made for \code{tabpfn}, \code{forest} and \code{BART}. For \code{ares}
 and \code{krls}, \code{seed} seeds R's random number generator (when \code{folds} is a
 single number this happens while the folds are built, with a \code{folds} vector
@@ -559,6 +566,30 @@ fold subset), its column for that fold becomes \code{NA}, the ensemble
 weights are renormalized over the surviving learners on a per-row basis,
 and the event is logged in \verb{$fold_failures}. If \emph{every} learner fails a
 fold, \code{meep()} stops.
+
+Nothing a learner returns can abort the stacking step. An out-of-fold
+prediction that is non-finite, or absurdly large (more than 1e6 times the
+largest absolute response, at least 1), is set to \code{NA} and the learner is
+named in \verb{$fold_failures} (reason beginning "predict:"), so a misbehaving
+learner is visible rather than quietly down-weighted. If the non-negative
+least-squares solve of \code{ensemble = "stack"} still fails, \code{meep()} warns,
+uses equal weights over the surviving learners for that nuisance, and logs
+an entry with \code{learner = "(stack)"}.
+}
+
+\section{Learners that cannot serve a nuisance}{
+
+A learner you name in \code{learners} that cannot serve a nuisance's family
+(\code{ols} on a binary target, \code{logreg} or \code{plda} on a continuous one) is left
+out of that nuisance's stack with weight 0. \code{meep()} says so once, in a
+warning that names the learner and the nuisance(s). The warning is not
+given when \code{learners} is left at its default, when \code{learners} is a list of
+adapters, or when the usual pair is present (\code{ols} with \code{logreg} or \code{plda},
+which cover each other's family). If no named learner can serve a nuisance,
+\code{meep()} stops. \code{ols} and \code{logreg} fit with \code{singular.ok = TRUE} inside
+\code{meep()} (aliased columns are dropped, as \code{\link[stats:lm]{stats::lm()}} does, instead of
+losing the learner on that fold); a \code{singular.ok} in \code{ols_args} or
+\code{logreg_args} wins.
 }
 
 \section{DoubleML recipe}{

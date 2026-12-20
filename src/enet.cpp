@@ -19,6 +19,15 @@
 //     JRSS-B 74(2), section 8, "combined strategy") restrict each solve to the
 //     ever-active set.
 //
+// Gaussian family (fam = 1): the same engine on the squared-error loss
+//   (1/2) sum wn (y - b0 - z'b)^2 + lambda (alpha ||b||_1 + (1-alpha)/(2 s_y) ||b||^2)
+// with s_y the weighted standard deviation of y (glmnet's scaling: it fits
+// y / s_y and reports lambda * s_y; y itself is not standardised). The loss is exactly quadratic, so
+// one coordinate-descent solve per lambda replaces the Newton loop. The
+// full-data path is fitted first; the K training-fold paths then run on that
+// path's lambdas (as cv.glmnet(lambda = fit$lambda)), so the CV curve needs no
+// interpolation. Every gaussian branch sits behind `fam == kGaussian`.
+//
 // Cross-validation: the full-data path and the K training-fold paths are
 // independent tasks run over RcppParallel. Each training fold uses its own
 // lambda sequence (or the user's); its coefficients are interpolated linearly
@@ -48,6 +57,9 @@ const double kFdev = 1e-5;       // stop: change in deviance ratio below this
 const double kDevmax = 0.999;    // stop: deviance ratio above this
 const int kMnlam = 5;            // stopping rules apply from this many lambdas on
 const double kAlphaFloor = 1e-3; // alpha used for lambda_max when alpha is smaller
+const int kBinomial = 0;         // family codes
+const int kGaussian = 1;
+const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Every working array is 64-byte aligned. Vectorised loops then take the
 // same path through their scalar remainders on every call and every thread,
@@ -284,6 +296,7 @@ struct PathSpec {
   const double* ulam = nullptr;  // user lambda, decreasing (nullptr: generate)
   int nulam = 0;
   int nlambda = 100;
+  int fam = kBinomial;
 };
 
 // One fitted path, coefficients on the original scale.
@@ -299,15 +312,17 @@ struct PathOut {
 
 class PathFitter {
  public:
-  explicit PathFitter(const PathSpec& s) : s_(s) {}
+  explicit PathFitter(const PathSpec& s) : s_(s), gauss_(s.fam == kGaussian) {}
 
   void run(PathOut& o) {
     if (!setup(o)) return;
-    path(o);
+    if (gauss_) path_gauss(o);
+    else path(o);
   }
 
  private:
   const PathSpec& s_;
+  const bool gauss_;
   int n_ = 0, pc_ = 0;
   std::vector<int> cols_;            // compact column -> original column
   dvec xs_;                          // n x pc standardised design
@@ -339,7 +354,7 @@ class PathFitter {
       wsum += wn_[i];
       ones += y_[i];
     }
-    if (ones == 0.0 || ones == static_cast<double>(n_)) {
+    if (!gauss_ && (ones == 0.0 || ones == static_cast<double>(n_))) {
       o.status = kOneClass;
       return false;
     }
@@ -347,12 +362,34 @@ class PathFitter {
     double ybar = 0.0;
     for (int i = 0; i < n_; ++i) ybar += wn_[i] * y_[i];
 
-    // Null model: intercept log-odds of the weighted mean, or eta = 0.
-    double p0 = s_.intercept ? ybar : 0.5;
-    b0_ = s_.intercept ? std::log(ybar / (1.0 - ybar)) : 0.0;
-    nulldev_ = -2.0 * (ybar * std::log(p0) + (1.0 - ybar) * std::log(1.0 - p0));
-    o.nulldev = nulldev_ * wsum;
-    o.a0null = b0_;
+    double p0 = 0.5;
+    if (gauss_) {
+      // Null model: the weighted mean (intercept) or zero. The null "deviance"
+      // is the weighted mean squared deviation of y from it; a constant y
+      // leaves nothing to fit.
+      bool yconst = true;
+      for (int i = 1; i < n_; ++i) if (y_[i] != y_[0]) { yconst = false; break; }
+      b0_ = s_.intercept ? ybar : 0.0;
+      double ss = 0.0;
+      for (int i = 0; i < n_; ++i) {
+        const double d = y_[i] - b0_;
+        ss += wn_[i] * d * d;
+      }
+      nulldev_ = ss;
+      o.nulldev = nulldev_ * wsum;
+      o.a0null = b0_;
+      if ((s_.intercept && yconst) || !(nulldev_ > 0.0)) {
+        o.status = kOneClass;
+        return false;
+      }
+    } else {
+      // Null model: intercept log-odds of the weighted mean, or eta = 0.
+      p0 = s_.intercept ? ybar : 0.5;
+      b0_ = s_.intercept ? std::log(ybar / (1.0 - ybar)) : 0.0;
+      nulldev_ = -2.0 * (ybar * std::log(p0) + (1.0 - ybar) * std::log(1.0 - p0));
+      o.nulldev = nulldev_ * wsum;
+      o.a0null = b0_;
+    }
 
     // Standardise. A column whose values on these rows are all equal gets a
     // zero coefficient throughout (it is left out of the fit).
@@ -407,7 +444,13 @@ class PathFitter {
     wt_.assign(n_, 0.0);
     pc_raw_.assign(n_, 0.0);
     // Gradient at the null model.
-    for (int i = 0; i < n_; ++i) q_[i] = wn_[i] * (y_[i] - p0);
+    if (gauss_) {
+      for (int i = 0; i < n_; ++i) q_[i] = wn_[i] * (y_[i] - b0_);
+      for (int i = 0; i < n_; ++i) w_[i] = wn_[i];
+      v0_ = 1.0;
+    } else {
+      for (int i = 0; i < n_; ++i) q_[i] = wn_[i] * (y_[i] - p0);
+    }
     for (int jj = 0; jj < pc_; ++jj) g_[jj] = dot(col_ptr(jj), q_.data(), n_);
     return true;
   }
@@ -629,6 +672,90 @@ class PathFitter {
     }
   }
 
+  // Squared-error residual wn * (y - eta) into q_, recomputed exactly from the
+  // coefficients; returns the weighted mean squared error.
+  double residual_gauss() {
+    double mse = 0.0;
+    for (int i = 0; i < n_; ++i) {
+      const double r = y_[i] - eta_[i];
+      q_[i] = wn_[i] * r;
+      mse += q_[i] * r;
+    }
+    return mse;
+  }
+
+  // Gaussian solve at one lambda: one coordinate-descent solve on E (the loss
+  // is quadratic), then the combined-strategy KKT checks as above.
+  bool solve_gauss(double lam, double lam_prev, double& mse) {
+    // glmnet fits y / s_y and reports lambda * s_y, so on the scale of y the
+    // l1 penalty is alpha * lambda and the ridge penalty (1 - alpha) * lambda
+    // / s_y, with s_y = sqrt(nulldev_) the weighted standard deviation of y.
+    const double l1 = s_.alpha * lam, l2 = (1.0 - s_.alpha) * lam / std::sqrt(nulldev_);
+    const double cut = s_.alpha * (2.0 * lam - lam_prev);
+    for (int jj = 0; jj < pc_; ++jj)
+      strong_[jj] = inE_[jj] || std::fabs(g_[jj]) >= cut;
+    for (;;) {
+      if (!cd(l1, l2)) return false;
+      recompute_eta();
+      mse = residual_gauss();
+      bool viol = false;
+      for (int jj = 0; jj < pc_; ++jj) {
+        if (inE_[jj] || !strong_[jj]) continue;
+        g_[jj] = dot(col_ptr(jj), q_.data(), n_);
+        if (std::fabs(g_[jj]) > l1) { add_to_E(jj); viol = true; }
+      }
+      if (viol) continue;
+      for (int jj = 0; jj < pc_; ++jj) {
+        if (inE_[jj] || strong_[jj]) continue;
+        g_[jj] = dot(col_ptr(jj), q_.data(), n_);
+        if (std::fabs(g_[jj]) > l1) { add_to_E(jj); strong_[jj] = 1; viol = true; }
+      }
+      if (!viol) return true;
+    }
+  }
+
+  void path_gauss(PathOut& o) {
+    double gmax = 0.0;
+    for (int jj = 0; jj < pc_; ++jj) gmax = std::max(gmax, std::fabs(g_[jj]));
+    const double lmax = gmax / std::max(s_.alpha, kAlphaFloor);
+    const bool user = s_.ulam != nullptr;
+    const int nlam = user ? s_.nulam : s_.nlambda;
+    dvec lam(nlam);
+    if (user) {
+      for (int k = 0; k < nlam; ++k) lam[k] = s_.ulam[k];
+    } else {
+      const double ratio = (n_ < s_.p) ? 1e-2 : 1e-4;
+      lam[0] = lmax;
+      for (int k = 1; k < nlam; ++k)
+        lam[k] = lmax * std::pow(ratio, static_cast<double>(k) / (nlam - 1));
+    }
+    // Ridge keeps every column in the solve; the strong rule never prunes it.
+    if (s_.alpha <= 0.0)
+      for (int jj = 0; jj < pc_; ++jj) if (!inE_[jj]) add_to_E(jj);
+    double lam_prev = lmax, dr_prev = 0.0;
+    for (int k = 0; k < nlam; ++k) {
+      if (!user && k == 0 && s_.alpha >= kAlphaFloor) {
+        // lambda_max: the null model, recorded without solving. (For alpha
+        // below the floor the first solution is not null and is solved.)
+        record(o, lam[0], 0.0);
+        lam_prev = lam[0];
+        continue;
+      }
+      double mse = 0.0;
+      if (!solve_gauss(lam[k], lam_prev, mse)) {
+        o.status = kMaxit;
+        o.status_at = k + 1;
+        break;
+      }
+      const double dr = 1.0 - mse / nulldev_;
+      record(o, lam[k], dr);
+      if (!user && k + 1 >= kMnlam && (dr - dr_prev < kFsml * dr || dr > kDevmax)) break;
+      lam_prev = lam[k];
+      dr_prev = dr;
+    }
+    o.npasses = npasses_;
+  }
+
   void record(PathOut& o, double lam, double dr) {
     const int p = s_.p;
     o.lambda.push_back(lam);
@@ -805,6 +932,87 @@ struct FoldScore : public RcppParallel::Worker {
   }
 };
 
+// Gaussian held-out loss of one fold at the full-data lambdas: the fold path was
+// fitted on exactly those lambdas, so its k-th solution scores the k-th value
+// (the last solution is carried over if the pass budget cut the path short).
+struct FoldScoreGauss : public RcppParallel::Worker {
+  rr::FpEnv fp;
+  const double* x; int ldx, p;
+  const double* y; const double* w;
+  const std::vector<std::vector<int>>& test;
+  const std::vector<PathOut>& outs;  // outs[k + 1] is fold k
+  int L;
+  std::vector<dvec>& dev;     // per fold: sum of w * squared error, per lambda
+  dvec& wfold;
+  std::vector<int>& failed;
+  FoldScoreGauss(const double* x_, int ldx_, int p_, const double* y_, const double* w_,
+                 const std::vector<std::vector<int>>& te, const std::vector<PathOut>& o,
+                 int L_, std::vector<dvec>& d, dvec& wf, std::vector<int>& fl)
+    : x(x_), ldx(ldx_), p(p_), y(y_), w(w_), test(te), outs(o), L(L_), dev(d),
+      wfold(wf), failed(fl) {}
+
+  void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
+    for (std::size_t k = begin; k < end; ++k) {
+      try {
+        score(k);
+      } catch (...) {
+        failed[k] = 1;
+      }
+    }
+  }
+
+  void score(std::size_t k) {
+    const std::vector<int>& te = test[k];
+    const PathOut& f = outs[k + 1];
+    const int nt = static_cast<int>(te.size());
+    dvec& out = dev[k];
+    out.assign(L, 0.0);
+    double ws = 0.0;
+    for (int i = 0; i < nt; ++i) ws += w[te[i]];
+    wfold[k] = ws;
+    std::vector<int> used;
+    for (int c = 0; c < p; ++c) {
+      for (int l = 0; l < f.L; ++l)
+        if (f.beta[static_cast<std::size_t>(l) * p + c] != 0.0) { used.push_back(c); break; }
+    }
+    const int nu = static_cast<int>(used.size());
+    dvec xt(static_cast<std::size_t>(nt) * nu);
+    for (int u = 0; u < nu; ++u) {
+      const double* xc = x + static_cast<std::size_t>(used[u]) * ldx;
+      double* dst = xt.data() + static_cast<std::size_t>(u) * nt;
+      for (int i = 0; i < nt; ++i) dst[i] = xc[te[i]];
+    }
+    dvec eta(nt);
+    for (int l = 0; l < L; ++l) {
+      double a0;
+      const double* b = nullptr;
+      if (f.L == 0) {
+        a0 = f.a0null;
+      } else {
+        const int lo = std::min(l, f.L - 1);
+        a0 = f.a0[lo];
+        b = f.beta.data() + static_cast<std::size_t>(lo) * p;
+      }
+      for (int i = 0; i < nt; ++i) eta[i] = a0;
+      if (b != nullptr) {
+        for (int u = 0; u < nu; ++u) {
+          const double bc = b[used[u]];
+          if (bc == 0.0) continue;
+          const double* xc = xt.data() + static_cast<std::size_t>(u) * nt;
+          for (int i = 0; i < nt; ++i) eta[i] += bc * xc[i];
+        }
+      }
+      double d = 0.0;
+      for (int i = 0; i < nt; ++i) {
+        const double r = y[te[i]] - eta[i];
+        d += w[te[i]] * r * r;
+      }
+      out[l] = d;
+    }
+  }
+};
+
 // Counter-based generator (SplitMix64) for the fold assignment.
 inline std::uint64_t splitmix64(std::uint64_t& state) {
   std::uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
@@ -845,7 +1053,8 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
                        Rcpp::NumericVector w, Rcpp::IntegerVector foldid, int nfolds,
                        double alpha, Rcpp::NumericVector lambda, int nlambda,
                        bool standardize, bool intercept, double thresh, double maxit,
-                       int nthreads) {
+                       int nthreads, int fam) {
+  const bool gauss = fam == kGaussian;
   const int n = x.nrow(), p = x.ncol();
   const double* xp = x.begin();
   for (R_xlen_t i = 0; i < x.size(); ++i)
@@ -861,7 +1070,7 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
     PathSpec& s = specs[t];
     s.x = xp; s.ldx = n; s.p = p; s.y = yp; s.w = wp;
     s.alpha = alpha; s.standardize = standardize; s.intercept = intercept;
-    s.thresh = thresh; s.maxit = maxit; s.nlambda = nlambda;
+    s.thresh = thresh; s.maxit = maxit; s.nlambda = nlambda; s.fam = fam;
     if (lambda.size() > 0) { s.ulam = lambda.begin(); s.nulam = lambda.size(); }
   }
   for (int i = 0; i < n; ++i) {
@@ -874,8 +1083,25 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
   std::vector<PathOut> outs(K + 1);
   int workers = std::max(1, std::min(nthreads, K + 1));
   PathWorker pw(specs, outs);
-  if (workers == 1) pw(0, K + 1);
-  else RcppParallel::parallelFor(0, K + 1, pw, 1, workers);
+  dvec lamfull;  // gaussian: the full-data lambdas the fold paths run on
+  if (gauss) {
+    // Stage 1: the full-data path, on the calling thread.
+    pw(0, 1);
+    const PathOut& m0 = outs[0];
+    if ((m0.status == kOk || m0.status == kMaxit) && m0.L > 0) {
+      lamfull = m0.lambda;
+      for (int t = 1; t <= K; ++t) {
+        specs[t].ulam = lamfull.data();
+        specs[t].nulam = static_cast<int>(lamfull.size());
+      }
+      // Stage 2: the K training-fold paths.
+      if (workers == 1) pw(1, K + 1);
+      else RcppParallel::parallelFor(1, K + 1, pw, 1, workers);
+    }
+  } else {
+    if (workers == 1) pw(0, K + 1);
+    else RcppParallel::parallelFor(0, K + 1, pw, 1, workers);
+  }
 
   const PathOut& m = outs[0];
   Rcpp::IntegerVector fstatus(K), fat(K);
@@ -892,10 +1118,16 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
   std::vector<dvec> dev(K);
   dvec wfold(K, 0.0);
   std::vector<int> failed(K, 0);
-  FoldScore fs(xp, n, p, yp, wp, test, outs, m.lambda, dev, wfold, failed);
   workers = std::max(1, std::min(nthreads, K));
-  if (workers == 1) fs(0, K);
-  else RcppParallel::parallelFor(0, K, fs, 1, workers);
+  if (gauss) {
+    FoldScoreGauss fg(xp, n, p, yp, wp, test, outs, L, dev, wfold, failed);
+    if (workers == 1) fg(0, K);
+    else RcppParallel::parallelFor(0, K, fg, 1, workers);
+  } else {
+    FoldScore fs(xp, n, p, yp, wp, test, outs, m.lambda, dev, wfold, failed);
+    if (workers == 1) fs(0, K);
+    else RcppParallel::parallelFor(0, K, fs, 1, workers);
+  }
   for (int k = 0; k < K; ++k) {
     if (failed[k]) {
       fstatus[k] = kFailed;

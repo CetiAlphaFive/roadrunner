@@ -169,7 +169,7 @@ static Rcpp::List logreg_fit_qr(const arma::mat& X, const arma::vec& y,
     for (arma::uword j = 0; j < p; ++j)
       if (rdiag(j) <= 1e-7 * arma::norm(Xw.col(j), 2))
         Rcpp::stop("logreg_fit_cpp: rank-deficient model matrix; "
-                   "drop collinear columns.");
+                   "drop collinear columns or set singular.ok = TRUE.");
 
     beta = arma::solve(arma::trimatu(Ri), Qi.t() * zw);
     Q = Qi;

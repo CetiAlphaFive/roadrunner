@@ -8,12 +8,12 @@ test_that("S9.1 shape of the table", {
   expect_identical(class(tb), "data.frame")
   expect_identical(names(tb), cols)  # spec order: ..., package, installed, default
   expect_identical(tb$learner, c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart",
-                                 "boosted_trees", "enet", "tabpfn", "forest", "BART"))
+                                 "boosted_trees", "enet", "lasso", "ridge", "tabpfn", "forest", "BART"))
   expect_true(is.character(tb$learner) && is.character(tb$channel) && is.character(tb$package))
   for (v in setdiff(cols, c("learner", "channel", "package"))) {
     expect_type(tb[[v]], "logical"); expect_false(anyNA(tb[[v]]), info = v)
   }
-  expect_identical(rownames(tb), as.character(1:13))
+  expect_identical(rownames(tb), as.character(1:15))
   expect_false(anyDuplicated(tb$learner) > 0)
 })
 
@@ -33,7 +33,8 @@ test_that("S9.2 cell values", {
   pl <- row("plda"); expect_true(pl$binomial); expect_false(pl$gaussian)
   expect_false(pl$weights_gaussian); expect_false(pl$weights_binomial)
   expect_true(row("ols")$gaussian); expect_false(row("ols")$binomial)
-  for (nm in c("logreg", "enet")) { expect_true(row(nm)$binomial, info = nm); expect_false(row(nm)$gaussian, info = nm) }
+  expect_true(row("logreg")$binomial); expect_false(row("logreg")$gaussian)
+  for (nm in c("enet", "lasso", "ridge")) { expect_true(row(nm)$binomial, info = nm); expect_true(row(nm)$gaussian, info = nm) }
   for (nm in c("ares", "krls", "bgam", "ols", "logreg", "plda")) {
     expect_false(row(nm)$na_native, info = nm); expect_false(row(nm)$factor_native, info = nm)
   }
@@ -50,7 +51,7 @@ test_that("S9.2 cell values", {
 test_that("S9.3 installed filter, determinism", {
   ti <- roadrunner::meep_learners(installed = TRUE)
   expect_identical(ti$learner, tb$learner[tb$installed])
-  expect_identical(nrow(roadrunner::meep_learners(installed = FALSE)), 13L)
+  expect_identical(nrow(roadrunner::meep_learners(installed = FALSE)), 15L)
   expect_identical(roadrunner::meep_learners(), roadrunner::meep_learners())
 })
 

@@ -30,6 +30,7 @@ ols(x, ...)
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  singular.ok = FALSE,
   ...
 )
 }
@@ -98,6 +99,18 @@ fit) applied in place of inferring one from \code{x}. Default \code{NULL}.}
 \code{getOption("roadrunner.nthreads")} when that is set and every available
 thread otherwise; \code{1} = serial. Threads are used when there are enough
 rows to gain from them, and the result is identical for every value.}
+
+\item{singular.ok}{Logical, as in \code{\link[stats:lm]{stats::lm()}}. \code{FALSE} (default): a
+rank-deficient design is an error. \code{TRUE}: the model is fitted on a
+maximal set of linearly independent columns chosen by a pivoted QR
+(LINPACK, tolerance \code{1e-7}, so a column that is a combination of earlier
+columns is the one dropped and the intercept is never dropped before later
+columns); the dropped columns get \code{NA} coefficients, \code{predict()} uses the
+fitted columns only, and the fit gains \verb{$aliased} (a named logical over all
+columns) and \verb{$dropped}. \verb{$X}, \verb{$XtXinv}, \verb{$vcov} and \verb{$hatvalues} then
+refer to the fitted columns, \verb{$p} to all columns, and \verb{$rank} and
+\verb{$df.residual} to the rank. A full-rank design gives the same fit either
+way.}
 }
 \value{
 An object of class \code{"ols"}: a list with the fitted
@@ -105,7 +118,8 @@ An object of class \code{"ols"}: a list with the fitted
 \code{df.residual}, the classical variance-covariance matrix \code{vcov}, the
 numerical \code{rank}, \code{hatvalues}, \verb{(X'WX)^-1} as \code{XtXinv}, the design
 matrix \code{X} and response \code{y}, echoed \code{weights}, the \code{call}, and
-(when requested) \verb{$varmod} and \verb{$boot} fields.
+(when requested) \verb{$varmod} and \verb{$boot} fields, and \verb{$aliased} (all
+\code{FALSE} unless \code{singular.ok = TRUE} dropped columns).
 }
 \description{
 Fits a linear regression model by ordinary least squares, or by
@@ -113,8 +127,9 @@ weighted least squares when \code{weights} are supplied. For a
 well-conditioned design the solver forms the normal equations in C++
 and corrects their solution with one refinement step; any other design
 is solved by a Householder QR factorisation (LAPACK). A rank-deficient
-design matrix is rejected with a clear error rather than silently
-dropping columns.
+design matrix is rejected with a clear error by default; with
+\code{singular.ok = TRUE} the aliased columns are dropped as \code{\link[stats:lm]{stats::lm()}}
+does (see \code{singular.ok}).
 }
 \details{
 A factor level with no training row (declared but unused, or absent after
