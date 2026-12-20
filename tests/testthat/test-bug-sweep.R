@@ -18,6 +18,15 @@
 # vectors by O(0.1-1), i.e. eight orders of magnitude more.
 .bs_same <- function(a, b) testthat::expect_equal(a, b, tolerance = 1e-8)
 
+
+# Collect the warnings of an expression (so a test can assert on them exactly
+# instead of letting them leak into the reporter).
+.bs_warns <- function(expr) {
+  w <- character()
+  v <- withCallingHandlers(expr, warning = function(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+  list(value = v, warnings = w)
+}
+
 # ---- A ---------------------------------------------------------------------
 test_that("A: fold vector + seed is reproducible with ares/krls (once), whatever the RNG state", {
   d <- .bs_data(); fv <- rep_len(1:3, d$n)[order((seq_len(d$n) * 7919) %% 1013)]
@@ -95,8 +104,13 @@ test_that("C: ols() with a declared empty level fits and agrees with lm", {
   nd <- z$new; nd$f <- factor(as.character(nd$f), levels = levels(dd$f))
   expect_equal(p, as.numeric(predict(stats::lm(y ~ ., dd), nd)), tolerance = 1e-8)
   # a row carrying the empty level predicts finitely
-  pe <- as.numeric(predict(fit, data.frame(x1 = 0.5, f = factor("d", levels = levels(z$df$f)))))
-  expect_true(is.finite(pe))
+  r <- .bs_warns(as.numeric(predict(fit, data.frame(x1 = 0.5, f = factor("d", levels = levels(z$df$f))))))
+  expect_true(is.finite(r$value))
+  expect_length(r$warnings, 1L)
+  expect_match(r$warnings, "1 row(s) have a level of 'f' (\"d\") with no training rows", fixed = TRUE)
+  # ... and equals the prediction at the reference level
+  pref <- as.numeric(predict(fit, data.frame(x1 = 0.5, f = factor("a", levels = levels(z$df$f)))))
+  expect_equal(r$value, pref, tolerance = 1e-12)
 })
 
 test_that("C: logreg() with a declared empty level fits and agrees with glm", {
@@ -137,8 +151,10 @@ test_that("C: meep() with ols/logreg survives a declared empty factor level", {
   X <- data.frame(x1 = stats::rnorm(n), x2 = stats::rnorm(n),
                   f = factor(sample(c("a", "b", "c"), n, TRUE), levels = c("a", "b", "c", "d")))
   D <- stats::rbinom(n, 1, 0.5); y <- X$x1 + stats::rnorm(n) + 0.5 * D
-  fit <- suppressWarnings(meep(X, y, treatment = D, folds = 4L, learners = c("ols", "logreg"),
-                               tune = "none", seed = 3, calibrate = "none"))
+  r <- .bs_warns(meep(X, y, treatment = D, folds = 4L, learners = c("ols", "logreg"),
+                      tune = "none", seed = 3, calibrate = "none"))
+  fit <- r$value
+  expect_lte(length(r$warnings), 1L)   # a declared level that is never used triggers no warning
   expect_true(all(is.finite(fit$y_hat_oof)))
   expect_true(all(is.finite(fit$mu0_hat_oof))); expect_true(all(is.finite(fit$mu1_hat_oof)))
   expect_true(all(is.finite(predict(fit, X[1:10, ], nuisance = "outcome"))))
@@ -154,8 +170,10 @@ test_that("C: meep() with a level only in the treated arm / first level missing 
     if (kind == "treated_only") f[D == 0 & f == "c"] <- "b" else f[D == 0 & f == "a"] <- "b"
     X <- data.frame(xx, f = factor(as.character(f), levels = c("a", "b", "c")))
     y <- xx[, 1] + stats::rnorm(n) + 0.5 * D
-    fit <- suppressWarnings(meep(X, y, treatment = D, folds = 5L, learners = c("ols", "logreg"),
-                                 tune = "none", seed = 3, calibrate = "none"))
+    r <- .bs_warns(meep(X, y, treatment = D, folds = 5L, learners = c("ols", "logreg"),
+                        tune = "none", seed = 3, calibrate = "none"))
+    fit <- r$value
+    expect_lte(length(r$warnings), 1L, label = kind)
     expect_true(all(is.finite(fit$mu0_hat_oof)), info = kind)
     expect_true(all(is.finite(fit$y_hat_oof)), info = kind)
   }
@@ -212,8 +230,14 @@ test_that("D: extra.learners = 'BART' with missing predictors is a recorded fail
   expect_equal(as.numeric(stats::fitted(fit)), as.numeric(stats::fitted(ref)), tolerance = tol)
   nd2 <- nd; nd2$f <- factor(as.character(nd$f), levels = levels(d2$f))
   pr <- as.numeric(stats::predict(ref, nd2, type = "response")); ok <- !is.na(pr)
-  pn <- as.numeric(predict(fit, nd, type = "response"))
+  pw <- .bs_warns(as.numeric(predict(fit, nd, type = "response")))
+  pn <- pw$value
   expect_length(pn, 4L)
+  # rows at a level with no training rows (always "d", plus any level dropped by
+  # subsetting) give exactly ONE warning naming the column; none otherwise
+  absent <- setdiff(levels(data$f), as.character(unique(d2$f)))
+  expect_length(pw$warnings, if (any(as.character(nd$f) %in% absent)) 1L else 0L)
+  if (length(pw$warnings)) expect_match(pw$warnings, "with no training rows; predicted at the reference level", fixed = TRUE)
   expect_equal(pn[ok], pr[ok], tolerance = tol)
   invisible(pn)
 }
@@ -232,10 +256,69 @@ test_that("C(formula): subset= argument with an absent level fits", {
   df <- .bs_fdata()
   fit <- ols(y ~ x1 + f, data = df, subset = df$f != "c")
   expect_true(all(is.finite(stats::fitted(fit))))
-  expect_true(all(is.finite(predict(fit, df[1:5, ]))))
+  pw <- .bs_warns(predict(fit, df[1:5, ]))
+  expect_true(all(is.finite(pw$value)))
+  expect_lte(length(pw$warnings), 1L)
 })
 test_that("C(formula): a design rank-deficient for another reason still errors", {
   df <- .bs_fdata(); df$x3 <- 2 * df$x1
   expect_error(ols(y ~ x1 + x3 + f, data = df), "rank-deficient")
   expect_error(logreg(yb ~ x1 + x3, data = df), "rank-deficient")
+})
+
+# ---- C, warnings for rows at a level with no training rows -----------------
+test_that("C(warn): direct predict() gives exactly one warning, value = reference level", {
+  df <- .bs_fdata(); lv <- levels(df$f)
+  fits <- list(ols_xy = ols(df[c("x1", "f")], df$y), logreg_xy = logreg(df[c("x1", "f")], df$yb),
+               ols_formula = ols(y ~ x1 + f, data = df), logreg_formula = logreg(yb ~ x1 + f, data = df))
+  nd_ok <- data.frame(x1 = c(0.3, -0.2, 1), f = factor(c("a", "b", "c"), levels = lv))
+  nd3 <- data.frame(x1 = c(0.1, 0.2, 0.3, -0.5), f = factor(c("d", "d", "d", "a"), levels = lv))
+  ndref <- nd3; ndref$f <- factor("a", levels = lv)
+  for (nm in names(fits)) {
+    m <- fits[[nm]]
+    expect_length(.bs_warns(predict(m, nd_ok, type = "response"))$warnings, 0L)
+    r <- .bs_warns(predict(m, nd3, type = "response"))
+    expect_length(r$warnings, 1L)
+    expect_match(r$warnings, "3 row(s) have a level of 'f' (\"d\") with no training rows; predicted at the reference level", fixed = TRUE)
+    expect_identical(as.numeric(r$value), as.numeric(suppressWarnings(predict(m, nd3, type = "response"))))
+    expect_equal(as.numeric(r$value), as.numeric(suppressWarnings(predict(m, ndref, type = "response"))), tolerance = 1e-12)
+    # a level never declared at all still errors
+    bad <- nd_ok; bad$f <- factor(c("a", "zz", "c"))
+    expect_error(suppressWarnings(predict(m, bad, type = "response")))
+  }
+})
+
+.bs_empty_fold_data <- function() {
+  set.seed(9); n <- 240
+  X <- data.frame(x1 = stats::rnorm(n), x2 = stats::rnorm(n), f = factor(sample(c("a", "b", "c"), n, TRUE)))
+  D <- stats::rbinom(n, 1, 0.5); folds <- rep_len(1:4, n)
+  X$f[which(folds == 1)[1:6]] <- NA
+  X$f <- factor(ifelse(is.na(X$f), "d", as.character(X$f)), levels = c("a", "b", "c", "d"))
+  list(X = X, D = D, folds = folds, y = X$x1 + stats::rnorm(n) + 0.5 * D)
+}
+test_that("C(warn): meep() gives ONE summary warning for a level absent from a training fold/arm", {
+  z <- .bs_empty_fold_data()
+  r <- .bs_warns(meep(z$X, z$y, treatment = z$D, folds = z$folds, learners = c("ols", "logreg"),
+                      tune = "none", seed = 2, calibrate = "none"))
+  expect_length(r$warnings, 1L)
+  expect_match(r$warnings, "at the reference level for nuisance(s)", fixed = TRUE)
+  expect_match(r$warnings, "no rows in the training fold or arm", fixed = TRUE)
+  expect_length(r$value$fold_failures, 0L)
+  expect_true(all(is.finite(r$value$y_hat_oof)))
+  expect_true(all(is.finite(r$value$mu0_hat_oof))); expect_true(all(is.finite(r$value$mu1_hat_oof)))
+  # no such level -> no such warning
+  z$X$f <- factor(ifelse(z$X$f == "d", "a", as.character(z$X$f)), levels = c("a", "b", "c"))
+  r0 <- .bs_warns(meep(z$X, z$y, treatment = z$D, folds = z$folds, learners = c("ols", "logreg"),
+                       tune = "none", seed = 2, calibrate = "none"))
+  expect_length(r0$warnings, 0L)
+})
+test_that("C(warn): predict.meep() gives at most one warning", {
+  z <- .bs_empty_fold_data(); X <- z$X
+  Xt <- X; Xt$f[Xt$f == "d"] <- "a"; Xt$f <- factor(as.character(Xt$f), levels = levels(X$f))
+  fit <- suppressWarnings(meep(Xt, z$y, treatment = z$D, folds = z$folds, learners = c("ols", "logreg"),
+                               tune = "none", seed = 2, calibrate = "none"))
+  r <- .bs_warns(predict(fit, X[X$f == "d", ][1:4, ], nuisance = "outcome"))
+  expect_length(r$warnings, 1L)
+  expect_match(r$warnings, "new-data row(s) at the reference level", fixed = TRUE)
+  expect_true(all(is.finite(r$value)))
 })
