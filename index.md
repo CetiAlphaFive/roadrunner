@@ -361,7 +361,12 @@ chosen automatically per nuisance by family: regression nuisances use
 `ares`/`krls`/`ols`, classification nuisances use
 `ares`/`krls`/`logreg`/`plda`. By default the cross-fitted propensity is
 isotonically calibrated (van der Laan et al. 2023) for more reliable
-DML/AIPW inference; disable with `calibrate = "none"`.
+DML/AIPW inference; disable with `calibrate = "none"`. `learners` also
+accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"` and `"tabpfn"` by
+name (`"tabpfn"` needs the optional `tabpfn` package and a Python
+environment).
+[`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
+lists what each can take: missing values, factors, weights, families.
 
 ``` r
 
@@ -378,6 +383,18 @@ m$d_hat_oof   # cross-fitted E[D | X]
 
 # hand the cross-fitted nuisances to a causal forest
 # grf::causal_forest(X, Y, D, Y.hat = m$y_hat_oof, W.hat = m$d_hat_oof)
+```
+
+For a doubly robust learner with a known propensity, fit the arm models
+only (here a forest and a BART), and keep the final models so
+[`predict()`](https://rdrr.io/r/stats/predict.html) does not refit:
+
+``` r
+
+fit <- meep(X, Y, treatment = D, learners = c("frf", "bart"),
+            nuisances = c("mu0", "mu1"), final_fit = "eager",
+            folds = 5, seed = 1)
+fit$mu1_hat_oof
 ```
 
 On smooth, structured signal the ensemble fits the nuisances more

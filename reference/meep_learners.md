@@ -1,0 +1,110 @@
+# List the learners `meep()` can use and what each can take
+
+Returns one row per learner token that
+[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+accepts, with the capabilities it relies on: which nuisance families the
+learner can serve, whether observation weights are accepted, whether
+missing values and factor columns are passed through natively, whether
+[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)'s
+`seed` reaches the fit, and whether the fit is promised to be identical
+for every thread count. The table is the one
+[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+itself dispatches on, so a caller does not need to hard-code learner
+lists. The `forest` extra (ranger) takes missing values with a ranger
+version that accepts them (checked with ranger 0.18.0).
+
+## Usage
+
+``` r
+meep_learners(installed = FALSE)
+```
+
+## Arguments
+
+- installed:
+
+  Logical; if `TRUE`, drop the rows whose required package is not
+  installed. For `"tabpfn"` this checks only the R package, not the
+  Python environment.
+
+## Value
+
+A `data.frame` with columns `learner` (the token to pass), `channel`
+(`"learners"` or `"extra.learners"`), `gaussian` and `binomial` (can
+serve a nuisance of that family), `weights_gaussian` and
+`weights_binomial` (observation weights accepted for that family;
+`FALSE` where the family is unsupported), `na_native` and
+`factor_native` (missing values / factor columns passed through
+untouched), `seed`
+([`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)'s
+seed reaches the fit), `thread_invariant` (the same fit for every thread
+count is promised), `tuned` (`tune = "once"` / `"per_fold"` acts on it),
+`package` (required package, `NA` for roadrunner's own), `installed` and
+`default` (in the default `learners`).
+
+## See also
+
+[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+
+## Examples
+
+``` r
+meep_learners()
+#>          learner        channel gaussian binomial weights_gaussian
+#> 1           ares       learners     TRUE     TRUE             TRUE
+#> 2           krls       learners     TRUE     TRUE             TRUE
+#> 3            ols       learners     TRUE    FALSE             TRUE
+#> 4         logreg       learners    FALSE     TRUE            FALSE
+#> 5           plda       learners    FALSE     TRUE            FALSE
+#> 6           bgam       learners     TRUE     TRUE             TRUE
+#> 7            frf       learners     TRUE     TRUE             TRUE
+#> 8           bart       learners     TRUE     TRUE             TRUE
+#> 9  boosted_trees       learners     TRUE     TRUE             TRUE
+#> 10          enet       learners    FALSE     TRUE            FALSE
+#> 11        tabpfn       learners     TRUE     TRUE            FALSE
+#> 12        forest extra.learners     TRUE     TRUE             TRUE
+#> 13          BART extra.learners     TRUE     TRUE             TRUE
+#>    weights_binomial na_native factor_native  seed thread_invariant tuned
+#> 1              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
+#> 2              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
+#> 3             FALSE     FALSE         FALSE FALSE             TRUE FALSE
+#> 4              TRUE     FALSE         FALSE FALSE             TRUE FALSE
+#> 5             FALSE     FALSE         FALSE FALSE             TRUE  TRUE
+#> 6              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
+#> 7              TRUE      TRUE          TRUE  TRUE             TRUE FALSE
+#> 8             FALSE     FALSE         FALSE  TRUE             TRUE FALSE
+#> 9              TRUE      TRUE          TRUE  TRUE             TRUE FALSE
+#> 10             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
+#> 11            FALSE      TRUE          TRUE  TRUE            FALSE FALSE
+#> 12             TRUE      TRUE          TRUE FALSE            FALSE FALSE
+#> 13             TRUE     FALSE         FALSE FALSE            FALSE FALSE
+#>    package installed default
+#> 1     <NA>      TRUE    TRUE
+#> 2     <NA>      TRUE    TRUE
+#> 3     <NA>      TRUE    TRUE
+#> 4     <NA>      TRUE    TRUE
+#> 5     <NA>      TRUE    TRUE
+#> 6     <NA>      TRUE   FALSE
+#> 7     <NA>      TRUE   FALSE
+#> 8     <NA>      TRUE   FALSE
+#> 9     <NA>      TRUE   FALSE
+#> 10    <NA>      TRUE   FALSE
+#> 11  tabpfn      TRUE   FALSE
+#> 12  ranger      TRUE   FALSE
+#> 13  dbarts      TRUE   FALSE
+meep_learners()[, c("learner", "na_native", "factor_native")]
+#>          learner na_native factor_native
+#> 1           ares     FALSE         FALSE
+#> 2           krls     FALSE         FALSE
+#> 3            ols     FALSE         FALSE
+#> 4         logreg     FALSE         FALSE
+#> 5           plda     FALSE         FALSE
+#> 6           bgam     FALSE         FALSE
+#> 7            frf      TRUE          TRUE
+#> 8           bart     FALSE         FALSE
+#> 9  boosted_trees      TRUE          TRUE
+#> 10          enet     FALSE         FALSE
+#> 11        tabpfn      TRUE          TRUE
+#> 12        forest      TRUE          TRUE
+#> 13          BART     FALSE         FALSE
+```

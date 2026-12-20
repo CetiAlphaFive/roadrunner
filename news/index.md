@@ -1,5 +1,84 @@
 # Changelog
 
+## roadrunner 0.0.0.9089
+
+### `meep()`: choose the nuisances, name more learners, keep missing values and factors
+
+- Defaults are unchanged. `nuisances = NULL`, `final_fit = "lazy"` and
+  the default `learners` behave as before, and 20 calls checked against
+  0.0.0.9085 (default learners, weights, clusters, user folds, factors
+  and missing values, `extra.learners`, a custom adapter and more) were
+  equal or within the release’s own run-to-run noise (largest difference
+  1.8e-14). Two kinds of call change on purpose: (1) a `learners` vector
+  that includes `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"` or
+  `"tabpfn"` now fits that learner; on 0.0.0.9085 such a name was
+  silently ignored when another name in the vector was valid;
+  2.  a custom adapter whose `fit` or `predict` names a `seed` or
+      `nthreads` argument now receives meep’s `seed` / `nthreads` when
+      you pass them. A user-supplied list of adapters is otherwise
+      treated exactly as before, whatever its element names (checked: 20
+      adapter-name by family by alone/mixed cells and 8 legacy-name
+      cells identical to the release with deterministic adapters).
+      `seed` still does not govern the autotune of `ares` and `krls` (as
+      before).
+- New argument `nuisances` chooses which cross-fitted nuisances are
+  fitted, from `"outcome"`, `"treatment"`, `"mu0"`, `"mu1"`.
+  `nuisances = c("mu0", "mu1")` fits the arm models only (no pooled
+  outcome model, no treatment model), which is what a doubly robust
+  learner with a known propensity needs. A nuisance that is not fitted
+  has no entry in `oof_matrix`, `ensemble_weights`, `calibrators` or
+  `learner_cv_perf`, and its `*_hat_oof` (and `y_resid`, `d_resid`) are
+  `NULL`. The fitted names are in `$nuisances`. Arms only with `frf`, on
+  3000 rows, 10 covariates, 500 trees, 5 folds, one thread (loaded
+  machine): 1.98 s for
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md),
+  1.93 s for a hand-written fold loop, 6.23 s for
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  with all four nuisances. The arm predictions equal the hand-written
+  loop’s exactly.
+- `learners` now accepts `"frf"`, `"bart"` (roadrunner’s own
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)),
+  `"boosted_trees"`, `"enet"` and `"tabpfn"`, with the new arguments
+  `frf_args`, `boosted_trees_args`, `enet_args`, `tabpfn_args` (and
+  `bart_args` for `"bart"`). `frf`, `bart` and `boosted_trees` serve
+  gaussian and binary nuisances; `enet` binary ones; `tabpfn` both.
+  `tune` does not apply to them. `bart` with `weights` on a binary
+  nuisance is an error; `tabpfn` takes no weights. `"bart"` in
+  `learners` and `"BART"` (dbarts) in `extra.learners` are different
+  models and cannot be combined. `calibrate = "isotonic"` (the default)
+  still recalibrates binary arm models.
+- `tabpfn` is an optional dependency (`Suggests`): it needs the R
+  package `tabpfn` and a working Python environment, is slow on a CPU,
+  and is not covered by the same-result-at-any-thread-count promise.
+- `frf`, `boosted_trees` and `tabpfn` receive missing values and factor
+  columns as they are; `na.action` and `encoding` are not passed to
+  them. The six original learners, `bart` and `enet` keep filling
+  missing values and expanding factors. `na.action = "omit"` with
+  missing values in `X` and a mix of native and non-native learners is
+  an error.
+- When every learner fails a fold, the error now carries each learner’s
+  own message. An unknown learner name now names the offending token and
+  lists the valid names.
+- `learners = "enet"` on a continuous target now gives an error that
+  says `enet` needs a binary target and lists learners for continuous
+  ones.
+- The same `seed` is passed to every fit of the new learners (every
+  fold, every nuisance), which is what makes an arms-only forest equal a
+  hand-written fold loop.
+- With a `seed`, every fit of `frf`, `bart`, `boosted_trees`, `enet` and
+  `tabpfn` (and of custom adapters that name a `seed` argument) uses it,
+  in every fold and in the final fit. `nthreads` reaches them too. Their
+  fits depend on the training rows and the seed, not on the thread count
+  (not promised for `tabpfn`).
+- New argument `final_fit = "eager"` fits the final models when
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  runs, so [`predict()`](https://rdrr.io/r/stats/predict.html) on new
+  data does not refit.
+- New function
+  [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
+  lists the learner names and what each can take (families, weights,
+  missing values, factors, seed, thread invariance).
+
 ## roadrunner 0.0.0.9088
 
 ### `bart()`: native categorical predictors

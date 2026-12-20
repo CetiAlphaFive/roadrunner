@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9088</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9089</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,30 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9089" id="roadrunner-0009089">roadrunner 0.0.0.9089<a class="anchor" aria-label="anchor" href="#roadrunner-0009089"></a></h2>
+<div class="section level3">
+<h3 id="meep-choose-the-nuisances-name-more-learners-keep-missing-values-and-factors-0-0-0-9089">
+<code>meep()</code>: choose the nuisances, name more learners, keep missing values and factors<a class="anchor" aria-label="anchor" href="#meep-choose-the-nuisances-name-more-learners-keep-missing-values-and-factors-0-0-0-9089"></a></h3>
+<ul><li>Defaults are unchanged. <code>nuisances = NULL</code>, <code>final_fit = "lazy"</code> and the default <code>learners</code> behave as before, and 20 calls checked against 0.0.0.9085 (default learners, weights, clusters, user folds, factors and missing values, <code>extra.learners</code>, a custom adapter and more) were equal or within the release’s own run-to-run noise (largest difference 1.8e-14). Two kinds of call change on purpose: (1) a <code>learners</code> vector that includes <code>"frf"</code>, <code>"bart"</code>, <code>"boosted_trees"</code>, <code>"enet"</code> or <code>"tabpfn"</code> now fits that learner; on 0.0.0.9085 such a name was silently ignored when another name in the vector was valid;
+<ol start="2" style="list-style-type: decimal"><li>a custom adapter whose <code>fit</code> or <code>predict</code> names a <code>seed</code> or <code>nthreads</code> argument now receives meep’s <code>seed</code> / <code>nthreads</code> when you pass them. A user-supplied list of adapters is otherwise treated exactly as before, whatever its element names (checked: 20 adapter-name by family by alone/mixed cells and 8 legacy-name cells identical to the release with deterministic adapters). <code>seed</code> still does not govern the autotune of <code>ares</code> and <code>krls</code> (as before).</li>
+</ol></li>
+<li>New argument <code>nuisances</code> chooses which cross-fitted nuisances are fitted, from <code>"outcome"</code>, <code>"treatment"</code>, <code>"mu0"</code>, <code>"mu1"</code>. <code>nuisances = c("mu0", "mu1")</code> fits the arm models only (no pooled outcome model, no treatment model), which is what a doubly robust learner with a known propensity needs. A nuisance that is not fitted has no entry in <code>oof_matrix</code>, <code>ensemble_weights</code>, <code>calibrators</code> or <code>learner_cv_perf</code>, and its <code>*_hat_oof</code> (and <code>y_resid</code>, <code>d_resid</code>) are <code>NULL</code>. The fitted names are in <code>$nuisances</code>. Arms only with <code>frf</code>, on 3000 rows, 10 covariates, 500 trees, 5 folds, one thread (loaded machine): 1.98 s for <code><a href="../reference/meep.html">meep()</a></code>, 1.93 s for a hand-written fold loop, 6.23 s for <code><a href="../reference/meep.html">meep()</a></code> with all four nuisances. The arm predictions equal the hand-written loop’s exactly.</li>
+<li>
+<code>learners</code> now accepts <code>"frf"</code>, <code>"bart"</code> (roadrunner’s own <code><a href="../reference/bart.html">bart()</a></code>), <code>"boosted_trees"</code>, <code>"enet"</code> and <code>"tabpfn"</code>, with the new arguments <code>frf_args</code>, <code>boosted_trees_args</code>, <code>enet_args</code>, <code>tabpfn_args</code> (and <code>bart_args</code> for <code>"bart"</code>). <code>frf</code>, <code>bart</code> and <code>boosted_trees</code> serve gaussian and binary nuisances; <code>enet</code> binary ones; <code>tabpfn</code> both. <code>tune</code> does not apply to them. <code>bart</code> with <code>weights</code> on a binary nuisance is an error; <code>tabpfn</code> takes no weights. <code>"bart"</code> in <code>learners</code> and <code>"BART"</code> (dbarts) in <code>extra.learners</code> are different models and cannot be combined. <code>calibrate = "isotonic"</code> (the default) still recalibrates binary arm models.</li>
+<li>
+<code>tabpfn</code> is an optional dependency (<code>Suggests</code>): it needs the R package <code>tabpfn</code> and a working Python environment, is slow on a CPU, and is not covered by the same-result-at-any-thread-count promise.</li>
+<li>
+<code>frf</code>, <code>boosted_trees</code> and <code>tabpfn</code> receive missing values and factor columns as they are; <code>na.action</code> and <code>encoding</code> are not passed to them. The six original learners, <code>bart</code> and <code>enet</code> keep filling missing values and expanding factors. <code>na.action = "omit"</code> with missing values in <code>X</code> and a mix of native and non-native learners is an error.</li>
+<li>When every learner fails a fold, the error now carries each learner’s own message. An unknown learner name now names the offending token and lists the valid names.</li>
+<li>
+<code>learners = "enet"</code> on a continuous target now gives an error that says <code>enet</code> needs a binary target and lists learners for continuous ones.</li>
+<li>The same <code>seed</code> is passed to every fit of the new learners (every fold, every nuisance), which is what makes an arms-only forest equal a hand-written fold loop.</li>
+<li>With a <code>seed</code>, every fit of <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code> and <code>tabpfn</code> (and of custom adapters that name a <code>seed</code> argument) uses it, in every fold and in the final fit. <code>nthreads</code> reaches them too. Their fits depend on the training rows and the seed, not on the thread count (not promised for <code>tabpfn</code>).</li>
+<li>New argument <code>final_fit = "eager"</code> fits the final models when <code><a href="../reference/meep.html">meep()</a></code> runs, so <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> on new data does not refit.</li>
+<li>New function <code><a href="../reference/meep_learners.html">meep_learners()</a></code> lists the learner names and what each can take (families, weights, missing values, factors, seed, thread invariance).</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9088" id="roadrunner-0009088">roadrunner 0.0.0.9088<a class="anchor" aria-label="anchor" href="#roadrunner-0009088"></a></h2>
 <div class="section level3">

@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9088</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9089</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -96,6 +96,12 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 <span>  forest_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  bart_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  frf_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  boosted_trees_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  enet_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  tabpfn_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  nuisances <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  final_fit <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"lazy"</span>, <span class="st">"eager"</span><span class="op">)</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -106,7 +112,9 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
 <dl><dt id="arg-x">X<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
 <dd><p>An n-by-p numeric matrix or data.frame of covariates. Factor
-columns in a data.frame are expanded by the base fitters.</p></dd>
+columns in a data.frame are expanded by the base fitters, except for
+<code>frf</code>, <code>boosted_trees</code> and <code>tabpfn</code>, which take them (and missing values)
+as they are.</p></dd>
 
 
 <dt id="arg-y">y<a class="anchor" aria-label="anchor" href="#arg-y"></a></dt>
@@ -124,7 +132,7 @@ length-n integer vector of fold ids that is honored verbatim.</p></dd>
 
 
 <dt id="arg-learners">learners<a class="anchor" aria-label="anchor" href="#arg-learners"></a></dt>
-<dd><p>Character subset of <code>c("ares", "krls", "ols", "logreg", "plda", "bgam")</code>, or a named list of adapter closures
+<dd><p>Character subset of <code>c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "tabpfn")</code> (see <em>Learners by name</em>), or a named list of adapter closures
 (extensibility hook). The default is
 <code>c("ares", "krls", "ols", "logreg", "plda")</code>; <code>"bgam"</code> is opt-in.
 <code>ares</code> and <code>krls</code> are family-agnostic and apply to every nuisance.
@@ -188,12 +196,15 @@ auto-detects.</p></dd>
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
 <dd><p>Missing-value strategy for the predictors <code>X</code>, threaded
-into the <strong>built-in</strong> learners (<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>bgam</code>,
-<code>plda</code>). One of <code>"impute"</code> (default; median fill) or <code>"omit"</code> (drop rows
+into the learners that fill or drop (<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>,
+<code>bgam</code>, <code>plda</code>, <code>bart</code>, <code>enet</code>); not into <code>frf</code>, <code>boosted_trees</code>,
+<code>tabpfn</code>, which take missing values natively (see <em>Missing values and
+factors</em>, including the <code>"omit"</code> rule). One of <code>"impute"</code> (default;
+median fill) or <code>"omit"</code> (drop rows
 with non-finite predictors). A per-learner <code>*_args</code> entry (e.g.
 <code>ols_args = list(na.action = "omit")</code>) overrides this value for that
-learner. The external <code>extra.learners</code> (<code>"forest"</code>, <code>"BART"</code>) handle
-missing values natively and are <strong>not</strong> passed <code>na.action</code>. For the
+learner. The external <code>extra.learners</code> (<code>"forest"</code>, <code>"BART"</code>) are
+<strong>not</strong> passed <code>na.action</code>. For the
 expand-first learners (<code>ols</code>, <code>logreg</code>, <code>bgam</code>, <code>plda</code>), <code>NA</code>s in
 factor / character predictor columns are imputed on the expanded
 indicator scale under <code>"impute"</code>; use <code>"omit"</code> to drop such rows.</p></dd>
@@ -201,8 +212,9 @@ indicator scale under <code>"impute"</code>; use <code>"omit"</code> to drop suc
 
 <dt id="arg-encoding">encoding<a class="anchor" aria-label="anchor" href="#arg-encoding"></a></dt>
 <dd><p>Factor / categorical encoding for the predictors <code>X</code>,
-threaded into the <strong>built-in</strong> learners (<code>ares</code>, <code>krls</code>, <code>ols</code>,
-<code>logreg</code>, <code>bgam</code>, <code>plda</code>). One of <code>"per_learner"</code> (default), <code>"onehot"</code>,
+threaded into the learners that expand factors (<code>ares</code>, <code>krls</code>, <code>ols</code>,
+<code>logreg</code>, <code>bgam</code>, <code>plda</code>, <code>bart</code>, <code>enet</code>); not into <code>frf</code>,
+<code>boosted_trees</code>, <code>tabpfn</code>. One of <code>"per_learner"</code> (default), <code>"onehot"</code>,
 <code>"means"</code>, <code>"integer"</code>, or <code>"auto"</code>. <code>"per_learner"</code> picks a sensible
 default per learner and per factor column: a binary factor is one-hot
 (0/1) everywhere; a multi-level (&gt;=3) factor uses sufrep <code>"means"</code> for the
@@ -249,20 +261,27 @@ the cluster level so each cluster lands entirely within one fold.</p></dd>
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
 <dd><p>Optional length-n case weights, forwarded to every base
-fit and into the NNLS stacking objective.</p></dd>
+fit and into the NNLS stacking objective. Not supported by <code>plda</code> or
+<code>tabpfn</code>, nor by <code>bart</code> for a binomial nuisance (an error before any
+fitting).</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
-<dd><p>Optional integer seed for fold construction.</p></dd>
+<dd><p>Optional integer seed for fold construction. It is also the
+seed of every fit of <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>tabpfn</code> and
+of custom adapters that name a <code>seed</code> argument; see <em>Seeds and threads</em>.</p></dd>
 
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
 <dd><p>Number of threads for the learners, or <code>NULL</code> (default) to
 leave each learner at its own default. A single integer is passed as
 <code>nthreads</code> to every built-in learner (<code>0</code> = all available threads) and
-as <code>num.threads</code> to the forest; an <code>nthreads</code> given in a learner's own
-argument list takes precedence. The built-in learners return the same
-fit for every thread count, so the ensemble does too.</p></dd>
+as <code>num.threads</code> to the forest and to <code>frf</code>; it also reaches <code>bart</code>,
+<code>boosted_trees</code>, <code>enet</code> and adapters that name an <code>nthreads</code> argument (not
+<code>tabpfn</code>). An <code>nthreads</code> given in a learner's own argument list takes
+precedence. The built-in learners return the same fit for every thread
+count, so the ensemble does too (not promised for <code>tabpfn</code>, <code>forest</code>,
+<code>BART</code>).</p></dd>
 
 
 <dt id="arg-ares-args">ares_args<a class="anchor" aria-label="anchor" href="#arg-ares-args"></a></dt>
@@ -307,13 +326,51 @@ The adapter-set <code>x</code>/<code>y</code>/<code>probability</code> arguments
 
 <dt id="arg-bart-args">bart_args<a class="anchor" aria-label="anchor" href="#arg-bart-args"></a></dt>
 <dd><p>A named list of extra arguments spliced into every
-<code><a href="https://rdrr.io/pkg/dbarts/man/bart.html" class="external-link">dbarts::bart()</a></code> call (only relevant when <code>"BART"</code> is among
-<code>extra.learners</code>). A key the adapter also sets (e.g. <code>keeptrees</code>,
-<code>verbose</code>) takes the user value.</p></dd>
+<code><a href="https://rdrr.io/pkg/dbarts/man/bart.html" class="external-link">dbarts::bart()</a></code> call when <code>"BART"</code> is among <code>extra.learners</code> (a key the
+adapter also sets, e.g. <code>keeptrees</code>, <code>verbose</code>, takes the user value), or
+into every roadrunner <code><a href="bart.html">bart()</a></code> call when <code>"bart"</code> is among <code>learners</code>
+(the adapter owns <code>x</code>, <code>y</code>, <code>family</code>, <code>weights</code>).</p></dd>
 
 
 <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
 <dd><p>Logical; if <code>TRUE</code>, print progress per nuisance / fold.</p></dd>
+
+
+<dt id="arg-frf-args">frf_args<a class="anchor" aria-label="anchor" href="#arg-frf-args"></a></dt>
+<dd><p>A named list of extra arguments spliced into every <code><a href="frf.html">frf()</a></code>
+call (when <code>"frf"</code> is among <code>learners</code>). The adapter owns <code>x</code>, <code>y</code>,
+<code>probability</code> and <code>sample.weights</code>; every other key, including <code>seed</code>,
+<code>num.threads</code> and <code>na.action</code>, takes the user value.</p></dd>
+
+
+<dt id="arg-boosted-trees-args">boosted_trees_args<a class="anchor" aria-label="anchor" href="#arg-boosted-trees-args"></a></dt>
+<dd><p>A named list of extra arguments spliced into every
+<code><a href="boosted_trees.html">boosted_trees()</a></code> call. The adapter owns <code>x</code>, <code>y</code>, <code>loss_function</code> and
+<code>weights</code>.</p></dd>
+
+
+<dt id="arg-enet-args">enet_args<a class="anchor" aria-label="anchor" href="#arg-enet-args"></a></dt>
+<dd><p>A named list of extra arguments spliced into every
+<code><a href="enet.html">enet()</a></code> call (binomial nuisances only). The adapter owns <code>x</code>, <code>y</code> and
+<code>weights</code>.</p></dd>
+
+
+<dt id="arg-tabpfn-args">tabpfn_args<a class="anchor" aria-label="anchor" href="#arg-tabpfn-args"></a></dt>
+<dd><p>A named list of extra arguments spliced into the
+<code><a href="https://tabpfn.tidymodels.org/reference/tab_pfn.html" class="external-link">tabpfn::tab_pfn()</a></code> call (the adapter owns <code>x</code> and <code>y</code>). When it has no
+<code>control</code> element and <code>seed</code> is set, <code>control = tabpfn::control_tab_pfn(random_state = seed)</code> is added. TabPFN is slow per
+fit, accepts no weights, and has CPU row limits (5,000 rows on CPU for
+version v3.5 unless <code>ignore_pretraining_limits = TRUE</code>).</p></dd>
+
+
+<dt id="arg-nuisances">nuisances<a class="anchor" aria-label="anchor" href="#arg-nuisances"></a></dt>
+<dd><p><code>NULL</code> (default: the legacy rule) or a character vector
+drawn from <code>c("outcome", "treatment", "mu0", "mu1")</code>; see <em>Choosing
+nuisances</em>.</p></dd>
+
+
+<dt id="arg-final-fit">final_fit<a class="anchor" aria-label="anchor" href="#arg-final-fit"></a></dt>
+<dd><p><code>"lazy"</code> (default) or <code>"eager"</code>; see <em>Eager final fit</em>.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -329,7 +386,11 @@ The adapter-set <code>x</code>/<code>y</code>/<code>probability</code> arguments
 <code>calibrate</code>, <code>calibrate_bounds</code>, <code>calibrators</code> (a named list of stored
 isotonic calibrators, one per nuisance, <code>NULL</code> for nuisances that were
 not calibrated), <code>ensemble</code>, <code>n</code>, <code>p</code>, <code>frozen_hyperparams</code>,
-<code>fold_failures</code>, <code>cluster</code>, <code>weights</code>, <code>seed</code>, and <code>call</code>.</p>
+<code>fold_failures</code>, <code>cluster</code>, <code>weights</code>, <code>seed</code>, and <code>call</code>, plus
+<code>nuisances</code> (the fitted nuisance names, in fit order), <code>final_fit</code> and
+<code>learner_info</code> (per learner, whether it took missing values and factors
+natively). <code>y_hat_oof</code>, <code>d_hat_oof</code>, <code>mu0_hat_oof</code>, <code>mu1_hat_oof</code>,
+<code>y_resid</code> and <code>d_resid</code> are <code>NULL</code> for a nuisance that was not fitted.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -396,7 +457,9 @@ ROC / AUC) is preserved; only the probability scale changes. Calibrated
 probabilities are truncated to <code>calibrate_bounds</code> so that the 0 / 1 end
 blocks of the isotonic fit cannot produce exploding inverse-propensity
 weights. The recalibrated propensity flows automatically into <code>d_resid</code>
-(and the recalibrated outcome probability into <code>y_resid</code>).</p>
+(and the recalibrated outcome probability into <code>y_resid</code>). This still holds
+with the new arguments: a binary arm model (<code>mu0</code>, <code>mu1</code>) is recalibrated
+too, and <code>calibrate = "none"</code> turns it off.</p>
     </div>
     <div class="section level2">
     <h2 id="external-learners">External learners<a class="anchor" aria-label="anchor" href="#external-learners"></a></h2>
@@ -413,6 +476,146 @@ with package defaults plus any <code>forest_args</code> / <code>bart_args</code>
 apply to them (no autotune, no hyperparameter freezing – a plain refit per
 fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 / best ensemble as the built-in learners.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="what-stays-the-same">What stays the same<a class="anchor" aria-label="anchor" href="#what-stays-the-same"></a></h2>
+
+
+<p>Defaults are unchanged. <code>nuisances = NULL</code>, <code>final_fit = "lazy"</code> and the
+default <code>learners</code> behave as before, and 20 calls checked against 0.0.0.9085
+were equal or within the release's own run-to-run noise (largest difference
+1.8e-14). Two kinds of call change on purpose: (1) a <code>learners</code> vector that
+includes <code>"frf"</code>, <code>"bart"</code>, <code>"boosted_trees"</code>, <code>"enet"</code> or <code>"tabpfn"</code> now
+fits that learner; on 0.0.0.9085 such a name was silently ignored when
+another name in the vector was valid; (2) a custom adapter whose <code>fit</code> or
+<code>predict</code> names a <code>seed</code> or <code>nthreads</code> argument now receives meep's <code>seed</code> /
+<code>nthreads</code> when you pass them. A user-supplied list of adapters is otherwise
+treated exactly as before, whatever its element names (checked: 20
+adapter-name by family by alone/mixed cells and 8 legacy-name cells were
+identical to the release with deterministic adapters). The 20 calls covered
+default learners, binary and continuous treatment, outcome-only fits,
+ensemble rules, tuning settings, weights, clusters, user folds, <code>arm_models</code>,
+<code>nthreads</code>, data frames with factors and missing values, <code>extra.learners</code>, a
+custom adapter and calibration bounds. The release is not
+bit-for-bit repeatable on some fields. One caveat that is older than this
+version: <code>seed</code> does not govern the autotune of <code>ares</code> and <code>krls</code> (with
+<code>tune = "once"</code> or <code>"per_fold"</code>), which draws from R's random number
+generator; call <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> before <code>meep()</code> if you need those runs to repeat.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="choosing-nuisances">Choosing nuisances<a class="anchor" aria-label="anchor" href="#choosing-nuisances"></a></h2>
+
+
+<p><code>nuisances = NULL</code> (default) fits what <code>meep()</code> always fitted: the pooled
+outcome model, the treatment model when <code>treatment</code> is given, and the arm
+models <code>mu0</code> / <code>mu1</code> according to <code>arm_models</code>. A character vector drawn
+from <code>c("outcome", "treatment", "mu0", "mu1")</code> fits exactly those, always in
+that order. <code>nuisances = c("mu0", "mu1")</code> fits the arm models only (no
+pooled outcome model, no treatment model), which is what a doubly robust
+learner with a known propensity needs: <code>treatment</code> may be supplied without
+<code>"treatment"</code> in <code>nuisances</code>; it is validated as usual and defines the arms,
+but no propensity model is fitted. Arm models need a binary <code>treatment</code>
+and are an error with <code>arm_models = "never"</code>; <code>"treatment"</code> needs a
+non-<code>NULL</code> <code>treatment</code>. A nuisance that is not fitted has no entry in
+<code>oof_matrix</code>, <code>ensemble_weights</code>, <code>calibrators</code> or <code>learner_cv_perf</code>, and
+its <code>*_hat_oof</code> (and <code>y_resid</code> / <code>d_resid</code>) are <code>NULL</code>. The fitted names
+are returned in <code>$nuisances</code>. With <code>tune = "once"</code>, hyperparameters are
+frozen only for the families of the nuisances that are fitted.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="learners-by-name">Learners by name<a class="anchor" aria-label="anchor" href="#learners-by-name"></a></h2>
+
+
+<p>Besides <code>"ares"</code>, <code>"krls"</code>, <code>"ols"</code>, <code>"logreg"</code>, <code>"plda"</code> and <code>"bgam"</code>,
+<code>learners</code> accepts <code>"frf"</code> (<code><a href="frf.html">frf()</a></code>), <code>"bart"</code> (<code><a href="bart.html">bart()</a></code>),
+<code>"boosted_trees"</code> (<code><a href="boosted_trees.html">boosted_trees()</a></code>), <code>"enet"</code> (<code><a href="enet.html">enet()</a></code>) and <code>"tabpfn"</code>
+(the CRAN package <span class="pkg">tabpfn</span>; it needs a Python environment with the
+TabPFN model, see <code><a href="https://tabpfn.tidymodels.org/reference/tab_pfn.html" class="external-link">?tabpfn::tab_pfn</a></code>, and is slow per fit, has no
+observation weights and CPU row limits – 5,000 rows on CPU for TabPFN
+v3.5 unless <code>ignore_pretraining_limits = TRUE</code> in <code>tabpfn_args</code>). These
+names match exactly (no partial matching). <code>frf</code>, <code>bart</code> and
+<code>boosted_trees</code> serve gaussian and binary nuisances, <code>enet</code> binary ones
+only, <code>tabpfn</code> both. <code>tune</code> does not apply to the new names: they are
+plain refits per fold. Observation weights: <code>bart</code> accepts them for a
+gaussian nuisance only, <code>tabpfn</code> not at all (both are checked before any
+fitting). <code><a href="meep_learners.html">meep_learners()</a></code> returns this table, and the capabilities it
+lists (families, weights, native missing values / factors, seed, thread
+invariance, tuning, required package) are the ones <code>meep()</code> dispatches on.
+<code>learners = "bart"</code> is roadrunner's own <code><a href="bart.html">bart()</a></code>; <code>extra.learners = "BART"</code>
+is the <span class="pkg">dbarts</span> sampler. They are different models, and requesting both
+is an error (both would produce a column named <code>bart</code>). <code>bart</code> with
+<code>weights</code> is an error for a binary nuisance (gaussian is fine). <code>tabpfn</code> is
+an optional dependency: it needs the R package <span class="pkg">tabpfn</span> (in <code>Suggests</code>)
+and a working Python environment, takes no weights, and is slow on a CPU.</p>
+<p>The capabilities are, in short: <code>frf</code>, <code>boosted_trees</code> and <code>tabpfn</code> take
+missing values and factors natively; <code>bart</code> and <code>enet</code>, like the six
+original learners, get missing values filled and factors expanded first (see
+<em>Missing values and factors</em>). Weights are not accepted by <code>plda</code> or
+<code>tabpfn</code>, and by <code>bart</code> only for a gaussian nuisance. The full table is
+<code><a href="meep_learners.html">meep_learners()</a></code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="missing-values-and-factors">Missing values and factors<a class="anchor" aria-label="anchor" href="#missing-values-and-factors"></a></h2>
+
+
+<p><code>frf</code>, <code>boosted_trees</code> and <code>tabpfn</code> take missing values and factor columns
+natively. They are called <strong>without</strong> <code>na.action</code>, <code>encoding</code> and
+<code>encoding_spec</code> and receive <code>X</code> exactly as supplied (in cross-fitting, the
+eager final fit and the lazy refit in <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>); a level absent from the
+training rows of an arm stays a known level. Every other built-in learner
+(<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>plda</code>, <code>bgam</code>, and the new <code>bart</code> and
+<code>enet</code>) keeps receiving <code>na.action</code> / <code>encoding</code> / <code>encoding_spec</code>, fills or
+drops missing values, and expands factors, exactly as before; a set of
+learners can mix both kinds. The external <code>extra.learners</code> are never passed
+these arguments. With <code>na.action = "omit"</code> a non-native learner returns <code>NA</code>
+for rows with missing predictors, while a native one would use them, which
+would silently change the stacking sample. So this is an error: <code>na.action = "omit"</code> given explicitly, <code>X</code> with missing values, and at least one of
+<code>frf</code>, <code>boosted_trees</code>, <code>tabpfn</code> requested together with at least one
+non-native learner.
+Custom adapter lists may declare <code>na_native</code> / <code>factor_native</code> fields, which
+only feed this rule and the stored <code>learner_info</code>; <code>meep()</code> never alters <code>X</code>
+for an adapter.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="seeds-and-threads">Seeds and threads<a class="anchor" aria-label="anchor" href="#seeds-and-threads"></a></h2>
+
+
+<p>When <code>seed</code> is not <code>NULL</code>, it is the seed of every fit of a learner that has
+one – <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>tabpfn</code> (as <code>random_state</code>)
+and any custom adapter whose <code>fit</code> names a <code>seed</code> argument – in every
+nuisance, every fold, the eager final fit and the lazy refit. A fit then
+depends on its training rows, the arguments and the seed, not on the
+nuisance, the fold, the other learners or the thread count. The same <code>seed</code>
+is passed to every fit (every fold, every nuisance), which is what makes an
+arms-only forest equal a hand-written fold loop. A <code>seed</code> in a
+learner's own <code>*_args</code> wins. <code>nthreads</code> reaches <code>frf</code> (as <code>num.threads</code>,
+also in <code>predict</code>), <code>boosted_trees</code>, <code>enet</code>, <code>bart</code> and any adapter whose
+<code>fit</code> / <code>predict</code> names an <code>nthreads</code> argument. <code>frf</code>, <code>bart</code> (with a
+seed), <code>boosted_trees</code> and <code>enet</code> return the same fit for every thread
+count; no such promise is made for <code>tabpfn</code>, <code>forest</code> and <code>BART</code>. The seed
+of <code>ares</code> and <code>krls</code> autotuning is not governed by <code>seed</code> (see <em>What stays
+the same</em>).</p>
+    </div>
+    <div class="section level2">
+    <h2 id="errors">Errors<a class="anchor" aria-label="anchor" href="#errors"></a></h2>
+
+
+<p>A learner's own error message is recorded in <code>$fold_failures</code>. When every
+applicable learner fails a fold, the error lists each learner's message.
+After <code>final_fit = "eager"</code>, or when a learner given by name or with a
+declaration is used, <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> turns a refit or prediction error into a
+warning naming the nuisance, the learner and the message.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="eager-final-fit">Eager final fit<a class="anchor" aria-label="anchor" href="#eager-final-fit"></a></h2>
+
+
+<p><code>final_fit = "lazy"</code> (default) refits each learner on the full training
+rows the first time <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> needs it. <code>final_fit = "eager"</code> fits those
+models (for every learner with a positive ensemble weight) when <code>meep()</code>
+runs and stores them, so <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> on new data does not refit; the numbers
+are the same as the lazy refit. A failed final fit is logged in
+<code>$fold_failures</code> (<code>fold = NA</code>) and <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> warns.</p>
     </div>
     <div class="section level2">
     <h2 id="graceful-degradation">Graceful degradation<a class="anchor" aria-label="anchor" href="#graceful-degradation"></a></h2>
@@ -434,7 +637,8 @@ fold, <code>meep()</code> stops.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
-    <div class="dont-index"><p><code><a href="ares.html">ares()</a></code>, <code><a href="krls.html">krls()</a></code>, <code><a href="ols.html">ols()</a></code>, <code><a href="logreg.html">logreg()</a></code>, <code><a href="plda.html">plda()</a></code>, <code><a href="bgam.html">bgam()</a></code></p></div>
+    <div class="dont-index"><p><code><a href="meep_learners.html">meep_learners()</a></code>, <code><a href="ares.html">ares()</a></code>, <code><a href="krls.html">krls()</a></code>, <code><a href="ols.html">ols()</a></code>, <code><a href="logreg.html">logreg()</a></code>,
+<code><a href="plda.html">plda()</a></code>, <code><a href="bgam.html">bgam()</a></code>, <code><a href="frf.html">frf()</a></code>, <code><a href="bart.html">bart()</a></code>, <code><a href="boosted_trees.html">boosted_trees()</a></code>, <code><a href="enet.html">enet()</a></code></p></div>
     </div>
 
     <div class="section level2">
@@ -467,6 +671,28 @@ fold, <code>meep()</code> stops.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: mse = 0.09462</span>
 <span class="r-in"><span><span class="co"># Hand the honest OOF nuisances to a causal forest:</span></span></span>
 <span class="r-in"><span><span class="co"># grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)</span></span></span>
+<span class="r-in"><span><span class="co"># }</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># \donttest{</span></span></span>
+<span class="r-in"><span><span class="co"># Arm models only, with a known propensity (no outcome / treatment model):</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">2</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">400</span>; <span class="va">p</span> <span class="op">&lt;-</span> <span class="fl">4</span></span></span>
+<span class="r-in"><span><span class="va">X</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="va">p</span><span class="op">)</span>, <span class="va">n</span>, <span class="va">p</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">D</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Binomial.html" class="external-link">rbinom</a></span><span class="op">(</span><span class="va">n</span>, <span class="fl">1</span>, <span class="fl">0.5</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">Y</span> <span class="op">&lt;-</span> <span class="va">X</span><span class="op">[</span>, <span class="fl">1</span><span class="op">]</span> <span class="op">+</span> <span class="va">D</span> <span class="op">*</span> <span class="op">(</span><span class="fl">1</span> <span class="op">+</span> <span class="va">X</span><span class="op">[</span>, <span class="fl">2</span><span class="op">]</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span>, sd <span class="op">=</span> <span class="fl">0.3</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">arms</span> <span class="op">&lt;-</span> <span class="fu">meep</span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, treatment <span class="op">=</span> <span class="va">D</span>, learners <span class="op">=</span> <span class="st">"frf"</span>,</span></span>
+<span class="r-in"><span>             nuisances <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mu0"</span>, <span class="st">"mu1"</span><span class="op">)</span>, folds <span class="op">=</span> <span class="fl">5</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">arms</span><span class="op">$</span><span class="va">nuisances</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "mu0" "mu1"</span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">arms</span><span class="op">$</span><span class="va">mu1_hat_oof</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.764036 2.142352 1.847120 1.507117 2.659700 2.578607</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Two learners by name, stacked:</span></span></span>
+<span class="r-in"><span><span class="va">both</span> <span class="op">&lt;-</span> <span class="fu">meep</span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, treatment <span class="op">=</span> <span class="va">D</span>, learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"frf"</span>, <span class="st">"bart"</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>             folds <span class="op">=</span> <span class="fl">5</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">both</span><span class="op">$</span><span class="va">ensemble_weights</span><span class="op">$</span><span class="va">outcome</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>       frf      bart </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 0.2870009 0.7129991 </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>

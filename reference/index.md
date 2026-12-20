@@ -56,11 +56,20 @@ and marginal effects.
 
 ## Causal ensemble: meep()
 
-Cross-fitted, stacked ensemble of the package’s base learners (and
-optionally ranger/dbarts) for DML and causal-forest nuisance estimation.
+Cross-fitted, stacked ensemble of the package’s base learners (frf,
+bart, boosted_trees, enet and TabPFN by name; optionally ranger/dbarts)
+for DML and causal-forest nuisance estimation, with a choice of
+nuisances.
 
 - [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
   : Fast cross-fitted causal ensemble
+
+- [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
+  :
+
+  List the learners
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  can use and what each can take
 
 - [`predict(`*`<meep>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.meep.md)
   :
