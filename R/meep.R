@@ -915,7 +915,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' probabilities are truncated to `calibrate_bounds` so that the 0 / 1 end
 #' blocks of the isotonic fit cannot produce exploding inverse-propensity
 #' weights. The recalibrated propensity flows automatically into `d_resid`
-#' (and the recalibrated outcome probability into `y_resid`).
+#' (and the recalibrated outcome probability into `y_resid`). This still holds
+#' with the new arguments: a binary arm model (`mu0`, `mu1`) is recalibrated
+#' too, and `calibrate = "none"` turns it off.
 #'
 #' @section External learners:
 #' `extra.learners` opts external-package models into the stack without making
@@ -929,6 +931,21 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' apply to them (no autotune, no hyperparameter freezing -- a plain refit per
 #' fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 #' / best ensemble as the built-in learners.
+#'
+#' @section What stays the same:
+#' The defaults are unchanged: `nuisances = NULL`, `final_fit = "lazy"`, and
+#' `learners` as before. A call that did not use the new arguments or the new
+#' learner names returns the same numbers as release 0.0.0.9085. This was
+#' checked on 20 calls (default learners, binary and continuous treatment,
+#' outcome-only fits, ensemble rules, tuning settings, weights, clusters, user
+#' folds, `arm_models`, `nthreads`, data frames with factors and missing values,
+#' `extra.learners`, a custom adapter, calibration bounds): the results equalled
+#' the release exactly or within the release's own run-to-run noise (the
+#' release is not bit-for-bit repeatable on some fields), and the largest
+#' difference was 1.8e-14. One caveat that is older than this
+#' version: `seed` does not govern the autotune of `ares` and `krls` (with
+#' `tune = "once"` or `"per_fold"`), which draws from R's random number
+#' generator; call [set.seed()] before `meep()` if you need those runs to repeat.
 #'
 #' @section Choosing nuisances:
 #' `nuisances = NULL` (default) fits what `meep()` always fitted: the pooled
@@ -963,8 +980,19 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' fitting). `meep_learners()` returns this table, and the capabilities it
 #' lists (families, weights, native missing values / factors, seed, thread
 #' invariance, tuning, required package) are the ones `meep()` dispatches on.
-#' Requesting `"bart"` in `learners` together with `extra.learners = "BART"`
-#' is an error (both would produce a column named `bart`).
+#' `learners = "bart"` is roadrunner's own [bart()]; `extra.learners = "BART"`
+#' is the \pkg{dbarts} sampler. They are different models, and requesting both
+#' is an error (both would produce a column named `bart`). `bart` with
+#' `weights` is an error for a binary nuisance (gaussian is fine). `tabpfn` is
+#' an optional dependency: it needs the R package \pkg{tabpfn} (in `Suggests`)
+#' and a working Python environment, takes no weights, and is slow on a CPU.
+#'
+#' The capabilities are, in short: `frf`, `boosted_trees` and `tabpfn` take
+#' missing values and factors natively; `bart` and `enet`, like the six
+#' original learners, get missing values filled and factors expanded first (see
+#' *Missing values and factors*). Weights are not accepted by `plda` or
+#' `tabpfn`, and by `bart` only for a gaussian nuisance. The full table is
+#' `meep_learners()`.
 #'
 #' @section Missing values and factors:
 #' `frf`, `boosted_trees` and `tabpfn` take missing values and factor columns
@@ -977,9 +1005,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' drops missing values, and expands factors, exactly as before; a set of
 #' learners can mix both kinds. The external `extra.learners` are never passed
 #' these arguments. With `na.action = "omit"` a non-native learner returns `NA`
-#' for rows with missing predictors, which would silently change the stacking
-#' sample; so `na.action = "omit"` given explicitly, a `X` with missing values
-#' and a requested NA-native learner (alongside non-native ones) is an error.
+#' for rows with missing predictors, while a native one would use them, which
+#' would silently change the stacking sample. So this is an error: `na.action =
+#' "omit"` given explicitly, `X` with missing values, and at least one of
+#' `frf`, `boosted_trees`, `tabpfn` requested together with at least one
+#' non-native learner.
 #' Custom adapter lists may declare `na_native` / `factor_native` fields, which
 #' only feed this rule and the stored `learner_info`; `meep()` never alters `X`
 #' for an adapter.
@@ -995,7 +1025,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' also in `predict`), `boosted_trees`, `enet`, `bart` and any adapter whose
 #' `fit` / `predict` names an `nthreads` argument. `frf`, `bart` (with a
 #' seed), `boosted_trees` and `enet` return the same fit for every thread
-#' count; no such promise is made for `tabpfn`, `forest` and `BART`.
+#' count; no such promise is made for `tabpfn`, `forest` and `BART`. The seed
+#' of `ares` and `krls` autotuning is not governed by `seed` (see *What stays
+#' the same*).
 #'
 #' @section Errors:
 #' A learner's own error message is recorded in `$fold_failures`. When every
@@ -1025,7 +1057,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `fit$folds` as the sample split so the cross-fitting partition matches.
 #'
 #' @param X An n-by-p numeric matrix or data.frame of covariates. Factor
-#'   columns in a data.frame are expanded by the base fitters.
+#'   columns in a data.frame are expanded by the base fitters, except for
+#'   `frf`, `boosted_trees` and `tabpfn`, which take them (and missing values)
+#'   as they are.
 #' @param y Length-n outcome vector.
 #' @param treatment Optional length-n treatment / exposure vector. `NULL`
 #'   gives an outcome-only fit (no `d_hat_oof`, no arm models).

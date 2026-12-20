@@ -45,7 +45,9 @@ meep(
 }
 \arguments{
 \item{X}{An n-by-p numeric matrix or data.frame of covariates. Factor
-columns in a data.frame are expanded by the base fitters.}
+columns in a data.frame are expanded by the base fitters, except for
+\code{frf}, \code{boosted_trees} and \code{tabpfn}, which take them (and missing values)
+as they are.}
 
 \item{y}{Length-n outcome vector.}
 
@@ -326,7 +328,9 @@ ROC / AUC) is preserved; only the probability scale changes. Calibrated
 probabilities are truncated to \code{calibrate_bounds} so that the 0 / 1 end
 blocks of the isotonic fit cannot produce exploding inverse-propensity
 weights. The recalibrated propensity flows automatically into \code{d_resid}
-(and the recalibrated outcome probability into \code{y_resid}).
+(and the recalibrated outcome probability into \code{y_resid}). This still holds
+with the new arguments: a binary arm model (\code{mu0}, \code{mu1}) is recalibrated
+too, and \code{calibrate = "none"} turns it off.
 }
 
 \section{External learners}{
@@ -342,6 +346,23 @@ with package defaults plus any \code{forest_args} / \code{bart_args}; \code{tune
 apply to them (no autotune, no hyperparameter freezing -- a plain refit per
 fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 / best ensemble as the built-in learners.
+}
+
+\section{What stays the same}{
+
+The defaults are unchanged: \code{nuisances = NULL}, \code{final_fit = "lazy"}, and
+\code{learners} as before. A call that did not use the new arguments or the new
+learner names returns the same numbers as release 0.0.0.9085. This was
+checked on 20 calls (default learners, binary and continuous treatment,
+outcome-only fits, ensemble rules, tuning settings, weights, clusters, user
+folds, \code{arm_models}, \code{nthreads}, data frames with factors and missing values,
+\code{extra.learners}, a custom adapter, calibration bounds): the results equalled
+the release exactly or within the release's own run-to-run noise (the
+release is not bit-for-bit repeatable on some fields), and the largest
+difference was 1.8e-14. One caveat that is older than this
+version: \code{seed} does not govern the autotune of \code{ares} and \code{krls} (with
+\code{tune = "once"} or \code{"per_fold"}), which draws from R's random number
+generator; call \code{\link[=set.seed]{set.seed()}} before \code{meep()} if you need those runs to repeat.
 }
 
 \section{Choosing nuisances}{
@@ -380,8 +401,19 @@ gaussian nuisance only, \code{tabpfn} not at all (both are checked before any
 fitting). \code{meep_learners()} returns this table, and the capabilities it
 lists (families, weights, native missing values / factors, seed, thread
 invariance, tuning, required package) are the ones \code{meep()} dispatches on.
-Requesting \code{"bart"} in \code{learners} together with \code{extra.learners = "BART"}
-is an error (both would produce a column named \code{bart}).
+\code{learners = "bart"} is roadrunner's own \code{\link[=bart]{bart()}}; \code{extra.learners = "BART"}
+is the \pkg{dbarts} sampler. They are different models, and requesting both
+is an error (both would produce a column named \code{bart}). \code{bart} with
+\code{weights} is an error for a binary nuisance (gaussian is fine). \code{tabpfn} is
+an optional dependency: it needs the R package \pkg{tabpfn} (in \code{Suggests})
+and a working Python environment, takes no weights, and is slow on a CPU.
+
+The capabilities are, in short: \code{frf}, \code{boosted_trees} and \code{tabpfn} take
+missing values and factors natively; \code{bart} and \code{enet}, like the six
+original learners, get missing values filled and factors expanded first (see
+\emph{Missing values and factors}). Weights are not accepted by \code{plda} or
+\code{tabpfn}, and by \code{bart} only for a gaussian nuisance. The full table is
+\code{meep_learners()}.
 }
 
 \section{Missing values and factors}{
@@ -396,9 +428,10 @@ training rows of an arm stays a known level. Every other built-in learner
 drops missing values, and expands factors, exactly as before; a set of
 learners can mix both kinds. The external \code{extra.learners} are never passed
 these arguments. With \code{na.action = "omit"} a non-native learner returns \code{NA}
-for rows with missing predictors, which would silently change the stacking
-sample; so \code{na.action = "omit"} given explicitly, a \code{X} with missing values
-and a requested NA-native learner (alongside non-native ones) is an error.
+for rows with missing predictors, while a native one would use them, which
+would silently change the stacking sample. So this is an error: \code{na.action = "omit"} given explicitly, \code{X} with missing values, and at least one of
+\code{frf}, \code{boosted_trees}, \code{tabpfn} requested together with at least one
+non-native learner.
 Custom adapter lists may declare \code{na_native} / \code{factor_native} fields, which
 only feed this rule and the stored \code{learner_info}; \code{meep()} never alters \code{X}
 for an adapter.
@@ -416,7 +449,9 @@ learner's own \verb{*_args} wins. \code{nthreads} reaches \code{frf} (as \code{n
 also in \code{predict}), \code{boosted_trees}, \code{enet}, \code{bart} and any adapter whose
 \code{fit} / \code{predict} names an \code{nthreads} argument. \code{frf}, \code{bart} (with a
 seed), \code{boosted_trees} and \code{enet} return the same fit for every thread
-count; no such promise is made for \code{tabpfn}, \code{forest} and \code{BART}.
+count; no such promise is made for \code{tabpfn}, \code{forest} and \code{BART}. The seed
+of \code{ares} and \code{krls} autotuning is not governed by \code{seed} (see \emph{What stays
+the same}).
 }
 
 \section{Errors}{
