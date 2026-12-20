@@ -49,7 +49,14 @@
 # binomial (classification) learners only. Any other name is a custom
 # list-learner -- not filtered (the user is responsible for matching it to the
 # nuisance families).
-.meep_learner_family_ok <- function(name, fam) {
+.meep_learner_family_ok <- function(name, fam, builtin = TRUE) {
+  if (!builtin) {
+    # user adapter list: the 0.0.0.9085 name rule, whatever the names are
+    if (identical(name, "ols"))    return(identical(fam, "gaussian"))
+    if (identical(name, "logreg")) return(identical(fam, "binomial"))
+    if (identical(name, "plda"))   return(identical(fam, "binomial"))
+    return(TRUE)
+  }
   reg <- .meep_registry()
   i <- match(name, reg$learner)
   if (is.na(i) || !(fam %in% c("gaussian", "binomial"))) return(TRUE)
@@ -1539,7 +1546,10 @@ meep <- function(X, y, treatment = NULL,
     if (x_has_na)
       stop("meep: na.action = \"omit\" would leave incomplete out-of-fold ",
            "columns for the non-native learners (",
-           paste(learner_names[!learner_native_na], collapse = ", "),
+           paste(learner_names[!learner_native_na &
+                                 !vapply(learner_info, function(z)
+                                   isTRUE(z$na_native), logical(1L))],
+                 collapse = ", "),
            ") while ", paste(learner_names[learner_native_na],
                              collapse = ", "),
            " use the missing values; use na.action = \"impute\" or request ",
@@ -1770,15 +1780,21 @@ meep <- function(X, y, treatment = NULL,
     # apply. An empty applicable set means the user narrowed `learners` to
     # family-incompatible names; stop with a clear message.
     applicable <- vapply(learner_names,
-                         function(ln) .meep_learner_family_ok(ln, fam),
+                         function(ln) .meep_learner_family_ok(ln, fam, learners_is_builtin),
                          logical(1L))
-    if (!any(applicable))
+    if (!any(applicable)) {
+      why <- if (learners_is_builtin && "enet" %in% learner_names)
+        paste0(") are all family-incompatible: 'enet', 'logreg' and 'plda' ",
+               "fit binary (binomial) targets only and 'ols' needs a ",
+               "continuous (gaussian) target; for a continuous target use ",
+               "ares, krls, ols, bgam, frf, bart, boosted_trees or tabpfn.")
+      else
+        paste0(") are all family-incompatible: 'ols' needs a continuous ",
+               "(gaussian) target, 'logreg' a binary (binomial) one.")
       stop("meep: no applicable learner for nuisance '", nm,
            "' (family '", fam, "'). The requested learners (",
-           paste(learner_names, collapse = ", "),
-           ") are all family-incompatible: 'ols' needs a continuous ",
-           "(gaussian) target, 'logreg' a binary (binomial) one.",
-           call. = FALSE)
+           paste(learner_names, collapse = ", "), why, call. = FALSE)
+    }
 
     for (k in fold_levels) {
       te <- which(fold_id == k)
