@@ -210,6 +210,12 @@ fit <- bart(mpg ~ ., data = mtcars, n.chains = 4, seed = 1, nthreads = 4)
 predict(fit, head(mtcars), interval = "credible")
 ```
 
+Missing predictor values are median-imputed by default. `na.action = "na.learn"` keeps every row instead: each split also names the side that missing values go to, and a tree can split on whether a value is missing, so missingness itself can carry signal. In small simulated designs it matched `"impute"` when values were missing at random (RMSE ratio 1.01) and did better when missingness carried signal (ratios 0.15 to 0.68); these are small designs, not a guarantee.
+
+```r
+fit <- bart(x, y, na.action = "na.learn")   # x may contain NA; predict() accepts NA too
+```
+
 ### Boosted trees with categorical predictors via `boosted_trees()`
 
 `boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost's in the comparison above (20,000 rows, 1,000 trees: 0.030 s against 0.093 s on one thread, 0.005 s against 0.020 s on eight).

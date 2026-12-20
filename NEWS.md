@@ -1,3 +1,37 @@
+# roadrunner 0.0.0.9087
+
+## `bart()`: missing predictor values (MIA)
+
+- New value `na.action = "na.learn"`: `bart()` keeps every row with a missing predictor
+  value and learns where missing values go ("missingness incorporated in attributes";
+  Kapelner and Bleich, arXiv:1306.0618, for BART), as `frf(na.action = "na.learn")`
+  does. The rule of a split on a predictor with missing values also sends missing rows
+  left or right (a fair-coin label in the prior, learned by the sampler), and each
+  distinct pattern of missingness gets one indicator attribute ("is missing") that a
+  tree can split on. Splits on the indicators are counted in the new `varcount.na`;
+  the fit also stores `mia` and, with `keep.trees = TRUE`, `trees$mdir`. Both samplers
+  (`proposal = "uniform"` and `"likelihood"`), gaussian and binomial fits and weights
+  are covered. No warning is given at fit time, rows are never dropped, and cut points
+  come from observed values only. The default stays `"impute"`.
+- `predict()` on such a fit takes missing values in any column of `newdata`, as a matrix
+  or a data frame, and sends them by the stored rule. A column that had no missing value
+  in training has no learned direction: its missing values go, at every split on it, to
+  the child with more training rows (left on a tie), with a warning.
+- `numcut` is at most 254 with `na.action = "na.learn"` (the code 255 marks a missing
+  value). A categorical predictor with missing values in a data frame needs
+  `encoding = "onehot"` (it is an error with `"means"` or `"integer"`); its missing
+  value is missing in every indicator column of the factor. With `"na.learn"`, NaN and
+  infinite values are errors.
+- Compatibility: calls with `na.action = "impute"` or `"omit"` and every call on complete
+  data give the same results to the last bit as 0.0.0.9085 (checked on 43 objects in
+  separate R processes), and `"na.learn"` on complete data gives the same draws as
+  `"impute"`. A fit made with `"na.learn"` stores extra tree information and cannot be
+  read by an older roadrunner; fits made by older versions still predict identically.
+- Evidence, from small simulated designs only (400 to 600 training rows, 20 or 30
+  replicates; not a guarantee): the ratio of held-out RMSE, `"na.learn"` over `"impute"`,
+  was 1.01 with values missing completely at random. When missingness carried signal it
+  was 0.15 (gaussian), 0.36 (binomial) and 0.68 for a milder continuous design.
+
 # roadrunner 0.0.0.9085
 
 ## `boosted_trees()`: ordered boosting

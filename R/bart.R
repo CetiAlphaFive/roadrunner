@@ -67,6 +67,48 @@
 #' chain, because separate chains settle in different regions of the
 #' posterior.
 #'
+#' With `na.action = "na.learn"` the sampler keeps every row and learns where
+#' missing predictor values go ("missingness incorporated in attributes",
+#' Kapelner and Bleich, arXiv:1306.0618, who study it for BART). The default
+#' stays `"impute"`. In plain words: the rule of a split on a predictor that
+#' has missing values also names a side, left or right, for the rows whose
+#' value is missing; the side is part of the rule, it is a fair coin in the
+#' prior, and the sampler learns it together with the cut point. For each
+#' distinct pattern of missingness (the set of rows that are missing) there
+#' is also one indicator attribute, "is missing", that a tree can split on to
+#' separate missing from observed rows; the number of splits on each is
+#' returned in `varcount.na`. Cut points are computed from the observed
+#' values only, and `numcut` is at most 254 (the code 255 marks a missing
+#' value). The indicators enlarge the set of predictors a split is drawn
+#' from, so each original predictor is chosen with a smaller probability than
+#' in a fit without missing values. Prediction sends a missing value in
+#' newdata to the side the stored rule names. A column that had no missing
+#' value in training has no learned side: its missing values in newdata go,
+#' at every split on that column, to the child that held more training rows
+#' (the left one on a tie), with a warning. A split on a column that had
+#' missing values in training, but none at that node, keeps the side the
+#' sampler holds there; in the prior it is a fair coin, and in a check on
+#' pure-noise responses about half of the stored sides pointed right. A
+#' categorical predictor with missing values in a data frame needs
+#' `encoding = "onehot"` (with `"means"` or `"integer"` it is an error); its
+#' missing value is then missing in every indicator column of the factor. A
+#' numeric column with missing values also works with `encoding = "means"`. With no
+#' missing value in `x` the fit is the same as with `na.action = "impute"`,
+#' draw for draw, and fits with `"impute"` or `"omit"` are the same, to the
+#' last bit, as in roadrunner 0.0.0.9085. A fit made with `"na.learn"` stores
+#' extra tree information and cannot be read by an older roadrunner; fits made
+#' by older versions still predict identically. With `"na.learn"`, NaN and
+#' infinite values in `x` are errors.
+#'
+#' In small simulated designs (400 to 600 training rows; 20 or 30 replicates
+#' each; evidence for these designs, not a guarantee) the ratio of the
+#' held-out root mean squared error of `"na.learn"` to that of `"impute"`,
+#' against the noiseless truth, was 1.01 with values missing completely at
+#' random. When missingness carried signal it was 0.15 (gaussian), 0.36
+#' (binomial, error in the predicted probability) and 0.68 for a milder
+#' design in which the filled-in value partly reveals the missingness
+#' (continuous column).
+#'
 #' @param x A numeric matrix or data frame of predictors, or a model
 #'   formula when calling the formula method.
 #' @param y Response: numeric for `family = "gaussian"`; 0/1, logical or a
@@ -118,8 +160,12 @@
 #'   rows inside each chain. The result is identical for every value.
 #' @param keep.trees If `TRUE` (default), the sampled trees are stored so
 #'   that `predict()` can be called on new data.
-#' @param na.action How to handle missing values in `x`: `"impute"`
-#'   (default) or `"omit"`.
+#' @param na.action How to handle missing values in `x`: `"impute"` (default)
+#'   fills them with column medians, `"omit"` drops incomplete rows, and
+#'   `"na.learn"` keeps every row and learns where missing values go
+#'   (missingness incorporated in attributes; for BART see Kapelner and
+#'   Bleich, arXiv:1306.0618), as `na.action = "na.learn"` does in [frf()].
+#'   The default is `"impute"`. See Details.
 #' @param encoding,encoding_spec How factor columns of a data frame are
 #'   turned into numeric columns; see [rr_encode_factors()].
 #' @param subset Optional subset of rows; used by the formula method only.
@@ -133,6 +179,14 @@
 #'     \item{`sigma`}{Draws of the residual standard deviation (gaussian).}
 #'     \item{`varcount`}{Matrix with one row per draw and one column per
 #'       predictor: how many splits use the predictor.}
+#'     \item{`varcount.na`}{`na.action = "na.learn"` fits with missing values
+#'       in `x` only: the same for the indicator attributes of missingness,
+#'       one column per distinct pattern of missingness (named for the first
+#'       column with that pattern, plus `.NA`).}
+#'     \item{`mia`}{`na.action = "na.learn"` fits only: the columns with
+#'       missing values (`cols`), the groups of columns sharing a pattern
+#'       (`groups`), the first column of each group (`rep`) and the names
+#'       of the indicators (`names`).}
 #'     \item{`trees`}{The stored trees of every draw.}
 #'     \item{`n.draws`}{Number of posterior draws, `n.samples * n.chains`.}
 #'     \item{`accept`}{Acceptance rates of the moves, one row per chain. With
@@ -153,6 +207,9 @@
 #' polychotomous response data. *Journal of the American Statistical
 #' Association*, 88(422), 669--679.
 #'
+#' Kapelner, A. and Bleich, J. Prediction with missing data via Bayesian
+#' additive regression trees. arXiv:1306.0618.
+#'
 #' @seealso [predict.bart_rr()]
 #'
 #' @examples
@@ -163,13 +220,20 @@
 #' fit
 #' predict(fit, x[1:3, ], interval = "credible")
 #'
+#' # Missing values: learn where they go
+#' xm <- x
+#' xm[sample(300, 60), 1] <- NA
+#' fitm <- bart(xm, y, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1,
+#'              na.action = "na.learn")
+#' predict(fitm, xm[1:3, ])
+#'
 #' @export
 bart <- function(x, ...) UseMethod("bart")
 
 #' @rdname bart
 #' @export
 bart.formula <- function(x, data = NULL, subset = NULL,
-                         na.action = c("impute", "omit"), weights = NULL, ...) {
+                         na.action = c("impute", "omit", "na.learn"), weights = NULL, ...) {
   na.action <- match.arg(na.action)
   formula <- x
   if (is.null(data)) data <- environment(formula)
@@ -187,7 +251,8 @@ bart.formula <- function(x, data = NULL, subset = NULL,
   w <- stats::model.weights(mf)
 
   # Missing factor values are filled here, before the indicator columns exist.
-  nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "bart")
+  nf <- if (identical(na.action, "na.learn")) list(df = mf, modes = NULL, force = FALSE)
+        else .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "bart")
   mf <- nf$df
   mm <- stats::model.matrix(formula, mf)
   if ("(Intercept)" %in% colnames(mm))
@@ -228,7 +293,7 @@ bart.default <- function(x, y,
                          seed      = NULL,
                          nthreads  = 0L,
                          keep.trees = TRUE,
-                         na.action = c("impute", "omit"),
+                         na.action = c("impute", "omit", "na.learn"),
                          encoding  = c("onehot", "means", "integer", "auto"),
                          encoding_spec = NULL,
                          ...) {
@@ -251,8 +316,17 @@ bart.default <- function(x, y,
   factor_info <- NULL
   na_modes <- NULL
   na_cat_rows <- NULL
+  mia_on <- identical(na.action, "na.learn")
   if (is.data.frame(x)) {
-    nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = "bart")
+    if (mia_on) {
+      if (!(identical(encoding, "onehot") && is.null(encoding_spec)) &&
+          any(vapply(x, function(z) .rr_is_cat(z) && anyNA(z), logical(1L))))
+        stop("bart: na.action = \"na.learn\" with missing values in a categorical ",
+             "column needs encoding = \"onehot\".", call. = FALSE)
+      nf <- list(df = x, modes = NULL, force = FALSE, na_rows = NULL)
+    } else {
+      nf <- .rr_na_fill_cat(x, na.action = na.action, prefix = "bart")
+    }
     x <- nf$df
     na_modes <- nf$modes
     na_force <- nf$force
@@ -326,9 +400,15 @@ bart.default <- function(x, y,
   }
 
   # ---- Missing values ---------------------------------------------------------
-  if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
-  na_res <- .rr_na_action_x(x, y = y, weights = weights, na.action = na.action,
-                            prefix = "bart", min_rows = 3L, force_medians = na_force)
+  if (mia_on) {
+    # Missing values stay; NaN and Inf are errors, as for the other actions.
+    .bart_check_finite(x)
+    na_res <- list(x = x, y = y, weights = weights, na.medians = NULL, keep = NULL)
+  } else {
+    if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
+    na_res <- .rr_na_action_x(x, y = y, weights = weights, na.action = na.action,
+                              prefix = "bart", min_rows = 3L, force_medians = na_force)
+  }
   x <- na_res$x
   y <- na_res$y
   weights <- na_res$weights
@@ -358,6 +438,9 @@ bart.default <- function(x, y,
   max.depth <- int1(max.depth, "max.depth", 1L)
   nthreads  <- .rr_threads(int1(nthreads, "nthreads", 0L), "bart")
   if (numcut > 255L) stop("bart: numcut must be at most 255.", call. = FALSE)
+  if (mia_on && numcut > 254L)
+    stop("bart: numcut must be at most 254 with na.action = \"na.learn\" ",
+         "(the code 255 marks a missing value).", call. = FALSE)
   num1 <- function(v, name, lo, hi) {
     if (!is.numeric(v) || length(v) != 1L || is.na(v) || v <= lo || v >= hi)
       stop("bart: ", name, " must be a single number in (", lo, ", ", hi, ").", call. = FALSE)
@@ -382,9 +465,19 @@ bart.default <- function(x, y,
 
   # ---- Cut points and bins ------------------------------------------------------
   usequants <- isTRUE(usequants)
-  cuts <- lapply(seq_len(p), function(j) .bart_cuts(x[, j], numcut, usequants))
-  names(cuts) <- colnames(x)
-  xbin <- .bart_bin(x, cuts)
+  mia <- NULL
+  if (mia_on) {
+    # Cut points from the observed values; bins with 255 for a missing
+    # value; one indicator attribute per pattern of missingness.
+    mb <- .bart_mia_bins(x, numcut, usequants)
+    mia <- mb$mia
+    cuts <- mb$cuts
+    xbin <- mb$xbin
+  } else {
+    cuts <- lapply(seq_len(p), function(j) .bart_cuts(x[, j], numcut, usequants))
+    names(cuts) <- colnames(x)
+    xbin <- .bart_bin(x, cuts)
+  }
   ncut <- lengths(cuts)
 
   # ---- Scale of the response and the priors -------------------------------------
@@ -397,16 +490,19 @@ bart.default <- function(x, y,
     tau <- (0.5 / (k * sqrt(n.trees)))^2
     if (is.null(sigest)) {
       sigest <- stats::sd(y)
-      if (n > p + 5L) {
+      # na.learn: the design holds the columns with each missing value
+      # replaced by the median of its column, and the indicators.
+      X_ls <- if (mia_on) .bart_mia_design(x, mia) else x
+      if (n > ncol(X_ls) + 5L) {
         # Least squares with the package's own engine, whose sums do not
         # depend on the linear algebra library or its thread count; lm for
         # the designs it does not take (collinear columns).
         w_ls <- if (is.null(weights)) rep(1, n) else weights
         s_ls <- tryCatch(
-          sqrt(ols_fit_cpp(cbind(1, x), y, if (is.null(weights)) numeric(0) else w_ls, 1L)$sigma2),
+          sqrt(ols_fit_cpp(cbind(1, X_ls), y, if (is.null(weights)) numeric(0) else w_ls, 1L)$sigma2),
           error = function(e) NA_real_)
         if (!is.finite(s_ls)) {
-          ls <- tryCatch(stats::lm.wfit(cbind(1, x), y, w_ls), error = function(e) NULL)
+          ls <- tryCatch(stats::lm.wfit(cbind(1, X_ls), y, w_ls), error = function(e) NULL)
           if (!is.null(ls) && ls$df.residual > 0)
             s_ls <- sqrt(sum(w_ls * ls$residuals^2) / ls$df.residual)
         }
@@ -445,11 +541,19 @@ bart.default <- function(x, y,
     scored = identical(proposal, "likelihood"),
     seed = as.integer(seed2),
     nthreads = nthreads,
-    keep_trees = isTRUE(keep.trees)
+    keep_trees = isTRUE(keep.trees),
+    miss = if (mia_on) mia$miss else NULL
   )
 
   varcount <- eng$varcount
-  colnames(varcount) <- colnames(x)
+  if (mia_on) {
+    # The first p columns are the predictors, the rest the indicators.
+    colnames(varcount) <- names(cuts)
+    varcount_na <- varcount[, p + seq_along(mia$names), drop = FALSE]
+    varcount <- varcount[, seq_len(p), drop = FALSE]
+  } else {
+    colnames(varcount) <- colnames(x)
+  }
   accept <- eng$accept
   colnames(accept) <- c("grow", "prune", "change", "switch")
 
@@ -463,8 +567,9 @@ bart.default <- function(x, y,
     varcount        = varcount,
     accept          = accept,
     trees           = if (isTRUE(keep.trees))
-                        list(code = eng$code, right = eng$right, mu = eng$mu,
-                             tree_start = eng$tree_start)
+                        c(list(code = eng$code, right = eng$right, mu = eng$mu,
+                               tree_start = eng$tree_start),
+                          if (mia_on) list(mdir = eng$mdir))
                       else NULL,
     cuts            = cuts,
     numcut          = numcut,
@@ -499,6 +604,10 @@ bart.default <- function(x, y,
     factor_info     = factor_info,
     encoding_info   = encoding_info
   )
+  if (mia_on) {
+    if (length(mia$names)) out$varcount.na <- varcount_na
+    out$mia <- mia[c("cols", "groups", "rep", "names")]
+  }
   class(out) <- "bart_rr"
   out
 }
@@ -532,6 +641,113 @@ bart.default <- function(x, y,
   for (j in seq_len(ncol(x)))
     if (length(cuts[[j]]))
       xbin[, j] <- findInterval(x[, j], cuts[[j]], left.open = TRUE)
+  xbin
+}
+
+# ============================================================================
+#  Missing values: na.action = "na.learn"
+# ============================================================================
+
+# NaN and +-Inf in x are errors under every na.action (the message is that of
+# .rr_na_action_x, which the shared helper cannot give for "na.learn").
+.bart_check_finite <- function(x) {
+  clean <- is.double(x) && is.finite(sum(x))
+  if (!clean && (any(is.nan(x)) || any(is.infinite(x))))
+    stop("bart: x contains NaN or +/-Inf values; aborting fit.",
+         " (NA is handled via `na.action`; NaN / Inf are not.)", call. = FALSE)
+  invisible(NULL)
+}
+
+# Cut points, bins and indicator attributes for na.action = "na.learn".
+# The columns with a missing value ("MIA columns") are grouped by pattern
+# (the set of rows that are missing); each group adds one indicator attribute
+# ("is missing"), a one-cut attribute after the p predictors. Cut points of a
+# MIA column come from its observed values; its missing values have bin 255.
+# Returns the cuts (length p + q, names), the n x (p + q) bins and `mia`:
+# cols, groups, rep, names (the indicators) and the engine's `miss` flags.
+.bart_mia_bins <- function(x, numcut, usequants) {
+  n <- nrow(x)
+  p <- ncol(x)
+  na_x <- is.na(x)
+  cols <- which(colSums(na_x) > 0L)
+  if (length(cols)) {
+    key <- vapply(cols, function(j) paste(which(na_x[, j]), collapse = ","), "")
+    groups <- unname(split(cols, match(key, unique(key))))
+    rep_col <- vapply(groups, function(g) g[1L], 1L)
+  } else {
+    groups <- list()
+    rep_col <- integer(0)
+  }
+  q <- length(groups)
+  ind_names <- if (q) {
+    make.unique(c(colnames(x), paste0(colnames(x)[rep_col], ".NA")))[-seq_len(p)]
+  } else character(0)
+
+  cuts <- vector("list", p + q)
+  xbin <- matrix(0L, n, p + q)
+  for (j in seq_len(p)) {
+    if (j %in% cols) {
+      ok <- !na_x[, j]
+      cuts[[j]] <- .bart_cuts(x[ok, j], numcut, usequants)
+      if (length(cuts[[j]]))
+        xbin[ok, j] <- findInterval(x[ok, j], cuts[[j]], left.open = TRUE)
+      xbin[!ok, j] <- 255L
+    } else {
+      cuts[[j]] <- .bart_cuts(x[, j], numcut, usequants)
+      if (length(cuts[[j]]))
+        xbin[, j] <- findInterval(x[, j], cuts[[j]], left.open = TRUE)
+    }
+  }
+  ind_cut <- logical(q)
+  for (g in seq_len(q)) {
+    ind_cut[g] <- !all(na_x[, rep_col[g]])
+    cuts[[p + g]] <- if (ind_cut[g]) 0.5 else numeric(0)
+    if (ind_cut[g]) xbin[, p + g] <- as.integer(na_x[, rep_col[g]])
+  }
+  names(cuts) <- c(colnames(x), ind_names)
+  miss <- integer(p + q)
+  miss[cols] <- 1L
+  list(cuts = cuts, xbin = xbin,
+       mia = list(cols = cols, groups = groups, rep = rep_col, names = ind_names,
+                  miss = miss, ind_cut = ind_cut))
+}
+
+# The design of the least-squares fit that sets the prior guess of sigma
+# under na.learn: x with each missing value replaced by the median of its
+# column (a column with no observed value is left out) and the indicators.
+.bart_mia_design <- function(x, mia) {
+  na_all <- is.na(x)
+  drop <- logical(ncol(x))
+  for (j in mia$cols) {
+    na <- is.na(x[, j])
+    if (all(na)) drop[j] <- TRUE
+    else x[na, j] <- stats::median(x[!na, j])
+  }
+  x <- x[, !drop, drop = FALSE]
+  for (g in which(mia$ind_cut))
+    x <- cbind(x, as.numeric(na_all[, mia$rep[g]]))
+  x
+}
+
+# Bins of new rows for a fit made with na.action = "na.learn": 255 for a
+# missing value (NaN too) in any predictor column, the bin of the indicator
+# of each group for the indicator attributes.
+.bart_bin_mia <- function(x, object) {
+  p <- object$p
+  cuts <- object$cuts
+  rep_col <- object$mia$rep
+  xbin <- matrix(0L, nrow(x), p + length(rep_col))
+  na_x <- is.na(x)
+  for (j in seq_len(p)) {
+    ok <- !na_x[, j]
+    if (length(cuts[[j]]) && any(ok))
+      xbin[ok, j] <- findInterval(x[ok, j], cuts[[j]], left.open = TRUE)
+    xbin[!ok, j] <- 255L
+  }
+  for (g in seq_along(rep_col))
+    if (length(cuts[[p + g]]))
+      xbin[, p + g] <- findInterval(as.integer(na_x[, rep_col[g]]), cuts[[p + g]],
+                                    left.open = TRUE)
   xbin
 }
 
@@ -592,6 +808,13 @@ bart.default <- function(x, y,
   if (!is.matrix(newdata) || !is.numeric(newdata))
     stop("bart: newdata must be a numeric matrix or data frame.", call. = FALSE)
   storage.mode(newdata) <- "double"
+  if (!is.null(object$mia)) {
+    # na.learn: missing values are routed by the stored rules, not filled.
+    if (ncol(newdata) != object$p)
+      stop("bart: newdata has ", ncol(newdata), " columns; expected ", object$p, ".",
+           call. = FALSE)
+    return(list(x = newdata, na_mask = logical(nrow(newdata))))
+  }
   imp <- .rr_na_impute_newdata(newdata, object$na.medians, prefix = "bart")
   if (ncol(imp$x) != object$p)
     stop("bart: newdata has ", ncol(imp$x), " columns; expected ", object$p, ".",
@@ -609,6 +832,9 @@ bart.default <- function(x, y,
 #' @param newdata A numeric matrix or data frame with the predictors used in
 #'   the fit. With `newdata = NULL` and `type = "response"` the fitted values
 #'   stored with the fit are returned.
+#'   For a fit made with `na.action = "na.learn"`, missing values are allowed
+#'   in any column and are routed by the stored rules; a column that had no
+#'   missing value in training gives a warning (see [bart()]).
 #' @param type `"response"` (default): the posterior mean of the regression
 #'   function, or of the probability that `y = 1` for a binomial fit.
 #'   `"link"`: for a binomial fit, the posterior mean on the probit scale.
@@ -625,7 +851,8 @@ bart.default <- function(x, y,
 #'
 #' @return A numeric vector; with an interval, a matrix with columns `fit`,
 #'   `lwr` and `upr`; with `type = "draws"`, a draws-by-rows matrix. Rows of
-#'   `newdata` with missing values that cannot be filled give `NA`.
+#'   `newdata` with missing values that cannot be filled give `NA` (never so
+#'   for a fit with `na.action = "na.learn"`).
 #'
 #' @seealso [bart()]
 #' @export
@@ -653,14 +880,28 @@ predict.bart_rr <- function(object, newdata = NULL,
     stop("bart: newdata is required for intervals and draws.", call. = FALSE)
 
   nd <- .bart_newdata(object, newdata)
-  xbin <- .bart_bin(nd$x, object$cuts)
+  mia_fit <- !is.null(object$mia)
+  if (mia_fit) {
+    if (is.null(object$trees$mdir))
+      stop("bart: the fit has no stored directions for missing values.", call. = FALSE)
+    new_na <- setdiff(which(colSums(is.na(nd$x)) > 0L), object$mia$cols)
+    if (length(new_na))
+      warning("bart: newdata has missing values in column(s) ",
+              paste(object$predictor_names[new_na], collapse = ", "),
+              " that had none in training; they are sent, at every split, to the child",
+              " with more training rows (left on a tie).", call. = FALSE)
+    xbin <- .bart_bin_mia(nd$x, object)
+  } else {
+    xbin <- .bart_bin(nd$x, object$cuts)
+  }
   want_draws <- identical(type, "draws") || identical(interval, "prediction")
   probs <- if (identical(interval, "credible")) c((1 - level) / 2, (1 + level) / 2) else numeric(0)
   tr <- object$trees
   res <- bart_predict_cpp(tr$code, tr$right, tr$mu, tr$tree_start, object$n.trees, xbin,
                           probs, binary, identical(type, "link"), object$offset,
                           object$scale, object$shift, want_draws,
-                          .rr_threads(nthreads, "predict.bart_rr"))
+                          .rr_threads(nthreads, "predict.bart_rr"),
+                          mdir = if (mia_fit) tr$mdir else NULL)
   has_na <- length(nd$na_mask) && any(nd$na_mask)
 
   if (identical(type, "draws")) {
@@ -688,6 +929,13 @@ predict.bart_rr <- function(object, newdata = NULL,
   out
 }
 
+# Split counts of the predictors, and of the indicators of missingness when
+# the fit has them.
+.bart_all_varcount <- function(object) {
+  if (is.null(object$varcount.na)) object$varcount
+  else cbind(object$varcount, object$varcount.na)
+}
+
 #' @export
 print.bart_rr <- function(x, ...) {
   cat("Call:\n")
@@ -700,7 +948,9 @@ print.bart_rr <- function(x, ...) {
   if (!is.null(x$sigma))
     cat("  residual sd: posterior mean", format(mean(x$sigma), digits = 4),
         " (prior guess", format(x$sigest, digits = 4), ")\n")
-  vc <- colMeans(x$varcount)
+  vc <- colMeans(.bart_all_varcount(x))
+  if (!is.null(x$mia))
+    cat("  missing values: na.learn (", length(x$mia$rep), " indicator(s))\n", sep = "")
   top <- utils::head(sort(vc / max(sum(vc), 1), decreasing = TRUE), 5L)
   cat("\nShare of splits, top predictors:\n")
   for (nm in names(top)) cat(sprintf("  %-14s %.3f\n", nm, top[[nm]]))
@@ -709,7 +959,7 @@ print.bart_rr <- function(x, ...) {
 
 #' @export
 summary.bart_rr <- function(object, ...) {
-  vc <- colMeans(object$varcount)
+  vc <- colMeans(.bart_all_varcount(object))
   out <- list(
     call = object$call, family = object$family, n = object$n, p = object$p,
     n.trees = object$n.trees, n.draws = object$n.draws, n.chains = object$n.chains,
