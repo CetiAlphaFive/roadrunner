@@ -301,7 +301,7 @@ test_that("C(warn): meep() gives ONE summary warning for a level absent from a t
   r <- .bs_warns(meep(z$X, z$y, treatment = z$D, folds = z$folds, learners = c("ols", "logreg"),
                       tune = "none", seed = 2, calibrate = "none"))
   expect_length(r$warnings, 1L)
-  expect_match(r$warnings, "at the reference level for nuisance(s)", fixed = TRUE)
+  expect_match(r$warnings, "out-of-fold prediction(s) at the reference level (nuisance(s)", fixed = TRUE)
   expect_match(r$warnings, "no rows in the training fold or arm", fixed = TRUE)
   expect_length(r$value$fold_failures, 0L)
   expect_true(all(is.finite(r$value$y_hat_oof)))
@@ -319,6 +319,6 @@ test_that("C(warn): predict.meep() gives at most one warning", {
                                tune = "none", seed = 2, calibrate = "none"))
   r <- .bs_warns(predict(fit, X[X$f == "d", ][1:4, ], nuisance = "outcome"))
   expect_length(r$warnings, 1L)
-  expect_match(r$warnings, "new-data row(s) at the reference level", fixed = TRUE)
+  expect_match(r$warnings, "new-data prediction(s) at the reference level", fixed = TRUE)
   expect_true(all(is.finite(r$value)))
 })
