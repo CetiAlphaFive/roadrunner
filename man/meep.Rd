@@ -377,9 +377,9 @@ ensemble rules, tuning settings, weights, clusters, user folds, \code{arm_models
 \code{nthreads}, data frames with factors and missing values, \code{extra.learners}, a
 custom adapter and calibration bounds. The release is not
 bit-for-bit repeatable on some fields. One caveat that is older than this
-version: \code{seed} does not govern the autotune of \code{ares} and \code{krls} (with
-\code{tune = "once"} or \code{"per_fold"}), which draws from R's random number
-generator; call \code{\link[=set.seed]{set.seed()}} before \code{meep()} if you need those runs to repeat.
+version: with a \code{folds} vector, \code{seed} did not govern the autotune of \code{ares}
+and \code{krls}; it now seeds R's random number generator before they run, so two
+identical calls agree (with a single \code{folds} number, \code{seed} already did).
 }
 
 \section{Choosing nuisances}{
@@ -523,9 +523,10 @@ learner's own \verb{*_args} wins. \code{nthreads} reaches \code{frf} (as \code{n
 also in \code{predict}), \code{boosted_trees}, \code{enet}, \code{bart} and any adapter whose
 \code{fit} / \code{predict} names an \code{nthreads} argument. \code{frf}, \code{bart} (with a
 seed), \code{boosted_trees} and \code{enet} return the same fit for every thread
-count; no such promise is made for \code{tabpfn}, \code{forest} and \code{BART}. The seed
-of \code{ares} and \code{krls} autotuning is not governed by \code{seed} (see \emph{What stays
-the same}).
+count; no such promise is made for \code{tabpfn}, \code{forest} and \code{BART}. For \code{ares}
+and \code{krls}, \code{seed} seeds R's random number generator (when \code{folds} is a
+single number this happens while the folds are built, with a \code{folds} vector
+right after it is read), so their autotune and internal CV repeat.
 }
 
 \section{Errors}{
