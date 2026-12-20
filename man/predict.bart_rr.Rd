@@ -20,7 +20,10 @@
 
 \item{newdata}{A numeric matrix or data frame with the predictors used in
 the fit. With \code{newdata = NULL} and \code{type = "response"} the fitted values
-stored with the fit are returned.}
+stored with the fit are returned.
+For a fit made with \code{na.action = "na.learn"}, missing values are allowed
+in any column and are routed by the stored rules; a column that had no
+missing value in training gives a warning (see \code{\link[=bart]{bart()}}).}
 
 \item{type}{\code{"response"} (default): the posterior mean of the regression
 function, or of the probability that \code{y = 1} for a binomial fit.
@@ -43,7 +46,8 @@ as in \code{\link[=bart]{bart()}}, \code{1} = serial. The result does not depend
 \value{
 A numeric vector; with an interval, a matrix with columns \code{fit},
 \code{lwr} and \code{upr}; with \code{type = "draws"}, a draws-by-rows matrix. Rows of
-\code{newdata} with missing values that cannot be filled give \code{NA}.
+\code{newdata} with missing values that cannot be filled give \code{NA} (never so
+for a fit with \code{na.action = "na.learn"}).
 }
 \description{
 Evaluates the stored posterior draws of the regression function at new

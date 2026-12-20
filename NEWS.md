@@ -1,4 +1,4 @@
-# roadrunner 0.0.0.9086
+# roadrunner 0.0.0.9089
 
 ## `meep()`: choose the nuisances, name more learners, keep missing values and factors
 
@@ -57,6 +57,106 @@
   `predict()` on new data does not refit.
 - New function `meep_learners()` lists the learner names and what each can take
   (families, weights, missing values, factors, seed, thread invariance).
+
+# roadrunner 0.0.0.9088
+
+## `bart()`: native categorical predictors
+
+- New value `encoding = "native"` for `bart()` on a data frame: an unordered factor with
+  three or more declared levels is kept as one attribute, and a split on it divides its
+  levels into two groups (no indicator columns). The prior is uniform over the divisions
+  of the levels still available at the node (up to swapping the two groups) and, when the
+  factor has missing values, over the side the missing rows take, so a split on a factor
+  with `m` available levels costs the prior about `(m - 1) log(2)` nats. Up to 8 available
+  levels every division is scored by its marginal likelihood and one is drawn in
+  proportion (`proposal = "likelihood"`). With more levels the divisions along the order of
+  the levels by their average residual are scored and the division is drawn from a mixture
+  of those scores and the prior; the acceptance probability carries the exact proposal
+  probabilities of the forward and the reverse move, so the target is the same posterior
+  under the uniform prior. Both samplers, both families, weights, chains and threads are
+  covered, and a fit is the same for every number of threads.
+- Levels: a factor may have at most 255 declared levels (an error names the factor
+  otherwise); levels are the declared ones, used or not. Two-level factors and logical
+  columns are 0/1 columns, a one-level factor is a constant, an ordered factor is a column
+  of its level numbers (split by level order, not by subsets) and a character column is
+  turned into a factor first. A fit with no unordered factor of three or more levels is the
+  `"onehot"` fit of the same data when every factor has two levels, to the last bit.
+- `proposal = "auto"` uses `"likelihood"` when the fit has a native factor (otherwise as
+  before). `encoding_spec` cannot be combined with `"native"`.
+- `na.action = "na.learn"` works with it: a missing factor value is routed by a learned
+  side, with no extra indicator columns for the factor's own levels. With
+  `"impute"`/`"omit"` the usual fill by the most frequent level is done first.
+- `predict()` takes a data frame with the original columns. A level that was not declared
+  in training is an error (in an `"na.learn"` fit, set it to `NA` to route it like a missing
+  value); a declared level that had no training rows follows the side the sampler gave it.
+- Formula method: any main-effect term whose value is a factor or character vector,
+  including `factor(g)`, `as.character(g)` and `I(f)`, is one native categorical attribute;
+  `predict()` rebuilds it from new data and aligns levels with training. A factor inside an
+  interaction (`:`, `*`, `%in%`) is an error pointing to `encoding = "onehot"`. A
+  transformation that gives a numeric column is expanded by `model.matrix()` as before. A
+  character column is treated as `factor(as.character(x))` (levels: sorted unique strings).
+- Missing factor values in `predict()` from a default `na.action = "impute"` fit are filled
+  as for numeric columns in that mode; the finite prediction with a warning for a column
+  without missing values in training applies to `"na.learn"` fits.
+- The fit gains `native` (names, types, declared levels, which columns are categorical)
+  and, with `keep.trees = TRUE`, `trees$cix`, `trees$catbits` and `trees$catw`; `varcount`
+  has one column per original variable. Target statistics are not offered.
+- The default stays `encoding = "onehot"`. Calls that do not say `encoding = "native"`,
+  and every call on a matrix, give the same results to the last bit as 0.0.0.9087
+  (34 scenarios compared across the two builds in separate R processes, 0 differences),
+  and a fit without a native factor gains no element. A fit with a native factor cannot
+  be read by an older version. Another package can test for the capability with
+  `"native" %in% eval(formals(roadrunner:::bart.default)$encoding)`.
+- Limits: at most 255 declared levels (use `droplevels()`); a level not declared in
+  training is an error in `predict()`; interactions of a factor are an error in a formula;
+  a missing factor value is handled natively only with `na.action = "na.learn"`.
+- When it helps, and when it does not. It is an option to try for factors with many
+  levels, not a new default. Held-out RMSE against the noiseless truth, native over
+  one-hot, in small simulated designs (not a guarantee): the effect is a grouping of
+  levels into three groups, 12 levels, 400 rows, 10 replicates: 0.74 with 10 trees and
+  0.93 with 50 trees; 30 levels (five groups), 600 rows, 8 replicates: 0.64 and 0.72.
+  One-hot adequate (3 levels, 300 rows, 20 replicates): 0.90 and 1.00. Pure noise (10
+  replicates): 1.15 with 6 levels and 1.24 with 20 levels, so native costs a little when
+  the factor does nothing. The advantage shrinks as trees are added and can reverse at
+  about a dozen levels with the default number of trees: in an informal check by the
+  author of the change (12 levels, 400 rows, 100 trees, 6 seeds) the RMSE was 0.300 for
+  native and 0.277 for one-hot.
+- This version is stacked on 0.0.0.9087 (`na.action = "na.learn"`); the version and NEWS
+  lines need a trivial rebase if that pull request changes.
+
+# roadrunner 0.0.0.9087
+
+## `bart()`: missing predictor values (MIA)
+
+- New value `na.action = "na.learn"`: `bart()` keeps every row with a missing predictor
+  value and learns where missing values go ("missingness incorporated in attributes";
+  Kapelner and Bleich, arXiv:1306.0618, for BART), as `frf(na.action = "na.learn")`
+  does. The rule of a split on a predictor with missing values also sends missing rows
+  left or right (a fair-coin label in the prior, learned by the sampler), and each
+  distinct pattern of missingness gets one indicator attribute ("is missing") that a
+  tree can split on. Splits on the indicators are counted in the new `varcount.na`;
+  the fit also stores `mia` and, with `keep.trees = TRUE`, `trees$mdir`. Both samplers
+  (`proposal = "uniform"` and `"likelihood"`), gaussian and binomial fits and weights
+  are covered. No warning is given at fit time, rows are never dropped, and cut points
+  come from observed values only. The default stays `"impute"`.
+- `predict()` on such a fit takes missing values in any column of `newdata`, as a matrix
+  or a data frame, and sends them by the stored rule. A column that had no missing value
+  in training has no learned direction: its missing values go, at every split on it, to
+  the child with more training rows (left on a tie), with a warning.
+- `numcut` is at most 254 with `na.action = "na.learn"` (the code 255 marks a missing
+  value). A categorical predictor with missing values in a data frame needs
+  `encoding = "onehot"` (it is an error with `"means"` or `"integer"`); its missing
+  value is missing in every indicator column of the factor. With `"na.learn"`, NaN and
+  infinite values are errors.
+- Compatibility: calls with `na.action = "impute"` or `"omit"` and every call on complete
+  data give the same results to the last bit as 0.0.0.9085 (checked on 43 objects in
+  separate R processes), and `"na.learn"` on complete data gives the same draws as
+  `"impute"`. A fit made with `"na.learn"` stores extra tree information and cannot be
+  read by an older roadrunner; fits made by older versions still predict identically.
+- Evidence, from small simulated designs only (400 to 600 training rows, 20 or 30
+  replicates; not a guarantee): the ratio of held-out RMSE, `"na.learn"` over `"impute"`,
+  was 1.01 with values missing completely at random. When missingness carried signal it
+  was 0.15 (gaussian), 0.36 (binomial) and 0.68 for a milder continuous design.
 
 # roadrunner 0.0.0.9085
 

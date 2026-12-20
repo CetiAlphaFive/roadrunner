@@ -210,6 +210,18 @@ fit <- bart(mpg ~ ., data = mtcars, n.chains = 4, seed = 1, nthreads = 4)
 predict(fit, head(mtcars), interval = "credible")
 ```
 
+Missing predictor values are median-imputed by default. `na.action = "na.learn"` keeps every row instead: each split also names the side that missing values go to, and a tree can split on whether a value is missing, so missingness itself can carry signal. In small simulated designs it matched `"impute"` when values were missing at random (RMSE ratio 1.01) and did better when missingness carried signal (ratios 0.15 to 0.68); these are small designs, not a guarantee.
+
+```r
+fit <- bart(x, y, na.action = "na.learn")   # x may contain NA; predict() accepts NA too
+```
+
+Factors are one-hot encoded by default. `encoding = "native"` keeps a factor with three or more levels as one predictor that a tree splits by subsets of its levels. It is an option to try for factors with many levels, not a new default: in small simulated designs where the effect is a grouping of levels, held-out RMSE relative to one-hot was 0.74 (10 trees) and 0.93 (50 trees) for 12 levels and 0.64 and 0.72 for 30 levels. It cost a little on pure noise (1.15 to 1.24 times one-hot's error), and with 12 levels and 100 trees it can be worse. A factor can have at most 255 declared levels, and a level not seen in training is an error in `predict()`.
+
+```r
+fit <- bart(d, y, encoding = "native")   # d: data frame with a many-level factor
+```
+
 ### Boosted trees with categorical predictors via `boosted_trees()`
 
 `boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost's in the comparison above (20,000 rows, 1,000 trees: 0.030 s against 0.093 s on one thread, 0.005 s against 0.020 s on eight).
