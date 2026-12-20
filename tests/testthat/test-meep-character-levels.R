@@ -174,8 +174,9 @@ test_that("5.1 stack: one 'no prediction' warning per nuisance with NA out-of-fo
     w <- np[grepl(paste0("nuisance '", nu, "'"), np, fixed = TRUE)]
     expect_length(w, 1)
     expect_match(w, paste0(na_by[[nu]], " out-of-fold row"), fixed = TRUE)
-    expect_match(w, "'b'", fixed = TRUE)
-    expect_match(w, "fold(s) 2", fixed = TRUE)
+    expect_match(w, "Learner fit(s) failed for this nuisance", fixed = TRUE)
+    expect_match(w, "learner(s) 'b', fold(s) 2", fixed = TRUE)
+    expect_match(w, "no other learner", fixed = TRUE)
   }
   expect_equal(na_by[["outcome"]], 60)
 })
@@ -198,4 +199,20 @@ test_that("5.3 healthy calls and skipped-for-family learners add no warning", {
   ws <- character()
   withCallingHandlers(cl_meep(d, "frf", TRUE), warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
   expect_length(ws, 0)
+})
+
+test_that("5.3b na.action = 'omit' with NA predictors and no learner failure raises no 'no prediction' warning", {
+  set.seed(9); n <- 150
+  x1 <- stats::rnorm(n); x2 <- stats::rnorm(n); D <- stats::rbinom(n, 1, 0.5); y <- x1 + D + stats::rnorm(n, sd = 0.5)
+  X <- data.frame(x1, x2); X$x1[sample.int(n, 12)] <- NA
+  for (lr in list(c("ares", "krls"), c("ols", "ares"))) {
+    ws <- character()
+    fit <- withCallingHandlers(
+      roadrunner::meep(X, y, treatment = D, learners = lr, na.action = "omit", folds = rep(1:3, length.out = n), seed = 1,
+                       calibrate = "none", tune = "none", ensemble = if (identical(lr, c("ols", "ares"))) "best" else "stack"),
+      warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
+    expect_length(fit$fold_failures, 0)
+    expect_true(anyNA(fit$y_hat_oof))                   # rows dropped by omit are NA by design
+    expect_false(any(grepl("no prediction", ws)), info = paste(lr, collapse = "+"))
+  }
 })
