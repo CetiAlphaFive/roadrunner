@@ -62,7 +62,8 @@ formula when calling the formula method.}
 fills them with column medians, \code{"omit"} drops incomplete rows, and
 \code{"na.learn"} keeps every row and learns where missing values go
 (missingness incorporated in attributes; for BART see Kapelner and
-Bleich, 2015), as \code{na.action = "na.learn"} does in \code{\link[=frf]{frf()}}. See Details.}
+Bleich, arXiv:1306.0618), as \code{na.action = "na.learn"} does in \code{\link[=frf]{frf()}}.
+The default is \code{"impute"}. See Details.}
 
 \item{weights}{Optional positive weights (gaussian only): the residual
 variance of row \code{i} is \code{sigma^2 / weights[i]}.}
@@ -207,32 +208,46 @@ chain, because separate chains settle in different regions of the
 posterior.
 
 With \code{na.action = "na.learn"} the sampler keeps every row and learns where
-missing predictor values go (missingness incorporated in attributes, the
-approach Kapelner and Bleich, 2015, take for BART). The rule of a split on
-a predictor that has missing values also sends the rows with a missing
-value to the left or to the right child; the direction is part of the
-rule, a fair coin in the prior, and the sampler learns it with the cut
-point. For each distinct pattern of missingness (the set of rows that are
-missing) there is also one indicator attribute, "is missing", that a
-tree can split on to separate missing from observed rows; the number of
-splits on each is returned in \code{varcount.na}. Cut points are computed from
-the observed values only, and \code{numcut} is at most 254 (the code 255
-marks a missing value). A new indicator attribute enlarges the set of
-predictors a split is drawn from, as in Kapelner and Bleich's prior, so
-predictors are chosen with slightly smaller probability than in a fit
-without missing values. Prediction sends a missing value in newdata to the
-side the stored rule names. A column that had no missing value in
-training has no learned direction: its missing values in newdata go, at
-every split on that column, to the child that held more training rows
+missing predictor values go ("missingness incorporated in attributes",
+Kapelner and Bleich, arXiv:1306.0618, who study it for BART). The default
+stays \code{"impute"}. In plain words: the rule of a split on a predictor that
+has missing values also names a side, left or right, for the rows whose
+value is missing; the side is part of the rule, it is a fair coin in the
+prior, and the sampler learns it together with the cut point. For each
+distinct pattern of missingness (the set of rows that are missing) there
+is also one indicator attribute, "is missing", that a tree can split on to
+separate missing from observed rows; the number of splits on each is
+returned in \code{varcount.na}. Cut points are computed from the observed
+values only, and \code{numcut} is at most 254 (the code 255 marks a missing
+value). The indicators enlarge the set of predictors a split is drawn
+from, so each original predictor is chosen with a smaller probability than
+in a fit without missing values. Prediction sends a missing value in
+newdata to the side the stored rule names. A column that had no missing
+value in training has no learned side: its missing values in newdata go,
+at every split on that column, to the child that held more training rows
 (the left one on a tie), with a warning. A split on a column that had
-missing values in training but none at that node keeps the direction the
-sampler holds there, which is a fair coin in the prior, so across draws
-about half send a new missing value each way. A categorical predictor
-with missing values in a data frame needs \code{encoding = "onehot"}; its
-missing value is then missing in every indicator column of the factor.
-With no missing value in \code{x} the fit is the same as with
-\code{na.action = "impute"}, draw for draw. The default stays \code{"impute"}; fits
-with \code{"impute"} or \code{"omit"} are not changed by the option.
+missing values in training, but none at that node, keeps the side the
+sampler holds there; in the prior it is a fair coin, and in a check on
+pure-noise responses about half of the stored sides pointed right. A
+categorical predictor with missing values in a data frame needs
+\code{encoding = "onehot"} (with \code{"means"} or \code{"integer"} it is an error); its
+missing value is then missing in every indicator column of the factor. A
+numeric column with missing values also works with \code{encoding = "means"}. With no
+missing value in \code{x} the fit is the same as with \code{na.action = "impute"},
+draw for draw, and fits with \code{"impute"} or \code{"omit"} are the same, to the
+last bit, as in roadrunner 0.0.0.9085. A fit made with \code{"na.learn"} stores
+extra tree information and cannot be read by an older roadrunner; fits made
+by older versions still predict identically. With \code{"na.learn"}, NaN and
+infinite values in \code{x} are errors.
+
+In small simulated designs (400 to 600 training rows; 20 or 30 replicates
+each; evidence for these designs, not a guarantee) the ratio of the
+held-out root mean squared error of \code{"na.learn"} to that of \code{"impute"},
+against the noiseless truth, was 1.01 with values missing completely at
+random. When missingness carried signal it was 0.15 (gaussian), 0.36
+(binomial, error in the predicted probability) and 0.68 for a milder
+design in which the filled-in value partly reveals the missingness
+(continuous column).
 }
 \examples{
 set.seed(1)
@@ -263,8 +278,8 @@ Albert, J. H. and Chib, S. (1993). Bayesian analysis of binary and
 polychotomous response data. \emph{Journal of the American Statistical
 Association}, 88(422), 669--679.
 
-Kapelner, A. and Bleich, J. (2015). Prediction with missing data via
-Bayesian additive regression trees. arXiv:1306.0618.
+Kapelner, A. and Bleich, J. Prediction with missing data via Bayesian
+additive regression trees. arXiv:1306.0618.
 }
 \seealso{
 \code{\link[=predict.bart_rr]{predict.bart_rr()}}
