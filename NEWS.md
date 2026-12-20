@@ -1,3 +1,29 @@
+# roadrunner 0.0.0.9086
+
+## `meep()`: choose the nuisances, name more learners, keep missing values and factors
+
+- New argument `nuisances` chooses which cross-fitted nuisances are fitted, from
+  `"outcome"`, `"treatment"`, `"mu0"`, `"mu1"`. `nuisances = c("mu0", "mu1")` fits the
+  arm models only (no pooled outcome model, no treatment model), which is what a
+  doubly robust learner with a known propensity needs. The residuals and OOF vectors of a
+  nuisance that is not fitted are `NULL`. The default fits what it fitted before.
+- `learners` now accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"` and `"tabpfn"`
+  (the last needs the suggested package `tabpfn` and its Python setup), with the new
+  arguments `frf_args`, `boosted_trees_args`, `enet_args`, `tabpfn_args` (and `bart_args`
+  for `"bart"`). `frf` and `bart` serve gaussian and binary nuisances; `boosted_trees`
+  too; `enet` binary ones; `tabpfn` both. `tune` does not apply to them.
+- `frf`, `boosted_trees` and `tabpfn` receive missing values and factor columns as they are;
+  `na.action` and `encoding` are not passed to them. The other learners keep filling and
+  expanding. `na.action = "omit"` together with a learner that uses missing values is an error.
+- A learner's own error message now ends up in the error when every learner fails a fold.
+- The `seed` reaches every fit of the new learners (and of custom adapters that name a `seed`
+  or `nthreads` argument), and `nthreads` reaches them too; a fit depends on its training
+  rows and the seed, not on the thread count (not promised for `tabpfn`).
+- New argument `final_fit = "eager"` fits the final models when `meep()` runs, so
+  `predict()` on new data does not refit.
+- New function `meep_learners()` lists the learner names and what each can take.
+- Calls that worked before return the same numbers.
+
 # roadrunner 0.0.0.9085
 
 ## `boosted_trees()`: ordered boosting

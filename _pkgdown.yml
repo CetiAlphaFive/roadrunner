@@ -21,9 +21,10 @@ reference:
   - unslim_krls
   - get_landmarks
 - title: "Causal ensemble: meep()"
-  desc: "Cross-fitted, stacked ensemble of the package's base learners (and optionally ranger/dbarts) for DML and causal-forest nuisance estimation."
+  desc: "Cross-fitted, stacked ensemble of the package's base learners (frf, bart, boosted_trees, enet and TabPFN by name; optionally ranger/dbarts) for DML and causal-forest nuisance estimation, with a choice of nuisances."
   contents:
   - meep
+  - meep_learners
   - predict.meep
   - plot.meep
 - title: "Penalized LDA: plda()"

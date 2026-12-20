@@ -238,6 +238,7 @@ nuisance by family: regression nuisances use `ares`/`krls`/`ols`,
 classification nuisances use `ares`/`krls`/`logreg`/`plda`. By default the
 cross-fitted propensity is isotonically calibrated (van der Laan et al. 2023)
 for more reliable DML/AIPW inference; disable with `calibrate = "none"`.
+`learners` also accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"` and `"tabpfn"` by name, `nuisances = c("mu0", "mu1")` fits the arm models only, and `meep_learners()` lists what each learner can take (missing values, factors, weights, families).
 
 ```r
 set.seed(1995)

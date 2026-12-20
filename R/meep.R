@@ -43,21 +43,89 @@
 
 # Is learner `name` applicable to a nuisance of family `fam`?
 #
-# `ares` and `krls` are family-agnostic (always apply). `ols` is a gaussian
-# learner only; `logreg` and `plda` are binomial (classification) learners
-# only. Any other name is a custom list-learner -- not filtered (the user is
-# responsible for matching it to the nuisance families).
+# Read from the learner registry (`.meep_registry()`): `ares`, `krls`, `bgam`,
+# `frf`, `bart`, `boosted_trees`, `tabpfn` and the external learners are
+# family-agnostic; `ols` is gaussian only; `logreg`, `plda` and `enet` are
+# binomial (classification) learners only. Any other name is a custom
+# list-learner -- not filtered (the user is responsible for matching it to the
+# nuisance families).
 .meep_learner_family_ok <- function(name, fam) {
-  if (identical(name, "ols"))    return(identical(fam, "gaussian"))
-  if (identical(name, "logreg")) return(identical(fam, "binomial"))
-  if (identical(name, "plda"))   return(identical(fam, "binomial"))
-  # External opt-in learners are family-agnostic (gaussian + binomial), the
-  # same as ares/krls. Listed explicitly for clarity even though the default
-  # branch below would already return TRUE for them.
-  if (identical(name, "forest")) return(TRUE)
-  if (identical(name, "bart"))   return(TRUE)
-  # ares, krls, and any custom list-learner: applicable to both families.
-  TRUE
+  reg <- .meep_registry()
+  i <- match(name, reg$learner)
+  if (is.na(i) || !(fam %in% c("gaussian", "binomial"))) return(TRUE)
+  isTRUE(reg[[fam]][i])
+}
+
+# ----------------------------------------------------------------------------
+#  Learner registry -- the single source for name resolution, family
+#  applicability, weight support, native NA / factor handling and
+#  meep_learners().
+# ----------------------------------------------------------------------------
+.meep_registry <- function() {
+  tok <- c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart",
+           "boosted_trees", "enet", "tabpfn", "forest", "BART")
+  TF <- function(...) c(...)
+  data.frame(
+    learner = tok,
+    channel = c(rep("learners", 11L), rep("extra.learners", 2L)),
+    #              ares  krls  ols   logreg plda  bgam  frf   bart  bt    enet  tabpfn forest BART
+    gaussian         = TF(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE),
+    binomial         = TF(TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
+    weights_gaussian = TF(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE),
+    weights_binomial = TF(TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE),
+    na_native        = TF(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE),
+    factor_native    = TF(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE),
+    seed             = TF(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE),
+    thread_invariant = TF(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE),
+    tuned            = TF(TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE),
+    package          = c(rep(NA_character_, 10L), "tabpfn", "ranger", "dbarts"),
+    default          = TF(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE),
+    stringsAsFactors = FALSE)
+}
+
+# The five learner names that resolve through the registry rather than the
+# legacy `match.arg()` list.
+.meep_new_learner_names <- c("frf", "bart", "boosted_trees", "enet", "tabpfn")
+
+#' List the learners `meep()` can use and what each can take
+#'
+#' Returns one row per learner token that [meep()] accepts, with the
+#' capabilities it relies on: which nuisance families the learner can serve,
+#' whether observation weights are accepted, whether missing values and factor
+#' columns are passed through natively, whether `meep()`'s `seed` reaches the
+#' fit, and whether the fit is promised to be identical for every thread count.
+#' The table is the one `meep()` itself dispatches on, so a caller does not
+#' need to hard-code learner lists.
+#'
+#' @param installed Logical; if `TRUE`, drop the rows whose required package
+#'   is not installed. For `"tabpfn"` this checks only the R package, not the
+#'   Python environment.
+#' @return A `data.frame` with columns `learner` (the token to pass),
+#'   `channel` (`"learners"` or `"extra.learners"`), `gaussian` and `binomial`
+#'   (can serve a nuisance of that family), `weights_gaussian` and
+#'   `weights_binomial` (observation weights accepted for that family; `FALSE`
+#'   where the family is unsupported), `na_native` and `factor_native` (missing
+#'   values / factor columns passed through untouched), `seed` (`meep()`'s seed
+#'   reaches the fit), `thread_invariant` (the same fit for every thread count
+#'   is promised), `tuned` (`tune = "once"` / `"per_fold"` acts on it),
+#'   `package` (required package, `NA` for \pkg{roadrunner}'s own), `installed`
+#'   and `default` (in the default `learners`).
+#' @examples
+#' meep_learners()
+#' meep_learners()[, c("learner", "na_native", "factor_native")]
+#' @seealso [meep()]
+#' @export
+meep_learners <- function(installed = FALSE) {
+  if (!is.logical(installed) || length(installed) != 1L || is.na(installed))
+    stop("meep_learners: `installed` must be TRUE or FALSE.", call. = FALSE)
+  reg <- .meep_registry()
+  reg$installed <- is.na(reg$package) |
+    vapply(ifelse(is.na(reg$package), "", reg$package),
+           function(pk) nzchar(pk) && requireNamespace(pk, quietly = TRUE),
+           logical(1L))
+  if (installed) reg <- reg[reg$installed, , drop = FALSE]
+  rownames(reg) <- NULL
+  reg
 }
 
 # Normalize the user-facing `extra.learners` argument to a canonical, deduped
@@ -289,8 +357,28 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                                 bgam_args = list(), plda_args = list(),
                                 forest_args = list(), bart_args = list(),
                                 na.action = "impute",
-                                encoding = "onehot", encoding_spec = NULL) {
-  list(
+                                encoding = "onehot", encoding_spec = NULL,
+                                frf_args = list(), boosted_trees_args = list(),
+                                enet_args = list(), tabpfn_args = list(),
+                                seed = NULL, nthreads = NULL) {
+  # Front-end defaults shared by the adapters that run behind a na.action /
+  # encoding front end (bart, enet): meep's value unless the user's own
+  # `*_args` already names the argument.
+  front_end <- function(user, X, learner) {
+    c(if (!("na.action" %in% names(user))) list(na.action = na.action),
+      if (!("encoding" %in% names(user)))
+        list(encoding = .meep_default_enc(encoding)),
+      if (!("encoding_spec" %in% names(user)))
+        list(encoding_spec = .meep_default_spec(X, learner, encoding,
+                                                encoding_spec)))
+  }
+  # meep's seed / thread defaults for a learner, unless the user's args win.
+  seed_default <- function(user, key = "seed")
+    if (!is.null(seed) && is.null(user[[key]])) stats::setNames(list(seed), key)
+  thread_default <- function(user, key)
+    if (!is.null(nthreads) && is.null(user[[key]]))
+      stats::setNames(list(nthreads), key)
+  spec_list <- list(
     ares = list(
       fit = function(X, y, family, weights, hp) {
         base_args <- c(list(x = X, y = y, family = family),
@@ -539,6 +627,129 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
       }
     )
   )
+  # ---- learners addressable by name (registry tokens) --------------------
+  # `hp` is always empty for these (no tuning). Owned keys are fixed by meep;
+  # every other key of the user's `*_args` wins over meep's injected defaults.
+  spec_list$frf <- list(
+    fit = function(X, y, family, weights, hp) {
+      binom <- identical(family, "binomial")
+      base <- list(x = X,
+                   y = if (binom) factor(y, levels = c(0, 1)) else y)
+      if (binom) base$probability <- TRUE
+      if (!is.null(weights)) base$sample.weights <- weights
+      user <- as.list(frf_args)
+      user <- user[setdiff(names(user), c("x", "y", "probability",
+                                          "sample.weights"))]
+      do.call(frf, c(base, seed_default(user), user))
+    },
+    predict = function(model, newX, family) {
+      nt <- as.list(frf_args)[["num.threads"]]
+      a <- c(list(model, newX),
+             if (identical(family, "binomial")) list(type = "prob"),
+             if (!is.null(nt)) list(num.threads = nt))
+      pr <- do.call(stats::predict, a)$predictions
+      if (identical(family, "binomial")) pr <- pr[, "1"]
+      as.numeric(pr)
+    }
+  )
+  # The roadrunner bart() adapter lives under an internal key: the legacy
+  # key "bart" is the dbarts adapter selected by extra.learners.
+  spec_list$bart_rr <- list(
+    fit = function(X, y, family, weights, hp) {
+      base <- list(x = X, y = y, family = family)
+      if (!is.null(weights)) base$weights <- weights
+      user <- as.list(bart_args)
+      user <- user[setdiff(names(user), c(names(base), "x", "y", "family",
+                                          "weights"))]
+      do.call(bart, c(base, seed_default(user), thread_default(user, "nthreads"),
+                      front_end(user, X, "bart"), user))
+    },
+    predict = function(model, newX, family) {
+      as.numeric(predict(model, newX, type = "response"))
+    }
+  )
+  spec_list$boosted_trees <- list(
+    fit = function(X, y, family, weights, hp) {
+      base <- list(x = X, y = y,
+                   loss_function = if (identical(family, "binomial"))
+                     "Logloss" else "RMSE")
+      if (!is.null(weights)) base$weights <- weights
+      user <- as.list(boosted_trees_args)
+      user <- user[setdiff(names(user), c(names(base), "x", "y",
+                                          "loss_function", "weights"))]
+      do.call(boosted_trees, c(base, seed_default(user),
+                               thread_default(user, "nthreads"), user))
+    },
+    predict = function(model, newX, family) {
+      as.numeric(predict(model, newX, type = "response"))
+    }
+  )
+  spec_list$enet <- list(
+    fit = function(X, y, family, weights, hp) {
+      base <- list(x = X, y = y)
+      if (!is.null(weights)) base$weights <- weights
+      user <- as.list(enet_args)
+      user <- user[setdiff(names(user), c(names(base), "x", "y", "weights"))]
+      do.call(enet, c(base, seed_default(user),
+                      thread_default(user, "nthreads"),
+                      front_end(user, X, "enet"), user))
+    },
+    predict = function(model, newX, family) {
+      as.numeric(predict(model, newX, type = "response"))
+    }
+  )
+  spec_list$tabpfn <- list(
+    fit = function(X, y, family, weights, hp) {
+      xx <- as.data.frame(X)
+      yy <- if (identical(family, "binomial"))
+        factor(as.integer(y), levels = c("0", "1")) else as.numeric(y)
+      user <- as.list(tabpfn_args)
+      user <- user[setdiff(names(user), c("x", "y"))]
+      args <- c(list(x = xx, y = yy), user)
+      if (is.null(user[["control"]]) && !is.null(seed))
+        args$control <- tabpfn::control_tab_pfn(random_state = as.integer(seed))
+      do.call(tabpfn::tab_pfn, args)
+    },
+    predict = function(model, newX, family) {
+      pr <- stats::predict(model, as.data.frame(newX))
+      if (identical(family, "binomial")) {
+        if (!(".pred_1" %in% names(pr)))
+          stop("meep: tabpfn prediction has no '.pred_1' column.",
+               call. = FALSE)
+        as.numeric(pr[[".pred_1"]])
+      } else {
+        as.numeric(pr$.pred)
+      }
+    }
+  )
+  spec_list
+}
+
+# Wrap a custom adapter so that meep's seed / thread count reach it when the
+# adapter names the argument as a formal (a `...` does not count). Adapters
+# that declare neither are returned untouched, so 5-formal adapters behave
+# exactly as before. Extra fields of the spec are preserved.
+.meep_wrap_adapter <- function(spec, seed, nthreads) {
+  ff <- names(formals(spec$fit))
+  pf <- names(formals(spec$predict))
+  add_fit <- c(if (!is.null(seed) && "seed" %in% ff) list(seed = seed),
+               if (!is.null(nthreads) && "nthreads" %in% ff)
+                 list(nthreads = nthreads))
+  add_pred <- if (!is.null(nthreads) && "nthreads" %in% pf)
+    list(nthreads = nthreads)
+  wrapped <- length(add_fit) > 0L || length(add_pred) > 0L
+  if (length(add_fit)) {
+    fit0 <- spec$fit
+    spec$fit <- function(X, y, family, weights, hp)
+      do.call(fit0, c(list(X, y, family, weights, hp), add_fit))
+  }
+  if (length(add_pred)) {
+    pred0 <- spec$predict
+    spec$predict <- function(model, newX, family)
+      do.call(pred0, c(list(model, newX, family), add_pred))
+  }
+  attr(spec, "meep_wrapped") <- wrapped
+  spec
 }
 
 # ----------------------------------------------------------------------------
@@ -715,6 +926,88 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 #' / best ensemble as the built-in learners.
 #'
+#' @section Choosing nuisances:
+#' `nuisances = NULL` (default) fits what `meep()` always fitted: the pooled
+#' outcome model, the treatment model when `treatment` is given, and the arm
+#' models `mu0` / `mu1` according to `arm_models`. A character vector drawn
+#' from `c("outcome", "treatment", "mu0", "mu1")` fits exactly those, always in
+#' that order. `nuisances = c("mu0", "mu1")` fits the arm models only (no
+#' pooled outcome model, no treatment model), which is what a doubly robust
+#' learner with a known propensity needs: `treatment` may be supplied without
+#' `"treatment"` in `nuisances`; it is validated as usual and defines the arms,
+#' but no propensity model is fitted. Arm models need a binary `treatment`
+#' and are an error with `arm_models = "never"`; `"treatment"` needs a
+#' non-`NULL` `treatment`. A nuisance that is not fitted has no entry in
+#' `oof_matrix`, `ensemble_weights`, `calibrators` or `learner_cv_perf`, and
+#' its `*_hat_oof` (and `y_resid` / `d_resid`) are `NULL`. The fitted names
+#' are returned in `$nuisances`. With `tune = "once"`, hyperparameters are
+#' frozen only for the families of the nuisances that are fitted.
+#'
+#' @section Learners by name:
+#' Besides `"ares"`, `"krls"`, `"ols"`, `"logreg"`, `"plda"` and `"bgam"`,
+#' `learners` accepts `"frf"` ([frf()]), `"bart"` ([bart()]),
+#' `"boosted_trees"` ([boosted_trees()]), `"enet"` ([enet()]) and `"tabpfn"`
+#' (the CRAN package \pkg{tabpfn}; it needs a Python environment with the
+#' TabPFN model, see `?tabpfn::tab_pfn`, and is slow per fit, has no
+#' observation weights and CPU row limits -- 5,000 rows on CPU for TabPFN
+#' v3.5 unless `ignore_pretraining_limits = TRUE` in `tabpfn_args`). These
+#' names match exactly (no partial matching). `frf`, `bart` and
+#' `boosted_trees` serve gaussian and binary nuisances, `enet` binary ones
+#' only, `tabpfn` both. `tune` does not apply to the new names: they are
+#' plain refits per fold. Observation weights: `bart` accepts them for a
+#' gaussian nuisance only, `tabpfn` not at all (both are checked before any
+#' fitting). `meep_learners()` returns this table, and the capabilities it
+#' lists (families, weights, native missing values / factors, seed, thread
+#' invariance, tuning, required package) are the ones `meep()` dispatches on.
+#' Requesting `"bart"` in `learners` together with `extra.learners = "BART"`
+#' is an error (both would produce a column named `bart`).
+#'
+#' @section Missing values and factors:
+#' `frf`, `boosted_trees` and `tabpfn` take missing values and factor columns
+#' natively. They are called **without** `na.action`, `encoding` and
+#' `encoding_spec` and receive `X` exactly as supplied (in cross-fitting, the
+#' eager final fit and the lazy refit in `predict()`); a level absent from the
+#' training rows of an arm stays a known level. Every other built-in learner
+#' (`ares`, `krls`, `ols`, `logreg`, `plda`, `bgam`, and the new `bart` and
+#' `enet`) keeps receiving `na.action` / `encoding` / `encoding_spec`, fills or
+#' drops missing values, and expands factors, exactly as before; a set of
+#' learners can mix both kinds. The external `extra.learners` are never passed
+#' these arguments. With `na.action = "omit"` a non-native learner returns `NA`
+#' for rows with missing predictors, which would silently change the stacking
+#' sample; so `na.action = "omit"` given explicitly, a `X` with missing values
+#' and a requested NA-native learner (alongside non-native ones) is an error.
+#' Custom adapter lists may declare `na_native` / `factor_native` fields, which
+#' only feed this rule and the stored `learner_info`; `meep()` never alters `X`
+#' for an adapter.
+#'
+#' @section Seeds and threads:
+#' When `seed` is not `NULL`, it is the seed of every fit of a learner that has
+#' one -- `frf`, `bart`, `boosted_trees`, `enet`, `tabpfn` (as `random_state`)
+#' and any custom adapter whose `fit` names a `seed` argument -- in every
+#' nuisance, every fold, the eager final fit and the lazy refit. A fit then
+#' depends on its training rows, the arguments and the seed, not on the
+#' nuisance, the fold, the other learners or the thread count. A `seed` in a
+#' learner's own `*_args` wins. `nthreads` reaches `frf` (as `num.threads`,
+#' also in `predict`), `boosted_trees`, `enet`, `bart` and any adapter whose
+#' `fit` / `predict` names an `nthreads` argument. `frf`, `bart` (with a
+#' seed), `boosted_trees` and `enet` return the same fit for every thread
+#' count; no such promise is made for `tabpfn`, `forest` and `BART`.
+#'
+#' @section Errors:
+#' A learner's own error message is recorded in `$fold_failures`. When every
+#' applicable learner fails a fold, the error lists each learner's message.
+#' After `final_fit = "eager"`, or when a learner given by name or with a
+#' declaration is used, `predict()` turns a refit or prediction error into a
+#' warning naming the nuisance, the learner and the message.
+#'
+#' @section Eager final fit:
+#' `final_fit = "lazy"` (default) refits each learner on the full training
+#' rows the first time `predict()` needs it. `final_fit = "eager"` fits those
+#' models (for every learner with a positive ensemble weight) when `meep()`
+#' runs and stores them, so `predict()` on new data does not refit; the numbers
+#' are the same as the lazy refit. A failed final fit is logged in
+#' `$fold_failures` (`fold = NA`) and `predict()` warns.
+#'
 #' @section Graceful degradation:
 #' If a learner errors on a fold (for example, a constant nuisance in a
 #' fold subset), its column for that fold becomes `NA`, the ensemble
@@ -735,7 +1028,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param folds Either a single integer `K` (number of folds), or a
 #'   length-n integer vector of fold ids that is honored verbatim.
 #' @param learners Character subset of `c("ares", "krls", "ols",
-#'   "logreg", "plda", "bgam")`, or a named list of adapter closures
+#'   "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet",
+#'   "tabpfn")` (see *Learners by name*), or a named list of adapter closures
 #'   (extensibility hook). The default is
 #'   `c("ares", "krls", "ols", "logreg", "plda")`; `"bgam"` is opt-in.
 #'   `ares` and `krls` are family-agnostic and apply to every nuisance.
@@ -778,18 +1072,22 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   `NULL` auto-detects.
 #' @param tune One of `"once"`, `"per_fold"`, `"none"`. See *Tuning*.
 #' @param na.action Missing-value strategy for the predictors `X`, threaded
-#'   into the **built-in** learners (`ares`, `krls`, `ols`, `logreg`, `bgam`,
-#'   `plda`). One of `"impute"` (default; median fill) or `"omit"` (drop rows
+#'   into the learners that fill or drop (`ares`, `krls`, `ols`, `logreg`,
+#'   `bgam`, `plda`, `bart`, `enet`); not into `frf`, `boosted_trees`,
+#'   `tabpfn`, which take missing values natively (see *Missing values and
+#'   factors*, including the `"omit"` rule). One of `"impute"` (default;
+#'   median fill) or `"omit"` (drop rows
 #'   with non-finite predictors). A per-learner `*_args` entry (e.g.
 #'   `ols_args = list(na.action = "omit")`) overrides this value for that
-#'   learner. The external `extra.learners` (`"forest"`, `"BART"`) handle
-#'   missing values natively and are **not** passed `na.action`. For the
+#'   learner. The external `extra.learners` (`"forest"`, `"BART"`) are
+#'   **not** passed `na.action`. For the
 #'   expand-first learners (`ols`, `logreg`, `bgam`, `plda`), `NA`s in
 #'   factor / character predictor columns are imputed on the expanded
 #'   indicator scale under `"impute"`; use `"omit"` to drop such rows.
 #' @param encoding Factor / categorical encoding for the predictors `X`,
-#'   threaded into the **built-in** learners (`ares`, `krls`, `ols`,
-#'   `logreg`, `bgam`, `plda`). One of `"per_learner"` (default), `"onehot"`,
+#'   threaded into the learners that expand factors (`ares`, `krls`, `ols`,
+#'   `logreg`, `bgam`, `plda`, `bart`, `enet`); not into `frf`,
+#'   `boosted_trees`, `tabpfn`. One of `"per_learner"` (default), `"onehot"`,
 #'   `"means"`, `"integer"`, or `"auto"`. `"per_learner"` picks a sensible
 #'   default per learner and per factor column: a binary factor is one-hot
 #'   (0/1) everywhere; a multi-level (>=3) factor uses sufrep `"means"` for the
@@ -821,14 +1119,21 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param cluster Optional length-n grouping vector. Folds are assigned at
 #'   the cluster level so each cluster lands entirely within one fold.
 #' @param weights Optional length-n case weights, forwarded to every base
-#'   fit and into the NNLS stacking objective.
-#' @param seed Optional integer seed for fold construction.
+#'   fit and into the NNLS stacking objective. Not supported by `plda` or
+#'   `tabpfn`, nor by `bart` for a binomial nuisance (an error before any
+#'   fitting).
+#' @param seed Optional integer seed for fold construction. It is also the
+#'   seed of every fit of `frf`, `bart`, `boosted_trees`, `enet`, `tabpfn` and
+#'   of custom adapters that name a `seed` argument; see *Seeds and threads*.
 #' @param nthreads Number of threads for the learners, or `NULL` (default) to
 #'   leave each learner at its own default. A single integer is passed as
 #'   `nthreads` to every built-in learner (`0` = all available threads) and
-#'   as `num.threads` to the forest; an `nthreads` given in a learner's own
-#'   argument list takes precedence. The built-in learners return the same
-#'   fit for every thread count, so the ensemble does too.
+#'   as `num.threads` to the forest and to `frf`; it also reaches `bart`,
+#'   `boosted_trees`, `enet` and adapters that name an `nthreads` argument (not
+#'   `tabpfn`). An `nthreads` given in a learner's own argument list takes
+#'   precedence. The built-in learners return the same fit for every thread
+#'   count, so the ensemble does too (not promised for `tabpfn`, `forest`,
+#'   `BART`).
 #' @param ares_args A named list of extra arguments spliced into every
 #'   [ares()] call.
 #' @param krls_args A named list of extra arguments spliced into every
@@ -849,10 +1154,31 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   (`num.threads = 0`); override with `forest_args = list(num.threads = k)`.
 #'   The adapter-set `x`/`y`/`probability` arguments are not overridable.
 #' @param bart_args A named list of extra arguments spliced into every
-#'   `dbarts::bart()` call (only relevant when `"BART"` is among
-#'   `extra.learners`). A key the adapter also sets (e.g. `keeptrees`,
-#'   `verbose`) takes the user value.
+#'   `dbarts::bart()` call when `"BART"` is among `extra.learners` (a key the
+#'   adapter also sets, e.g. `keeptrees`, `verbose`, takes the user value), or
+#'   into every roadrunner [bart()] call when `"bart"` is among `learners`
+#'   (the adapter owns `x`, `y`, `family`, `weights`).
 #' @param verbose Logical; if `TRUE`, print progress per nuisance / fold.
+#' @param frf_args A named list of extra arguments spliced into every [frf()]
+#'   call (when `"frf"` is among `learners`). The adapter owns `x`, `y`,
+#'   `probability` and `sample.weights`; every other key, including `seed`,
+#'   `num.threads` and `na.action`, takes the user value.
+#' @param boosted_trees_args A named list of extra arguments spliced into every
+#'   [boosted_trees()] call. The adapter owns `x`, `y`, `loss_function` and
+#'   `weights`.
+#' @param enet_args A named list of extra arguments spliced into every
+#'   [enet()] call (binomial nuisances only). The adapter owns `x`, `y` and
+#'   `weights`.
+#' @param tabpfn_args A named list of extra arguments spliced into the
+#'   `tabpfn::tab_pfn()` call (the adapter owns `x` and `y`). When it has no
+#'   `control` element and `seed` is set, `control =
+#'   tabpfn::control_tab_pfn(random_state = seed)` is added. TabPFN is slow per
+#'   fit, accepts no weights, and has CPU row limits (5,000 rows on CPU for
+#'   version v3.5 unless `ignore_pretraining_limits = TRUE`).
+#' @param nuisances `NULL` (default: the legacy rule) or a character vector
+#'   drawn from `c("outcome", "treatment", "mu0", "mu1")`; see *Choosing
+#'   nuisances*.
+#' @param final_fit `"lazy"` (default) or `"eager"`; see *Eager final fit*.
 #' @param ... Currently unused; reserved.
 #'
 #' @return An object of S3 class `"meep"`: a list with `y_hat_oof`,
@@ -862,7 +1188,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   `calibrate`, `calibrate_bounds`, `calibrators` (a named list of stored
 #'   isotonic calibrators, one per nuisance, `NULL` for nuisances that were
 #'   not calibrated), `ensemble`, `n`, `p`, `frozen_hyperparams`,
-#'   `fold_failures`, `cluster`, `weights`, `seed`, and `call`.
+#'   `fold_failures`, `cluster`, `weights`, `seed`, and `call`, plus
+#'   `nuisances` (the fitted nuisance names, in fit order), `final_fit` and
+#'   `learner_info` (per learner, whether it took missing values and factors
+#'   natively). `y_hat_oof`, `d_hat_oof`, `mu0_hat_oof`, `mu1_hat_oof`,
+#'   `y_resid` and `d_resid` are `NULL` for a nuisance that was not fitted.
 #'
 #' @examples
 #' \donttest{
@@ -879,7 +1209,26 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' # grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)
 #' }
 #'
-#' @seealso [ares()], [krls()], [ols()], [logreg()], [plda()], [bgam()]
+#' \donttest{
+#' # Arm models only, with a known propensity (no outcome / treatment model):
+#' set.seed(2)
+#' n <- 400; p <- 4
+#' X <- matrix(runif(n * p), n, p)
+#' D <- rbinom(n, 1, 0.5)
+#' Y <- X[, 1] + D * (1 + X[, 2]) + rnorm(n, sd = 0.3)
+#' arms <- meep(X, Y, treatment = D, learners = "frf",
+#'              nuisances = c("mu0", "mu1"), folds = 5, seed = 1)
+#' arms$nuisances
+#' head(arms$mu1_hat_oof)
+#'
+#' # Two learners by name, stacked:
+#' both <- meep(X, Y, treatment = D, learners = c("frf", "bart"),
+#'              folds = 5, seed = 1)
+#' both$ensemble_weights$outcome
+#' }
+#'
+#' @seealso [meep_learners()], [ares()], [krls()], [ols()], [logreg()],
+#'   [plda()], [bgam()], [frf()], [bart()], [boosted_trees()], [enet()]
 #' @export
 meep <- function(X, y, treatment = NULL,
                  folds = 5L,
@@ -907,8 +1256,17 @@ meep <- function(X, y, treatment = NULL,
                  plda_args = list(),
                  forest_args = list(),
                  bart_args = list(),
-                 verbose = FALSE, ...) {
+                 verbose = FALSE,
+                 frf_args = list(),
+                 boosted_trees_args = list(),
+                 enet_args = list(),
+                 tabpfn_args = list(),
+                 nuisances = NULL,
+                 final_fit = c("lazy", "eager"),
+                 ...) {
   cl <- match.call()
+  na_action_given <- !missing(na.action)
+  nuisances_arg <- nuisances
   # The thread count goes to the learners through their argument lists; one
   # given there already takes precedence.
   if (!is.null(nthreads)) {
@@ -930,7 +1288,16 @@ meep <- function(X, y, treatment = NULL,
     plda_args   <- with_threads(plda_args)
     forest_args <- as.list(forest_args)
     if (is.null(forest_args$num.threads)) forest_args$num.threads <- nthreads
+    # learners addressable by name: num.threads for frf, nthreads for the
+    # others (roadrunner's bart() only when it is requested). Not tabpfn.
+    frf_args <- as.list(frf_args)
+    if (is.null(frf_args[["num.threads"]])) frf_args[["num.threads"]] <- nthreads
+    boosted_trees_args <- with_threads(boosted_trees_args)
+    enet_args          <- with_threads(enet_args)
+    if (is.character(learners) && "bart" %in% learners)
+      bart_args <- with_threads(bart_args)
   }
+  final_fit  <- match.arg(final_fit)
   ensemble   <- match.arg(ensemble)
   arm_models <- match.arg(arm_models)
   tune       <- match.arg(tune)
@@ -986,6 +1353,10 @@ meep <- function(X, y, treatment = NULL,
   # ---- normalize + availability-check the opt-in external learners ------
   # NULL/empty -> none. Canonicalize case-insensitively; unknown tokens error.
   extra_resolved <- .meep_normalize_extra_learners(extra.learners)
+  if (!is.list(learners) && "bart" %in% learners && "bart" %in% extra_resolved)
+    stop("meep: learner \"bart\" (roadrunner) and extra.learner \"BART\" ",
+         "(dbarts) would both produce a column named \"bart\"; request one ",
+         "of them.", call. = FALSE)
   for (ex in extra_resolved) {
     pkg <- if (identical(ex, "forest")) "ranger" else "dbarts"
     disp <- if (identical(ex, "forest")) "forest" else "BART"
@@ -997,6 +1368,9 @@ meep <- function(X, y, treatment = NULL,
 
   # ---- resolve learner specs --------------------------------------------
   learners_is_builtin <- !is.list(learners)
+  learner_native_na <- NULL     # per-learner NA-native flag (rule 7.4)
+  learner_info <- list()
+  strict_predict <- identical(final_fit, "eager")
   if (is.list(learners)) {
     if (length(extra_resolved))
       stop("meep: `extra.learners` cannot be combined with a custom list of ",
@@ -1007,32 +1381,121 @@ meep <- function(X, y, treatment = NULL,
     if (is.null(learner_names) || any(!nzchar(learner_names)))
       stop("meep: a list of `learners` must be fully named.", call. = FALSE)
   } else {
-    learners <- match.arg(
-      learners,
-      c("ares", "krls", "ols", "logreg", "bgam", "plda"),
-      several.ok = TRUE)
+    # Names of the registry's new learners resolve exactly; everything else
+    # goes through the legacy partial-matching `match.arg()`.
+    is_new <- learners %in% .meep_new_learner_names
+    if (!all(is_new) || length(learners) == 0L) {
+      legacy_ok <- match.arg(
+        learners[!is_new],
+        c("ares", "krls", "ols", "logreg", "bgam", "plda"),
+        several.ok = TRUE)
+      if (length(learners) == 0L) learners <- legacy_ok
+      else learners[!is_new] <- legacy_ok
+    }
     learners <- unique(learners)
+    if ("tabpfn" %in% learners &&
+        !requireNamespace("tabpfn", quietly = TRUE))
+      stop("meep: learner \"tabpfn\" requires the 'tabpfn' package and a ",
+           "Python environment with the TabPFN model; install the package ",
+           "with install.packages(\"tabpfn\") and see ?tabpfn::tab_pfn for ",
+           "the Python setup.", call. = FALSE)
     all_specs <- .meep_learner_specs(ares_args, krls_args,
                                      ols_args, logreg_args, bgam_args,
                                      plda_args, forest_args, bart_args,
                                      na.action = na.action,
                                      encoding = encoding,
-                                     encoding_spec = encoding_spec)
+                                     encoding_spec = encoding_spec,
+                                     frf_args = frf_args,
+                                     boosted_trees_args = boosted_trees_args,
+                                     enet_args = enet_args,
+                                     tabpfn_args = tabpfn_args,
+                                     seed = seed, nthreads = nthreads)
     # Append the opt-in external learners (deduped, extras after built-ins).
     learner_names <- unique(c(learners, extra_resolved))
-    learner_specs <- all_specs[learner_names]
+    # roadrunner's bart() lives under an internal key; the legacy key "bart"
+    # is the dbarts adapter selected by extra.learners.
+    spec_keys <- ifelse(learner_names == "bart" & "bart" %in% learners,
+                        "bart_rr", learner_names)
+    learner_specs <- all_specs[spec_keys]
+    names(learner_specs) <- learner_names
   }
   L <- length(learner_specs)
   if (L < 1L)
     stop("meep: at least one learner is required.", call. = FALSE)
 
-  # plda has no `weights` argument; reject the combination upfront (built-in
-  # path only -- a custom list-learner named "plda" is the user's contract).
-  if (!is.null(weights) && learners_is_builtin &&
-      "plda" %in% learner_names)
-    stop("meep: learner 'plda' does not support observation weights; ",
-         "drop 'plda' from `learners` or call meep() without `weights`.",
-         call. = FALSE)
+  # Adapters: seed / nthreads reach an adapter that names them as formals.
+  reg <- .meep_registry()
+  if (!learners_is_builtin) {
+    learner_specs <- lapply(learner_specs, .meep_wrap_adapter,
+                            seed = seed, nthreads = nthreads)
+    any_declared <- any(vapply(learner_specs, function(sp)
+      isTRUE(attr(sp, "meep_wrapped")) || !is.null(sp$na_native) ||
+        !is.null(sp$factor_native), logical(1L)))
+    seed_reaches <- !is.null(seed) &&
+      any(vapply(learner_specs, function(sp)
+        isTRUE(attr(sp, "meep_wrapped")) &&
+          "seed" %in% names(formals(sp$fit)), logical(1L)))
+    learner_info <- lapply(learner_specs, function(sp) list(
+      na_native     = if (is.null(sp$na_native)) NA else as.logical(sp$na_native),
+      factor_native = if (is.null(sp$factor_native)) NA else
+        as.logical(sp$factor_native)))
+    learner_native_na <- vapply(learner_info, function(z) isTRUE(z$na_native),
+                                logical(1L))
+    if (any_declared) strict_predict <- TRUE
+  } else {
+    seed_reaches <- !is.null(seed) &&
+      any(learner_names %in% .meep_new_learner_names)
+    ri <- match(learner_names, reg$learner)
+    # extra.learners "BART" shares the lower-case internal name "bart"
+    ri[learner_names == "bart" & !("bart" %in% learners)] <-
+      match("BART", reg$learner)
+    learner_info <- lapply(seq_along(learner_names), function(i) list(
+      na_native = reg$na_native[ri[i]], factor_native = reg$factor_native[ri[i]]))
+    names(learner_info) <- learner_names
+    # rule 7.4 counts only the by-name learners as NA-native: the external
+    # learners keep their legacy behaviour under na.action = "omit".
+    learner_native_na <- learner_names %in% .meep_new_learner_names &
+      vapply(learner_info, function(z) isTRUE(z$na_native), logical(1L))
+    if (any(learner_names %in% .meep_new_learner_names))
+      strict_predict <- TRUE
+  }
+  if (seed_reaches &&
+      (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) ||
+       seed != round(seed) || abs(seed) > .Machine$integer.max))
+    stop("meep: `seed` must be a single finite whole number with absolute ",
+         "value at most .Machine$integer.max when a learner that receives ",
+         "the seed is used.", call. = FALSE)
+
+  # plda / tabpfn have no `weights` argument; reject the combination upfront
+  # (built-in path only -- a custom list-learner named "plda" is the user's
+  # contract).
+  if (!is.null(weights) && learners_is_builtin) {
+    for (ln in learner_names) {
+      ri <- match(ln, reg$learner)
+      if (ln %in% learners && !is.na(ri) && !reg$weights_gaussian[ri] &&
+          !reg$weights_binomial[ri])
+        stop("meep: learner '", ln, "' does not support observation weights; ",
+             "drop '", ln, "' from `learners` or call meep() without ",
+             "`weights`.", call. = FALSE)
+    }
+  }
+
+  # rule 7.4: na.action = "omit" would leave incomplete OOF columns for the
+  # non-native learners while a native learner uses the missing values.
+  if (na_action_given && identical(na.action, "omit") &&
+      !is.null(learner_native_na) && any(learner_native_na) &&
+      !all(learner_native_na)) {
+    x_has_na <- if (is.data.frame(X))
+      any(vapply(X, anyNA, logical(1L))) else anyNA(X)
+    if (x_has_na)
+      stop("meep: na.action = \"omit\" would leave incomplete out-of-fold ",
+           "columns for the non-native learners (",
+           paste(learner_names[!learner_native_na], collapse = ", "),
+           ") while ", paste(learner_names[learner_native_na],
+                             collapse = ", "),
+           " use the missing values; use na.action = \"impute\" or request ",
+           "only NA-native learners.", call. = FALSE)
+  }
 
   # ---- resolve outcome family -------------------------------------------
   if (is.null(family)) {
@@ -1110,6 +1573,54 @@ meep <- function(X, y, treatment = NULL,
     stop("meep: arm_models = 'always' requires a binary treatment.",
          call. = FALSE)
 
+  # ---- choose the nuisances to fit (`nuisances`) ------------------------
+  all_nuis <- c("outcome", "treatment", "mu0", "mu1")
+  if (!is.null(nuisances)) {
+    if (!is.character(nuisances) || length(nuisances) < 1L ||
+        anyNA(nuisances))
+      stop("meep: `nuisances` must be NULL or a non-empty character vector ",
+           "drawn from c(\"outcome\", \"treatment\", \"mu0\", \"mu1\").",
+           call. = FALSE)
+    bad <- setdiff(nuisances, all_nuis)
+    if (length(bad))
+      stop("meep: unknown `nuisances` value(s): ",
+           paste0("\"", bad, "\"", collapse = ", "),
+           "; valid values are \"outcome\", \"treatment\", \"mu0\", ",
+           "\"mu1\".", call. = FALSE)
+    if (anyDuplicated(nuisances))
+      stop("meep: `nuisances` has duplicated value(s): ",
+           paste0("\"", unique(nuisances[duplicated(nuisances)]), "\"",
+                  collapse = ", "), ".", call. = FALSE)
+    if ("treatment" %in% nuisances && is.null(treatment))
+      stop("meep: nuisance \"treatment\" requested but `treatment` is NULL.",
+           call. = FALSE)
+    if (any(c("mu0", "mu1") %in% nuisances)) {
+      if (is.null(treatment) || !d_binary)
+        stop("meep: arm models (\"mu0\", \"mu1\") need a binary `treatment`.",
+             call. = FALSE)
+      if (identical(arm_models, "never"))
+        stop("meep: `nuisances` requests arm models (\"mu0\", \"mu1\") but ",
+             "arm_models = \"never\".", call. = FALSE)
+    }
+    nuis_fit <- all_nuis[all_nuis %in% nuisances]
+  } else {
+    nuis_fit <- c("outcome",
+                  if (!is.null(treatment)) "treatment",
+                  if (use_arms) c("mu0", "mu1"))
+  }
+
+  # roadrunner's bart() supports weights for a gaussian nuisance only.
+  if (!is.null(weights) && learners_is_builtin && "bart" %in% learners) {
+    nfam <- c(outcome = family, treatment = treatment_family,
+              mu0 = family, mu1 = family)[nuis_fit]
+    badn <- names(nfam)[nfam %in% "binomial"]
+    if (length(badn))
+      stop("meep: learner 'bart' supports weights only for a gaussian ",
+           "nuisance; nuisance '", badn[1L], "' is binomial. Drop 'bart' or ",
+           "call meep() without `weights`, or restrict `nuisances`.",
+           call. = FALSE)
+  }
+
   # ---- fold construction -------------------------------------------------
   if (length(folds) == n) {
     fold_id <- as.integer(folds)
@@ -1151,8 +1662,10 @@ meep <- function(X, y, treatment = NULL,
   frozen <- NULL
   if (identical(tune, "once")) {
     fam_resp <- list()
-    fam_resp[[family]] <- y_model
-    if (!is.null(treatment))
+    if (is.null(nuisances) || any(c("outcome", "mu0", "mu1") %in% nuis_fit))
+      fam_resp[[family]] <- y_model
+    if (!is.null(treatment) &&
+        (is.null(nuisances) || "treatment" %in% nuis_fit))
       fam_resp[[treatment_family]] <- d_model
     frozen <- list()
     for (fam_key in names(fam_resp)) {
@@ -1164,20 +1677,21 @@ meep <- function(X, y, treatment = NULL,
   }
 
   # ---- assemble the nuisance task list ----------------------------------
-  nuisances <- list(
+  nuis_tasks <- list(
     outcome = list(resp = y_model, fam = family, rows = NULL)
   )
   if (!is.null(treatment)) {
-    nuisances$treatment <- list(resp = d_model, fam = treatment_family,
-                                rows = NULL)
-    if (use_arms) {
+    nuis_tasks$treatment <- list(resp = d_model, fam = treatment_family,
+                                 rows = NULL)
+    if (use_arms || (!is.null(nuisances) && d_binary)) {
       # arm 0 outcome model: trained on rows with D == 0
-      nuisances$mu0 <- list(resp = y_model, fam = family,
-                            rows = which(d_model == 0))
-      nuisances$mu1 <- list(resp = y_model, fam = family,
-                            rows = which(d_model == 1))
+      nuis_tasks$mu0 <- list(resp = y_model, fam = family,
+                             rows = which(d_model == 0))
+      nuis_tasks$mu1 <- list(resp = y_model, fam = family,
+                             rows = which(d_model == 1))
     }
   }
+  nuis_tasks <- nuis_tasks[nuis_fit]
 
   # ---- cross-fitting loop -----------------------------------------------
   oof_matrix       <- list()
@@ -1187,8 +1701,8 @@ meep <- function(X, y, treatment = NULL,
   cv_perf_rows     <- list()
   calibrators      <- list()
 
-  for (nm in names(nuisances)) {
-    N <- nuisances[[nm]]
+  for (nm in names(nuis_tasks)) {
+    N <- nuis_tasks[[nm]]
     resp <- N$resp
     fam  <- N$fam
     OOF  <- matrix(NA_real_, n, L,
@@ -1241,6 +1755,7 @@ meep <- function(X, y, treatment = NULL,
       wtr <- if (is.null(weights)) NULL else weights[tr]
 
       n_failed_here <- 0L
+      ff_start <- length(fold_failures)
       for (li in seq_len(L)) {
         # skip a learner that does not apply to this nuisance's family;
         # its OOF column stays all-NA and no failure is recorded.
@@ -1274,9 +1789,16 @@ meep <- function(X, y, treatment = NULL,
         if (verbose)
           message("  [", nm, "] fold ", k, " / learner ", lname, " ok")
       }
-      if (n_failed_here == sum(applicable))
+      if (n_failed_here == sum(applicable)) {
+        here <- fold_failures[seq_along(fold_failures) > ff_start]
+        msgs <- vapply(here, function(z) paste0(z$learner, ": ", z$reason),
+                       character(1L))
         stop("meep: every learner failed on fold ", k,
-             " for nuisance '", nm, "'. Cannot cross-fit.", call. = FALSE)
+             " for nuisance '", nm, "'. Cannot cross-fit.",
+             if (length(msgs))
+               paste0(" Learner messages: ", paste(msgs, collapse = "; ")),
+             call. = FALSE)
+      }
     }
 
     # per-learner OOF loss (MSE for gaussian, binomial deviance for binary)
@@ -1375,8 +1897,41 @@ meep <- function(X, y, treatment = NULL,
   mu0_hat_oof <- oof_pred$mu0 %||% NULL
   mu1_hat_oof <- oof_pred$mu1 %||% NULL
 
-  y_resid <- y_model - y_hat_oof
+  y_resid <- if (!is.null(y_hat_oof)) y_model - y_hat_oof else NULL
   d_resid <- if (!is.null(d_hat_oof)) d_model - d_hat_oof else NULL
+
+  # ---- eager final fit ---------------------------------------------------
+  # lazy cache env for predict.meep() full-data refits (not serialized)
+  full_fits <- new.env(parent = emptyenv())
+  if (identical(final_fit, "eager")) {
+    for (nm in names(nuis_tasks)) {
+      N <- nuis_tasks[[nm]]
+      wts_nm <- ensemble_weights[[nm]]
+      rows <- N$rows
+      Xf <- X; rf <- N$resp
+      if (!is.null(rows)) {
+        Xf <- Xf[rows, , drop = FALSE]
+        rf <- rf[rows]
+      }
+      wf <- if (is.null(weights)) NULL else if (is.null(rows)) weights else
+        weights[rows]
+      for (li in seq_len(L)) {
+        if (!isTRUE(wts_nm[li] > 0)) next
+        lname <- learner_names[li]
+        hp <- if (identical(tune, "once"))
+          ((frozen[[N$fam]][[lname]]) %||% list()) else list()
+        fm <- tryCatch(learner_specs[[li]]$fit(Xf, rf, N$fam, wf, hp),
+                       error = function(e) e)
+        if (inherits(fm, "error")) {
+          fold_failures[[length(fold_failures) + 1L]] <- list(
+            nuisance = nm, fold = NA_integer_, learner = lname,
+            reason = paste0("final fit: ", conditionMessage(fm)))
+          next
+        }
+        assign(paste0(nm, "::", lname), fm, envir = full_fits)
+      }
+    }
+  }
 
   out <- list(
     y_hat_oof        = y_hat_oof,
@@ -1405,15 +1960,19 @@ meep <- function(X, y, treatment = NULL,
     cluster          = cluster,
     weights          = weights,
     seed             = seed,
-    call             = cl
+    call             = cl,
+    nuisances        = names(nuis_tasks),
+    nuisances_arg    = nuisances_arg,
+    final_fit        = final_fit,
+    learner_info     = learner_info
   )
-  # lazy cache env for predict.meep() full-data refits (not serialized)
-  out$.full_fits <- new.env(parent = emptyenv())
+  out$.full_fits <- full_fits
   # stash data needed for full-data refits
   out$.train <- list(X = X, y = y_model, d = d_model,
                       ares_args = ares_args, krls_args = krls_args,
                       bgam_args = bgam_args,
-                      learner_specs = learner_specs)
+                      learner_specs = learner_specs,
+                      strict_predict = strict_predict)
   class(out) <- "meep"
   out
 }
@@ -1584,7 +2143,13 @@ predict.meep <- function(object, newdata,
                          nuisance = c("outcome", "treatment",
                                       "mu0", "mu1"),
                          ...) {
-  nuisance <- match.arg(nuisance)
+  if (missing(nuisance)) {
+    have <- c("outcome", "treatment", "mu0", "mu1")
+    have <- have[have %in% names(object$oof_matrix)]
+    nuisance <- if (length(have)) have[1L] else "outcome"
+  } else {
+    nuisance <- match.arg(nuisance)
+  }
   if (missing(newdata) || is.null(newdata))
     stop("meep: predict() requires `newdata`.", call. = FALSE)
   if (!nuisance %in% names(object$oof_matrix))
@@ -1614,16 +2179,22 @@ predict.meep <- function(object, newdata,
   }
 
   L <- length(object$learners)
+  strict <- isTRUE(object$.train$strict_predict)
+  warn_learner <- function(lname, what, e)
+    warning("meep: predict() ", what, " failed for learner '", lname,
+            "' on nuisance '", nuisance, "': ", conditionMessage(e),
+            call. = FALSE)
   P <- matrix(NA_real_, nrow(as.data.frame(newdata)), L)
   for (li in seq_len(L)) {
     lname <- object$learners[li]
     if (wts[li] <= 0) next                # learner contributes nothing
     key <- paste0(nuisance, "::", lname)
     fitted_model <- object$.full_fits[[key]]
-    if (is.null(fitted_model)) {
-      # BUG-028 (M1): frozen_hyperparams is keyed by family then learner; pick
-      # the set matching this nuisance's family (gaussian outcome vs binomial
-      # treatment) so new-data refits match the cross-fit refits.
+    from_cache <- !is.null(fitted_model)
+    # BUG-028 (M1): frozen_hyperparams is keyed by family then learner; pick
+    # the set matching this nuisance's family (gaussian outcome vs binomial
+    # treatment) so new-data refits match the cross-fit refits.
+    refit <- function() {
       hp <- if (identical(object$tune, "once"))
         ((object$frozen_hyperparams[[fam]][[lname]]) %||% list()) else list()
       # BUG-018 (v0.0.0.9055): for arm-restricted refits (mu0 / mu1),
@@ -1634,15 +2205,37 @@ predict.meep <- function(object, newdata,
       wtr <- if (is.null(object$weights)) NULL
              else if (is.null(rows)) object$weights
              else object$weights[rows]
-      fitted_model <- tryCatch(
-        specs[[li]]$fit(Xtr, resp, fam, wtr, hp),
-        error = function(e) e)
-      if (inherits(fitted_model, "error")) next
+      tryCatch(specs[[li]]$fit(Xtr, resp, fam, wtr, hp),
+               error = function(e) e)
+    }
+    if (is.null(fitted_model)) {
+      fitted_model <- refit()
+      if (inherits(fitted_model, "error")) {
+        if (strict) warn_learner(lname, "refit", fitted_model)
+        next
+      }
       assign(key, fitted_model, envir = object$.full_fits)
     }
     pr <- tryCatch(specs[[li]]$predict(fitted_model, newdata, fam),
                    error = function(e) e)
-    if (inherits(pr, "error")) next
+    if (inherits(pr, "error") && strict && from_cache) {
+      # a stored model that no longer predicts (e.g. an external pointer that
+      # did not survive saveRDS): discard it, refit once, retry.
+      if (exists(key, envir = object$.full_fits, inherits = FALSE))
+        rm(list = key, envir = object$.full_fits)
+      fitted_model <- refit()
+      if (inherits(fitted_model, "error")) {
+        warn_learner(lname, "refit", fitted_model)
+        next
+      }
+      assign(key, fitted_model, envir = object$.full_fits)
+      pr <- tryCatch(specs[[li]]$predict(fitted_model, newdata, fam),
+                     error = function(e) e)
+    }
+    if (inherits(pr, "error")) {
+      if (strict) warn_learner(lname, "prediction", pr)
+      next
+    }
     P[, li] <- as.numeric(pr)
   }
   combined <- .meep_apply_weights(P, wts)
@@ -1671,6 +2264,8 @@ print.meep <- function(x, ...) {
     cat("  |  treatment family: ", x$treatment_family, sep = "")
   cat("\n")
   cat("  ensemble: ", x$ensemble, "  |  tune: ", x$tune, "\n", sep = "")
+  if (!is.null(x$nuisances_arg))
+    cat("  nuisances: ", paste(x$nuisances, collapse = ", "), "\n", sep = "")
 
   cat("\nEnsemble weights:\n")
   for (nm in names(x$ensemble_weights)) {
@@ -1681,7 +2276,8 @@ print.meep <- function(x, ...) {
   }
 
   cat("\nOOF loss (per nuisance, ensemble):\n")
-  y_resp <- x$y_resid + x$y_hat_oof          # reconstruct training response
+  y_resp <- if (!is.null(x$y_hat_oof)) x$y_resid + x$y_hat_oof else
+    x$.train$y                               # reconstruct training response
   d_resp <- if (!is.null(x$d_resid)) x$d_resid + x$d_hat_oof else NULL
   for (nm in names(x$oof_matrix)) {
     fam <- if (nm == "treatment") x$treatment_family else x$family
@@ -1712,7 +2308,8 @@ print.meep <- function(x, ...) {
 #' @export
 summary.meep <- function(object, ...) {
   qprobs <- c(0, 0.05, 0.25, 0.5, 0.75, 0.95, 1)
-  yq <- stats::quantile(object$y_hat_oof, qprobs, na.rm = TRUE)
+  yq <- if (!is.null(object$y_hat_oof))
+    stats::quantile(object$y_hat_oof, qprobs, na.rm = TRUE) else NULL
   dq <- if (!is.null(object$d_hat_oof))
     stats::quantile(object$d_hat_oof, qprobs, na.rm = TRUE) else NULL
 
@@ -1780,8 +2377,10 @@ print.summary.meep <- function(x, ...) {
         "\n", sep = "")
   }
 
-  cat("\nCross-fitted E[Y|X] quantiles:\n")
-  print(round(x$y_quantiles, 4))
+  if (!is.null(x$y_quantiles)) {
+    cat("\nCross-fitted E[Y|X] quantiles:\n")
+    print(round(x$y_quantiles, 4))
+  }
   if (!is.null(x$d_quantiles)) {
     cat("\nCross-fitted E[D|X] quantiles:\n")
     print(round(x$d_quantiles, 4))
