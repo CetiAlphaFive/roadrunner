@@ -24,7 +24,7 @@ test_that("S9.2 cell values", {
   expect_false(f$tuned)
   b <- row("bart")
   expect_true(b$weights_gaussian); expect_false(b$weights_binomial)
-  expect_false(b$na_native); expect_false(b$factor_native)
+  expect_true(b$na_native); expect_false(b$factor_native)
   bt <- row("boosted_trees"); expect_true(bt$na_native && bt$factor_native)
   tp <- row("tabpfn")
   expect_false(tp$weights_gaussian); expect_false(tp$weights_binomial)
