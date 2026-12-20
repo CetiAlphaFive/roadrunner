@@ -530,8 +530,8 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
   k <- vapply(r, `[[`, 0L, "n")
   per <- vapply(unique(ln), function(l) sum(k[ln == l]), 0L)
   for_nu <- vapply(unique(ln), function(l) paste(unique(nn[ln == l]), collapse = ", "), "")
-  warning("meep: ", paste0(unique(ln), " predicted ", per, " ", what, " row(s) at the reference level",
-                           " for nuisance(s) ", for_nu, collapse = "; "),
+  warning("meep: ", paste0(unique(ln), " made ", per, " ", what, " prediction(s) at the reference level",
+                           " (nuisance(s) ", for_nu, ")", collapse = "; "),
           ": factor level(s) with no rows in the ", where, call. = FALSE)
   invisible(NULL)
 }
