@@ -141,24 +141,41 @@
 #' the sampler gave it. Missing factor values in `predict()` from a fit made
 #' with the default `na.action = "impute"` are filled as for numeric columns in
 #' that mode; the finite prediction with a warning for a column that had no
-#' missing values in training applies to `"na.learn"` fits. The default stays `encoding = "onehot"`: calls that do
-#' not ask for `"native"`, and every call on a matrix, return the numbers of
-#' 0.0.0.9087 to the last bit. Target statistics are not offered: they use the
-#' response to build a predictor, which a posterior sampler that conditions on
-#' the predictors cannot do; `encoding = "means"` is the analogue that does
-#' not.
+#' missing values in training applies to `"na.learn"` fits.
 #'
-#' In small simulated designs where the effect of a factor is a grouping of
-#' its levels into three groups (400 to 1,000 training rows; six replicates
-#' each; evidence for these designs, not a guarantee) the held-out root mean
-#' squared error against the noiseless truth of the native fit, relative to
-#' that of the one-hot fit, was 1.08 for 12 levels and 100 trees, 0.83 for 30
-#' levels and 0.72 for 60 levels, 0.55 for the probability of a binomial fit
-#' with 30 levels, and with 20 trees 0.95 for 12 levels and 0.51 for 30
-#' levels. With a weaker effect (group effects of 0.8 instead of 2.5 times the
-#' noise level) the ratio was 1.08 for 12 and 1.04 for 30 levels. A factor with
-#' a dozen levels gains little or loses a little; the gain was larger with more
-#' levels in these designs.
+#' The default stays `encoding = "onehot"`: calls that do not ask for
+#' `"native"`, and every call on a matrix, return the numbers of 0.0.0.9087 to
+#' the last bit (checked in 34 cross-build scenarios, and a fit without a
+#' native factor gains no element). A fit with a native factor cannot be read
+#' by an older version of the package. Other code can test for the option with
+#' `"native" %in% eval(formals(roadrunner:::bart.default)$encoding)`. Target
+#' statistics are not offered: they use the response to build a predictor,
+#' which a posterior sampler that conditions on the predictors cannot do;
+#' `encoding = "means"` is the analogue that does not.
+#'
+#' When it helps, and when it does not. `"native"` is an option to try for a
+#' factor with many levels, not a replacement for the default. Held-out root
+#' mean squared error against the noiseless truth, native over one-hot, in
+#' small simulated designs (not a guarantee for other data):
+#'
+#' * The effect is a grouping of the levels into three groups (two numeric
+#'   covariates, noise sd 1). With 12 levels, 400 rows and 10 replicates the
+#'   ratio was 0.74 with 10 trees and 0.93 with 50 trees (native better in
+#'   10 and 8 of 10). With 30 levels (five groups), 600 rows and 8 replicates
+#'   it was 0.64 with 10 trees and 0.72 with 50 trees (better in 8 of 8 both
+#'   times).
+#' * One-hot is adequate (3 levels, one of them shifted, 300 rows, 20
+#'   replicates): 0.90 with 10 trees and 1.00 with 50 trees.
+#' * Pure noise, no effect of the factor: the error of native was 1.15 times
+#'   that of one-hot with 6 levels and 1.24 times with 20 levels (10
+#'   replicates each).
+#'
+#' The advantage shrinks as trees are added and can reverse at about a dozen
+#' levels with the default number of trees: in an informal check by the
+#' author of the change (12 levels, 400 rows, 100 trees, 6 seeds) the error
+#' was 0.300 for native and 0.277 for one-hot. The prior charges a split on a
+#' factor with many levels more than the few splits that one-hot needs for a
+#' small group, so a grouping has to be strong to earn it.
 #'
 #' In small simulated designs (400 to 600 training rows; 20 or 30 replicates
 #' each; evidence for these designs, not a guarantee) the ratio of the

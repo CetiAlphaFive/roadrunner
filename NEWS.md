@@ -42,9 +42,25 @@
   and, with `keep.trees = TRUE`, `trees$cix`, `trees$catbits` and `trees$catw`; `varcount`
   has one column per original variable. Target statistics are not offered.
 - The default stays `encoding = "onehot"`. Calls that do not say `encoding = "native"`,
-  and every call on a matrix, give the same results to the last bit as 0.0.0.9087.
-  Another package can test for the capability with
+  and every call on a matrix, give the same results to the last bit as 0.0.0.9087
+  (34 scenarios compared across the two builds in separate R processes, 0 differences),
+  and a fit without a native factor gains no element. A fit with a native factor cannot
+  be read by an older version. Another package can test for the capability with
   `"native" %in% eval(formals(roadrunner:::bart.default)$encoding)`.
+- Limits: at most 255 declared levels (use `droplevels()`); a level not declared in
+  training is an error in `predict()`; interactions of a factor are an error in a formula;
+  a missing factor value is handled natively only with `na.action = "na.learn"`.
+- When it helps, and when it does not. It is an option to try for factors with many
+  levels, not a new default. Held-out RMSE against the noiseless truth, native over
+  one-hot, in small simulated designs (not a guarantee): the effect is a grouping of
+  levels into three groups, 12 levels, 400 rows, 10 replicates: 0.74 with 10 trees and
+  0.93 with 50 trees; 30 levels (five groups), 600 rows, 8 replicates: 0.64 and 0.72.
+  One-hot adequate (3 levels, 300 rows, 20 replicates): 0.90 and 1.00. Pure noise (10
+  replicates): 1.15 with 6 levels and 1.24 with 20 levels, so native costs a little when
+  the factor does nothing. The advantage shrinks as trees are added and can reverse at
+  about a dozen levels with the default number of trees: in an informal check by the
+  author of the change (12 levels, 400 rows, 100 trees, 6 seeds) the RMSE was 0.300 for
+  native and 0.277 for one-hot.
 - This version is stacked on 0.0.0.9087 (`na.action = "na.learn"`); the version and NEWS
   lines need a trivial rebase if that pull request changes.
 
