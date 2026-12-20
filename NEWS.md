@@ -1,3 +1,59 @@
+# roadrunner 0.0.0.9092
+
+A bug sweep. Nothing here changes a result that was reproducible before, with the exceptions named under the first
+item; an identity check of 62 call cells against 0.0.0.9089 (run with `MKL_CBWR=COMPATIBLE`, every returned number
+compared with `identical()`) found a difference in exactly the two cells that the first item describes.
+
+## Fixes
+
+- `meep(seed = )` with a user-supplied fold vector is now reproducible when `ares` or `krls` is among the learners.
+  Before, the seed reached the folds and the other learners but not the autotune and internal cross-validation of
+  `ares` and `krls`, so two identical calls differed (largest difference in out-of-fold predictions 1.86 with
+  `tune = "once"`, 1.63 with `"per_fold"`). Now the call sets the generator from `seed`, as scalar `folds`
+  already did, so it also changes `.Random.seed` afterwards. Only calls with a fold vector, a `seed` and `ares` or
+  `krls` change; they were not reproducible before.
+- `meep()`: an unknown learner name in `learners` is an error even when other names are valid. It used to be
+  dropped silently (`learners = c("ols", "kruls")` fitted `ols` alone). Unique prefixes that worked (`"kr"`,
+  `"ar"`) work as before.
+- `ols()` and `logreg()` (x/y and formula interfaces) and `meep()` fit when a factor level has no training rows
+  (a declared level with no data, a level absent after `subset`, or a level present in one fold or treatment arm
+  only). They used to stop with "rank-deficient model matrix". The empty level gets no coefficient, as in `lm()`
+  and `glm()`; fitted values and predictions on the observed levels agree with `lm()`/`glm()` to 1e-8 (`ols`) and
+  1e-6 (`logreg`) in the cases checked. A new row that carries
+  such a level is predicted at the reference level (base R gives `NA`), and now with a warning, once per
+  `predict()` call: "<ols|logreg>: k row(s) have a level of 'col' ("lvl") with no training rows; predicted at the
+  reference level". `meep()` gives one summary warning per `meep()` or `predict()` call: "meep: <learner>
+  predicted k out-of-fold row(s) at the reference level for nuisance(s) ...: factor level(s) with no rows in the
+  training fold or arm" (new-data rows: "... new-data row(s) ... no rows in the training rows"). Not covered: a
+  level that is empty in only one cell of a factor-by-factor interaction.
+- `meep(extra.learners = "BART")` (dbarts) with missing predictor values now records a clear failure,
+  "extra.learner "BART" (dbarts) cannot use missing predictor values; use learners = "bart" (roadrunner's own,
+  which can), or complete the data." Before, a numeric or matrix `NA` gave an R length error and a factor `NA`
+  crashed the R session (segmentation fault). Complete data gives the same results as before.
+
+## Tests
+
+- "byte-identical across thread counts" in `test-meep-linear.R` and `test-bug-001-bag-refit-indices.R` failed
+  on machines using MKL (the first in 4 of 10 runs, the second in 10 of 10; 0 of 10 for each after the change). Cause: MKL's BLAS
+  results are not bit-stable from run to run. The stacking weights differ by up to 2.9e-14 between identical
+  fits, because non-negative least squares on strongly correlated columns amplifies a 1-ulp difference in an
+  `ares` out-of-fold column; and the bag-refit test used perfectly separable data (no finite maximum
+  likelihood, coefficients in the thousands), where the last bit decides the iteration. The weights are now
+  compared to 1e-12 (the out-of-fold predictions are still compared exactly), and the bag-refit test uses
+  non-separable data with a coefficient tolerance of 1e-8, plus a negative control: refitting on another bag's
+  indices moves the coefficients by at least 16, so the test still fails if the refit used the wrong rows.
+  A real thread bug changes the out-of-fold predictions, which stay exact.
+- New `test-bug-sweep.R` covers the four fixes above.
+
+## Diagnosed and left alone
+
+- On machines using MKL, results are reproducible only to about 1e-14 (stacking weights about 3e-14) unless
+  `MKL_CBWR=COMPATIBLE` is set before R starts; the cause is MKL, not roadrunner. The tests pass on GitHub's reference BLAS.
+- Unknown arguments in `meep(...)` are ignored without a message, and a unique prefix of a real argument
+  (`fold =`, `tre =`) matches it. Not changed.
+- The binomial `bart` difference with an unused factor level could not be reproduced (6 repeats each at 1 and 4 threads,
+  with and without `MKL_CBWR`: largest difference 0).
+
 # roadrunner 0.0.0.9091
 
 ## `meep()`: the `bart` learner takes missing values natively
