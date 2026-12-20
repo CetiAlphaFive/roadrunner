@@ -499,17 +499,21 @@ predict.ols <- function(object, newdata = NULL,
       xnew <- imp$x
     }
     ols_na_mask <- imp$na_rows_mask
+    # Aliased columns (singular.ok = TRUE) were not fitted: predict from the
+    # fitted columns only, after the full-width imputation above.
+    xnew <- xnew[, .rr_kept(object), drop = FALSE]
   }
 
   # ---- Point estimate -----------------------------------------------------
   # Single fit: the central-fit linear predictor. Bagged fit: the mean over
   # the central fit plus the bootstrap replicates (the bag mean).
-  eta_central <- drop(xnew %*% object$coefficients)
+  kept <- .rr_kept(object)
+  eta_central <- drop(xnew %*% .rr_coef_kept(object))
   boot_preds <- NULL
   if (!is.null(object$boot)) {
     # Drop replicate columns from degenerate resamples (all-NA coef); an
     # NA column would poison the bag mean with NaN.
-    bc <- object$boot$coefficients
+    bc <- object$boot$coefficients[kept, , drop = FALSE]
     ok <- which(!apply(is.na(bc), 2L, any))
     boot_preds <- cbind(eta_central, xnew %*% bc[, ok, drop = FALSE])
     yhat <- rowMeans(boot_preds)
@@ -576,7 +580,7 @@ predict.ols <- function(object, newdata = NULL,
 #
 # @keywords internal
 .ols_newdata_matrix <- function(object, newdata) {
-  cn <- colnames(object$X)
+  cn <- .rr_design_names(object)
   has_int <- isTRUE(object$intercept) ||
     (!is.null(cn) && "(Intercept)" %in% cn)
   if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
@@ -632,7 +636,7 @@ predict.ols <- function(object, newdata = NULL,
     xnew <- as.matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df)
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
     xnew <- as.matrix(newdata)
-    n_pred <- if (has_int) ncol(object$X) - 1L else ncol(object$X)
+    n_pred <- if (has_int) length(cn) - 1L else length(cn)
     if (ncol(xnew) != n_pred)
       stop("ols: newdata has ", ncol(xnew),
            " columns; expected ", n_pred, ".", call. = FALSE)
@@ -777,6 +781,9 @@ predict.logreg <- function(object, newdata = NULL,
       xnew <- imp$x
     }
     lr_na_mask <- imp$na_rows_mask
+    # Aliased columns (singular.ok = TRUE) were not fitted: predict from the
+    # fitted columns only, after the full-width imputation above.
+    xnew <- xnew[, .rr_kept(object), drop = FALSE]
   }
 
   # ---- Linear predictor ---------------------------------------------------
@@ -784,10 +791,11 @@ predict.logreg <- function(object, newdata = NULL,
   # taken on the PROBABILITY scale (averaging probabilities, not
   # log-odds), matching the ares/ols bag-mean convention of averaging the
   # quantity predict() reports.
-  eta_central <- drop(xnew %*% object$coefficients)
+  kept <- .rr_kept(object)
+  eta_central <- drop(xnew %*% .rr_coef_kept(object))
   boot_probs <- NULL
   if (!is.null(object$boot)) {
-    bc <- object$boot$coefficients
+    bc <- object$boot$coefficients[kept, , drop = FALSE]
     ok <- which(!apply(is.na(bc), 2L, any))
     eta_mat <- cbind(eta_central, xnew %*% bc[, ok, drop = FALSE])
     boot_probs <- stats::plogis(eta_mat)
@@ -853,7 +861,7 @@ predict.logreg <- function(object, newdata = NULL,
 #
 # @keywords internal
 .logreg_newdata_matrix <- function(object, newdata) {
-  cn <- colnames(object$X)
+  cn <- .rr_design_names(object)
   has_int <- isTRUE(object$intercept) ||
     (!is.null(cn) && "(Intercept)" %in% cn)
   if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
@@ -909,7 +917,7 @@ predict.logreg <- function(object, newdata = NULL,
     xnew <- as.matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df)
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
     xnew <- as.matrix(newdata)
-    n_pred <- if (has_int) ncol(object$X) - 1L else ncol(object$X)
+    n_pred <- if (has_int) length(cn) - 1L else length(cn)
     if (ncol(xnew) != n_pred)
       stop("logreg: newdata has ", ncol(xnew),
            " columns; expected ", n_pred, ".", call. = FALSE)

@@ -102,7 +102,8 @@ static Rcpp::List ols_fit_qr(const arma::mat& X, const arma::vec& y,
     if (rdiag(j) > 1e-7 * arma::norm(Xw.col(j), 2)) ++rank;
   if (rank < p)
     Rcpp::stop("ols_fit_cpp: rank-deficient model matrix "
-               "(rank %u < %u columns); drop collinear columns.",
+               "(rank %u < %u columns); drop collinear columns or set "
+               "singular.ok = TRUE.",
                rank, p);
 
   // coef = R^-1 (Q' yw). R is upper-triangular -> a triangular solve.

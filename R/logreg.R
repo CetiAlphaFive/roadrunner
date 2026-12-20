@@ -91,6 +91,16 @@
 #' @param maxit Maximum number of IRLS iterations. Default `25`.
 #' @param tol Convergence tolerance on the relative change in deviance
 #'   between IRLS iterations. Default `1e-8`.
+#' @param singular.ok Logical, as in [stats::lm()]. `FALSE` (default): a
+#'   rank-deficient design is an error. `TRUE`: the model is fitted on a
+#'   maximal set of linearly independent columns chosen by a pivoted QR of the
+#'   prior-weighted design (LINPACK, tolerance `1e-7`; a column that is a
+#'   combination of earlier columns is the one dropped); the dropped columns
+#'   get `NA` coefficients, `predict()` uses the fitted columns only, and the
+#'   fit gains `$aliased` (a named logical over all columns) and `$dropped`.
+#'   `$X`, `$XtWXinv`, `$vcov` and `$hatvalues` then refer to the fitted
+#'   columns, `$p` to all columns, and `$rank`, `$df.residual` and `$aic` to
+#'   the rank. A full-rank design gives the same fit either way.
 #' @param ... Currently ignored.
 #' @return An object of class `"logreg"`: a list with the fitted
 #'   `coefficients`, `fitted.values` (probabilities), `linear.predictors`,
@@ -99,7 +109,8 @@
 #'   `vcov`, the IRLS `iter` count and `converged` flag, the numerical
 #'   `rank`, `hatvalues`, `(X'WX)^-1` as `XtWXinv`, the design matrix `X`
 #'   and the (numeric 0/1) response `y`, echoed `weights`, the `call`,
-#'   and (when requested) a `$boot` field.
+#'   (when requested) a `$boot` field, and `$aliased` (all `FALSE` unless
+#'   `singular.ok = TRUE` dropped columns).
 #' @references
 #' McCullagh, P. and Nelder, J. A. (1989). *Generalized Linear Models*,
 #' 2nd ed. Chapman and Hall.
@@ -180,9 +191,12 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
                            maxit = 25L, tol = 1e-8,
                            na.action = c("impute", "omit"),
                            encoding = c("onehot", "means", "integer", "auto"),
-                           encoding_spec = NULL, nthreads = 0L, ...) {
+                           encoding_spec = NULL, nthreads = 0L,
+                           singular.ok = FALSE, ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
+  if (!is.logical(singular.ok) || length(singular.ok) != 1L || is.na(singular.ok))
+    stop("logreg: singular.ok must be TRUE or FALSE.", call. = FALSE)
   na.action <- match.arg(na.action)
   encoding <- match.arg(encoding)
   na_modes <- NULL
@@ -353,7 +367,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   }
   p <- ncol(x)
   if (p < 1L) stop("logreg: x must have at least one column.")
-  if (n <= p)
+  if (n <= p && !singular.ok)
     stop("logreg: need more observations than columns (n = ", n,
          ", p = ", p, ").")
   has_int <- isTRUE(intercept) || "(Intercept)" %in% colnames(x)
@@ -377,9 +391,25 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   # engine always used the weighted mean of y and disagreed with
   # stats::glm() while df.null was already adjusted on the R side.
   nthreads <- .rr_threads(nthreads, "logreg")
-  eng <- logreg_fit_cpp(x, y, w_vec, maxit, tol, has_int, nthreads)
-  coef <- as.numeric(eng$coefficients)
-  names(coef) <- colnames(x)
+  if (singular.ok) {
+    # Fit on a maximal independent set of columns chosen by a pivoted QR; a
+    # full-rank design goes through the engine unchanged.
+    sf <- .rr_singular_fit(x, sqrt(w_vec), "logreg", function(xk)
+      logreg_fit_cpp(xk, y, w_vec, maxit, tol, has_int, nthreads))
+    eng <- sf$eng
+    kept <- sf$kept
+    x_all <- x
+    x <- x[, kept, drop = FALSE]
+  } else {
+    eng <- logreg_fit_cpp(x, y, w_vec, maxit, tol, has_int, nthreads)
+    kept <- seq_len(p)
+    x_all <- x
+  }
+  rk <- length(kept)
+  aliased <- stats::setNames(!(seq_len(p) %in% kept), colnames(x_all))
+  coef <- rep(NA_real_, p)
+  coef[kept] <- as.numeric(eng$coefficients)
+  names(coef) <- colnames(x_all)
 
   if (!isTRUE(eng$converged))
     warning("logreg: IRLS did not converge in ", maxit, " iteration(s). ",
@@ -406,7 +436,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   # AIC for the binomial model: deviance + 2 * (number of parameters).
   # With binary y the saturated log-likelihood is 0, so the model
   # log-likelihood is -deviance / 2 and aic = deviance + 2 p.
-  aic <- eng$deviance + 2 * p
+  aic <- eng$deviance + 2 * rk
 
   out <- list(
     coefficients      = coef,
@@ -418,9 +448,9 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     deviance          = eng$deviance,
     null.deviance     = eng$`null.deviance`,
     aic               = aic,
-    df.residual       = n - p,
+    df.residual       = n - rk,
     df.null           = n - as.integer(has_int),
-    rank              = p,
+    rank              = rk,
     iter              = eng$iter,
     converged         = isTRUE(eng$converged),
     hatvalues         = as.numeric(eng$hatdiag),
@@ -440,8 +470,11 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     encoding_info     = encoding_info,
     na.medians        = na_medians,
     na.modes          = na_modes,
-    na.action         = na.action
+    na.action         = na.action,
+    aliased           = aliased,
+    singular.ok       = singular.ok
   )
+  if (any(aliased)) out$dropped <- names(aliased)[aliased]
   dimnames(out$vcov) <- list(colnames(x), colnames(x))
   dimnames(out$XtWXinv) <- list(colnames(x), colnames(x))
 
@@ -474,11 +507,11 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     while (done < n_boot) {
       nb <- min(blk, n_boot - done)
       idx <- sample.int(n, n * nb, replace = TRUE)
-      boot_coef[, done + seq_len(nb)] <-
+      boot_coef[kept, done + seq_len(nb)] <-
         logreg_boot_cpp(x, y, w_vec, idx, nb, maxit, tol, has_int, nthreads)
       done <- done + nb
     }
-    rownames(boot_coef) <- colnames(x)
+    rownames(boot_coef) <- colnames(x_all)
     out$boot <- list(coefficients = boot_coef, n.boot = n_boot)
   }
 

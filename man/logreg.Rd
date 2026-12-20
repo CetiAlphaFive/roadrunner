@@ -31,6 +31,7 @@ logreg(x, ...)
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  singular.ok = FALSE,
   ...
 )
 }
@@ -94,6 +95,17 @@ encoder; \code{NULL} (default) builds one from the data.}
 \code{getOption("roadrunner.nthreads")} when that is set and every available
 thread otherwise; \code{1} = serial. Threads are used when there are enough
 rows to gain from them, and the result is identical for every value.}
+
+\item{singular.ok}{Logical, as in \code{\link[stats:lm]{stats::lm()}}. \code{FALSE} (default): a
+rank-deficient design is an error. \code{TRUE}: the model is fitted on a
+maximal set of linearly independent columns chosen by a pivoted QR of the
+prior-weighted design (LINPACK, tolerance \code{1e-7}; a column that is a
+combination of earlier columns is the one dropped); the dropped columns
+get \code{NA} coefficients, \code{predict()} uses the fitted columns only, and the
+fit gains \verb{$aliased} (a named logical over all columns) and \verb{$dropped}.
+\verb{$X}, \verb{$XtWXinv}, \verb{$vcov} and \verb{$hatvalues} then refer to the fitted
+columns, \verb{$p} to all columns, and \verb{$rank}, \verb{$df.residual} and \verb{$aic} to
+the rank. A full-rank design gives the same fit either way.}
 }
 \value{
 An object of class \code{"logreg"}: a list with the fitted
@@ -103,7 +115,8 @@ deviance and working \code{residuals}, \code{deviance}, \code{null.deviance}, \c
 \code{vcov}, the IRLS \code{iter} count and \code{converged} flag, the numerical
 \code{rank}, \code{hatvalues}, \verb{(X'WX)^-1} as \code{XtWXinv}, the design matrix \code{X}
 and the (numeric 0/1) response \code{y}, echoed \code{weights}, the \code{call},
-and (when requested) a \verb{$boot} field.
+(when requested) a \verb{$boot} field, and \verb{$aliased} (all \code{FALSE} unless
+\code{singular.ok = TRUE} dropped columns).
 }
 \description{
 Fits a binary logistic regression model by iteratively reweighted least
