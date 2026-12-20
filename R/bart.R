@@ -351,7 +351,8 @@ bart.formula <- function(x, data = NULL, subset = NULL,
   # .bart_formula_native_frame); everything else below is for the other encodings.
   enc_arg <- list(...)[["encoding"]]
   if (length(enc_arg) == 1L && is.character(enc_arg) &&
-      identical(eval(formals(bart.default)$encoding)[pmatch(enc_arg, eval(formals(bart.default)$encoding), nomatch = 0L)],
+      identical(eval(formals(bart.default)$encoding)[pmatch(enc_arg, eval(formals(bart.default)$encoding),
+                                                              nomatch = 0L)],
                 "native")) {
     xdf <- .bart_formula_native_frame(attr(mf, "terms"), mf)
     out <- bart.default(x = xdf, y = yv, weights = w, na.action = na.action, ...)
