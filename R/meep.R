@@ -1061,8 +1061,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' that is absent from one training fold or treatment arm no longer stops the
 #' learners that expand factors; a value not seen in training stays visible and
 #' the learner reports it: the encoder learners return `NA` for the whole
-#' `predict()` call with the "prediction failed" warning, whereas `frf` and
-#' `boosted_trees` return finite values. This applies to the built-in learners,
+#' `predict()` call (with the "prediction failed" warning when the fit is eager
+#' or the learner is one of the by-name learners; the six original learners
+#' return `NA` silently, as before), whereas `frf` and `boosted_trees` return
+#' finite values. This applies to the built-in learners,
 #' not to a custom list of adapters, which always receive `X` as given. `tabpfn`
 #' still receives the column as character. The rank-deficiency failure of `ols`
 #' and `logreg` for a factor level with no training row is not changed.
@@ -1157,8 +1159,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   squares on the OOF matrix), `"average"` (equal weights), or `"best"`
 #'   (pick the single lowest-OOF-loss learner). If a learner fails on some
 #'   folds and `"stack"` gives every learner that predicted a row zero weight,
-#'   those out-of-fold values are `NA` and `meep()` warns; `"average"` fills
-#'   them from the other learners.
+#'   those out-of-fold values are `NA` and `meep()` warns (only when a learner
+#'   fit failed for that nuisance; rows dropped by `na.action = "omit"` do not
+#'   warn); `"average"` fills them from the other learners.
 #' @param arm_models `"auto"` fits arm-specific outcome models
 #'   (\eqn{\mu_0}, \eqn{\mu_1}) only when the treatment is binary;
 #'   `"always"` forces them; `"never"` suppresses them.
