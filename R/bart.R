@@ -100,6 +100,83 @@
 #' by older versions still predict identically. With `"na.learn"`, NaN and
 #' infinite values in `x` are errors.
 #'
+#' With `encoding = "native"` a factor is not expanded into indicator columns.
+#' A factor with at least three declared levels is one attribute of the
+#' sampler, and a split on it sends some of its levels left and the others
+#' right. The prior is uniform over the ways to divide the levels still
+#' available at the node (the ones no split above it has already separated)
+#' into two non-empty groups, a division counted once, and, when the factor
+#' has missing values, over the side the missing rows take. A split on a
+#' factor with `m` available levels is therefore charged about `(m - 1) log(2)`
+#' nats by the prior, much more than a split on a number: a grouping effect
+#' has to earn it. With at most 8 available levels every division is scored by
+#' its marginal likelihood and one is drawn in proportion, as the cut points
+#' of a number are with `proposal = "likelihood"`. With more, the levels are
+#' ordered by the average residual of their rows, the divisions along that
+#' order are scored, and a division is drawn from a mixture of those scores
+#' (weight 0.9) and the prior (weight 0.1); the acceptance probability of the
+#' move is corrected for that proposal, so the target stays the posterior
+#' under the uniform prior whatever the ordering. `proposal = "auto"`
+#' therefore uses `"likelihood"` whenever a fit has a native factor;
+#' `proposal = "uniform"` draws divisions from the prior and may mix slowly
+#' with many levels (it targets the same posterior). A declared level with no
+#' training row is an ordinary level with no data: the prior sends it to
+#' either side; `droplevels()` removes such levels. At most 255 levels are
+#' allowed per factor. A two-level factor or a logical column becomes a 0/1
+#' column and an ordered factor a column of its level numbers, split by
+#' level order, so a fit without an unordered factor of three or more levels
+#' is the fit of those numeric columns (for two-level factors and logical
+#' columns, the one-hot fit, to the last bit). A character column is turned
+#' into a factor with `factor(as.character(x))` first, so its levels are the
+#' sorted unique strings. In a formula, any main-effect term whose value is a
+#' factor or character vector, including `factor(g)`, `as.character(g)` or
+#' `I(f)`, is one native categorical attribute (predict rebuilds it from new
+#' data and aligns its levels with training); a factor inside an interaction
+#' (`:`, `*`, `%in%`) is an error. A transformation that gives a numeric
+#' column is expanded by `model.matrix()` as usual. With `na.action = "na.learn"` a
+#' missing factor value is sent by the side the rule names, like a missing
+#' number. In `predict()` a level that was not declared in training is an
+#' error (set the value to `NA` in a fit made with `"na.learn"` to send it like
+#' a missing value); a declared level without training rows follows the side
+#' the sampler gave it. Missing factor values in `predict()` from a fit made
+#' with the default `na.action = "impute"` are filled as for numeric columns in
+#' that mode; the finite prediction with a warning for a column that had no
+#' missing values in training applies to `"na.learn"` fits.
+#'
+#' The default stays `encoding = "onehot"`: calls that do not ask for
+#' `"native"`, and every call on a matrix, return the numbers of 0.0.0.9087 to
+#' the last bit (checked in 34 cross-build scenarios, and a fit without a
+#' native factor gains no element). A fit with a native factor cannot be read
+#' by an older version of the package. Other code can test for the option with
+#' `"native" %in% eval(formals(roadrunner:::bart.default)$encoding)`. Target
+#' statistics are not offered: they use the response to build a predictor,
+#' which a posterior sampler that conditions on the predictors cannot do;
+#' `encoding = "means"` is the analogue that does not.
+#'
+#' When it helps, and when it does not. `"native"` is an option to try for a
+#' factor with many levels, not a replacement for the default. Held-out root
+#' mean squared error against the noiseless truth, native over one-hot, in
+#' small simulated designs (not a guarantee for other data):
+#'
+#' * The effect is a grouping of the levels into three groups (two numeric
+#'   covariates, noise sd 1). With 12 levels, 400 rows and 10 replicates the
+#'   ratio was 0.74 with 10 trees and 0.93 with 50 trees (native better in
+#'   10 and 8 of 10). With 30 levels (five groups), 600 rows and 8 replicates
+#'   it was 0.64 with 10 trees and 0.72 with 50 trees (better in 8 of 8 both
+#'   times).
+#' * One-hot is adequate (3 levels, one of them shifted, 300 rows, 20
+#'   replicates): 0.90 with 10 trees and 1.00 with 50 trees.
+#' * Pure noise, no effect of the factor: the error of native was 1.15 times
+#'   that of one-hot with 6 levels and 1.24 times with 20 levels (10
+#'   replicates each).
+#'
+#' The advantage shrinks as trees are added and can reverse at about a dozen
+#' levels with the default number of trees: in an informal check by the
+#' author of the change (12 levels, 400 rows, 100 trees, 6 seeds) the error
+#' was 0.300 for native and 0.277 for one-hot. The prior charges a split on a
+#' factor with many levels more than the few splits that one-hot needs for a
+#' small group, so a grouping has to be strong to earn it.
+#'
 #' In small simulated designs (400 to 600 training rows; 20 or 30 replicates
 #' each; evidence for these designs, not a guarantee) the ratio of the
 #' held-out root mean squared error of `"na.learn"` to that of `"impute"`,
@@ -167,7 +244,13 @@
 #'   Bleich, arXiv:1306.0618), as `na.action = "na.learn"` does in [frf()].
 #'   The default is `"impute"`. See Details.
 #' @param encoding,encoding_spec How factor columns of a data frame are
-#'   turned into numeric columns; see [rr_encode_factors()].
+#'   turned into numeric columns; see [rr_encode_factors()]. `encoding =
+#'   "native"` keeps each factor as one attribute whose rules divide its levels
+#'   into two groups (see Details): an unordered factor with three or more
+#'   declared levels is such an attribute, a two-level factor or a logical
+#'   column is a 0/1 column, an ordered factor a column of level numbers, and a
+#'   character column is first made a factor with `factor(as.character(x))`. It cannot be combined with
+#'   `encoding_spec`, and a matrix `x` ignores `encoding`.
 #' @param subset Optional subset of rows; used by the formula method only.
 #' @param ... Passed from the formula method to the default method.
 #'
@@ -187,7 +270,13 @@
 #'       missing values (`cols`), the groups of columns sharing a pattern
 #'       (`groups`), the first column of each group (`rep`) and the names
 #'       of the indicators (`names`).}
-#'     \item{`trees`}{The stored trees of every draw.}
+#'     \item{`trees`}{The stored trees of every draw. With a native factor also
+#'       `cix` (for each node, the index of its set of levels, or -1), `catbits`
+#'       (the sets, `catw` 32-bit words each; bit `l` of a set: level code `l`
+#'       goes left) and `catw`.}
+#'     \item{`native`}{`encoding = "native"` fits on a data frame only: `names`
+#'       of the columns, their `type`, the declared `levels` of the non-numeric
+#'       ones and `cat`, 1 for the columns that are categorical attributes.}
 #'     \item{`n.draws`}{Number of posterior draws, `n.samples * n.chains`.}
 #'     \item{`accept`}{Acceptance rates of the moves, one row per chain. With
 #'       `proposal = "likelihood"`, `change` is the redrawing of a cut and
@@ -227,6 +316,14 @@
 #'              na.action = "na.learn")
 #' predict(fitm, xm[1:3, ])
 #'
+#' # A factor whose effect is a grouping of its levels, kept as one attribute
+#' g <- factor(sample(letters[1:12], 300, TRUE))
+#' d <- data.frame(g = g, x = x[, 1])
+#' yg <- c(-1, 0, 1)[as.integer(g) %% 3 + 1] + d$x + rnorm(300, sd = 0.3)
+#' fitg <- bart(d, yg, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1,
+#'              encoding = "native")
+#' predict(fitg, d[1:3, ])
+#'
 #' @export
 bart <- function(x, ...) UseMethod("bart")
 
@@ -249,6 +346,22 @@ bart.formula <- function(x, data = NULL, subset = NULL,
   if (is.null(yv))
     stop("bart: response variable is missing from formula/data.", call. = FALSE)
   w <- stats::model.weights(mf)
+
+  # encoding = "native": factors enter as columns of a data frame (see
+  # .bart_formula_native_frame); everything else below is for the other encodings.
+  enc_arg <- list(...)[["encoding"]]
+  if (length(enc_arg) == 1L && is.character(enc_arg) &&
+      identical(eval(formals(bart.default)$encoding)[pmatch(enc_arg, eval(formals(bart.default)$encoding),
+                                                              nomatch = 0L)],
+                "native")) {
+    xdf <- .bart_formula_native_frame(attr(mf, "terms"), mf)
+    out <- bart.default(x = xdf, y = yv, weights = w, na.action = na.action, ...)
+    out$call <- cl
+    tt <- stats::terms(formula, data = data)
+    out$terms <- tt
+    out$xlevels <- stats::.getXlevels(tt, mf)
+    return(out)
+  }
 
   # Missing factor values are filled here, before the indicator columns exist.
   nf <- if (identical(na.action, "na.learn")) list(df = mf, modes = NULL, force = FALSE)
@@ -294,7 +407,7 @@ bart.default <- function(x, y,
                          nthreads  = 0L,
                          keep.trees = TRUE,
                          na.action = c("impute", "omit", "na.learn"),
-                         encoding  = c("onehot", "means", "integer", "auto"),
+                         encoding  = c("onehot", "means", "integer", "auto", "native"),
                          encoding_spec = NULL,
                          ...) {
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
@@ -317,9 +430,13 @@ bart.default <- function(x, y,
   na_modes <- NULL
   na_cat_rows <- NULL
   mia_on <- identical(na.action, "na.learn")
+  native <- NULL
+  native_on <- identical(encoding, "native") && is.data.frame(x)
+  if (native_on && !is.null(encoding_spec))
+    stop("bart: encoding_spec cannot be used with encoding = \"native\".", call. = FALSE)
   if (is.data.frame(x)) {
     if (mia_on) {
-      if (!(identical(encoding, "onehot") && is.null(encoding_spec)) &&
+      if (!(identical(encoding, "onehot") && is.null(encoding_spec)) && !native_on &&
           any(vapply(x, function(z) .rr_is_cat(z) && anyNA(z), logical(1L))))
         stop("bart: na.action = \"na.learn\" with missing values in a categorical ",
              "column needs encoding = \"onehot\".", call. = FALSE)
@@ -331,7 +448,11 @@ bart.default <- function(x, y,
     na_modes <- nf$modes
     na_force <- nf$force
     na_cat_rows <- nf$na_rows
-    if (identical(encoding, "onehot") && is.null(encoding_spec)) {
+    if (native_on) {
+      nd0 <- .bart_native_design(x)
+      x <- nd0$x
+      native <- nd0$recipe
+    } else if (identical(encoding, "onehot") && is.null(encoding_spec)) {
       nm_orig <- names(x)
       is_cat <- vapply(x, function(z) is.factor(z) || is.character(z), logical(1L))
       if (any(is_cat)) {
@@ -418,8 +539,10 @@ bart.default <- function(x, y,
   n <- nrow(x)
   p <- ncol(x)
   if (is.null(colnames(x))) colnames(x) <- paste0("V", seq_len(p))
+  nat_cat <- if (!is.null(native)) native$cat else integer(p)
+  nat_L <- if (any(nat_cat == 1L)) .bart_native_L(native) else NULL
   if (identical(proposal, "auto"))
-    proposal <- if (n >= 4000L) "likelihood" else "uniform"
+    proposal <- if (any(nat_cat == 1L) || n >= 4000L) "likelihood" else "uniform"
 
   # ---- Settings ---------------------------------------------------------------
   int1 <- function(v, name, min) {
@@ -469,12 +592,15 @@ bart.default <- function(x, y,
   if (mia_on) {
     # Cut points from the observed values; bins with 255 for a missing
     # value; one indicator attribute per pattern of missingness.
-    mb <- .bart_mia_bins(x, numcut, usequants)
+    mb <- .bart_mia_bins(x, numcut, usequants,
+                         cat_levels = nat_L)
     mia <- mb$mia
     cuts <- mb$cuts
     xbin <- mb$xbin
   } else {
-    cuts <- lapply(seq_len(p), function(j) .bart_cuts(x[, j], numcut, usequants))
+    cuts <- lapply(seq_len(p), function(j)
+      if (nat_cat[j] == 1L) .bart_cat_cuts(nat_L[j])
+      else .bart_cuts(x[, j], numcut, usequants))
     names(cuts) <- colnames(x)
     xbin <- .bart_bin(x, cuts)
   }
@@ -492,7 +618,8 @@ bart.default <- function(x, y,
       sigest <- stats::sd(y)
       # na.learn: the design holds the columns with each missing value
       # replaced by the median of its column, and the indicators.
-      X_ls <- if (mia_on) .bart_mia_design(x, mia) else x
+      X_ls <- if (any(nat_cat == 1L)) .bart_native_ls_design(x, native, mia)
+              else if (mia_on) .bart_mia_design(x, mia) else x
       if (n > ncol(X_ls) + 5L) {
         # Least squares with the package's own engine, whose sums do not
         # depend on the linear algebra library or its thread count; lm for
@@ -542,7 +669,8 @@ bart.default <- function(x, y,
     seed = as.integer(seed2),
     nthreads = nthreads,
     keep_trees = isTRUE(keep.trees),
-    miss = if (mia_on) mia$miss else NULL
+    miss = if (mia_on) mia$miss else NULL,
+    cat = if (any(nat_cat == 1L)) c(as.integer(nat_cat), integer(length(cuts) - p)) else NULL
   )
 
   varcount <- eng$varcount
@@ -569,7 +697,9 @@ bart.default <- function(x, y,
     trees           = if (isTRUE(keep.trees))
                         c(list(code = eng$code, right = eng$right, mu = eng$mu,
                                tree_start = eng$tree_start),
-                          if (mia_on) list(mdir = eng$mdir))
+                          if (mia_on) list(mdir = eng$mdir),
+                          if (any(nat_cat == 1L))
+                            list(cix = eng$cix, catbits = eng$catbits, catw = eng$catw))
                       else NULL,
     cuts            = cuts,
     numcut          = numcut,
@@ -608,6 +738,7 @@ bart.default <- function(x, y,
     if (length(mia$names)) out$varcount.na <- varcount_na
     out$mia <- mia[c("cols", "groups", "rep", "names")]
   }
+  if (!is.null(native)) out$native <- native
   class(out) <- "bart_rr"
   out
 }
@@ -645,6 +776,180 @@ bart.default <- function(x, y,
 }
 
 # ============================================================================
+#  Native categorical predictors: encoding = "native"
+# ============================================================================
+
+# Cut points of a categorical attribute with L levels: the code c (0 ..
+# L - 1) is the bin, so the bins are the codes themselves.
+.bart_cat_cuts <- function(L) seq_len(L - 1L) - 0.5
+
+# Number of levels of each categorical column (0 for the others).
+.bart_native_L <- function(native) {
+  L <- integer(length(native$names))
+  i <- native$cat == 1L
+  if (any(i)) L[i] <- lengths(native$levels[native$names[i]], use.names = FALSE)
+  L
+}
+
+# The numeric matrix a data frame becomes for encoding = "native", and the
+# recipe (types and levels) that repeats it on new data. A categorical column
+# (an unordered factor or character column with at least three declared
+# levels) holds the level code 0 .. L - 1; NA stays NA. With `recipe` given
+# (predict) the recipe is applied and a level it does not hold is an error.
+.bart_native_design <- function(x, recipe = NULL) {
+  if (is.null(recipe)) {
+    nm <- names(x)
+    p <- length(nm)
+    type <- character(p)
+    lev <- list()
+    cat <- integer(p)
+    out <- matrix(NA_real_, nrow(x), p, dimnames = list(NULL, nm))
+    for (j in seq_len(p)) {
+      v <- x[[j]]
+      if (is.character(v)) v <- factor(v)
+      if (is.factor(v)) {
+        L <- nlevels(v)
+        if (L > 255L)
+          stop("bart: factor \"", nm[j], "\" has ", L, " levels; encoding = \"native\" ",
+               "supports at most 255. Collapse rare levels (or droplevels()) or use ",
+               "another encoding.", call. = FALSE)
+        lev[[nm[j]]] <- levels(v)
+        out[, j] <- as.numeric(as.integer(v))
+        if (is.ordered(v)) {
+          type[j] <- "ordered"
+        } else {
+          out[, j] <- out[, j] - 1
+          if (L >= 3L) { type[j] <- "factor"; cat[j] <- 1L }
+          else type[j] <- if (L == 2L) "binary" else "constant"
+        }
+      } else if (is.logical(v)) {
+        type[j] <- "logical"
+        out[, j] <- as.numeric(v)
+      } else if (is.numeric(v)) {
+        type[j] <- "numeric"
+        out[, j] <- as.numeric(v)
+      } else {
+        stop("bart: column \"", nm[j], "\" of x (class ", class(v)[1L],
+             ") is not numeric, logical, factor or character.", call. = FALSE)
+      }
+    }
+    return(list(x = out,
+                recipe = list(names = nm, type = type, levels = lev, cat = cat)))
+  }
+  nm <- recipe$names
+  if (!is.data.frame(x)) {
+    if (any(recipe$type != "numeric"))
+      stop("bart: this fit used encoding = \"native\"; newdata must be a data frame ",
+           "with the original columns.", call. = FALSE)
+    if (is.null(colnames(x)) && ncol(x) == length(nm)) colnames(x) <- nm
+    x <- as.data.frame(x, stringsAsFactors = FALSE)
+  }
+  if (!all(nm %in% names(x)))
+    stop("bart: newdata is missing columns: ",
+         paste(setdiff(nm, names(x)), collapse = ", "), call. = FALSE)
+  out <- matrix(NA_real_, nrow(x), length(nm), dimnames = list(NULL, nm))
+  for (j in seq_along(nm)) {
+    v <- x[[nm[j]]]
+    ty <- recipe$type[j]
+    if (ty %in% c("numeric", "logical")) {
+      if (!(is.numeric(v) || is.logical(v)))
+        stop("bart: newdata column \"", nm[j], "\" must be numeric.", call. = FALSE)
+      out[, j] <- as.numeric(v)
+    } else {
+      lv <- recipe$levels[[nm[j]]]
+      s <- as.character(v)
+      bad <- setdiff(unique(s[!is.na(s)]), lv)
+      if (length(bad))
+        stop("bart: newdata has factor level(s) not seen in training: ",
+             paste(bad, collapse = ", "), call. = FALSE)
+      out[, j] <- match(s, lv) - if (ty == "ordered") 0 else 1
+    }
+  }
+  list(x = out, recipe = recipe)
+}
+
+# Design of the least-squares fit that sets the prior guess of sigma when
+# some column is a native categorical attribute: such a column is replaced by
+# its L - 1 treatment indicators (the first level is the reference; a missing
+# value gives zeros); the other columns are as in the fit with one-hot
+# encoding.
+.bart_native_ls_design <- function(x, native, mia = NULL) {
+  na_all <- is.na(x)
+  L <- .bart_native_L(native)
+  parts <- vector("list", ncol(x))
+  for (j in seq_len(ncol(x))) {
+    xj <- x[, j]
+    if (native$cat[j] == 1L) {
+      d <- outer(xj, seq_len(L[j] - 1L), function(a, b) as.numeric(a == b))
+      d[is.na(d)] <- 0
+      parts[[j]] <- d
+    } else {
+      if (!is.null(mia) && j %in% mia$cols) {
+        na <- is.na(xj)
+        if (all(na)) next
+        xj[na] <- stats::median(xj[!na])
+      }
+      parts[[j]] <- matrix(xj, ncol = 1L)
+    }
+  }
+  X <- do.call(cbind, parts)
+  if (!is.null(mia))
+    for (g in which(mia$ind_cut))
+      X <- cbind(X, as.numeric(na_all[, mia$rep[g]]))
+  X
+}
+
+# Native columns of a formula fit: a factor or character variable that enters
+# as a main effect is a native column; every other term is expanded by
+# model.matrix as usual (without intercept). Returns the data frame the
+# default method takes, its columns in term order, from a model frame `mf`
+# and its terms `tt`.
+.bart_formula_native_frame <- function(tt, mf) {
+  labs <- attr(tt, "term.labels")
+  fac <- attr(tt, "factors")
+  ord <- attr(tt, "order")
+  vars <- rownames(fac)
+  resp <- attr(tt, "response")
+  if (length(resp) && resp > 0L) vars <- vars[-resp]
+  elig <- vars[vapply(vars, function(v) is.factor(mf[[v]]) || is.character(mf[[v]]),
+                      logical(1L))]
+  is_nat <- logical(length(labs))
+  for (v in elig) {
+    hit <- which(fac[v, ] > 0L)
+    if (!length(hit)) next
+    if (any(ord[hit] > 1L) || any(labs[hit] != v))
+      stop("bart: with encoding = \"native\" a factor can enter the formula only as a ",
+           "main effect; use encoding = \"onehot\" for factors inside interactions.",
+           call. = FALSE)
+    is_nat[hit] <- TRUE
+  }
+  mm <- NULL
+  asg <- NULL
+  if (any(!is_nat)) {
+    tt_red <- if (any(is_nat)) stats::drop.terms(tt, which(is_nat), keep.response = FALSE)
+              else tt
+    mm <- stats::model.matrix(tt_red, mf)
+    asg <- attr(mm, "assign")
+    keep <- colnames(mm) != "(Intercept)"
+    mm <- mm[, keep, drop = FALSE]
+    asg <- asg[keep]
+  }
+  kept <- which(!is_nat)
+  cols <- list()
+  for (i in seq_along(labs)) {
+    if (is_nat[i]) {
+      cols[[labs[i]]] <- mf[[labs[i]]]
+    } else {
+      for (j in which(asg == match(i, kept))) cols[[colnames(mm)[j]]] <- mm[, j]
+    }
+  }
+  df <- as.data.frame(cols, check.names = FALSE, stringsAsFactors = FALSE,
+                      optional = TRUE)
+  if (!length(cols)) df <- data.frame(row.names = seq_len(nrow(mf)))
+  df
+}
+
+# ============================================================================
 #  Missing values: na.action = "na.learn"
 # ============================================================================
 
@@ -665,7 +970,7 @@ bart.default <- function(x, y,
 # MIA column come from its observed values; its missing values have bin 255.
 # Returns the cuts (length p + q, names), the n x (p + q) bins and `mia`:
 # cols, groups, rep, names (the indicators) and the engine's `miss` flags.
-.bart_mia_bins <- function(x, numcut, usequants) {
+.bart_mia_bins <- function(x, numcut, usequants, cat_levels = NULL) {
   n <- nrow(x)
   p <- ncol(x)
   na_x <- is.na(x)
@@ -688,12 +993,14 @@ bart.default <- function(x, y,
   for (j in seq_len(p)) {
     if (j %in% cols) {
       ok <- !na_x[, j]
-      cuts[[j]] <- .bart_cuts(x[ok, j], numcut, usequants)
+      cuts[[j]] <- if (!is.null(cat_levels) && cat_levels[j] > 0L) .bart_cat_cuts(cat_levels[j])
+                   else .bart_cuts(x[ok, j], numcut, usequants)
       if (length(cuts[[j]]))
         xbin[ok, j] <- findInterval(x[ok, j], cuts[[j]], left.open = TRUE)
       xbin[!ok, j] <- 255L
     } else {
-      cuts[[j]] <- .bart_cuts(x[, j], numcut, usequants)
+      cuts[[j]] <- if (!is.null(cat_levels) && cat_levels[j] > 0L) .bart_cat_cuts(cat_levels[j])
+                   else .bart_cuts(x[, j], numcut, usequants)
       if (length(cuts[[j]]))
         xbin[, j] <- findInterval(x[, j], cuts[[j]], left.open = TRUE)
     }
@@ -759,7 +1066,40 @@ bart.default <- function(x, y,
 # expanded and missing values filled the way they were at fit time), and a
 # mask of rows whose missing values could not be filled.
 .bart_newdata <- function(object, newdata) {
-  if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
+  if (!is.null(object$native)) {
+    nat <- object$native
+    if (!is.null(object$terms)) {
+      tt <- stats::delete.response(object$terms)
+      for (vn in names(object$xlevels)) {
+        # a bare column, or a main-effect wrapper such as factor(g) evaluated
+        # in newdata the way model.frame will evaluate it
+        val <- if (vn %in% names(newdata)) newdata[[vn]] else
+          tryCatch(eval(str2lang(vn), newdata, environment(object$terms)),
+                   error = function(e) NULL)
+        if (!is.null(val)) {
+          bad <- setdiff(unique(as.character(val)),
+                         c(object$xlevels[[vn]], NA_character_))
+          if (length(bad))
+            stop("bart: newdata has factor level(s) not seen in training: ",
+                 paste(bad, collapse = ", "), call. = FALSE)
+        }
+      }
+      mf <- stats::model.frame(tt, newdata, xlev = object$xlevels %||% list(),
+                               na.action = stats::na.pass)
+      if (is.null(object$mia)) mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
+      newdata <- .bart_native_design(.bart_formula_native_frame(tt, mf), nat)$x
+    } else {
+      if (is.data.frame(newdata)) {
+        if (!all(nat$names %in% names(newdata)))
+          stop("bart: newdata is missing columns: ",
+               paste(setdiff(nat$names, names(newdata)), collapse = ", "), call. = FALSE)
+        if (is.null(object$mia))
+          newdata <- .rr_na_fill_cat_new(newdata[, nat$names, drop = FALSE],
+                                         object$na.modes)$df
+      }
+      newdata <- .bart_native_design(newdata, nat)$x
+    }
+  } else if (is.data.frame(newdata) && !is.null(object$encoding_info)) {
     newdata <- .rr_encode_apply_na(newdata, object, prefix = "bart")
   } else if (is.data.frame(newdata)) {
     if (!is.null(object$terms)) {
@@ -901,7 +1241,9 @@ predict.bart_rr <- function(object, newdata = NULL,
                           probs, binary, identical(type, "link"), object$offset,
                           object$scale, object$shift, want_draws,
                           .rr_threads(nthreads, "predict.bart_rr"),
-                          mdir = if (mia_fit) tr$mdir else NULL)
+                          mdir = if (mia_fit) tr$mdir else NULL,
+                          cix = tr$cix, catbits = tr$catbits,
+                          catw = if (is.null(tr$cix)) 0L else tr$catw)
   has_na <- length(nd$na_mask) && any(nd$na_mask)
 
   if (identical(type, "draws")) {
@@ -951,6 +1293,9 @@ print.bart_rr <- function(x, ...) {
   vc <- colMeans(.bart_all_varcount(x))
   if (!is.null(x$mia))
     cat("  missing values: na.learn (", length(x$mia$rep), " indicator(s))\n", sep = "")
+  if (!is.null(x$native) && any(x$native$cat == 1L))
+    cat("  factors: native level-subset rules (", sum(x$native$cat == 1L),
+        " predictor(s))\n", sep = "")
   top <- utils::head(sort(vc / max(sum(vc), 1), decreasing = TRUE), 5L)
   cat("\nShare of splits, top predictors:\n")
   for (nm in names(top)) cat(sprintf("  %-14s %.3f\n", nm, top[[nm]]))
@@ -969,6 +1314,8 @@ summary.bart_rr <- function(object, ...) {
     split.share = sort(vc / max(sum(vc), 1), decreasing = TRUE),
     accept = colMeans(object$accept, na.rm = TRUE)
   )
+  if (!is.null(object$native) && any(object$native$cat == 1L))
+    out$native_cat <- sum(object$native$cat == 1L)
   class(out) <- "summary.bart_rr"
   out
 }
@@ -979,6 +1326,8 @@ print.summary.bart_rr <- function(x, ...) {
   print(x$call)
   cat("\nfamily =", x$family, "  n =", x$n, "  p =", x$p, "  trees =", x$n.trees,
       "  draws =", x$n.draws, "\n")
+  if (!is.null(x$native_cat))
+    cat("  factors: native level-subset rules (", x$native_cat, " predictor(s))\n", sep = "")
   if (!is.null(x$sigma)) {
     cat("\nResidual standard deviation (posterior):\n")
     print(signif(x$sigma, 4))
