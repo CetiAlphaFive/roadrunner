@@ -25,7 +25,9 @@ interpolated linearly in \code{lambda}; beyond the ends of the path the end
 solution is used.}
 
 \item{type}{\code{"response"} (default) for probabilities of the second class,
-\code{"link"} for log-odds, or \code{"class"} for the predicted class.}
+\code{"link"} for log-odds, or \code{"class"} for the predicted class. For a
+gaussian fit \code{"response"} and \code{"link"} both return the linear predictor
+and \code{"class"} is an error.}
 
 \item{...}{Unused.}
 }

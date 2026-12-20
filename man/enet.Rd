@@ -4,7 +4,7 @@
 \alias{enet}
 \alias{enet.formula}
 \alias{enet.default}
-\title{Elastic-net logistic regression with a cross-validated lambda}
+\title{Elastic-net regression with a cross-validated lambda}
 \usage{
 enet(x, ...)
 
@@ -28,6 +28,7 @@ enet(x, ...)
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
+  family = c("binomial", "gaussian"),
   ...
 )
 }
@@ -40,9 +41,11 @@ otherwise.}
 
 \item{data}{A data frame, for the formula method.}
 
-\item{y}{A binary response of length \code{nrow(x)}: a 0/1 numeric vector, a
-logical vector, or a factor with two levels (the second level is the
-modelled class). Each class needs at least two observations.}
+\item{y}{For \code{family = "binomial"}, a binary response of length \code{nrow(x)}:
+a 0/1 numeric vector, a logical vector, or a factor with two levels (the
+second level is the modelled class); each class needs at least two
+observations. For \code{family = "gaussian"}, a finite numeric vector (or a
+logical, taken as 0/1) with at least two distinct values.}
 
 \item{alpha}{The elastic-net mixing parameter in [0, 1]: 1 is the lasso,
 0 is ridge regression. Default \code{0.5}.}
@@ -99,19 +102,24 @@ converted: \code{"onehot"} (default, treatment dummies as in
 
 \item{encoding_spec}{Optional per-column encoding recipe passed to
 \code{\link[=rr_encode_factors]{rr_encode_factors()}}.}
+
+\item{family}{\code{"binomial"} (default; logistic regression for a binary
+response) or \code{"gaussian"} (linear regression for a continuous response).}
 }
 \value{
 An object of class \code{"enet"}: a list with the path (\code{lambda},
 intercepts \code{a0}, coefficient matrix \code{beta} with one column per \code{lambda},
 number of nonzero coefficients \code{df}, fraction of null deviance explained
-\code{dev.ratio}, and \code{nulldev}), the CV curve (\code{cvm}, \code{cvsd}, \code{cvup}, \code{cvlo}),
+\code{dev.ratio} (\eqn{R^2}{R^2} for the gaussian family), and \code{nulldev}), the CV curve (\code{cvm}, \code{cvsd}, \code{cvup}, \code{cvlo}),
 \code{lambda.min}, \code{lambda.1se}, their positions \code{index}, the \code{foldid} used,
 and the settings of the fit.
 }
 \description{
 Fits the elastic-net penalised logistic regression path of Friedman, Hastie
 and Tibshirani (2010) and chooses the penalty \code{lambda} by K-fold
-cross-validation of the binomial deviance. The model minimises, over the
+cross-validation of the binomial deviance (\code{family = "binomial"}, the
+default) or of the squared error (\code{family = "gaussian"}, see below). The
+binomial model minimises, over the
 intercept \eqn{\beta_0}{b0} and coefficients \eqn{\beta}{b},
 \deqn{-\frac{1}{\sum_i w_i}\sum_i w_i \ell_i(\beta_0, \beta) +
   \lambda\left[\frac{1-\alpha}{2}\|\beta\|_2^2 + \alpha\|\beta\|_1\right],}{
@@ -158,6 +166,34 @@ minimum. These rules are those of \code{glmnet::cv.glmnet(family = "binomial")},
 whose results \code{enet()} reproduces given the same \code{foldid}. The full-data
 path and the folds are fitted in parallel over \code{nthreads}.
 
+\strong{Gaussian family.} With \code{family = "gaussian"} the response is continuous
+and the model minimises, in glmnet's scaling,
+\deqn{\frac{1}{2}\sum_i \tilde w_i (y_i - \beta_0 - z_i^\top\beta)^2 +
+  \lambda\left[\frac{1-\alpha}{2}\|\beta\|_2^2 + \alpha\|\beta\|_1\right],}{
+  sum_i wt_i (y_i - b0 - z_i'b)^2 / 2 + lambda * ((1 - alpha) / 2 * ||b||_2^2
+  + alpha * ||b||_1),}
+where \eqn{\tilde w_i}{wt_i} are the weights rescaled to sum to one and
+\eqn{z_i}{z_i} the standardised predictors. The response is not
+standardised, so \code{lambda} is on the scale of \code{y}, and
+\eqn{\lambda_{max}}{lambda_max} is the binomial formula with the gradient
+at the weighted mean of \code{y}. The loss is exactly quadratic, so each \code{lambda}
+needs one coordinate-descent solve (no Newton loop). At \eqn{\alpha = 0}{alpha = 0}
+(ridge) the first \code{lambda} is not the null model and is solved, as in
+glmnet. A generated path stops early, after at least five values, once the
+\eqn{R^2}{R^2} gained between successive values is below \eqn{10^{-5}}{1e-5} of
+the current \eqn{R^2}{R^2}, or \eqn{R^2} exceeds 0.999. Cross-validation
+proceeds in two stages, as in \code{cv.glmnet(lambda = fit$lambda)}: the
+full-data path is fitted first, then each training fold on exactly those
+\code{lambda} values (no interpolation); the held-out loss is the weighted
+squared error, \code{cvm} its weight-averaged mean over the folds, and \code{cvsd} the
+standard error over the folds. \code{dev.ratio} is \eqn{R^2}{R^2} and \code{nulldev}
+is the weighted total sum of squares about the weighted mean (about zero
+without an intercept). With \code{intercept = FALSE} and \code{standardize = TRUE}
+the scale is still the centred standard deviation, as in glmnet. Given the
+same \code{foldid} and a tight \code{thresh}, coefficients along the path and the
+CV choice agree with \code{glmnet::glmnet()} and \code{glmnet::cv.glmnet()}
+(\code{family = "gaussian"}).
+
 Missing predictor values follow \code{na.action}; a missing response is an
 error.
 }
@@ -173,6 +209,11 @@ coef(fit, s = "lambda.1se")
 df <- data.frame(am = factor(mtcars$am), mtcars[c("wt", "hp", "qsec")])
 fit2 <- enet(am ~ ., data = df, seed = 1, nthreads = 1)
 predict(fit2, df[1:3, ], type = "class")
+
+# a continuous response
+yc <- x[, 1] - 0.5 * x[, 2] + rnorm(200)
+fit3 <- enet(x, yc, family = "gaussian", alpha = 1, seed = 1, nthreads = 1)
+coef(fit3, s = "lambda.1se")
 }
 \references{
 Friedman, J., Hastie, T. and Tibshirani, R. (2010). Regularization paths
