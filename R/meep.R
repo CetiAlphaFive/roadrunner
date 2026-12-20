@@ -1057,9 +1057,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `nthreads`, data frames with factors and missing values, `extra.learners`, a
 #' custom adapter and calibration bounds. The release is not
 #' bit-for-bit repeatable on some fields. One caveat that is older than this
-#' version: `seed` does not govern the autotune of `ares` and `krls` (with
-#' `tune = "once"` or `"per_fold"`), which draws from R's random number
-#' generator; call [set.seed()] before `meep()` if you need those runs to repeat.
+#' version: with a `folds` vector, `seed` did not govern the autotune of `ares`
+#' and `krls`; it now seeds R's random number generator before they run, so two
+#' identical calls agree (with a single `folds` number, `seed` already did).
 #'
 #' @section Choosing nuisances:
 #' `nuisances = NULL` (default) fits what `meep()` always fitted: the pooled
@@ -1196,9 +1196,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' also in `predict`), `boosted_trees`, `enet`, `bart` and any adapter whose
 #' `fit` / `predict` names an `nthreads` argument. `frf`, `bart` (with a
 #' seed), `boosted_trees` and `enet` return the same fit for every thread
-#' count; no such promise is made for `tabpfn`, `forest` and `BART`. The seed
-#' of `ares` and `krls` autotuning is not governed by `seed` (see *What stays
-#' the same*).
+#' count; no such promise is made for `tabpfn`, `forest` and `BART`. For `ares`
+#' and `krls`, `seed` seeds R's random number generator (when `folds` is a
+#' single number this happens while the folds are built, with a `folds` vector
+#' right after it is read), so their autotune and internal CV repeat.
 #'
 #' @section Errors:
 #' A learner's own error message is recorded in `$fold_failures`. When every
@@ -1895,6 +1896,13 @@ meep <- function(X, y, treatment = NULL,
     if (K < 2L)
       stop("meep: user-supplied `folds` must contain >= 2 distinct folds.",
            call. = FALSE)
+    # `build_folds()` seeds R's generator from `seed`; with a fold vector it is
+    # never called, so the autotune and the internal CV of `ares` / `krls`
+    # would draw from whatever state the session happens to be in.
+    if (learners_is_builtin && any(c("ares", "krls") %in% learner_names) &&
+        is.numeric(seed) && length(seed) == 1L && is.finite(seed) &&
+        seed == round(seed) && abs(seed) <= .Machine$integer.max)
+      set.seed(seed)
   } else {
     if (length(folds) != 1L)
       stop("meep: `folds` must be a single integer K or a length-n vector.",
