@@ -103,7 +103,7 @@
 
 # Per-call plan for the bart learner: whether bart gets na.action = "na.learn",
 # whether it gets native factors, whether an all-"onehot" encoding_spec is left
-# out, and the character-column levels of the full X. Consumes no RNG.
+# out, and the reason when the call keeps the legacy path. Consumes no RNG.
 .meep_bart_plan <- function(bart_args, X, na_given, na.action, encoding,
                             encoding_spec) {
   user <- as.list(bart_args)
@@ -138,16 +138,8 @@
   }
   drop_spec <- na_learn && has_cat_na && !native_factors &&
     identical(enc, "onehot") && spec_onehot
-  levels <- NULL
-  if (native_factors) {
-    chr <- names(X)[vapply(X, is.character, logical(1L))]
-    levels <- lapply(stats::setNames(chr, chr), function(nm) {
-      x <- X[[nm]]
-      sort(unique(x[!is.na(x)]))
-    })
-  }
   list(na_learn = na_learn, native_factors = native_factors,
-       drop_spec = drop_spec, levels = levels, reason = reason)
+       drop_spec = drop_spec, reason = reason)
 }
 
 # The five learner names that resolve through the registry rather than the
@@ -753,24 +745,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
           fe$na.action <- "na.learn"
         if (bart_plan$native_factors || bart_plan$drop_spec)
           fe <- fe[setdiff(names(fe), "encoding_spec")]
-        if (bart_plan$native_factors && is.data.frame(X)) {
-          for (nm in intersect(names(bart_plan$levels), names(X)))
-            X[[nm]] <- factor(X[[nm]], levels = bart_plan$levels[[nm]])
-          base$x <- X
-        }
       }
       do.call(bart, c(base, seed_default(user), thread_default(user, "nthreads"),
                       fe, user))
     },
     predict = function(model, newX, family) {
-      if (!is.null(bart_plan) && bart_plan$native_factors &&
-          is.data.frame(newX)) {
-        for (nm in intersect(names(bart_plan$levels), names(newX))) {
-          x <- newX[[nm]]
-          lv <- bart_plan$levels[[nm]]
-          newX[[nm]] <- factor(x, levels = c(lv, setdiff(unique(x[!is.na(x)]), lv)))
-        }
-      }
       as.numeric(predict(model, newX, type = "response"))
     }
   )
