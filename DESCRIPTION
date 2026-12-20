@@ -1,6 +1,6 @@
 Package: roadrunner
 Title: Fast, Low-Dependency Machine Learning Algorithms
-Version: 0.0.0.9089
+Version: 0.0.0.9090
 Authors@R:
     person(c("Jack", "T."), "Rametta", , "jtrametta@gmail.com",
            role = c("aut", "cre"),

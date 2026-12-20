@@ -378,6 +378,7 @@ bart.formula <- function(x, data = NULL, subset = NULL,
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
   out$xlevels <- stats::.getXlevels(tt, mf)
+  out$xordered <- vapply(names(out$xlevels), function(v) is.ordered(mf[[v]]), logical(1L))
   out
 }
 
@@ -463,7 +464,8 @@ bart.default <- function(x, y,
         if ("(Intercept)" %in% colnames(xmm))
           xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
         factor_info <- list(xlevels = lapply(x[is_cat], levels), orig_names = nm_orig,
-                            expanded_names = colnames(xmm))
+                            expanded_names = colnames(xmm),
+                            ordered = vapply(x[is_cat], is.ordered, logical(1L)))
         x <- xmm
       } else {
         x <- as.matrix(x)
@@ -1115,6 +1117,12 @@ bart.default <- function(x, y,
       }
       mf <- stats::model.frame(tt, newdata, xlev = object$xlevels %||% list(),
                                na.action = stats::na.pass)
+      # a column that was ordered in training is rebuilt as ordered, so unordered
+      # or character newdata gets the same contrasts as the fit (fits made before
+      # `xordered` was stored keep the old behaviour)
+      for (vn in names(object$xordered)[object$xordered])
+        if (vn %in% names(mf))
+          mf[[vn]] <- factor(as.character(mf[[vn]]), levels = object$xlevels[[vn]], ordered = TRUE)
       mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
       mm <- stats::model.matrix(tt, mf)
       if ("(Intercept)" %in% colnames(mm))
@@ -1132,7 +1140,10 @@ bart.default <- function(x, y,
         if (length(bad))
           stop("bart: newdata has factor level(s) not seen in training: ",
                paste(bad, collapse = ", "), call. = FALSE)
-        nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]])
+        # ordered columns keep their polynomial contrasts (fits made before
+        # this was recorded have no `ordered` entry and keep the old rebuild)
+        nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]],
+                           ordered = isTRUE(fi$ordered[[jn]]))
       }
       mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
       mm <- stats::model.matrix(stats::terms(mf_nd), mf_nd)

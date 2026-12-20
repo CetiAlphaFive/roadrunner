@@ -92,7 +92,11 @@ resolve to the same learner). Cannot be combined with a custom list of
 
 \item{ensemble}{How to combine learners: \code{"stack"} (non-negative least
 squares on the OOF matrix), \code{"average"} (equal weights), or \code{"best"}
-(pick the single lowest-OOF-loss learner).}
+(pick the single lowest-OOF-loss learner). If a learner fails on some
+folds and \code{"stack"} gives every learner that predicted a row zero weight,
+those out-of-fold values are \code{NA} and \code{meep()} warns (only when a learner
+fit failed for that nuisance; rows dropped by \code{na.action = "omit"} do not
+warn); \code{"average"} fills them from the other learners.}
 
 \item{arm_models}{\code{"auto"} fits arm-specific outcome models
 (\eqn{\mu_0}, \eqn{\mu_1}) only when the treatment is binary;
@@ -442,6 +446,20 @@ non-native learner.
 Custom adapter lists may declare \code{na_native} / \code{factor_native} fields, which
 only feed this rule and the stored \code{learner_info}; \code{meep()} never alters \code{X}
 for an adapter.
+
+A character column of a data-frame \code{X} is turned into a factor whose levels
+are those of the whole \code{X} before any fold or arm is fitted (and, in
+\code{predict()}, new character values are aligned to those levels), so a level
+that is absent from one training fold or treatment arm no longer stops the
+learners that expand factors; a value not seen in training stays visible and
+the learner reports it: the encoder learners return \code{NA} for the whole
+\code{predict()} call (with the "prediction failed" warning when the fit is eager
+or the learner is one of the by-name learners; the six original learners
+return \code{NA} silently, as before), whereas \code{frf} and \code{boosted_trees} return
+finite values. This applies to the built-in learners,
+not to a custom list of adapters, which always receive \code{X} as given. \code{tabpfn}
+still receives the column as character. The rank-deficiency failure of \code{ols}
+and \code{logreg} for a factor level with no training row is not changed.
 }
 
 \section{Seeds and threads}{
