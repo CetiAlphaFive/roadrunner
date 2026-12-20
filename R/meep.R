@@ -366,6 +366,17 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   w
 }
 
+# dbarts drops rows with a missing numeric predictor (so fitted and predicted
+# vectors come back shorter than the data) and crashes R on a missing factor
+# value; refuse both before the call. `bart` (roadrunner's own) handles them.
+.meep_dbarts_no_na <- function(df) {
+  if (anyNA(df))
+    stop("meep: extra.learner \"BART\" (dbarts) cannot use missing predictor ",
+         "values; use learners = \"bart\" (roadrunner's own, which can), or ",
+         "complete the data.", call. = FALSE)
+  invisible(df)
+}
+
 # ----------------------------------------------------------------------------
 #  Learner adapter dispatch
 # ----------------------------------------------------------------------------
@@ -684,6 +695,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                "package; install it with install.packages(\"dbarts\").",
                call. = FALSE)
         Xdf <- as.data.frame(X)
+        .meep_dbarts_no_na(Xdf)
         # For binomial, y is already 0/1 (meep passes the 0/1-coded target);
         # dbarts::bart treats a 0/1 y.train as binary probit and returns the
         # posterior probability on predict.
@@ -697,7 +709,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
       predict = function(model, newX, family) {
         # colMeans over posterior draws -> posterior mean (gaussian) or
         # posterior P(y=1) (binary, dbarts returns the probability scale).
-        as.numeric(colMeans(predict(model, as.data.frame(newX))))
+        newdf <- as.data.frame(newX)
+        .meep_dbarts_no_na(newdf)
+        as.numeric(colMeans(predict(model, newdf)))
       }
     )
   )
