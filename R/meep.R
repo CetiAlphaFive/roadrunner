@@ -366,6 +366,17 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   w
 }
 
+# dbarts drops rows with a missing numeric predictor (so fitted and predicted
+# vectors come back shorter than the data) and crashes R on a missing factor
+# value; refuse both before the call. `bart` (roadrunner's own) handles them.
+.meep_dbarts_no_na <- function(df) {
+  if (anyNA(df))
+    stop("meep: extra.learner \"BART\" (dbarts) cannot use missing predictor ",
+         "values; use learners = \"bart\" (roadrunner's own, which can), or ",
+         "complete the data.", call. = FALSE)
+  invisible(df)
+}
+
 # ----------------------------------------------------------------------------
 #  Learner adapter dispatch
 # ----------------------------------------------------------------------------
@@ -684,6 +695,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                "package; install it with install.packages(\"dbarts\").",
                call. = FALSE)
         Xdf <- as.data.frame(X)
+        .meep_dbarts_no_na(Xdf)
         # For binomial, y is already 0/1 (meep passes the 0/1-coded target);
         # dbarts::bart treats a 0/1 y.train as binary probit and returns the
         # posterior probability on predict.
@@ -697,7 +709,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
       predict = function(model, newX, family) {
         # colMeans over posterior draws -> posterior mean (gaussian) or
         # posterior P(y=1) (binary, dbarts returns the probability scale).
-        as.numeric(colMeans(predict(model, as.data.frame(newX))))
+        newdf <- as.data.frame(newX)
+        .meep_dbarts_no_na(newdf)
+        as.numeric(colMeans(predict(model, newdf)))
       }
     )
   )
@@ -1057,9 +1071,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `nthreads`, data frames with factors and missing values, `extra.learners`, a
 #' custom adapter and calibration bounds. The release is not
 #' bit-for-bit repeatable on some fields. One caveat that is older than this
-#' version: `seed` does not govern the autotune of `ares` and `krls` (with
-#' `tune = "once"` or `"per_fold"`), which draws from R's random number
-#' generator; call [set.seed()] before `meep()` if you need those runs to repeat.
+#' version: with a `folds` vector, `seed` did not govern the autotune of `ares`
+#' and `krls`; it now seeds R's random number generator before they run, so two
+#' identical calls agree (with a single `folds` number, `seed` already did).
 #'
 #' @section Choosing nuisances:
 #' `nuisances = NULL` (default) fits what `meep()` always fitted: the pooled
@@ -1165,6 +1179,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' and returns `NA` predictions for the whole call.
 #' The `learner_info` entry of `bart` records what the call did.
 #'
+#' A row of `newdata` carrying a factor level with no training row is
+#' predicted at the reference level; `meep()` and `predict()` summarise such
+#' rows from `ols` and `logreg` in a single warning per call.
+#'
 #' Custom adapter lists may declare `na_native` / `factor_native` fields, which
 #' only feed this rule and the stored `learner_info`; `meep()` never alters `X`
 #' for an adapter.
@@ -1196,9 +1214,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' also in `predict`), `boosted_trees`, `enet`, `bart` and any adapter whose
 #' `fit` / `predict` names an `nthreads` argument. `frf`, `bart` (with a
 #' seed), `boosted_trees` and `enet` return the same fit for every thread
-#' count; no such promise is made for `tabpfn`, `forest` and `BART`. The seed
-#' of `ares` and `krls` autotuning is not governed by `seed` (see *What stays
-#' the same*).
+#' count; no such promise is made for `tabpfn`, `forest` and `BART`. For `ares`
+#' and `krls`, `seed` seeds R's random number generator (when `folds` is a
+#' single number this happens while the folds are built, with a `folds` vector
+#' right after it is read), so their autotune and internal CV repeat.
 #'
 #' @section Errors:
 #' A learner's own error message is recorded in `$fold_failures`. When every
@@ -1609,20 +1628,20 @@ meep <- function(X, y, treatment = NULL,
     is_new <- learners %in% .meep_new_learner_names
     if (!all(is_new) || length(learners) == 0L) {
       legacy_nm <- c("ares", "krls", "ols", "logreg", "bgam", "plda")
-      legacy_ok <- tryCatch(
-        match.arg(learners[!is_new], legacy_nm, several.ok = TRUE),
-        error = function(e) {
-          if (!is.character(learners)) stop(e)
-          tk <- learners[!is_new]
-          bad <- unique(tk[is.na(pmatch(tk, legacy_nm, duplicates.ok = TRUE))])
-          if (!length(bad)) stop(e)
-          stop("meep: unknown learner(s) ",
-               paste0("\"", bad, "\"", collapse = ", "),
-               "; valid names are ",
-               paste0("\"", .meep_registry()$learner[
-                 .meep_registry()$channel == "learners"], "\"",
-                 collapse = ", "), ".", call. = FALSE)
-        })
+      unknown_learner <- function(tk) {
+        bad <- unique(tk[is.na(pmatch(tk, legacy_nm, duplicates.ok = TRUE))])
+        if (!length(bad)) return(invisible())
+        stop("meep: unknown learner(s) ",
+             paste0("\"", bad, "\"", collapse = ", "),
+             "; valid names are ",
+             paste0("\"", .meep_registry()$learner[
+               .meep_registry()$channel == "learners"], "\"",
+               collapse = ", "), ".", call. = FALSE)
+      }
+      # `match.arg(several.ok = TRUE)` drops an unmatched name whenever another
+      # one matches, so check every name first.
+      if (is.character(learners)) unknown_learner(learners[!is_new])
+      legacy_ok <- match.arg(learners[!is_new], legacy_nm, several.ok = TRUE)
       if (length(learners) == 0L) learners <- legacy_ok
       else learners[!is_new] <- legacy_ok
     }
@@ -1895,6 +1914,13 @@ meep <- function(X, y, treatment = NULL,
     if (K < 2L)
       stop("meep: user-supplied `folds` must contain >= 2 distinct folds.",
            call. = FALSE)
+    # `build_folds()` seeds R's generator from `seed`; with a fold vector it is
+    # never called, so the autotune and the internal CV of `ares` / `krls`
+    # would draw from whatever state the session happens to be in.
+    if (learners_is_builtin && any(c("ares", "krls") %in% learner_names) &&
+        is.numeric(seed) && length(seed) == 1L && is.finite(seed) &&
+        seed == round(seed) && abs(seed) <= .Machine$integer.max)
+      set.seed(seed)
   } else {
     if (length(folds) != 1L)
       stop("meep: `folds` must be a single integer K or a length-n vector.",
@@ -1943,6 +1969,7 @@ meep <- function(X, y, treatment = NULL,
     }
   }
 
+  empty_acc <- new.env(parent = emptyenv())
   # ---- assemble the nuisance task list ----------------------------------
   nuis_tasks <- list(
     outcome = list(resp = y_model, fam = family, rows = NULL)
@@ -2049,7 +2076,8 @@ meep <- function(X, y, treatment = NULL,
           next
         }
         pr <- tryCatch(
-          spec$predict(fit_l, Xte, fam),
+          .meep_collect_empty(spec$predict(fit_l, Xte, fam), empty_acc,
+                              lname, nm),
           error = function(e) e)
         if (inherits(pr, "error")) {
           fold_failures[[length(fold_failures) + 1L]] <- list(
@@ -2224,6 +2252,7 @@ meep <- function(X, y, treatment = NULL,
     }
   }
 
+  .meep_warn_empty(empty_acc)
   out <- list(
     y_hat_oof        = y_hat_oof,
     d_hat_oof        = d_hat_oof,
@@ -2478,6 +2507,7 @@ predict.meep <- function(object, newdata,
     warning("meep: predict() ", what, " failed for learner '", lname,
             "' on nuisance '", nuisance, "': ", conditionMessage(e),
             call. = FALSE)
+  empty_acc <- new.env(parent = emptyenv())
   P <- matrix(NA_real_, nrow(as.data.frame(newdata)), L)
   for (li in seq_len(L)) {
     lname <- object$learners[li]
@@ -2510,7 +2540,8 @@ predict.meep <- function(object, newdata,
       }
       assign(key, fitted_model, envir = object$.full_fits)
     }
-    pr <- tryCatch(specs[[li]]$predict(fitted_model, newdata, fam),
+    pr <- tryCatch(.meep_collect_empty(specs[[li]]$predict(fitted_model, newdata, fam),
+                                       empty_acc, lname, nuisance),
                    error = function(e) e)
     if (inherits(pr, "error") && strict && from_cache) {
       # a stored model that no longer predicts (e.g. an external pointer that
@@ -2523,7 +2554,8 @@ predict.meep <- function(object, newdata,
         next
       }
       assign(key, fitted_model, envir = object$.full_fits)
-      pr <- tryCatch(specs[[li]]$predict(fitted_model, newdata, fam),
+      pr <- tryCatch(.meep_collect_empty(specs[[li]]$predict(fitted_model, newdata, fam),
+                                         empty_acc, lname, nuisance),
                      error = function(e) e)
     }
     if (inherits(pr, "error")) {
@@ -2532,6 +2564,7 @@ predict.meep <- function(object, newdata,
     }
     P[, li] <- as.numeric(pr)
   }
+  .meep_warn_empty(empty_acc, what = "new-data", where = "training rows")
   combined <- .meep_apply_weights(P, wts)
   # apply the stored isotonic calibrator so new-data predictions land on the
   # same calibrated probability scale as the training OOF predictions.

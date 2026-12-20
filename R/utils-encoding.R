@@ -377,3 +377,161 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
   rownames(enc_x) <- rownames(newdata)
   list(x = enc_x)
 }
+
+# Drop the one-hot dummy columns that make a linear design rank deficient
+# because a factor level has no row: a column that is zero in every row, and,
+# when the fit has an intercept and the surviving dummies of a factor add to
+# one in every row (the first level is the missing one), the first of them.
+# `groups` is a list with the dummy column names of each factor. Returns the
+# reduced matrix and the dropped names; a design without such a column comes
+# back unchanged, so fits that work today are not touched.
+#
+# @keywords internal
+.rr_drop_empty_dummies <- function(x, groups, intercept = TRUE) {
+  drop <- character(0)
+  for (g in groups) {
+    g <- intersect(g, colnames(x))
+    if (!length(g)) next
+    empty <- colSums(x[, g, drop = FALSE] != 0, na.rm = TRUE) == 0
+    keep <- g[!empty]
+    drop <- c(drop, g[empty])
+    if (isTRUE(intercept) && length(keep)) {
+      rs <- rowSums(x[, keep, drop = FALSE])
+      if (any(!is.na(rs)) && all(rs == 1, na.rm = TRUE))
+        drop <- c(drop, keep[1L])
+    }
+  }
+  if (length(drop)) x <- x[, !(colnames(x) %in% drop), drop = FALSE]
+  list(x = x, dropped = drop)
+}
+
+# Formula interface: drop the model-matrix columns that a factor level without
+# a row makes collinear, so the fit succeeds as lm()/glm() do. Acts only when a
+# factor in the model frame has a declared level with no row; any other design
+# comes back unchanged. The all-zero and first-level cases go through
+# `.rr_drop_empty_dummies()` (main effects keep the x/y convention, the dropped
+# first level becomes the reference); what still aliases within the terms of
+# such a factor (an interaction with a numeric) is dropped by a pivoted QR with
+# lm()'s tolerance. A collinearity outside those terms is left for the fit to
+# report. `mm` is the model matrix of `tt` on `mf`.
+#
+# @keywords internal
+.rr_drop_empty_level_cols <- function(mm, mf, tt) {
+  fac <- attr(tt, "factors")
+  asg <- attr(mm, "assign")
+  if (is.null(fac) || is.null(asg) || !length(fac)) return(mm)
+  vars <- intersect(rownames(fac), names(mf))
+  empty_var <- vapply(vars, function(v) {
+    z <- mf[[v]]
+    is.factor(z) && any(tabulate(z, nlevels(z)) == 0L)
+  }, logical(1L))
+  if (!any(empty_var)) return(mm)
+  hit <- which(colSums(fac[vars[empty_var], , drop = FALSE] > 0) > 0)
+  has_int <- isTRUE(attr(tt, "intercept") == 1L)
+  cn <- colnames(mm)
+  main <- hit[colSums(fac[, hit, drop = FALSE] > 0) == 1L]
+  oth <- setdiff(hit, main)
+  grp <- function(ids) lapply(ids, function(i) cn[asg == i])
+  mm <- .rr_drop_empty_dummies(mm, grp(main), has_int)$x
+  mm <- .rr_drop_empty_dummies(mm, grp(oth), FALSE)$x
+  # what still aliases inside the affected terms (e.g. `f * x` with the first
+  # level of f empty): drop it, as lm() does
+  cols <- which(colnames(mm) %in% cn[asg %in% hit])
+  ok <- stats::complete.cases(mm)
+  if (length(cols) && sum(ok) > ncol(mm)) {
+    q <- qr(mm[ok, , drop = FALSE], tol = 1e-7)
+    if (q$rank < ncol(mm)) {
+      alias <- q$pivot[(q$rank + 1L):ncol(mm)]
+      alias <- intersect(alias, cols)
+      if (length(alias)) mm <- mm[, -alias, drop = FALSE]
+    }
+  }
+  mm
+}
+
+# Declared factor levels of the columns of `df` that have no non-missing row,
+# as a named list (column -> levels); NULL when there is none. Stored on a fit
+# as `$empty.levels` so predict() can say which rows it had to place at the
+# reference level.
+#
+# @keywords internal
+.rr_empty_levels_df <- function(df, cols = names(df)) {
+  out <- list()
+  for (cn in intersect(cols, names(df))) {
+    z <- df[[cn]]
+    if (!is.factor(z)) next
+    e <- levels(z)[tabulate(z, nlevels(z)) == 0L]
+    if (length(e)) out[[cn]] <- e
+  }
+  if (length(out)) out else NULL
+}
+
+# Formula version: the model-frame variables (by their formula name, e.g.
+# "f" or "factor(f)") with an empty declared level.
+#
+# @keywords internal
+.rr_empty_levels_mf <- function(mf, tt) {
+  fac <- attr(tt, "factors")
+  if (is.null(fac)) return(NULL)
+  .rr_empty_levels_df(mf, intersect(rownames(fac), names(mf)))
+}
+
+# Predict time: one classed warning when rows of `newdata` carry a level the
+# fit stored in `$empty.levels` (no training rows; the row is predicted at the
+# reference level). The condition has class "rr_empty_level" and fields `n`
+# (rows) so meep() can fold it into a single summary.
+#
+# @keywords internal
+.rr_warn_empty_levels <- function(object, newdata, prefix, env = parent.frame()) {
+  el <- object$empty.levels
+  if (is.null(el) || !is.data.frame(newdata)) return(invisible(NULL))
+  hit_rows <- logical(nrow(newdata))
+  parts <- character(0)
+  for (nm in names(el)) {
+    z <- if (nm %in% names(newdata)) newdata[[nm]] else
+      tryCatch(eval(str2lang(nm), newdata, environment(object$terms)),
+               error = function(e) NULL)
+    if (is.null(z) || length(z) != nrow(newdata)) next
+    zc <- as.character(z)
+    h <- !is.na(zc) & zc %in% el[[nm]]
+    if (!any(h)) next
+    hit_rows <- hit_rows | h
+    parts <- c(parts, paste0("'", nm, "' (",
+                             paste0("\"", unique(zc[h]), "\"", collapse = ", "), ")"))
+  }
+  k <- sum(hit_rows)
+  if (!k) return(invisible(NULL))
+  msg <- paste0(prefix, ": ", k, " row(s) have a level of ", paste(parts, collapse = ", "),
+                " with no training rows; predicted at the reference level")
+  warning(structure(class = c("rr_empty_level", "warning", "condition"),
+                    list(message = msg, call = NULL, n = k)))
+  invisible(NULL)
+}
+
+# Run `expr` (a learner's predict), muffle its "rr_empty_level" warnings and
+# record the row counts in `acc` (an environment) for one summary later.
+#
+# @keywords internal
+.meep_collect_empty <- function(expr, acc, learner, nuisance) {
+  withCallingHandlers(expr, rr_empty_level = function(w) {
+    acc$rows <- c(acc$rows, list(list(learner = learner, nuisance = nuisance, n = w$n)))
+    invokeRestart("muffleWarning")
+  })
+}
+
+# One warning summarising what `.meep_collect_empty()` gathered.
+#
+# @keywords internal
+.meep_warn_empty <- function(acc, what = "out-of-fold", where = "training fold or arm") {
+  r <- acc$rows
+  if (!length(r)) return(invisible(NULL))
+  ln <- vapply(r, `[[`, "", "learner")
+  nn <- vapply(r, `[[`, "", "nuisance")
+  k <- vapply(r, `[[`, 0L, "n")
+  per <- vapply(unique(ln), function(l) sum(k[ln == l]), 0L)
+  for_nu <- vapply(unique(ln), function(l) paste(unique(nn[ln == l]), collapse = ", "), "")
+  warning("meep: ", paste0(unique(ln), " predicted ", per, " ", what, " row(s) at the reference level",
+                           " for nuisance(s) ", for_nu, collapse = "; "),
+          ": factor level(s) with no rows in the ", where, call. = FALSE)
+  invisible(NULL)
+}
