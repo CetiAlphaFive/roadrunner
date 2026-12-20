@@ -463,7 +463,8 @@ bart.default <- function(x, y,
         if ("(Intercept)" %in% colnames(xmm))
           xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
         factor_info <- list(xlevels = lapply(x[is_cat], levels), orig_names = nm_orig,
-                            expanded_names = colnames(xmm))
+                            expanded_names = colnames(xmm),
+                            ordered = vapply(x[is_cat], is.ordered, logical(1L)))
         x <- xmm
       } else {
         x <- as.matrix(x)
@@ -1132,7 +1133,10 @@ bart.default <- function(x, y,
         if (length(bad))
           stop("bart: newdata has factor level(s) not seen in training: ",
                paste(bad, collapse = ", "), call. = FALSE)
-        nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]])
+        # ordered columns keep their polynomial contrasts (fits made before
+        # this was recorded have no `ordered` entry and keep the old rebuild)
+        nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]],
+                           ordered = isTRUE(fi$ordered[[jn]]))
       }
       mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
       mm <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
