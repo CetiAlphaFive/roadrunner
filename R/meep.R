@@ -119,10 +119,14 @@ meep_learners <- function(installed = FALSE) {
   if (!is.logical(installed) || length(installed) != 1L || is.na(installed))
     stop("meep_learners: `installed` must be TRUE or FALSE.", call. = FALSE)
   reg <- .meep_registry()
-  reg$installed <- is.na(reg$package) |
+  inst <- is.na(reg$package) |
     vapply(ifelse(is.na(reg$package), "", reg$package),
            function(pk) nzchar(pk) && requireNamespace(pk, quietly = TRUE),
            logical(1L))
+  dflt <- reg$default
+  reg$default <- NULL
+  reg$installed <- inst
+  reg$default <- dflt
   if (installed) reg <- reg[reg$installed, , drop = FALSE]
   rownames(reg) <- NULL
   reg
@@ -1266,7 +1270,7 @@ meep <- function(X, y, treatment = NULL,
                  ...) {
   cl <- match.call()
   na_action_given <- !missing(na.action)
-  nuisances_arg <- nuisances
+  nuisances_given <- !is.null(nuisances)
   # The thread count goes to the learners through their argument lists; one
   # given there already takes precedence.
   if (!is.null(nthreads)) {
@@ -1385,10 +1389,21 @@ meep <- function(X, y, treatment = NULL,
     # goes through the legacy partial-matching `match.arg()`.
     is_new <- learners %in% .meep_new_learner_names
     if (!all(is_new) || length(learners) == 0L) {
-      legacy_ok <- match.arg(
-        learners[!is_new],
-        c("ares", "krls", "ols", "logreg", "bgam", "plda"),
-        several.ok = TRUE)
+      legacy_nm <- c("ares", "krls", "ols", "logreg", "bgam", "plda")
+      legacy_ok <- tryCatch(
+        match.arg(learners[!is_new], legacy_nm, several.ok = TRUE),
+        error = function(e) {
+          if (!is.character(learners)) stop(e)
+          tk <- learners[!is_new]
+          bad <- unique(tk[is.na(pmatch(tk, legacy_nm, duplicates.ok = TRUE))])
+          if (!length(bad)) stop(e)
+          stop("meep: unknown learner(s) ",
+               paste0("\"", bad, "\"", collapse = ", "),
+               "; valid names are ",
+               paste0("\"", .meep_registry()$learner[
+                 .meep_registry()$channel == "learners"], "\"",
+                 collapse = ", "), ".", call. = FALSE)
+        })
       if (length(learners) == 0L) learners <- legacy_ok
       else learners[!is_new] <- legacy_ok
     }
@@ -1672,7 +1687,9 @@ meep <- function(X, y, treatment = NULL,
       frozen[[fam_key]] <- .meep_freeze_hyperparams(
         X, fam_resp[[fam_key]], fam_key, weights,
         learner_names, ares_args, krls_args,
-        verbose, bgam_args = bgam_args, plda_args = plda_args)
+        verbose, bgam_args = bgam_args, plda_args = plda_args,
+        quiet = if (learners_is_builtin)
+          intersect(learners, .meep_new_learner_names) else character())
     }
   }
 
@@ -1962,7 +1979,6 @@ meep <- function(X, y, treatment = NULL,
     seed             = seed,
     call             = cl,
     nuisances        = names(nuis_tasks),
-    nuisances_arg    = nuisances_arg,
     final_fit        = final_fit,
     learner_info     = learner_info
   )
@@ -1972,7 +1988,8 @@ meep <- function(X, y, treatment = NULL,
                       ares_args = ares_args, krls_args = krls_args,
                       bgam_args = bgam_args,
                       learner_specs = learner_specs,
-                      strict_predict = strict_predict)
+                      strict_predict = strict_predict,
+                      nuisances_given = nuisances_given)
   class(out) <- "meep"
   out
 }
@@ -1985,7 +2002,8 @@ meep <- function(X, y, treatment = NULL,
 # hyperparameters as a per-learner list of argument lists.
 .meep_freeze_hyperparams <- function(X, y, family, weights, learner_names,
                                      ares_args, krls_args, verbose,
-                                     bgam_args = list(), plda_args = list()) {
+                                     bgam_args = list(), plda_args = list(),
+                                     quiet = character()) {
   frozen <- list()
   for (lname in learner_names) {
     if (identical(lname, "ares")) {
@@ -2061,7 +2079,7 @@ meep <- function(X, y, treatment = NULL,
       # nothing to freeze; the per-fold call is a plain refit.
       frozen[[lname]] <- list()
     }
-    if (verbose)
+    if (verbose && !(lname %in% quiet))
       message("  [tune=once] froze hyperparameters for learner ", lname)
   }
   frozen
@@ -2264,7 +2282,7 @@ print.meep <- function(x, ...) {
     cat("  |  treatment family: ", x$treatment_family, sep = "")
   cat("\n")
   cat("  ensemble: ", x$ensemble, "  |  tune: ", x$tune, "\n", sep = "")
-  if (!is.null(x$nuisances_arg))
+  if (isTRUE(x$.train$nuisances_given))
     cat("  nuisances: ", paste(x$nuisances, collapse = ", "), "\n", sep = "")
 
   cat("\nEnsemble weights:\n")
