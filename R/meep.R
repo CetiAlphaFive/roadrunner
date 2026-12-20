@@ -824,6 +824,25 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   spec_list
 }
 
+# Free the GPU memory held by TabPFN models R no longer references. A fitted
+# TabPFN model keeps its own copy of the weights on the device (~0.8 GiB for
+# v3.5) but R holds only a small external pointer, so the garbage collector
+# feels no pressure and dropped fits pile up inside one meep() call. gc()
+# finalises the dropped Python objects; emptying torch's CUDA cache then
+# returns the blocks to the device. A silent no-op unless Python is already
+# running with CUDA initialised; never errors, never touches predictions.
+.meep_free_gpu <- function() {
+  gc(verbose = FALSE)
+  if (requireNamespace("reticulate", quietly = TRUE) &&
+      reticulate::py_available(initialize = FALSE)) {
+    try({
+      torch <- reticulate::import("torch")
+      if (isTRUE(torch$cuda$is_initialized())) torch$cuda$empty_cache()
+    }, silent = TRUE)
+  }
+  invisible(NULL)
+}
+
 # Wrap a custom adapter so that meep's seed / thread count reach it when the
 # adapter names the argument as a formal (a `...` does not count). Adapters
 # that declare neither are returned untouched, so 5-formal adapters behave
@@ -2079,6 +2098,11 @@ meep <- function(X, y, treatment = NULL,
           .meep_collect_empty(spec$predict(fit_l, Xte, fam), empty_acc,
                               lname, nm),
           error = function(e) e)
+        # out-of-fold fit is no longer needed: release its GPU memory
+        if (identical(lname, "tabpfn")) {
+          rm(fit_l)
+          .meep_free_gpu()
+        }
         if (inherits(pr, "error")) {
           fold_failures[[length(fold_failures) + 1L]] <- list(
             nuisance = nm, fold = k, learner = lname,

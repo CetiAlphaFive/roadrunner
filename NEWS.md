@@ -1,3 +1,23 @@
+# roadrunner 0.0.0.9093
+
+## Fixes
+
+- `meep()` with `tabpfn` among the learners no longer runs a GPU out of memory over folds and nuisances. Each fitted
+  TabPFN model keeps its own copy of the weights on the GPU (0.82 GiB per fit for TabPFN v3.5), but R holds only a
+  small pointer to it, so the garbage collector did not run and every out-of-fold model stayed alive until the call
+  ended. `meep()` now drops each out-of-fold TabPFN model once its predictions are taken and returns its memory to the
+  device (`gc()` and `torch.cuda.empty_cache()`; nothing happens without Python and CUDA, and other learners are not
+  touched). On 100 simulated rows with 3 folds the peak GPU memory was 9.02 GiB before and 0.86 GiB after; a
+  `dr_learner(learners = "tabpfn")` call on 300 rows through UtopiaPlanitia, which died at 21.9 GiB, now completes.
+  Results do not change: on the CPU every tabpfn, stack, default-learner and bart result checked was `identical()` to
+  0.0.0.9091; on the GPU results differ from the CPU by up to 4e-3 (GPU arithmetic), and were identical between two
+  GPU runs. Still held on the GPU: the final fits of `final_fit = "eager"` (0.82 GiB per fit; 3.27 GiB for the four
+  fits of a binary-treatment call) and, after `predict()` on a lazy object, the refitted model cached for each
+  nuisance predicted. Not covered: a custom adapter that wraps TabPFN under another learner name, and several GPUs.
+- The summary warning for a factor level with no training rows counted predictions but called them rows. It now reads
+  "meep: ols made 18 out-of-fold prediction(s) at the reference level (nuisance(s) outcome, mu0, mu1): factor level(s)
+  with no rows in the training fold or arm", and in `predict()` "new-data prediction(s)". The counts are unchanged.
+
 # roadrunner 0.0.0.9092
 
 A bug sweep. Nothing here changes a result that was reproducible before, with the exceptions named under the first
