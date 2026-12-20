@@ -85,8 +85,8 @@ enet_folds_cpp <- function(n, nfolds, seed) {
     .Call(`_roadrunner_enet_folds_cpp`, n, nfolds, seed)
 }
 
-enet_cv_cpp <- function(x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads) {
-    .Call(`_roadrunner_enet_cv_cpp`, x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads)
+enet_cv_cpp <- function(x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads, fam) {
+    .Call(`_roadrunner_enet_cv_cpp`, x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads, fam)
 }
 
 enet_link_cpp <- function(x, a0, beta) {

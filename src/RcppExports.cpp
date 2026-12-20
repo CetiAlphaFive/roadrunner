@@ -386,8 +386,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // enet_cv_cpp
-Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::NumericVector w, Rcpp::IntegerVector foldid, int nfolds, double alpha, Rcpp::NumericVector lambda, int nlambda, bool standardize, bool intercept, double thresh, double maxit, int nthreads);
-RcppExport SEXP _roadrunner_enet_cv_cpp(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP foldidSEXP, SEXP nfoldsSEXP, SEXP alphaSEXP, SEXP lambdaSEXP, SEXP nlambdaSEXP, SEXP standardizeSEXP, SEXP interceptSEXP, SEXP threshSEXP, SEXP maxitSEXP, SEXP nthreadsSEXP) {
+Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::NumericVector w, Rcpp::IntegerVector foldid, int nfolds, double alpha, Rcpp::NumericVector lambda, int nlambda, bool standardize, bool intercept, double thresh, double maxit, int nthreads, int fam);
+RcppExport SEXP _roadrunner_enet_cv_cpp(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP foldidSEXP, SEXP nfoldsSEXP, SEXP alphaSEXP, SEXP lambdaSEXP, SEXP nlambdaSEXP, SEXP standardizeSEXP, SEXP interceptSEXP, SEXP threshSEXP, SEXP maxitSEXP, SEXP nthreadsSEXP, SEXP famSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
@@ -403,7 +403,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type thresh(threshSEXP);
     Rcpp::traits::input_parameter< double >::type maxit(maxitSEXP);
     Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
-    rcpp_result_gen = Rcpp::wrap(enet_cv_cpp(x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads));
+    Rcpp::traits::input_parameter< int >::type fam(famSEXP);
+    rcpp_result_gen = Rcpp::wrap(enet_cv_cpp(x, y, w, foldid, nfolds, alpha, lambda, nlambda, standardize, intercept, thresh, maxit, nthreads, fam));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1702,7 +1703,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_cart_prep_cpp", (DL_FUNC) &_roadrunner_cart_prep_cpp, 1},
     {"_roadrunner_cart_mfclass_cpp", (DL_FUNC) &_roadrunner_cart_mfclass_cpp, 1},
     {"_roadrunner_enet_folds_cpp", (DL_FUNC) &_roadrunner_enet_folds_cpp, 3},
-    {"_roadrunner_enet_cv_cpp", (DL_FUNC) &_roadrunner_enet_cv_cpp, 13},
+    {"_roadrunner_enet_cv_cpp", (DL_FUNC) &_roadrunner_enet_cv_cpp, 14},
     {"_roadrunner_enet_link_cpp", (DL_FUNC) &_roadrunner_enet_link_cpp, 3},
     {"_roadrunner_ferns_describe_cpp", (DL_FUNC) &_roadrunner_ferns_describe_cpp, 1},
     {"_roadrunner_ferns_fit_cpp", (DL_FUNC) &_roadrunner_ferns_fit_cpp, 11},
