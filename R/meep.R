@@ -1060,9 +1060,12 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `predict()`, new character values are aligned to those levels), so a level
 #' that is absent from one training fold or treatment arm no longer stops the
 #' learners that expand factors; a value not seen in training stays visible and
-#' the learner reports it. This applies to the built-in learners, not to a
-#' custom list of adapters, which always receive `X` as given. `tabpfn` still
-#' receives the column as character.
+#' the learner reports it: the encoder learners return `NA` for the whole
+#' `predict()` call with the "prediction failed" warning, whereas `frf` and
+#' `boosted_trees` return finite values. This applies to the built-in learners,
+#' not to a custom list of adapters, which always receive `X` as given. `tabpfn`
+#' still receives the column as character. The rank-deficiency failure of `ols`
+#' and `logreg` for a factor level with no training row is not changed.
 #'
 #' @section Seeds and threads:
 #' When `seed` is not `NULL`, it is the seed of every fit of a learner that has

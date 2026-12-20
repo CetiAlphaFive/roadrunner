@@ -57,11 +57,22 @@
   `predict()` on new data does not refit.
 - New function `meep_learners()` lists the learner names and what each can take
   (families, weights, missing values, factors, seed, thread invariance).
-- A character column of `X` now behaves like a factor with the levels of the whole `X`: a level that is absent
-  from a training fold or a treatment arm no longer makes `ares`, `krls`, `ols`, `logreg`, `plda`, `bgam`, `bart`,
-  `enet` or the `BART` extra stop ("out-of-vocabulary factor level"). New data in `predict()` is aligned to the
-  same levels. Numbers of calls that already worked are unchanged. `meep()` now warns when out-of-fold values are
-  `NA` because a learner failed on some folds and the stacking weights leave no other learner for those rows.
+- A character column of `X` (data frame) now behaves like a factor with the levels of the whole `X`. Before, a
+  character column with a level absent from a training fold or a treatment arm made every learner that expands
+  factors through `meep()` fail with "out-of-vocabulary factor level": the call stopped for the default learners,
+  `bgam`, `bart` and `enet`, and a mixed stack such as `c("frf", "bart")`
+  completed with fold failures and `NA` out-of-fold rows and no warning. This was already so in 0.0.0.9085 for the
+  learners that existed there. Now these calls complete, and give the same numbers as the same data with a factor
+  column. In `predict()`, character new data is aligned to the same levels; a value not seen in training makes the
+  encoder learners (`ares`, `krls`, `ols`, `logreg`, `plda`, `bgam`, `bart`, `enet`) return `NA` for the whole call
+  with the existing "prediction failed" warning, while `frf` and `boosted_trees` return finite values. Custom
+  adapter lists and `tabpfn` still receive the column as character.
+- `meep()` now warns when out-of-fold values are `NA` because a learner failed on some folds and the stacking
+  weights leave no other learner for those rows; `ensemble = "average"` fills such rows from the other learners.
+- No call that worked changes: in a battery of 96 calls against 0.0.0.9086 (character and factor data, matrix and
+  numeric data, all-NA and one-value columns, eager and lazy), 89 were identical and the other 7 were the calls
+  that stopped before. Not covered: `tabpfn` and the `BART` (dbarts) extra were not run. The rank-deficiency fold
+  failure of `ols` and `logreg` when a factor level has no training row remains.
 
 # roadrunner 0.0.0.9088
 
