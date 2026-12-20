@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9090</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9091</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,18 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9091" id="roadrunner-0009091">roadrunner 0.0.0.9091<a class="anchor" aria-label="anchor" href="#roadrunner-0009091"></a></h2>
+<div class="section level3">
+<h3 id="meep-the-bart-learner-takes-missing-values-natively-0-0-0-9091">
+<code>meep()</code>: the <code>bart</code> learner takes missing values natively<a class="anchor" aria-label="anchor" href="#meep-the-bart-learner-takes-missing-values-natively-0-0-0-9091"></a></h3>
+<ul><li>
+<code>learners = "bart"</code> now passes missing predictor values to <code>bart(na.action = "na.learn")</code> instead of median-filling them, and <code><a href="../reference/meep_learners.html">meep_learners()</a></code> reports <code>na_native = TRUE</code> for it, so code that reads the table (for example <code>dr_learner()</code> in UtopiaPlanitia) no longer imputes for bart. With no missing value in <code>X</code> the numbers are those of 0.0.0.9086 (checked on a battery of complete-data calls; one caveat below); every other learner and <code><a href="../reference/bart.html">bart()</a></code> itself are unchanged (direct <code><a href="../reference/bart.html">bart()</a></code> predictions identical to 0.0.0.9088). <code>bart_args = list(na.action = "impute")</code> restores the previous behaviour (median fill); an explicit <code>na.action = "omit"</code> does too. Native missing values are not free: under completely random missingness they cost a few percent (see the evidence below). A <code><a href="../reference/meep.html">meep()</a></code>-level <code>na.action = "impute"</code> does not make bart impute (bart takes the values natively; <code>bart_args = list(na.action = "impute")</code> does). Two cases keep the old path rather than fail: <code>bart_args$numcut</code> above 254; and a categorical column with missing values together with a <code><a href="../reference/meep.html">meep()</a></code>-level <code>encoding</code> of <code>"means"</code>, <code>"integer"</code> or <code>"auto"</code> or an <code>encoding_spec</code> that is not all <code>"onehot"</code>. Ordered factor columns are fine. Each such call, when <code>X</code> has missing values and the old path was not asked for, gives one <code><a href="https://rdrr.io/r/base/message.html" class="external-link">message()</a></code> naming the reason. An all-<code>"onehot"</code> <code>encoding_spec</code> in <code>bart_args</code> is dropped when <code>na.learn</code> is used. A held-out fold or new data with missing values in a column that had none in training gives <code><a href="../reference/bart.html">bart()</a></code>’s own warning. <code>learner_info$bart</code> records which path a call took. The caveat on identity: calls that use <code>encoding = "means"</code> are not reproducible run to run at the 1e-14 level on either build (this predates 0.0.0.9089), so for them 0.0.0.9086 and this version agree to that tolerance, not bit for bit.</li>
+<li>
+<code>bart_args = list(encoding = "native")</code> uses bart’s native factors in <code><a href="../reference/meep.html">meep()</a></code> (characters are turned into factors with the levels of the whole <code>X</code>). An unseen factor level at <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> under native factors gives <code>NA</code> predictions for the call and a warning naming <code>bart</code>. One-hot stays the default and <code>factor_native</code> stays <code>FALSE</code> for bart: in a small planner pilot through <code><a href="../reference/meep.html">meep()</a></code> (400 rows, 200 trees, 6 replicates; not repeated by the independent tester) native was worse than one-hot at 12 levels (RMSE ratio 1.11, worse in 5 of 6) and on pure noise (1.08) and better at 30 levels (0.95); with 50 trees at 12 levels 0.93. Pilots only, not a guarantee.</li>
+<li>Missing-value evidence (independent test, one run of 8 replicates, 500 rows, 50 trees, 300 draws, one of three predictors 25% missing): the RMSE ratio of native to impute averaged 1.039 (range 1.011 to 1.074; native better in 0 of 8) when values were missing completely at random, and 0.930 (0.871 to 0.976; native better in 8 of 8) when missingness depended on the signal. So native missing values cost a few percent under completely random missingness and gain about 7% under informative missingness. One small simulation, one design each; not a guarantee. <code>bart_args = list(na.action = "impute")</code> restores the previous behaviour.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9090" id="roadrunner-0009090">roadrunner 0.0.0.9090<a class="anchor" aria-label="anchor" href="#roadrunner-0009090"></a></h2>
 <div class="section level3">

@@ -1,5 +1,68 @@
 # Changelog
 
+## roadrunner 0.0.0.9091
+
+### `meep()`: the `bart` learner takes missing values natively
+
+- `learners = "bart"` now passes missing predictor values to
+  `bart(na.action = "na.learn")` instead of median-filling them, and
+  [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
+  reports `na_native = TRUE` for it, so code that reads the table (for
+  example `dr_learner()` in UtopiaPlanitia) no longer imputes for bart.
+  With no missing value in `X` the numbers are those of 0.0.0.9086
+  (checked on a battery of complete-data calls; one caveat below); every
+  other learner and
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+  itself are unchanged (direct
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+  predictions identical to 0.0.0.9088).
+  `bart_args = list(na.action = "impute")` restores the previous
+  behaviour (median fill); an explicit `na.action = "omit"` does too.
+  Native missing values are not free: under completely random
+  missingness they cost a few percent (see the evidence below). A
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)-level
+  `na.action = "impute"` does not make bart impute (bart takes the
+  values natively; `bart_args = list(na.action = "impute")` does). Two
+  cases keep the old path rather than fail: `bart_args$numcut` above
+  254; and a categorical column with missing values together with a
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)-level
+  `encoding` of `"means"`, `"integer"` or `"auto"` or an `encoding_spec`
+  that is not all `"onehot"`. Ordered factor columns are fine. Each such
+  call, when `X` has missing values and the old path was not asked for,
+  gives one [`message()`](https://rdrr.io/r/base/message.html) naming
+  the reason. An all-`"onehot"` `encoding_spec` in `bart_args` is
+  dropped when `na.learn` is used. A held-out fold or new data with
+  missing values in a column that had none in training gives
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)’s
+  own warning. `learner_info$bart` records which path a call took. The
+  caveat on identity: calls that use `encoding = "means"` are not
+  reproducible run to run at the 1e-14 level on either build (this
+  predates 0.0.0.9089), so for them 0.0.0.9086 and this version agree to
+  that tolerance, not bit for bit.
+- `bart_args = list(encoding = "native")` uses bart’s native factors in
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  (characters are turned into factors with the levels of the whole `X`).
+  An unseen factor level at
+  [`predict()`](https://rdrr.io/r/stats/predict.html) under native
+  factors gives `NA` predictions for the call and a warning naming
+  `bart`. One-hot stays the default and `factor_native` stays `FALSE`
+  for bart: in a small planner pilot through
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  (400 rows, 200 trees, 6 replicates; not repeated by the independent
+  tester) native was worse than one-hot at 12 levels (RMSE ratio 1.11,
+  worse in 5 of 6) and on pure noise (1.08) and better at 30 levels
+  (0.95); with 50 trees at 12 levels 0.93. Pilots only, not a guarantee.
+- Missing-value evidence (independent test, one run of 8 replicates, 500
+  rows, 50 trees, 300 draws, one of three predictors 25% missing): the
+  RMSE ratio of native to impute averaged 1.039 (range 1.011 to 1.074;
+  native better in 0 of 8) when values were missing completely at
+  random, and 0.930 (0.871 to 0.976; native better in 8 of 8) when
+  missingness depended on the signal. So native missing values cost a
+  few percent under completely random missingness and gain about 7%
+  under informative missingness. One small simulation, one design each;
+  not a guarantee. `bart_args = list(na.action = "impute")` restores the
+  previous behaviour.
+
 ## roadrunner 0.0.0.9090
 
 ### `meep()`: character columns with a level missing from a fold or arm

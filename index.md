@@ -367,6 +367,10 @@ name (`"tabpfn"` needs the optional `tabpfn` package and a Python
 environment).
 [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
 lists what each can take: missing values, factors, weights, families.
+`bart` takes missing values natively through
+[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+and one-hot expands factors unless
+`bart_args = list(encoding = "native")`.
 
 ``` r
 

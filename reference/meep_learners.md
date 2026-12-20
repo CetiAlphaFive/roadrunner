@@ -42,6 +42,19 @@ count is promised), `tuned` (`tune = "once"` / `"per_fold"` acts on it),
 `package` (required package, `NA` for roadrunner's own), `installed` and
 `default` (in the default `learners`).
 
+## Details
+
+The two native columns describe the **default** settings of a call. For
+`bart`, missing values are used natively by default
+([`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)'s
+`na.action = "na.learn"`, when the installed
+[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+offers it, so `na_native` is `TRUE`), and factors are one-hot expanded
+by default (`factor_native` is `FALSE`; native factors are opt-in with
+`bart_args = list(encoding = "native")`). An explicit `bart_args` entry
+or `na.action = "omit"` can switch a single call to the old behaviour,
+and the call's `learner_info` records what actually happened.
+
 ## See also
 
 [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
@@ -72,7 +85,7 @@ meep_learners()
 #> 5             FALSE     FALSE         FALSE FALSE             TRUE  TRUE
 #> 6              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
 #> 7              TRUE      TRUE          TRUE  TRUE             TRUE FALSE
-#> 8             FALSE     FALSE         FALSE  TRUE             TRUE FALSE
+#> 8             FALSE      TRUE         FALSE  TRUE             TRUE FALSE
 #> 9              TRUE      TRUE          TRUE  TRUE             TRUE FALSE
 #> 10             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
 #> 11            FALSE      TRUE          TRUE  TRUE            FALSE FALSE
@@ -101,7 +114,7 @@ meep_learners()[, c("learner", "na_native", "factor_native")]
 #> 5           plda     FALSE         FALSE
 #> 6           bgam     FALSE         FALSE
 #> 7            frf      TRUE          TRUE
-#> 8           bart     FALSE         FALSE
+#> 8           bart      TRUE         FALSE
 #> 9  boosted_trees      TRUE          TRUE
 #> 10          enet     FALSE         FALSE
 #> 11        tabpfn      TRUE          TRUE

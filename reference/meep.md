@@ -154,29 +154,33 @@ meep(
 
   Missing-value strategy for the predictors `X`, threaded into the
   learners that fill or drop (`ares`, `krls`, `ols`, `logreg`, `bgam`,
-  `plda`, `bart`, `enet`); not into `frf`, `boosted_trees`, `tabpfn`,
-  which take missing values natively (see *Missing values and factors*,
-  including the `"omit"` rule). One of `"impute"` (default; median fill)
-  or `"omit"` (drop rows with non-finite predictors). A per-learner
-  `*_args` entry (e.g. `ols_args = list(na.action = "omit")`) overrides
-  this value for that learner. The external `extra.learners`
-  (`"forest"`, `"BART"`) are **not** passed `na.action`. For the
-  expand-first learners (`ols`, `logreg`, `bgam`, `plda`), `NA`s in
-  factor / character predictor columns are imputed on the expanded
-  indicator scale under `"impute"`; use `"omit"` to drop such rows.
+  `plda`, `enet`); not into `frf`, `boosted_trees`, `tabpfn`, which take
+  missing values natively, nor into `bart`, which uses its own
+  `"na.learn"` unless `na.action = "omit"` is given here or `bart_args`
+  says otherwise (see *Missing values and factors*, including the
+  `"omit"` rule). One of `"impute"` (default; median fill) or `"omit"`
+  (drop rows with non-finite predictors). A per-learner `*_args` entry
+  (e.g. `ols_args = list(na.action = "omit")`) overrides this value for
+  that learner. The external `extra.learners` (`"forest"`, `"BART"`) are
+  **not** passed `na.action`. For the expand-first learners (`ols`,
+  `logreg`, `bgam`, `plda`), `NA`s in factor / character predictor
+  columns are imputed on the expanded indicator scale under `"impute"`;
+  use `"omit"` to drop such rows.
 
 - encoding:
 
   Factor / categorical encoding for the predictors `X`, threaded into
   the learners that expand factors (`ares`, `krls`, `ols`, `logreg`,
   `bgam`, `plda`, `bart`, `enet`); not into `frf`, `boosted_trees`,
-  `tabpfn`. One of `"per_learner"` (default), `"onehot"`, `"means"`,
-  `"integer"`, or `"auto"`. `"per_learner"` picks a sensible default per
-  learner and per factor column: a binary factor is one-hot (0/1)
-  everywhere; a multi-level (\>=3) factor uses sufrep `"means"` for the
-  flexible learners (`krls`/`ares`/`bgam`) and `"onehot"` for the linear
-  ones (`ols`/`logreg`/`plda`), falling back to `"onehot"` when `X` has
-  no numeric covariate. This intentionally lets learners encode factors
+  `tabpfn`. `bart` expands factors by default and keeps them as factors
+  with `bart_args = list(encoding = "native")`. One of `"per_learner"`
+  (default), `"onehot"`, `"means"`, `"integer"`, or `"auto"`.
+  `"per_learner"` picks a sensible default per learner and per factor
+  column: a binary factor is one-hot (0/1) everywhere; a multi-level
+  (\>=3) factor uses sufrep `"means"` for the flexible learners
+  (`krls`/`ares`/`bgam`) and `"onehot"` for the linear ones
+  (`ols`/`logreg`/`plda`), falling back to `"onehot"` when `X` has no
+  numeric covariate. This intentionally lets learners encode factors
   differently, which decorrelates the stacked ensemble. Any other value
   forces that single mode on all built-in learners. A per-learner
   `*_args` entry (e.g. `ols_args = list(encoding = "means")`) overrides
@@ -293,7 +297,11 @@ meep(
   roadrunner
   [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
   call when `"bart"` is among `learners` (the adapter owns `x`, `y`,
-  `family`, `weights`).
+  `family`, `weights`). For roadrunner's
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md):
+  `na.action` (default `"na.learn"`, see *Missing values and factors*)
+  and `encoding = "native"` (native factors, opt-in) are the two entries
+  that change how missing values and factors are handled.
 
 - verbose:
 
@@ -356,8 +364,9 @@ not calibrated), `ensemble`, `n`, `p`, `frozen_hyperparams`,
 `fold_failures`, `cluster`, `weights`, `seed`, and `call`, plus
 `nuisances` (the fitted nuisance names, in fit order), `final_fit` and
 `learner_info` (per learner, whether it took missing values and factors
-natively). `y_hat_oof`, `d_hat_oof`, `mu0_hat_oof`, `mu1_hat_oof`,
-`y_resid` and `d_resid` are `NULL` for a nuisance that was not fitted.
+natively; for `bart` it records what the call did). `y_hat_oof`,
+`d_hat_oof`, `mu0_hat_oof`, `mu1_hat_oof`, `y_resid` and `d_resid` are
+`NULL` for a nuisance that was not fitted.
 
 ## Details
 
@@ -525,8 +534,10 @@ package tabpfn (in `Suggests`) and a working Python environment, takes
 no weights, and is slow on a CPU.
 
 The capabilities are, in short: `frf`, `boosted_trees` and `tabpfn` take
-missing values and factors natively; `bart` and `enet`, like the six
-original learners, get missing values filled and factors expanded first
+missing values and factors natively; `bart` takes missing values
+natively by default (its `na.action = "na.learn"`) and expands factors
+unless `bart_args = list(encoding = "native")`; `enet`, like the six
+original learners, gets missing values filled and factors expanded first
 (see *Missing values and factors*). Weights are not accepted by `plda`
 or `tabpfn`, and by `bart` only for a gaussian nuisance. The full table
 is
@@ -543,16 +554,65 @@ from the training rows of an arm stays a known level. Every other
 built-in learner (`ares`, `krls`, `ols`, `logreg`, `plda`, `bgam`, and
 the new `bart` and `enet`) keeps receiving `na.action` / `encoding` /
 `encoding_spec`, fills or drops missing values, and expands factors,
-exactly as before; a set of learners can mix both kinds. The external
+exactly as before; a set of learners can mix both kinds. `bart` is the
+exception for missing values (next paragraph). The external
 `extra.learners` are never passed these arguments. With
 `na.action = "omit"` a non-native learner returns `NA` for rows with
 missing predictors, while a native one would use them, which would
 silently change the stacking sample. So this is an error:
 `na.action = "omit"` given explicitly, `X` with missing values, and at
 least one of `frf`, `boosted_trees`, `tabpfn` requested together with at
-least one non-native learner. Custom adapter lists may declare
-`na_native` / `factor_native` fields, which only feed this rule and the
-stored `learner_info`; `meep()` never alters `X` for an adapter.
+least one non-native learner (`bart` counts as native in this rule
+whenever it uses missing values natively, see below).
+
+`bart`
+([`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md))
+takes missing values natively by default: `meep()` passes
+`na.action = "na.learn"`, also when `X` has no missing value, where the
+fit is draw for draw the same as with `"impute"`, so complete-data
+numbers do not move (identical to 0.0.0.9086 on the complete-data calls
+checked; calls with `encoding = "means"` agree to about 1e-14 only, as
+that path is not reproducible bit for bit on either version). Native
+missing values cost a few percent of RMSE when values are missing
+completely at random and gain under informative missingness (see
+`NEWS.md` for the simulation and its limits).
+`bart_args = list(na.action = "impute")` gives the old behaviour (median
+fill), and so does an explicit `na.action = "omit"` in `meep()`, where
+`bart` stays non-native and drops rows with non-finite predictors. A
+`meep()`-level `na.action = "impute"` does not make `bart` impute:
+`bart` takes the values natively, and only
+`bart_args = list(na.action = "impute")` gives the median fill. Two
+cases keep the old path instead of `"na.learn"`: `bart_args$numcut`
+above 254 (`"na.learn"` allows at most 254 cut points); and a
+categorical column with missing values together with a `meep()`-level
+`encoding` of `"means"`, `"integer"` or `"auto"` or an `encoding_spec`
+that is not all `"onehot"` (ordered factor columns are fine). An
+`encoding_spec` that is all `"onehot"` in `bart_args` is dropped when
+`"na.learn"` is used (it describes bart's own one-hot). When such a call
+has missing values in `X` and the user did not ask for the old path,
+`meep()` gives one [`message()`](https://rdrr.io/r/base/message.html)
+naming the reason and that `bart` will median-impute. A held-out fold or
+new data with missing values in a column that had none in training gives
+[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)'s
+own warning. Factors are one-hot expanded by default;
+`bart_args = list(encoding = "native")` hands them to
+[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+as factors (character columns become factors with the levels of the
+whole `X`, so every fold sees the same levels). Native factors are an
+option to try for a factor with many levels, not a replacement: in small
+pilots they were better at 30 levels and worse at 12 levels or on pure
+noise (see `NEWS.md`). A level at
+[`predict()`](https://rdrr.io/r/stats/predict.html) that
+[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+never saw makes
+[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+stop; `meep()` turns that into a "prediction failed" warning naming
+`bart` and returns `NA` predictions for the whole call. The
+`learner_info` entry of `bart` records what the call did.
+
+Custom adapter lists may declare `na_native` / `factor_native` fields,
+which only feed this rule and the stored `learner_info`; `meep()` never
+alters `X` for an adapter.
 
 A character column of a data-frame `X` is turned into a factor whose
 levels are those of the whole `X` before any fold or arm is fitted (and,

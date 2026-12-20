@@ -21,7 +21,7 @@ values with a ranger version that accepts them (checked with ranger 0.18.0)."></
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9090</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9091</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -87,6 +87,17 @@ is promised), <code>tuned</code> (<code>tune = "once"</code> / <code>"per_fold"<
 and <code>default</code> (in the default <code>learners</code>).</p>
     </div>
     <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>The two native columns describe the <strong>default</strong> settings of a call. For
+<code>bart</code>, missing values are used natively by default (<code><a href="bart.html">bart()</a></code>'s
+<code>na.action = "na.learn"</code>, when the installed <code><a href="bart.html">bart()</a></code> offers it, so
+<code>na_native</code> is <code>TRUE</code>), and factors are one-hot expanded by default
+(<code>factor_native</code> is <code>FALSE</code>; native factors are opt-in with
+<code>bart_args = list(encoding = "native")</code>). An explicit <code>bart_args</code> entry or
+<code>na.action = "omit"</code> can switch a single call to the old behaviour, and the
+call's <code>learner_info</code> records what actually happened.</p>
+    </div>
+    <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="meep.html">meep()</a></code></p></div>
     </div>
@@ -116,7 +127,7 @@ and <code>default</code> (in the default <code>learners</code>).</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 5             FALSE     FALSE         FALSE FALSE             TRUE  TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 6              TRUE     FALSE         FALSE FALSE             TRUE  TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 7              TRUE      TRUE          TRUE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8             FALSE     FALSE         FALSE  TRUE             TRUE FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8             FALSE      TRUE         FALSE  TRUE             TRUE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9              TRUE      TRUE          TRUE  TRUE             TRUE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 10             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 11            FALSE      TRUE          TRUE  TRUE            FALSE FALSE</span>
@@ -145,7 +156,7 @@ and <code>default</code> (in the default <code>learners</code>).</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 5           plda     FALSE         FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 6           bgam     FALSE         FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 7            frf      TRUE          TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8           bart     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8           bart      TRUE         FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9  boosted_trees      TRUE          TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 10          enet     FALSE         FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 11        tabpfn      TRUE          TRUE</span>
