@@ -29,9 +29,15 @@
 - `predict()` takes a data frame with the original columns. A level that was not declared
   in training is an error (in an `"na.learn"` fit, set it to `NA` to route it like a missing
   value); a declared level that had no training rows follows the side the sampler gave it.
-- Formula method: a factor can enter as a main effect only; with an interaction or a
-  transformation of a factor it is an error pointing to `encoding = "onehot"`. Other terms
-  are expanded as before.
+- Formula method: any main-effect term whose value is a factor or character vector,
+  including `factor(g)`, `as.character(g)` and `I(f)`, is one native categorical attribute;
+  `predict()` rebuilds it from new data and aligns levels with training. A factor inside an
+  interaction (`:`, `*`, `%in%`) is an error pointing to `encoding = "onehot"`. A
+  transformation that gives a numeric column is expanded by `model.matrix()` as before. A
+  character column is treated as `factor(as.character(x))` (levels: sorted unique strings).
+- Missing factor values in `predict()` from a default `na.action = "impute"` fit are filled
+  as for numeric columns in that mode; the finite prediction with a warning for a column
+  without missing values in training applies to `"na.learn"` fits.
 - The fit gains `native` (names, types, declared levels, which columns are categorical)
   and, with `keep.trees = TRUE`, `trees$cix`, `trees$catbits` and `trees$catw`; `varcount`
   has one column per original variable. Target statistics are not offered.

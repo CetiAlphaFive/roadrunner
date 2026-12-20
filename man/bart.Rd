@@ -139,7 +139,7 @@ turned into numeric columns; see \code{\link[=rr_encode_factors]{rr_encode_facto
 into two groups (see Details): an unordered factor with three or more
 declared levels is such an attribute, a two-level factor or a logical
 column is a 0/1 column, an ordered factor a column of level numbers, and a
-character column is first made a factor. It cannot be combined with
+character column is first made a factor with \code{factor(as.character(x))}. It cannot be combined with
 \code{encoding_spec}, and a matrix \code{x} ignores \code{encoding}.}
 }
 \value{
@@ -278,14 +278,21 @@ column and an ordered factor a column of its level numbers, split by
 level order, so a fit without an unordered factor of three or more levels
 is the fit of those numeric columns (for two-level factors and logical
 columns, the one-hot fit, to the last bit). A character column is turned
-into a factor with \code{factor()} first. In a formula a factor can enter as a
-main effect only (an interaction or a transformation of a factor is an
-error); other terms are expanded as usual. With \code{na.action = "na.learn"} a
+into a factor with \code{factor(as.character(x))} first, so its levels are the
+sorted unique strings. In a formula, any main-effect term whose value is a
+factor or character vector, including \code{factor(g)}, \code{as.character(g)} or
+\code{I(f)}, is one native categorical attribute (predict rebuilds it from new
+data and aligns its levels with training); a factor inside an interaction
+(\code{:}, \code{*}, \code{\%in\%}) is an error. A transformation that gives a numeric
+column is expanded by \code{model.matrix()} as usual. With \code{na.action = "na.learn"} a
 missing factor value is sent by the side the rule names, like a missing
 number. In \code{predict()} a level that was not declared in training is an
 error (set the value to \code{NA} in a fit made with \code{"na.learn"} to send it like
 a missing value); a declared level without training rows follows the side
-the sampler gave it. The default stays \code{encoding = "onehot"}: calls that do
+the sampler gave it. Missing factor values in \code{predict()} from a fit made
+with the default \code{na.action = "impute"} are filled as for numeric columns in
+that mode; the finite prediction with a warning for a column that had no
+missing values in training applies to \code{"na.learn"} fits. The default stays \code{encoding = "onehot"}: calls that do
 not ask for \code{"native"}, and every call on a matrix, return the numbers of
 0.0.0.9087 to the last bit. Target statistics are not offered: they use the
 response to build a predictor, which a posterior sampler that conditions on
