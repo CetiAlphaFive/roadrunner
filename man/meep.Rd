@@ -34,12 +34,20 @@ meep(
   forest_args = list(),
   bart_args = list(),
   verbose = FALSE,
+  frf_args = list(),
+  boosted_trees_args = list(),
+  enet_args = list(),
+  tabpfn_args = list(),
+  nuisances = NULL,
+  final_fit = c("lazy", "eager"),
   ...
 )
 }
 \arguments{
 \item{X}{An n-by-p numeric matrix or data.frame of covariates. Factor
-columns in a data.frame are expanded by the base fitters.}
+columns in a data.frame are expanded by the base fitters, except for
+\code{frf}, \code{boosted_trees} and \code{tabpfn}, which take them (and missing values)
+as they are.}
 
 \item{y}{Length-n outcome vector.}
 
@@ -49,7 +57,7 @@ gives an outcome-only fit (no \code{d_hat_oof}, no arm models).}
 \item{folds}{Either a single integer \code{K} (number of folds), or a
 length-n integer vector of fold ids that is honored verbatim.}
 
-\item{learners}{Character subset of \code{c("ares", "krls", "ols", "logreg", "plda", "bgam")}, or a named list of adapter closures
+\item{learners}{Character subset of \code{c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "tabpfn")} (see \emph{Learners by name}), or a named list of adapter closures
 (extensibility hook). The default is
 \code{c("ares", "krls", "ols", "logreg", "plda")}; \code{"bgam"} is opt-in.
 \code{ares} and \code{krls} are family-agnostic and apply to every nuisance.
@@ -99,19 +107,23 @@ auto-detects.}
 \item{tune}{One of \code{"once"}, \code{"per_fold"}, \code{"none"}. See \emph{Tuning}.}
 
 \item{na.action}{Missing-value strategy for the predictors \code{X}, threaded
-into the \strong{built-in} learners (\code{ares}, \code{krls}, \code{ols}, \code{logreg}, \code{bgam},
-\code{plda}). One of \code{"impute"} (default; median fill) or \code{"omit"} (drop rows
+into the learners that fill or drop (\code{ares}, \code{krls}, \code{ols}, \code{logreg},
+\code{bgam}, \code{plda}, \code{bart}, \code{enet}); not into \code{frf}, \code{boosted_trees},
+\code{tabpfn}, which take missing values natively (see \emph{Missing values and
+factors}, including the \code{"omit"} rule). One of \code{"impute"} (default;
+median fill) or \code{"omit"} (drop rows
 with non-finite predictors). A per-learner \verb{*_args} entry (e.g.
 \code{ols_args = list(na.action = "omit")}) overrides this value for that
-learner. The external \code{extra.learners} (\code{"forest"}, \code{"BART"}) handle
-missing values natively and are \strong{not} passed \code{na.action}. For the
+learner. The external \code{extra.learners} (\code{"forest"}, \code{"BART"}) are
+\strong{not} passed \code{na.action}. For the
 expand-first learners (\code{ols}, \code{logreg}, \code{bgam}, \code{plda}), \code{NA}s in
 factor / character predictor columns are imputed on the expanded
 indicator scale under \code{"impute"}; use \code{"omit"} to drop such rows.}
 
 \item{encoding}{Factor / categorical encoding for the predictors \code{X},
-threaded into the \strong{built-in} learners (\code{ares}, \code{krls}, \code{ols},
-\code{logreg}, \code{bgam}, \code{plda}). One of \code{"per_learner"} (default), \code{"onehot"},
+threaded into the learners that expand factors (\code{ares}, \code{krls}, \code{ols},
+\code{logreg}, \code{bgam}, \code{plda}, \code{bart}, \code{enet}); not into \code{frf},
+\code{boosted_trees}, \code{tabpfn}. One of \code{"per_learner"} (default), \code{"onehot"},
 \code{"means"}, \code{"integer"}, or \code{"auto"}. \code{"per_learner"} picks a sensible
 default per learner and per factor column: a binary factor is one-hot
 (0/1) everywhere; a multi-level (>=3) factor uses sufrep \code{"means"} for the
@@ -148,16 +160,23 @@ which would let an inverse-propensity weight blow up.}
 the cluster level so each cluster lands entirely within one fold.}
 
 \item{weights}{Optional length-n case weights, forwarded to every base
-fit and into the NNLS stacking objective.}
+fit and into the NNLS stacking objective. Not supported by \code{plda} or
+\code{tabpfn}, nor by \code{bart} for a binomial nuisance (an error before any
+fitting).}
 
-\item{seed}{Optional integer seed for fold construction.}
+\item{seed}{Optional integer seed for fold construction. It is also the
+seed of every fit of \code{frf}, \code{bart}, \code{boosted_trees}, \code{enet}, \code{tabpfn} and
+of custom adapters that name a \code{seed} argument; see \emph{Seeds and threads}.}
 
 \item{nthreads}{Number of threads for the learners, or \code{NULL} (default) to
 leave each learner at its own default. A single integer is passed as
 \code{nthreads} to every built-in learner (\code{0} = all available threads) and
-as \code{num.threads} to the forest; an \code{nthreads} given in a learner's own
-argument list takes precedence. The built-in learners return the same
-fit for every thread count, so the ensemble does too.}
+as \code{num.threads} to the forest and to \code{frf}; it also reaches \code{bart},
+\code{boosted_trees}, \code{enet} and adapters that name an \code{nthreads} argument (not
+\code{tabpfn}). An \code{nthreads} given in a learner's own argument list takes
+precedence. The built-in learners return the same fit for every thread
+count, so the ensemble does too (not promised for \code{tabpfn}, \code{forest},
+\code{BART}).}
 
 \item{ares_args}{A named list of extra arguments spliced into every
 \code{\link[=ares]{ares()}} call.}
@@ -186,11 +205,37 @@ is binomial-only).}
 The adapter-set \code{x}/\code{y}/\code{probability} arguments are not overridable.}
 
 \item{bart_args}{A named list of extra arguments spliced into every
-\code{dbarts::bart()} call (only relevant when \code{"BART"} is among
-\code{extra.learners}). A key the adapter also sets (e.g. \code{keeptrees},
-\code{verbose}) takes the user value.}
+\code{dbarts::bart()} call when \code{"BART"} is among \code{extra.learners} (a key the
+adapter also sets, e.g. \code{keeptrees}, \code{verbose}, takes the user value), or
+into every roadrunner \code{\link[=bart]{bart()}} call when \code{"bart"} is among \code{learners}
+(the adapter owns \code{x}, \code{y}, \code{family}, \code{weights}).}
 
 \item{verbose}{Logical; if \code{TRUE}, print progress per nuisance / fold.}
+
+\item{frf_args}{A named list of extra arguments spliced into every \code{\link[=frf]{frf()}}
+call (when \code{"frf"} is among \code{learners}). The adapter owns \code{x}, \code{y},
+\code{probability} and \code{sample.weights}; every other key, including \code{seed},
+\code{num.threads} and \code{na.action}, takes the user value.}
+
+\item{boosted_trees_args}{A named list of extra arguments spliced into every
+\code{\link[=boosted_trees]{boosted_trees()}} call. The adapter owns \code{x}, \code{y}, \code{loss_function} and
+\code{weights}.}
+
+\item{enet_args}{A named list of extra arguments spliced into every
+\code{\link[=enet]{enet()}} call (binomial nuisances only). The adapter owns \code{x}, \code{y} and
+\code{weights}.}
+
+\item{tabpfn_args}{A named list of extra arguments spliced into the
+\code{tabpfn::tab_pfn()} call (the adapter owns \code{x} and \code{y}). When it has no
+\code{control} element and \code{seed} is set, \code{control = tabpfn::control_tab_pfn(random_state = seed)} is added. TabPFN is slow per
+fit, accepts no weights, and has CPU row limits (5,000 rows on CPU for
+version v3.5 unless \code{ignore_pretraining_limits = TRUE}).}
+
+\item{nuisances}{\code{NULL} (default: the legacy rule) or a character vector
+drawn from \code{c("outcome", "treatment", "mu0", "mu1")}; see \emph{Choosing
+nuisances}.}
+
+\item{final_fit}{\code{"lazy"} (default) or \code{"eager"}; see \emph{Eager final fit}.}
 
 \item{...}{Currently unused; reserved.}
 }
@@ -202,7 +247,11 @@ An object of S3 class \code{"meep"}: a list with \code{y_hat_oof},
 \code{calibrate}, \code{calibrate_bounds}, \code{calibrators} (a named list of stored
 isotonic calibrators, one per nuisance, \code{NULL} for nuisances that were
 not calibrated), \code{ensemble}, \code{n}, \code{p}, \code{frozen_hyperparams},
-\code{fold_failures}, \code{cluster}, \code{weights}, \code{seed}, and \code{call}.
+\code{fold_failures}, \code{cluster}, \code{weights}, \code{seed}, and \code{call}, plus
+\code{nuisances} (the fitted nuisance names, in fit order), \code{final_fit} and
+\code{learner_info} (per learner, whether it took missing values and factors
+natively). \code{y_hat_oof}, \code{d_hat_oof}, \code{mu0_hat_oof}, \code{mu1_hat_oof},
+\code{y_resid} and \code{d_resid} are \code{NULL} for a nuisance that was not fitted.
 }
 \description{
 \code{meep()} produces honest, cross-fitted (out-of-fold) nuisance estimates
@@ -279,7 +328,9 @@ ROC / AUC) is preserved; only the probability scale changes. Calibrated
 probabilities are truncated to \code{calibrate_bounds} so that the 0 / 1 end
 blocks of the isotonic fit cannot produce exploding inverse-propensity
 weights. The recalibrated propensity flows automatically into \code{d_resid}
-(and the recalibrated outcome probability into \code{y_resid}).
+(and the recalibrated outcome probability into \code{y_resid}). This still holds
+with the new arguments: a binary arm model (\code{mu0}, \code{mu1}) is recalibrated
+too, and \code{calibrate = "none"} turns it off.
 }
 
 \section{External learners}{
@@ -295,6 +346,140 @@ with package defaults plus any \code{forest_args} / \code{bart_args}; \code{tune
 apply to them (no autotune, no hyperparameter freezing -- a plain refit per
 fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 / best ensemble as the built-in learners.
+}
+
+\section{What stays the same}{
+
+Defaults are unchanged. \code{nuisances = NULL}, \code{final_fit = "lazy"} and the
+default \code{learners} behave as before, and 20 calls checked against 0.0.0.9085
+were equal or within the release's own run-to-run noise (largest difference
+1.8e-14). Two kinds of call change on purpose: (1) a \code{learners} vector that
+includes \code{"frf"}, \code{"bart"}, \code{"boosted_trees"}, \code{"enet"} or \code{"tabpfn"} now
+fits that learner; on 0.0.0.9085 such a name was silently ignored when
+another name in the vector was valid; (2) a custom adapter whose \code{fit} or
+\code{predict} names a \code{seed} or \code{nthreads} argument now receives meep's \code{seed} /
+\code{nthreads} when you pass them. A user-supplied list of adapters is otherwise
+treated exactly as before, whatever its element names (checked: 20
+adapter-name by family by alone/mixed cells and 8 legacy-name cells were
+identical to the release with deterministic adapters). The 20 calls covered
+default learners, binary and continuous treatment, outcome-only fits,
+ensemble rules, tuning settings, weights, clusters, user folds, \code{arm_models},
+\code{nthreads}, data frames with factors and missing values, \code{extra.learners}, a
+custom adapter and calibration bounds. The release is not
+bit-for-bit repeatable on some fields. One caveat that is older than this
+version: \code{seed} does not govern the autotune of \code{ares} and \code{krls} (with
+\code{tune = "once"} or \code{"per_fold"}), which draws from R's random number
+generator; call \code{\link[=set.seed]{set.seed()}} before \code{meep()} if you need those runs to repeat.
+}
+
+\section{Choosing nuisances}{
+
+\code{nuisances = NULL} (default) fits what \code{meep()} always fitted: the pooled
+outcome model, the treatment model when \code{treatment} is given, and the arm
+models \code{mu0} / \code{mu1} according to \code{arm_models}. A character vector drawn
+from \code{c("outcome", "treatment", "mu0", "mu1")} fits exactly those, always in
+that order. \code{nuisances = c("mu0", "mu1")} fits the arm models only (no
+pooled outcome model, no treatment model), which is what a doubly robust
+learner with a known propensity needs: \code{treatment} may be supplied without
+\code{"treatment"} in \code{nuisances}; it is validated as usual and defines the arms,
+but no propensity model is fitted. Arm models need a binary \code{treatment}
+and are an error with \code{arm_models = "never"}; \code{"treatment"} needs a
+non-\code{NULL} \code{treatment}. A nuisance that is not fitted has no entry in
+\code{oof_matrix}, \code{ensemble_weights}, \code{calibrators} or \code{learner_cv_perf}, and
+its \verb{*_hat_oof} (and \code{y_resid} / \code{d_resid}) are \code{NULL}. The fitted names
+are returned in \verb{$nuisances}. With \code{tune = "once"}, hyperparameters are
+frozen only for the families of the nuisances that are fitted.
+}
+
+\section{Learners by name}{
+
+Besides \code{"ares"}, \code{"krls"}, \code{"ols"}, \code{"logreg"}, \code{"plda"} and \code{"bgam"},
+\code{learners} accepts \code{"frf"} (\code{\link[=frf]{frf()}}), \code{"bart"} (\code{\link[=bart]{bart()}}),
+\code{"boosted_trees"} (\code{\link[=boosted_trees]{boosted_trees()}}), \code{"enet"} (\code{\link[=enet]{enet()}}) and \code{"tabpfn"}
+(the CRAN package \pkg{tabpfn}; it needs a Python environment with the
+TabPFN model, see \code{?tabpfn::tab_pfn}, and is slow per fit, has no
+observation weights and CPU row limits -- 5,000 rows on CPU for TabPFN
+v3.5 unless \code{ignore_pretraining_limits = TRUE} in \code{tabpfn_args}). These
+names match exactly (no partial matching). \code{frf}, \code{bart} and
+\code{boosted_trees} serve gaussian and binary nuisances, \code{enet} binary ones
+only, \code{tabpfn} both. \code{tune} does not apply to the new names: they are
+plain refits per fold. Observation weights: \code{bart} accepts them for a
+gaussian nuisance only, \code{tabpfn} not at all (both are checked before any
+fitting). \code{meep_learners()} returns this table, and the capabilities it
+lists (families, weights, native missing values / factors, seed, thread
+invariance, tuning, required package) are the ones \code{meep()} dispatches on.
+\code{learners = "bart"} is roadrunner's own \code{\link[=bart]{bart()}}; \code{extra.learners = "BART"}
+is the \pkg{dbarts} sampler. They are different models, and requesting both
+is an error (both would produce a column named \code{bart}). \code{bart} with
+\code{weights} is an error for a binary nuisance (gaussian is fine). \code{tabpfn} is
+an optional dependency: it needs the R package \pkg{tabpfn} (in \code{Suggests})
+and a working Python environment, takes no weights, and is slow on a CPU.
+
+The capabilities are, in short: \code{frf}, \code{boosted_trees} and \code{tabpfn} take
+missing values and factors natively; \code{bart} and \code{enet}, like the six
+original learners, get missing values filled and factors expanded first (see
+\emph{Missing values and factors}). Weights are not accepted by \code{plda} or
+\code{tabpfn}, and by \code{bart} only for a gaussian nuisance. The full table is
+\code{meep_learners()}.
+}
+
+\section{Missing values and factors}{
+
+\code{frf}, \code{boosted_trees} and \code{tabpfn} take missing values and factor columns
+natively. They are called \strong{without} \code{na.action}, \code{encoding} and
+\code{encoding_spec} and receive \code{X} exactly as supplied (in cross-fitting, the
+eager final fit and the lazy refit in \code{predict()}); a level absent from the
+training rows of an arm stays a known level. Every other built-in learner
+(\code{ares}, \code{krls}, \code{ols}, \code{logreg}, \code{plda}, \code{bgam}, and the new \code{bart} and
+\code{enet}) keeps receiving \code{na.action} / \code{encoding} / \code{encoding_spec}, fills or
+drops missing values, and expands factors, exactly as before; a set of
+learners can mix both kinds. The external \code{extra.learners} are never passed
+these arguments. With \code{na.action = "omit"} a non-native learner returns \code{NA}
+for rows with missing predictors, while a native one would use them, which
+would silently change the stacking sample. So this is an error: \code{na.action = "omit"} given explicitly, \code{X} with missing values, and at least one of
+\code{frf}, \code{boosted_trees}, \code{tabpfn} requested together with at least one
+non-native learner.
+Custom adapter lists may declare \code{na_native} / \code{factor_native} fields, which
+only feed this rule and the stored \code{learner_info}; \code{meep()} never alters \code{X}
+for an adapter.
+}
+
+\section{Seeds and threads}{
+
+When \code{seed} is not \code{NULL}, it is the seed of every fit of a learner that has
+one -- \code{frf}, \code{bart}, \code{boosted_trees}, \code{enet}, \code{tabpfn} (as \code{random_state})
+and any custom adapter whose \code{fit} names a \code{seed} argument -- in every
+nuisance, every fold, the eager final fit and the lazy refit. A fit then
+depends on its training rows, the arguments and the seed, not on the
+nuisance, the fold, the other learners or the thread count. The same \code{seed}
+is passed to every fit (every fold, every nuisance), which is what makes an
+arms-only forest equal a hand-written fold loop. A \code{seed} in a
+learner's own \verb{*_args} wins. \code{nthreads} reaches \code{frf} (as \code{num.threads},
+also in \code{predict}), \code{boosted_trees}, \code{enet}, \code{bart} and any adapter whose
+\code{fit} / \code{predict} names an \code{nthreads} argument. \code{frf}, \code{bart} (with a
+seed), \code{boosted_trees} and \code{enet} return the same fit for every thread
+count; no such promise is made for \code{tabpfn}, \code{forest} and \code{BART}. The seed
+of \code{ares} and \code{krls} autotuning is not governed by \code{seed} (see \emph{What stays
+the same}).
+}
+
+\section{Errors}{
+
+A learner's own error message is recorded in \verb{$fold_failures}. When every
+applicable learner fails a fold, the error lists each learner's message.
+After \code{final_fit = "eager"}, or when a learner given by name or with a
+declaration is used, \code{predict()} turns a refit or prediction error into a
+warning naming the nuisance, the learner and the message.
+}
+
+\section{Eager final fit}{
+
+\code{final_fit = "lazy"} (default) refits each learner on the full training
+rows the first time \code{predict()} needs it. \code{final_fit = "eager"} fits those
+models (for every learner with a positive ensemble weight) when \code{meep()}
+runs and stores them, so \code{predict()} on new data does not refit; the numbers
+are the same as the lazy refit. A failed final fit is logged in
+\verb{$fold_failures} (\code{fold = NA}) and \code{predict()} warns.
 }
 
 \section{Graceful degradation}{
@@ -328,7 +513,26 @@ fit
 # grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)
 }
 
+\donttest{
+# Arm models only, with a known propensity (no outcome / treatment model):
+set.seed(2)
+n <- 400; p <- 4
+X <- matrix(runif(n * p), n, p)
+D <- rbinom(n, 1, 0.5)
+Y <- X[, 1] + D * (1 + X[, 2]) + rnorm(n, sd = 0.3)
+arms <- meep(X, Y, treatment = D, learners = "frf",
+             nuisances = c("mu0", "mu1"), folds = 5, seed = 1)
+arms$nuisances
+head(arms$mu1_hat_oof)
+
+# Two learners by name, stacked:
+both <- meep(X, Y, treatment = D, learners = c("frf", "bart"),
+             folds = 5, seed = 1)
+both$ensemble_weights$outcome
+}
+
 }
 \seealso{
-\code{\link[=ares]{ares()}}, \code{\link[=krls]{krls()}}, \code{\link[=ols]{ols()}}, \code{\link[=logreg]{logreg()}}, \code{\link[=plda]{plda()}}, \code{\link[=bgam]{bgam()}}
+\code{\link[=meep_learners]{meep_learners()}}, \code{\link[=ares]{ares()}}, \code{\link[=krls]{krls()}}, \code{\link[=ols]{ols()}}, \code{\link[=logreg]{logreg()}},
+\code{\link[=plda]{plda()}}, \code{\link[=bgam]{bgam()}}, \code{\link[=frf]{frf()}}, \code{\link[=bart]{bart()}}, \code{\link[=boosted_trees]{boosted_trees()}}, \code{\link[=enet]{enet()}}
 }

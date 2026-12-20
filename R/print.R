@@ -1295,7 +1295,8 @@ plot.bgam <- function(x, ...) {
     stack <- if (identical(nm, "mu0")) x$mu0_hat_oof else x$mu1_hat_oof
     if (is.null(stack)) return(NULL)
     # mu0 / mu1 responses are the outcome response on the arm rows.
-    resp <- x$y_resid + x$y_hat_oof
+    resp <- if (!is.null(x$y_hat_oof)) x$y_resid + x$y_hat_oof else
+      x$.train$y
     return(list(resp = resp, stack = stack,
                 family = x$family, mat = x$oof_matrix[[nm]]))
   }
@@ -1409,6 +1410,11 @@ plot.meep <- function(x, which = c("outcome", "treatment"), ...) {
   if (!inherits(x, "meep"))
     stop("plot.meep: 'x' must be a 'meep' object.")
   allowed <- c("outcome", "treatment", "mu0", "mu1")
+  # an arms-only fit has neither default panel: draw the arm models instead
+  if (missing(which) &&
+      !any(c("outcome", "treatment") %in% names(x$oof_matrix)) &&
+      any(c("mu0", "mu1") %in% names(x$oof_matrix)))
+    which <- c("mu0", "mu1")
   which <- intersect(which, allowed)
   if (length(which) == 0L)
     stop("plot.meep: `which` must name at least one of ",
