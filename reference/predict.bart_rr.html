@@ -9,7 +9,7 @@ rows."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9085</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9087</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,7 +66,10 @@ rows.</p>
 <dt id="arg-newdata">newdata<a class="anchor" aria-label="anchor" href="#arg-newdata"></a></dt>
 <dd><p>A numeric matrix or data frame with the predictors used in
 the fit. With <code>newdata = NULL</code> and <code>type = "response"</code> the fitted values
-stored with the fit are returned.</p></dd>
+stored with the fit are returned.
+For a fit made with <code>na.action = "na.learn"</code>, missing values are allowed
+in any column and are routed by the stored rules; a column that had no
+missing value in training gives a warning (see <code><a href="bart.html">bart()</a></code>).</p></dd>
 
 
 <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
@@ -101,7 +104,8 @@ as in <code><a href="bart.html">bart()</a></code>, <code>1</code> = serial. The 
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A numeric vector; with an interval, a matrix with columns <code>fit</code>,
 <code>lwr</code> and <code>upr</code>; with <code>type = "draws"</code>, a draws-by-rows matrix. Rows of
-<code>newdata</code> with missing values that cannot be filled give <code>NA</code>.</p>
+<code>newdata</code> with missing values that cannot be filled give <code>NA</code> (never so
+for a fit with <code>na.action = "na.learn"</code>).</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

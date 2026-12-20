@@ -30,7 +30,11 @@ predict(
 
   A numeric matrix or data frame with the predictors used in the fit.
   With `newdata = NULL` and `type = "response"` the fitted values stored
-  with the fit are returned.
+  with the fit are returned. For a fit made with
+  `na.action = "na.learn"`, missing values are allowed in any column and
+  are routed by the stored rules; a column that had no missing value in
+  training gives a warning (see
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)).
 
 - type:
 
@@ -65,7 +69,8 @@ predict(
 
 A numeric vector; with an interval, a matrix with columns `fit`, `lwr`
 and `upr`; with `type = "draws"`, a draws-by-rows matrix. Rows of
-`newdata` with missing values that cannot be filled give `NA`.
+`newdata` with missing values that cannot be filled give `NA` (never so
+for a fit with `na.action = "na.learn"`).
 
 ## See also
 
