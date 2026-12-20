@@ -1,3 +1,30 @@
+# roadrunner 0.0.0.9087
+
+## `bart()`: missing predictor values (MIA)
+
+- New value `na.action = "na.learn"`: `bart()` keeps every row with a missing predictor
+  value and learns where missing values go ("missingness incorporated in attributes";
+  Kapelner and Bleich 2015, arXiv:1306.0618, for BART), as `frf(na.action = "na.learn")`
+  does. The rule of a split on a predictor with missing values also sends missing rows
+  left or right (a fair-coin label in the prior, learned by the sampler), and each
+  distinct pattern of missingness gets one indicator attribute ("is missing") that a
+  tree can split on. Splits on the indicators are counted in the new `varcount.na`;
+  the fit also stores `mia` and, with `keep.trees = TRUE`, `trees$mdir`. Both samplers
+  (`proposal = "uniform"` and `"likelihood"`), gaussian and binomial fits and weights
+  are covered. No warning is given at fit time, rows are never dropped, and cut points
+  come from observed values only.
+- `predict()` on such a fit takes missing values in any column of `newdata`, as a matrix
+  or a data frame, and sends them by the stored rule. A column that had no missing value
+  in training has no learned direction: its missing values go, at every split on it, to
+  the child with more training rows (left on a tie), with a warning.
+- `numcut` is at most 254 with `na.action = "na.learn"` (the code 255 marks a missing
+  value). A categorical predictor with missing values in a data frame needs
+  `encoding = "onehot"`; its missing value is missing in every indicator column of the
+  factor. NaN and infinite values are still errors.
+- The default stays `"impute"`. Calls with `na.action = "impute"` or `"omit"` and every
+  call on complete data are unchanged to the last bit, and `na.action = "na.learn"` on
+  complete data gives the same draws as `"impute"`.
+
 # roadrunner 0.0.0.9085
 
 ## `boosted_trees()`: ordered boosting

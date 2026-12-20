@@ -12,7 +12,7 @@ bart(x, ...)
   x,
   data = NULL,
   subset = NULL,
-  na.action = c("impute", "omit"),
+  na.action = c("impute", "omit", "na.learn"),
   weights = NULL,
   ...
 )
@@ -42,7 +42,7 @@ bart(x, ...)
   seed = NULL,
   nthreads = 0L,
   keep.trees = TRUE,
-  na.action = c("impute", "omit"),
+  na.action = c("impute", "omit", "na.learn"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   ...
@@ -58,8 +58,11 @@ formula when calling the formula method.}
 
 \item{subset}{Optional subset of rows; used by the formula method only.}
 
-\item{na.action}{How to handle missing values in \code{x}: \code{"impute"}
-(default) or \code{"omit"}.}
+\item{na.action}{How to handle missing values in \code{x}: \code{"impute"} (default)
+fills them with column medians, \code{"omit"} drops incomplete rows, and
+\code{"na.learn"} keeps every row and learns where missing values go
+(missingness incorporated in attributes; for BART see Kapelner and
+Bleich, 2015), as \code{na.action = "na.learn"} does in \code{\link[=frf]{frf()}}. See Details.}
 
 \item{weights}{Optional positive weights (gaussian only): the residual
 variance of row \code{i} is \code{sigma^2 / weights[i]}.}
@@ -142,6 +145,14 @@ the training rows (a probability for \code{family = "binomial"}).}
 \item{\code{sigma}}{Draws of the residual standard deviation (gaussian).}
 \item{\code{varcount}}{Matrix with one row per draw and one column per
 predictor: how many splits use the predictor.}
+\item{\code{varcount.na}}{\code{na.action = "na.learn"} fits with missing values
+in \code{x} only: the same for the indicator attributes of missingness,
+one column per distinct pattern of missingness (named for the first
+column with that pattern, plus \code{.NA}).}
+\item{\code{mia}}{\code{na.action = "na.learn"} fits only: the columns with
+missing values (\code{cols}), the groups of columns sharing a pattern
+(\code{groups}), the first column of each group (\code{rep}) and the names
+of the indicators (\code{names}).}
 \item{\code{trees}}{The stored trees of every draw.}
 \item{\code{n.draws}}{Number of posterior draws, \code{n.samples * n.chains}.}
 \item{\code{accept}}{Acceptance rates of the moves, one row per chain. With
@@ -194,6 +205,34 @@ Several chains (\code{n.chains = 4}, say) cost little on several threads and
 give a better posterior mean and better-calibrated intervals than one long
 chain, because separate chains settle in different regions of the
 posterior.
+
+With \code{na.action = "na.learn"} the sampler keeps every row and learns where
+missing predictor values go (missingness incorporated in attributes, the
+approach Kapelner and Bleich, 2015, take for BART). The rule of a split on
+a predictor that has missing values also sends the rows with a missing
+value to the left or to the right child; the direction is part of the
+rule, a fair coin in the prior, and the sampler learns it with the cut
+point. For each distinct pattern of missingness (the set of rows that are
+missing) there is also one indicator attribute, "is missing", that a
+tree can split on to separate missing from observed rows; the number of
+splits on each is returned in \code{varcount.na}. Cut points are computed from
+the observed values only, and \code{numcut} is at most 254 (the code 255
+marks a missing value). A new indicator attribute enlarges the set of
+predictors a split is drawn from, as in Kapelner and Bleich's prior, so
+predictors are chosen with slightly smaller probability than in a fit
+without missing values. Prediction sends a missing value in newdata to the
+side the stored rule names. A column that had no missing value in
+training has no learned direction: its missing values in newdata go, at
+every split on that column, to the child that held more training rows
+(the left one on a tie), with a warning. A split on a column that had
+missing values in training but none at that node keeps the direction the
+sampler holds there, which is a fair coin in the prior, so across draws
+about half send a new missing value each way. A categorical predictor
+with missing values in a data frame needs \code{encoding = "onehot"}; its
+missing value is then missing in every indicator column of the factor.
+With no missing value in \code{x} the fit is the same as with
+\code{na.action = "impute"}, draw for draw. The default stays \code{"impute"}; fits
+with \code{"impute"} or \code{"omit"} are not changed by the option.
 }
 \examples{
 set.seed(1)
@@ -202,6 +241,13 @@ y <- 10 * sin(pi * x[, 1] * x[, 2]) + 5 * x[, 3] + rnorm(300)
 fit <- bart(x, y, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1)
 fit
 predict(fit, x[1:3, ], interval = "credible")
+
+# Missing values: learn where they go
+xm <- x
+xm[sample(300, 60), 1] <- NA
+fitm <- bart(xm, y, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1,
+             na.action = "na.learn")
+predict(fitm, xm[1:3, ])
 
 }
 \references{
@@ -216,6 +262,9 @@ nonlinear regression. \emph{Journal of the American Statistical Association},
 Albert, J. H. and Chib, S. (1993). Bayesian analysis of binary and
 polychotomous response data. \emph{Journal of the American Statistical
 Association}, 88(422), 669--679.
+
+Kapelner, A. and Bleich, J. (2015). Prediction with missing data via
+Bayesian additive regression trees. arXiv:1306.0618.
 }
 \seealso{
 \code{\link[=predict.bart_rr]{predict.bart_rr()}}
