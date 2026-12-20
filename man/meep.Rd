@@ -350,16 +350,22 @@ fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 
 \section{What stays the same}{
 
-The defaults are unchanged: \code{nuisances = NULL}, \code{final_fit = "lazy"}, and
-\code{learners} as before. A call that did not use the new arguments or the new
-learner names returns the same numbers as release 0.0.0.9085. This was
-checked on 20 calls (default learners, binary and continuous treatment,
+Defaults are unchanged. \code{nuisances = NULL}, \code{final_fit = "lazy"} and the
+default \code{learners} behave as before, and 20 calls checked against 0.0.0.9085
+were equal or within the release's own run-to-run noise (largest difference
+1.8e-14). Two kinds of call change on purpose: (1) a \code{learners} vector that
+includes \code{"frf"}, \code{"bart"}, \code{"boosted_trees"}, \code{"enet"} or \code{"tabpfn"} now
+fits that learner; on 0.0.0.9085 such a name was silently ignored when
+another name in the vector was valid; (2) a custom adapter whose \code{fit} or
+\code{predict} names a \code{seed} or \code{nthreads} argument now receives meep's \code{seed} /
+\code{nthreads} when you pass them. A user-supplied list of adapters is otherwise
+treated exactly as before, whatever its element names (checked: 20
+adapter-name by family by alone/mixed cells and 8 legacy-name cells were
+identical to the release with deterministic adapters). The 20 calls were: (default learners, binary and continuous treatment,
 outcome-only fits, ensemble rules, tuning settings, weights, clusters, user
 folds, \code{arm_models}, \code{nthreads}, data frames with factors and missing values,
-\code{extra.learners}, a custom adapter, calibration bounds): the results equalled
-the release exactly or within the release's own run-to-run noise (the
-release is not bit-for-bit repeatable on some fields), and the largest
-difference was 1.8e-14. One caveat that is older than this
+\code{extra.learners}, a custom adapter, calibration bounds). The release is not
+bit-for-bit repeatable on some fields. One caveat that is older than this
 version: \code{seed} does not govern the autotune of \code{ares} and \code{krls} (with
 \code{tune = "once"} or \code{"per_fold"}), which draws from R's random number
 generator; call \code{\link[=set.seed]{set.seed()}} before \code{meep()} if you need those runs to repeat.
@@ -444,7 +450,9 @@ one -- \code{frf}, \code{bart}, \code{boosted_trees}, \code{enet}, \code{tabpfn}
 and any custom adapter whose \code{fit} names a \code{seed} argument -- in every
 nuisance, every fold, the eager final fit and the lazy refit. A fit then
 depends on its training rows, the arguments and the seed, not on the
-nuisance, the fold, the other learners or the thread count. A \code{seed} in a
+nuisance, the fold, the other learners or the thread count. The same \code{seed}
+is passed to every fit (every fold, every nuisance), which is what makes an
+arms-only forest equal a hand-written fold loop. A \code{seed} in a
 learner's own \verb{*_args} wins. \code{nthreads} reaches \code{frf} (as \code{num.threads},
 also in \code{predict}), \code{boosted_trees}, \code{enet}, \code{bart} and any adapter whose
 \code{fit} / \code{predict} names an \code{nthreads} argument. \code{frf}, \code{bart} (with a

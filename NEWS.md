@@ -2,12 +2,20 @@
 
 ## `meep()`: choose the nuisances, name more learners, keep missing values and factors
 
-- Defaults are unchanged. A call that does not use the new arguments or names
-  returns the same numbers as 0.0.0.9085. Checked on 20 calls (default learners,
-  weights, clusters, user folds, factors and missing values, `extra.learners`, a
-  custom adapter and more): equal to the release, or within the release's own
-  run-to-run noise; the largest difference was 1.8e-14. `seed` still does not
-  govern the autotune of `ares` and `krls` (as before).
+- Defaults are unchanged. `nuisances = NULL`, `final_fit = "lazy"` and the default
+  `learners` behave as before, and 20 calls checked against 0.0.0.9085 (default
+  learners, weights, clusters, user folds, factors and missing values,
+  `extra.learners`, a custom adapter and more) were equal or within the release's
+  own run-to-run noise (largest difference 1.8e-14). Two kinds of call change on
+  purpose: (1) a `learners` vector that includes `"frf"`, `"bart"`,
+  `"boosted_trees"`, `"enet"` or `"tabpfn"` now fits that learner; on 0.0.0.9085
+  such a name was silently ignored when another name in the vector was valid;
+  (2) a custom adapter whose `fit` or `predict` names a `seed` or `nthreads`
+  argument now receives meep's `seed` / `nthreads` when you pass them. A
+  user-supplied list of adapters is otherwise treated exactly as before, whatever
+  its element names (checked: 20 adapter-name by family by alone/mixed cells and
+  8 legacy-name cells identical to the release with deterministic adapters).
+  `seed` still does not govern the autotune of `ares` and `krls` (as before).
 - New argument `nuisances` chooses which cross-fitted nuisances are fitted, from
   `"outcome"`, `"treatment"`, `"mu0"`, `"mu1"`. `nuisances = c("mu0", "mu1")` fits the
   arm models only (no pooled outcome model, no treatment model), which is what a
@@ -37,6 +45,10 @@
   learners is an error.
 - When every learner fails a fold, the error now carries each learner's own message.
   An unknown learner name now names the offending token and lists the valid names.
+- `learners = "enet"` on a continuous target now gives an error that says `enet`
+  needs a binary target and lists learners for continuous ones.
+- The same `seed` is passed to every fit of the new learners (every fold, every
+  nuisance), which is what makes an arms-only forest equal a hand-written fold loop.
 - With a `seed`, every fit of `frf`, `bart`, `boosted_trees`, `enet` and `tabpfn` (and of
   custom adapters that name a `seed` argument) uses it, in every fold and in the final
   fit. `nthreads` reaches them too. Their fits depend on the training rows and the

@@ -30,7 +30,8 @@ whether observation weights are accepted, whether missing values and factor
 columns are passed through natively, whether \code{meep()}'s \code{seed} reaches the
 fit, and whether the fit is promised to be identical for every thread count.
 The table is the one \code{meep()} itself dispatches on, so a caller does not
-need to hard-code learner lists.
+need to hard-code learner lists. The \code{forest} extra (ranger) takes missing
+values with a ranger version that accepts them (checked with ranger 0.18.0).
 }
 \examples{
 meep_learners()
