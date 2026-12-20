@@ -53,7 +53,7 @@ test_that("B1 capability table: bart row and nothing else changed", {
   nat <- tb$learner[tb$na_native]; fac <- tb$learner[tb$factor_native]
   expect_setequal(nat, c("frf", "bart", "boosted_trees", "tabpfn", "forest"))
   expect_setequal(fac, c("frf", "boosted_trees", "tabpfn", "forest"))
-  expect_identical(tb$learner, c("ares","krls","ols","logreg","plda","bgam","frf","bart","boosted_trees","enet","tabpfn","forest","BART"))
+  expect_identical(tb$learner, c("ares","krls","ols","logreg","plda","bgam","frf","bart","boosted_trees","enet","lasso","ridge","tabpfn","forest","BART"))
   expect_type(tb$na_native, "logical"); expect_type(tb$factor_native, "logical")
 })
 
