@@ -952,10 +952,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `nthreads` when you pass them. A user-supplied list of adapters is otherwise
 #' treated exactly as before, whatever its element names (checked: 20
 #' adapter-name by family by alone/mixed cells and 8 legacy-name cells were
-#' identical to the release with deterministic adapters). The 20 calls were: (default learners, binary and continuous treatment,
-#' outcome-only fits, ensemble rules, tuning settings, weights, clusters, user
-#' folds, `arm_models`, `nthreads`, data frames with factors and missing values,
-#' `extra.learners`, a custom adapter, calibration bounds). The release is not
+#' identical to the release with deterministic adapters). The 20 calls covered
+#' default learners, binary and continuous treatment, outcome-only fits,
+#' ensemble rules, tuning settings, weights, clusters, user folds, `arm_models`,
+#' `nthreads`, data frames with factors and missing values, `extra.learners`, a
+#' custom adapter and calibration bounds. The release is not
 #' bit-for-bit repeatable on some fields. One caveat that is older than this
 #' version: `seed` does not govern the autotune of `ares` and `krls` (with
 #' `tune = "once"` or `"per_fold"`), which draws from R's random number
