@@ -1610,20 +1610,20 @@ meep <- function(X, y, treatment = NULL,
     is_new <- learners %in% .meep_new_learner_names
     if (!all(is_new) || length(learners) == 0L) {
       legacy_nm <- c("ares", "krls", "ols", "logreg", "bgam", "plda")
-      legacy_ok <- tryCatch(
-        match.arg(learners[!is_new], legacy_nm, several.ok = TRUE),
-        error = function(e) {
-          if (!is.character(learners)) stop(e)
-          tk <- learners[!is_new]
-          bad <- unique(tk[is.na(pmatch(tk, legacy_nm, duplicates.ok = TRUE))])
-          if (!length(bad)) stop(e)
-          stop("meep: unknown learner(s) ",
-               paste0("\"", bad, "\"", collapse = ", "),
-               "; valid names are ",
-               paste0("\"", .meep_registry()$learner[
-                 .meep_registry()$channel == "learners"], "\"",
-                 collapse = ", "), ".", call. = FALSE)
-        })
+      unknown_learner <- function(tk) {
+        bad <- unique(tk[is.na(pmatch(tk, legacy_nm, duplicates.ok = TRUE))])
+        if (!length(bad)) return(invisible())
+        stop("meep: unknown learner(s) ",
+             paste0("\"", bad, "\"", collapse = ", "),
+             "; valid names are ",
+             paste0("\"", .meep_registry()$learner[
+               .meep_registry()$channel == "learners"], "\"",
+               collapse = ", "), ".", call. = FALSE)
+      }
+      # `match.arg(several.ok = TRUE)` drops an unmatched name whenever another
+      # one matches, so check every name first.
+      if (is.character(learners)) unknown_learner(learners[!is_new])
+      legacy_ok <- match.arg(learners[!is_new], legacy_nm, several.ok = TRUE)
       if (length(learners) == 0L) learners <- legacy_ok
       else learners[!is_new] <- legacy_ok
     }
