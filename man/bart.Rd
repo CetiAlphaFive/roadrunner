@@ -43,7 +43,7 @@ bart(x, ...)
   nthreads = 0L,
   keep.trees = TRUE,
   na.action = c("impute", "omit", "na.learn"),
-  encoding = c("onehot", "means", "integer", "auto"),
+  encoding = c("onehot", "means", "integer", "auto", "native"),
   encoding_spec = NULL,
   ...
 )
@@ -135,7 +135,12 @@ rows inside each chain. The result is identical for every value.}
 that \code{predict()} can be called on new data.}
 
 \item{encoding, encoding_spec}{How factor columns of a data frame are
-turned into numeric columns; see \code{\link[=rr_encode_factors]{rr_encode_factors()}}.}
+turned into numeric columns; see \code{\link[=rr_encode_factors]{rr_encode_factors()}}. \code{encoding = "native"} keeps each factor as one attribute whose rules divide its levels
+into two groups (see Details): an unordered factor with three or more
+declared levels is such an attribute, a two-level factor or a logical
+column is a 0/1 column, an ordered factor a column of level numbers, and a
+character column is first made a factor. It cannot be combined with
+\code{encoding_spec}, and a matrix \code{x} ignores \code{encoding}.}
 }
 \value{
 An object of class \code{"bart_rr"} (the name avoids a clash with the
@@ -154,7 +159,13 @@ column with that pattern, plus \code{.NA}).}
 missing values (\code{cols}), the groups of columns sharing a pattern
 (\code{groups}), the first column of each group (\code{rep}) and the names
 of the indicators (\code{names}).}
-\item{\code{trees}}{The stored trees of every draw.}
+\item{\code{trees}}{The stored trees of every draw. With a native factor also
+\code{cix} (for each node, the index of its set of levels, or -1), \code{catbits}
+(the sets, \code{catw} 32-bit words each; bit \code{l} of a set: level code \code{l}
+goes left) and \code{catw}.}
+\item{\code{native}}{\code{encoding = "native"} fits on a data frame only: \code{names}
+of the columns, their \code{type}, the declared \code{levels} of the non-numeric
+ones and \code{cat}, 1 for the columns that are categorical attributes.}
 \item{\code{n.draws}}{Number of posterior draws, \code{n.samples * n.chains}.}
 \item{\code{accept}}{Acceptance rates of the moves, one row per chain. With
 \code{proposal = "likelihood"}, \code{change} is the redrawing of a cut and
@@ -240,6 +251,59 @@ extra tree information and cannot be read by an older roadrunner; fits made
 by older versions still predict identically. With \code{"na.learn"}, NaN and
 infinite values in \code{x} are errors.
 
+With \code{encoding = "native"} a factor is not expanded into indicator columns.
+A factor with at least three declared levels is one attribute of the
+sampler, and a split on it sends some of its levels left and the others
+right. The prior is uniform over the ways to divide the levels still
+available at the node (the ones no split above it has already separated)
+into two non-empty groups, a division counted once, and, when the factor
+has missing values, over the side the missing rows take. A split on a
+factor with \code{m} available levels is therefore charged about \verb{(m - 1) log(2)}
+nats by the prior, much more than a split on a number: a grouping effect
+has to earn it. With at most 8 available levels every division is scored by
+its marginal likelihood and one is drawn in proportion, as the cut points
+of a number are with \code{proposal = "likelihood"}. With more, the levels are
+ordered by the average residual of their rows, the divisions along that
+order are scored, and a division is drawn from a mixture of those scores
+(weight 0.9) and the prior (weight 0.1); the acceptance probability of the
+move is corrected for that proposal, so the target stays the posterior
+under the uniform prior whatever the ordering. \code{proposal = "auto"}
+therefore uses \code{"likelihood"} whenever a fit has a native factor;
+\code{proposal = "uniform"} draws divisions from the prior and may mix slowly
+with many levels (it targets the same posterior). A declared level with no
+training row is an ordinary level with no data: the prior sends it to
+either side; \code{droplevels()} removes such levels. At most 255 levels are
+allowed per factor. A two-level factor or a logical column becomes a 0/1
+column and an ordered factor a column of its level numbers, split by
+level order, so a fit without an unordered factor of three or more levels
+is the fit of those numeric columns (for two-level factors and logical
+columns, the one-hot fit, to the last bit). A character column is turned
+into a factor with \code{factor()} first. In a formula a factor can enter as a
+main effect only (an interaction or a transformation of a factor is an
+error); other terms are expanded as usual. With \code{na.action = "na.learn"} a
+missing factor value is sent by the side the rule names, like a missing
+number. In \code{predict()} a level that was not declared in training is an
+error (set the value to \code{NA} in a fit made with \code{"na.learn"} to send it like
+a missing value); a declared level without training rows follows the side
+the sampler gave it. The default stays \code{encoding = "onehot"}: calls that do
+not ask for \code{"native"}, and every call on a matrix, return the numbers of
+0.0.0.9087 to the last bit. Target statistics are not offered: they use the
+response to build a predictor, which a posterior sampler that conditions on
+the predictors cannot do; \code{encoding = "means"} is the analogue that does
+not.
+
+In small simulated designs where the effect of a factor is a grouping of
+its levels into three groups (400 to 1,000 training rows; six replicates
+each; evidence for these designs, not a guarantee) the held-out root mean
+squared error against the noiseless truth of the native fit, relative to
+that of the one-hot fit, was 1.08 for 12 levels and 100 trees, 0.83 for 30
+levels and 0.72 for 60 levels, 0.55 for the probability of a binomial fit
+with 30 levels, and with 20 trees 0.95 for 12 levels and 0.51 for 30
+levels. With a weaker effect (group effects of 0.8 instead of 2.5 times the
+noise level) the ratio was 1.08 for 12 and 1.04 for 30 levels. A factor with
+a dozen levels gains little or loses a little; the gain was larger with more
+levels in these designs.
+
 In small simulated designs (400 to 600 training rows; 20 or 30 replicates
 each; evidence for these designs, not a guarantee) the ratio of the
 held-out root mean squared error of \code{"na.learn"} to that of \code{"impute"},
@@ -263,6 +327,14 @@ xm[sample(300, 60), 1] <- NA
 fitm <- bart(xm, y, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1,
              na.action = "na.learn")
 predict(fitm, xm[1:3, ])
+
+# A factor whose effect is a grouping of its levels, kept as one attribute
+g <- factor(sample(letters[1:12], 300, TRUE))
+d <- data.frame(g = g, x = x[, 1])
+yg <- c(-1, 0, 1)[as.integer(g) \%\% 3 + 1] + d$x + rnorm(300, sd = 0.3)
+fitg <- bart(d, yg, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1,
+             encoding = "native")
+predict(fitg, d[1:3, ])
 
 }
 \references{

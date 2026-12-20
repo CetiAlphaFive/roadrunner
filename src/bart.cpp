@@ -44,6 +44,18 @@
 // caller. A missing value has bin code 255. Without `miss` none of this is
 // active and the sampler is the one without missing values, draw for draw.
 //
+// Categorical attributes (optional, `cat` argument of bart_fit_cpp). An
+// unordered factor with L >= 3 levels is one attribute whose bin is its level
+// code 0 .. L - 1. A rule is a left set S of the levels still available in the
+// node (those no rule above has separated) together with, when the attribute
+// has missing values, the side of the missing rows. S is a non-empty proper
+// subset that holds the lowest available level, so a partition is counted
+// once; the prior is uniform over them. The passes see a rule through a side
+// column (0 left, 1 right) built from the codes, so they do not change. See
+// BartCatRules for how the scored sampler searches the rules, and for the
+// proposal that is not the prior. Without `cat` none of this is active and
+// the sampler is the one without categorical attributes, draw for draw.
+//
 // Exports:
 //   bart_fit_cpp      -- runs the sampler; returns the stored trees, the
 //                        sigma draws, fitted means and split counts.
@@ -59,6 +71,7 @@
 #include <Rcpp.h>
 #include <RcppParallel.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <atomic>
 #include <cstdint>
@@ -226,6 +239,13 @@ struct BartData {
   std::vector<std::uint8_t> mia;
   std::vector<std::vector<std::uint8_t> > xl;
 
+  // Categorical attributes (see the header): cat[v] = 1 when the bins of v
+  // are the codes of an unordered factor with ncut[v] + 1 levels. Such an
+  // attribute has no xl copy; its rules go through a side column.
+  bool any_cat = false;
+  std::vector<std::uint8_t> cat;
+  int catw = 0;                         // 32-bit words per stored left set
+
   const std::uint8_t* col(int v) const { return xb.data() + (std::size_t)v * n; }
   // Column to evaluate a rule on attribute v with direction dir.
   const std::uint8_t* col(int v, int dir) const {
@@ -355,6 +375,34 @@ inline void bart_for_chunks(const BartData& D, BartPool* pool, F f) {
   }
 }
 
+// Categorical attributes. A rule splits the levels still available in a node
+// into two groups; the left set S holds the lowest available level (the
+// anchor). Sets are bit sets over the level codes 0 .. 254.
+#ifndef BART_CAT_EXACT_MAX
+#define BART_CAT_EXACT_MAX 8   // up to this many available levels: every rule is scored
+#endif
+static const double BART_CAT_EPS = 0.1;   // weight of the prior component of the guided proposal
+
+typedef std::array<std::uint64_t, 4> BartSet;
+
+inline bool bset_has(const BartSet& s, int l) { return ((s[l >> 6] >> (l & 63)) & 1ULL) != 0; }
+inline void bset_add(BartSet& s, int l) { s[l >> 6] |= (1ULL << (l & 63)); }
+inline int bset_count(const BartSet& s) {
+  int c = 0;
+  for (int w = 0; w < 4; ++w)
+    for (std::uint64_t x = s[w]; x; x &= x - 1) ++c;
+  return c;
+}
+inline bool bset_eq(const BartSet& a, const BartSet& b) {
+  return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
+}
+// The levels 0 .. L - 1.
+inline BartSet bset_full(int L) {
+  BartSet s = {{0, 0, 0, 0}};
+  for (int l = 0; l < L; ++l) bset_add(s, l);
+  return s;
+}
+
 struct BartPar {
   int ntree = 200;
   double alpha = 0.95, beta = 2.0;
@@ -405,11 +453,16 @@ struct BartTree {
   std::vector<BartNode> nd;
   std::vector<int> free_;
   std::vector<std::uint16_t> leaf;   // leaf of each row
+  // Categorical attributes: the left set of every node whose rule is on one
+  // (by node index; only when use_cs).
+  bool use_cs = false;
+  std::vector<BartSet> cs;
 
   void reset(int n) {
     nd.assign(1, BartNode());
     free_.clear();
     leaf.assign(n, 0);
+    if (use_cs) cs.assign(1, BartSet{{0, 0, 0, 0}});
   }
   bool is_leaf(int k) const { return nd[k].left < 0; }
   bool is_nog(int k) const {
@@ -425,6 +478,7 @@ struct BartTree {
     }
     if (nd.size() >= 65535) return -1;
     nd.push_back(BartNode());
+    if (use_cs) cs.resize(nd.size(), BartSet{{0, 0, 0, 0}});
     return (int)nd.size() - 1;
   }
   void release(int k) {
@@ -437,6 +491,25 @@ struct BartTree {
 
 // The cut points of each predictor still available in node k: [lo, hi).
 // Returns the number of predictors with at least one.
+// The levels of categorical attribute v still available in node k: those no
+// rule above k has sent to the other side.
+inline void bart_cat_levels(const BartData& D, const BartTree& t, int k, int v,
+                            BartSet& A) {
+  A = bset_full(D.ncut[v] + 1);
+  int child = k;
+  int a = t.nd[k].parent;
+  while (a >= 0) {
+    const BartNode& An = t.nd[a];
+    if (An.var == v) {
+      const BartSet& S = t.cs[a];
+      if (An.left == child) for (int w = 0; w < 4; ++w) A[w] &= S[w];
+      else                  for (int w = 0; w < 4; ++w) A[w] &= ~S[w];
+    }
+    child = a;
+    a = An.parent;
+  }
+}
+
 int bart_ranges(const BartData& D, const BartTree& t, int k,
                 std::vector<int>& lo, std::vector<int>& hi) {
   for (int v = 0; v < D.p; ++v) {
@@ -447,10 +520,23 @@ int bart_ranges(const BartData& D, const BartTree& t, int k,
   int a = t.nd[k].parent;
   while (a >= 0) {
     const BartNode& A = t.nd[a];
-    if (A.left == child) hi[A.var] = std::min(hi[A.var], A.cut);
-    else                 lo[A.var] = std::max(lo[A.var], A.cut + 1);
+    if (D.any_cat && D.cat[A.var]) {
+      // handled below
+    } else if (A.left == child) hi[A.var] = std::min(hi[A.var], A.cut);
+    else                        lo[A.var] = std::max(lo[A.var], A.cut + 1);
     child = a;
     a = A.parent;
+  }
+  if (D.any_cat) {
+    // A categorical attribute: lo = 0 and hi = (available levels) - 1, so
+    // that hi > lo exactly when it has a rule left.
+    BartSet S;
+    for (int v = 0; v < D.p; ++v) {
+      if (!D.cat[v]) continue;
+      bart_cat_levels(D, t, k, v, S);
+      lo[v] = 0;
+      hi[v] = bset_count(S) - 1;
+    }
   }
   int navail = 0;
   for (int v = 0; v < D.p; ++v) navail += (hi[v] > lo[v]);
@@ -460,6 +546,13 @@ int bart_ranges(const BartData& D, const BartTree& t, int k,
 // The cut points of one predictor still available in node k.
 inline void bart_var_range(const BartData& D, const BartTree& t, int k, int var,
                            int& lo, int& hi) {
+  if (D.any_cat && D.cat[var]) {
+    BartSet S;
+    bart_cat_levels(D, t, k, var, S);
+    lo = 0;
+    hi = bset_count(S) - 1;
+    return;
+  }
   lo = 0;
   hi = D.ncut[var];
   int child = k;
@@ -774,6 +867,378 @@ struct BartCuts {
   }
 };
 
+// The rules of one categorical attribute in one node. A rule is (S, d): S
+// the left set (a non-empty proper subset of the m available levels that
+// contains the lowest one, so that a partition is counted once), d the side
+// of the missing rows (0 left, 1 right; only when the attribute has missing
+// values). There are R = (2^(m-1) - 1) * (1 + miss) rules, held as a log.
+//
+// The weight of a rule is that of BartCuts, W = m(left) m(right) * P(the
+// children stay leaves), where the prior that a child stays a leaf is 1 when
+// it has no attribute left (a child is exhausted of this attribute when its
+// side of the rule holds a single level).
+//
+// Tier 1 (m <= BART_CAT_EXACT_MAX): every rule is scored, and the rule is
+// drawn in proportion to W, so a move is the one of BartCuts with R in place
+// of the number of cuts.
+//
+// Tier 2 (more levels): the rules are too many to score. The levels are put
+// in order by kappa = (residual sum) / (weight sum + s2 / tau), the
+// posterior mean of the leaf value of the level, and the rules scored are the
+// m - 1 cuts of that order (times the two directions). The proposal is the
+// mixture
+//   g(rho) = eps / R + (1 - eps) * [rho scored] * W(rho) / (sum of scored W),
+// the prior rule with probability eps, so that g > 0 on every rule. The
+// target prior stays uniform over all R rules; the Metropolis-Hastings
+// ratios of the scored sampler carry W / (R g) in place of the average
+// weight S / R.
+struct BartCatRules {
+  int v = 0, m = 0;
+  bool miss = false;
+  bool guided = false;
+  bool any = false;               // some rule can be drawn / is valid
+  BartSet A;
+  std::vector<int> lev;           // available levels, ascending; lev[0] is the anchor
+  std::vector<int> lcnt;          // by level: rows, weight, residual sum
+  std::vector<double> lsw, lsr;
+  int mcnt = 0;                   // rows with a missing value
+  double msw = 0.0, msr = 0.0;
+  int lvc = 0;                    // totals over the levels (without missing rows)
+  double lvsw = 0.0, lvsr = 0.0;
+  int cnt = 0;                    // node totals
+  double sw = 0.0, sr = 0.0;
+  int min_leaf = 1, depth = 0, navail = 0;
+  double s2 = 1.0, tau = 1.0, lpn = 0.0;
+  bool deeper = false;
+  double logR = 0.0;
+  int nent = 0;
+  std::vector<double> lw;         // log weight of each entry
+  std::vector<double> wt;         // exp(lw - mx); 0 for an invalid rule
+  double wsum = 0.0, logsum = 0.0, mx = 0.0;
+  std::vector<int> ord, pos;      // guided: levels (by index) in order of kappa, and its inverse
+  std::vector<double> kap;
+  std::vector<int> tc;            // exact: statistics of subsets of the non-anchor levels
+  std::vector<double> tw, tr;
+
+  // Log of the weight of a rule whose left side has statistics (cl, swl, srl)
+  // and a levels; -inf when a side has fewer than min_leaf rows.
+  double logw_from(int cl, double swl, double srl, int a) const {
+    if (cl < min_leaf || cnt - cl < min_leaf)
+      return -std::numeric_limits<double>::infinity();
+    double r = bart_logm(swl, srl, s2, tau) + bart_logm(sw - swl, sr - srl, s2, tau);
+    if (deeper) {
+      if (navail > 1 || a > 1) r += lpn;
+      if (navail > 1 || m - a > 1) r += lpn;
+    }
+    return r;
+  }
+
+  // Statistics of the left side of the rule (S, d).
+  void left_stats(const BartSet& S, int d, int& cl, double& swl, double& srl) const {
+    cl = 0;
+    swl = 0.0;
+    srl = 0.0;
+    for (int j = 0; j < m; ++j) {
+      if (!bset_has(S, lev[j])) continue;
+      cl += lcnt[j];
+      swl += lsw[j];
+      srl += lsr[j];
+    }
+    if (miss && d == 0) {
+      cl += mcnt;
+      swl += msw;
+      srl += msr;
+    }
+  }
+
+  // Log weight of any rule, from the statistics of its levels.
+  double logw(const BartSet& S, int d) const {
+    int cl;
+    double swl, srl;
+    left_stats(S, d, cl, swl, srl);
+    return logw_from(cl, swl, srl, bset_count(S));
+  }
+
+  // The histograms hcnt/hse/hsw are those of the pass (bins = level codes,
+  // leaf a in slots 0 .., leaf b in 256 ..; missing rows in 255 and 511);
+  // mua, mub the values of the leaves added back to their residuals.
+  void setup(const BartData& D, const BartPar& P, const BartSet& A_, int v_,
+             const int* hcnt, const double* hse, const double* hsw,
+             double mua, double mub, int navail_, int depth_, double s2_) {
+    v = v_;
+    A = A_;
+    miss = D.any_mia && D.mia[v];
+    lev.clear();
+    for (int l = 0; l <= D.ncut[v]; ++l)
+      if (bset_has(A, l)) lev.push_back(l);
+    m = (int)lev.size();
+    lcnt.resize(m);
+    lsw.resize(m);
+    lsr.resize(m);
+    lvc = 0;
+    lvsw = 0.0;
+    lvsr = 0.0;
+    for (int j = 0; j < m; ++j) {
+      const int l = lev[j];
+      const int ca = hcnt[l], cb = hcnt[256 + l];
+      const double wa = hsw ? hsw[l] : (double)ca;
+      const double wb = hsw ? hsw[256 + l] : (double)cb;
+      lcnt[j] = ca + cb;
+      lsw[j] = wa + wb;
+      lsr[j] = (hse[l] + mua * wa) + (hse[256 + l] + mub * wb);
+      lvc += lcnt[j];
+      lvsw += lsw[j];
+      lvsr += lsr[j];
+    }
+    mcnt = 0;
+    msw = 0.0;
+    msr = 0.0;
+    if (miss) {
+      const int ma = hcnt[255], mb = hcnt[511];
+      const double wma = hsw ? hsw[255] : (double)ma;
+      const double wmb = hsw ? hsw[511] : (double)mb;
+      mcnt = ma + mb;
+      msw = wma + wmb;
+      msr = (hse[255] + mua * wma) + (hse[511] + mub * wmb);
+    }
+    cnt = lvc + mcnt;
+    sw = lvsw + msw;
+    sr = lvsr + msr;
+    min_leaf = P.min_leaf;
+    navail = navail_;
+    depth = depth_;
+    s2 = s2_;
+    tau = P.tau;
+    deeper = depth + 1 < P.max_depth;
+    lpn = deeper ? P.lnosplit[depth + 1] : 0.0;
+    guided = m > BART_CAT_EXACT_MAX;
+    logR = (m - 1) * 0.69314718055994530942 +
+           std::log1p(-std::ldexp(1.0, -(m - 1))) + (miss ? 0.69314718055994530942 : 0.0);
+    if (m < 2) {
+      any = false;
+      nent = 0;
+      return;
+    }
+    if (guided) score_guided();
+    else        score_exact();
+  }
+
+  // Shift the log weights by their maximum and sum.
+  void finish_weights() {
+    const double neg_inf = -std::numeric_limits<double>::infinity();
+    mx = neg_inf;
+    for (int e = 0; e < nent; ++e) mx = std::max(mx, lw[e]);
+    wt.assign(nent, 0.0);
+    wsum = 0.0;
+    logsum = neg_inf;
+    if (mx > neg_inf) {
+      for (int e = 0; e < nent; ++e) {
+        if (lw[e] > neg_inf) {
+          wt[e] = std::exp(lw[e] - mx);
+          wsum += wt[e];
+        }
+      }
+      logsum = mx + std::log(wsum);
+    }
+  }
+
+  // Tier 1: every rule. Entry e = mask * (1 + miss) + d, mask in [0, 2^(m-1) - 2]
+  // the non-anchor levels (lev[1 ..], bit j - 1) that go left.
+  void score_exact() {
+    const int nm = m - 1;
+    const int nsub = 1 << nm;
+    const int nd = miss ? 2 : 1;
+    tc.assign(nsub, 0);
+    tw.assign(nsub, 0.0);
+    tr.assign(nsub, 0.0);
+    for (int mask = 1; mask < nsub; ++mask) {
+      int low = 0;
+      while (!((mask >> low) & 1)) ++low;
+      const int prev = mask & (mask - 1);
+      tc[mask] = tc[prev] + lcnt[low + 1];
+      tw[mask] = tw[prev] + lsw[low + 1];
+      tr[mask] = tr[prev] + lsr[low + 1];
+    }
+    nent = (nsub - 1) * nd;
+    lw.assign(nent, 0.0);
+    for (int mask = 0; mask < nsub - 1; ++mask) {
+      int pc = 0;
+      for (int x = mask; x; x &= x - 1) ++pc;
+      const int a = 1 + pc;
+      for (int d = 0; d < nd; ++d) {
+        int cl = lcnt[0] + tc[mask];
+        double swl = lsw[0] + tw[mask], srl = lsr[0] + tr[mask];
+        if (miss && d == 0) {
+          cl += mcnt;
+          swl += msw;
+          srl += msr;
+        }
+        lw[mask * nd + d] = logw_from(cl, swl, srl, a);
+      }
+    }
+    finish_weights();
+    any = (mx > -std::numeric_limits<double>::infinity());
+  }
+
+  // The prefix of the first i levels of the order, as a set of level codes.
+  BartSet prefix(int i) const {
+    BartSet P = {{0, 0, 0, 0}};
+    for (int t = 0; t < i; ++t) bset_add(P, lev[ord[t]]);
+    return P;
+  }
+
+  // Tier 2: the m - 1 cuts of the order by kappa. Entry e = (i - 1) * (1 + miss) + d
+  // for the prefix of length i; its left set is the prefix or its complement,
+  // whichever holds the anchor.
+  void score_guided() {
+    kap.resize(m);
+    const double ridge = s2 / tau;
+    for (int j = 0; j < m; ++j) kap[j] = lsr[j] / (lsw[j] + ridge);
+    ord.resize(m);
+    for (int j = 0; j < m; ++j) ord[j] = j;
+    std::sort(ord.begin(), ord.end(), [&](int a, int b) {
+      return kap[a] < kap[b] || (kap[a] == kap[b] && a < b);
+    });
+    pos.resize(m);
+    for (int t = 0; t < m; ++t) pos[ord[t]] = t;
+    const int nd = miss ? 2 : 1;
+    nent = (m - 1) * nd;
+    lw.assign(nent, 0.0);
+    int cc = 0;
+    double cw = 0.0, cr = 0.0;
+    for (int i = 1; i < m; ++i) {
+      const int j = ord[i - 1];
+      cc += lcnt[j];
+      cw += lsw[j];
+      cr += lsr[j];
+      const bool anchor_in = pos[0] < i;
+      const int c0 = anchor_in ? cc : lvc - cc;
+      const double w0 = anchor_in ? cw : lvsw - cw;
+      const double r0 = anchor_in ? cr : lvsr - cr;
+      const int a = anchor_in ? i : m - i;
+      for (int d = 0; d < nd; ++d) {
+        int cl = c0;
+        double swl = w0, srl = r0;
+        if (miss && d == 0) {
+          cl += mcnt;
+          swl += msw;
+          srl += msr;
+        }
+        lw[(i - 1) * nd + d] = logw_from(cl, swl, srl, a);
+      }
+    }
+    finish_weights();
+    any = true;
+  }
+
+  // The rule of entry e.
+  void entry_rule(int e, BartSet& S, int& d) const {
+    const int nd = miss ? 2 : 1;
+    d = miss ? (e & 1) : 0;
+    const int q = e / nd;
+    S = BartSet{{0, 0, 0, 0}};
+    if (!guided) {
+      bset_add(S, lev[0]);
+      for (int j = 1; j < m; ++j)
+        if ((q >> (j - 1)) & 1) bset_add(S, lev[j]);
+    } else {
+      const int i = q + 1;
+      const BartSet Pi = prefix(i);
+      if (pos[0] < i) {
+        S = Pi;
+      } else {
+        for (int j = 0; j < m; ++j)
+          if (!bset_has(Pi, lev[j])) bset_add(S, lev[j]);
+      }
+    }
+  }
+
+  // A rule from the prior: each non-anchor level goes left with probability
+  // 1/2 (one 64-bit word per 64 levels, levels in ascending order), redrawn
+  // when none stays right; the direction of the missing rows a fair coin.
+  void draw_prior(BartRng& rng, BartSet& S, int& d) const {
+    for (;;) {
+      S = BartSet{{0, 0, 0, 0}};
+      bset_add(S, lev[0]);
+      int nleft = 0, used = 64;
+      std::uint64_t word = 0;
+      for (int j = 1; j < m; ++j) {
+        if (used == 64) {
+          word = rng.next();
+          used = 0;
+        }
+        if ((word >> used) & 1ULL) {
+          bset_add(S, lev[j]);
+          ++nleft;
+        }
+        ++used;
+      }
+      if (nleft < m - 1) break;
+    }
+    d = miss ? rng.below(2) : 0;
+  }
+
+  // Draw a rule: tier 1 in proportion to W (requires `any`); tier 2 from g.
+  void draw(BartRng& rng, BartSet& S, int& d) const {
+    if (guided) {
+      const double u = rng.unif();
+      if (!(wsum > 0.0) || u < BART_CAT_EPS) {
+        draw_prior(rng, S, d);
+        return;
+      }
+      double x = rng.unif() * wsum;
+      int last = 0;
+      for (int e = 0; e < nent; ++e) {
+        if (!(wt[e] > 0.0)) continue;
+        last = e;
+        if (x < wt[e]) break;
+        x -= wt[e];
+      }
+      entry_rule(last, S, d);
+      return;
+    }
+    double x = rng.unif() * wsum;
+    int last = 0;
+    for (int e = 0; e < nent; ++e) {
+      if (!(wt[e] > 0.0)) continue;
+      last = e;
+      if (x < wt[e]) break;
+      x -= wt[e];
+    }
+    entry_rule(last, S, d);
+  }
+
+  // Tier 2: the entry of rule (S, d), or -1 when it is not among those scored.
+  int find_entry(const BartSet& S, int d) const {
+    const int a = bset_count(S);
+    int i = -1;
+    if (bset_eq(prefix(a), S)) {
+      i = a;
+    } else {
+      BartSet C = {{0, 0, 0, 0}};
+      for (int j = 0; j < m; ++j)
+        if (!bset_has(S, lev[j])) bset_add(C, lev[j]);
+      if (bset_eq(prefix(m - a), C)) i = m - a;
+    }
+    if (i < 1 || i > m - 1) return -1;
+    return (i - 1) * (miss ? 2 : 1) + (miss ? d : 0);
+  }
+
+  // Tier 2: log W(rho) and log g(rho) of any rule. A rule among those scored
+  // takes both from its entry, so that they are consistent with the sum.
+  void eval(const BartSet& S, int d, double& lw_out, double& lg_out) const {
+    const int e = find_entry(S, d);
+    lw_out = (e >= 0) ? lw[e] : logw(S, d);
+    if (!(wsum > 0.0)) {
+      lg_out = -logR;
+      return;
+    }
+    double g = std::exp(std::log(BART_CAT_EPS) - logR);
+    if (e >= 0) g += (1.0 - BART_CAT_EPS) * wt[e] / wsum;
+    lg_out = std::log(g);
+  }
+};
+
 struct BartWork {
   BartPool* pool = nullptr;                 // worker threads of the chain, or null
   std::vector<int> lo, hi;                  // available cuts by predictor
@@ -783,6 +1248,13 @@ struct BartWork {
   std::vector<int> h1cnt, h2cnt;            // histograms of the move
   std::vector<double> h1se, h1sw, h2se, h2sw;
   BartCuts cuts1, cuts2;
+  BartCatRules cat1, cat2;                  // categorical attributes: the rules scored
+  // Categorical attributes: the side of every row under the rule of the move
+  // (0 left, 1 right), handed to the passes in place of a column and a cut.
+  // Two buffers, because the residual update of the previous step still reads
+  // its own side column during the pass that builds the next.
+  std::vector<std::uint8_t> rcol[2];
+  int rcur = 0;                             // the buffer the next rule is built in
   std::vector<int> leaves, grow_list, nog_list;
   // Unweighted data: 1 / (s2 + tau * c) and its square root for every row
   // count c = 0 .. n, for the current s2. Scoring a cut then needs no
@@ -804,6 +1276,11 @@ struct BartWork {
   void init(const BartData& D) {
     lo.resize(D.p);
     hi.resize(D.p);
+    if (D.any_cat) {
+      rcol[0].assign(D.n, 0);
+      rcol[1].assign(D.n, 0);
+      rcur = 0;
+    }
     // One histogram table of 516 slots per chunk of rows, a cache line or
     // more apart.
     const std::size_t nh = (std::size_t)BART_HIST_STRIDE * D.nchunk;
@@ -828,6 +1305,23 @@ inline double bart_draw_mu(double sw, double sr, double s2, double tau,
                            BartRng& rng) {
   const double d = s2 + tau * sw;
   return tau * sr / d + std::sqrt(s2 * tau / d) * rng.norm();
+}
+
+// The side of every row under a rule (S, d) on categorical attribute v, in
+// the buffer of the next rule: 0 for a level of S, 1 for any other, d for a
+// missing value. The caller hands it to the passes with cut 0 and, when the
+// rule is accepted, keeps it as the pending update and flips W.rcur.
+inline const std::uint8_t* bart_side_col(const BartData& D, BartWork& W,
+                                         const BartSet& S, int d, int v) {
+  std::uint8_t side[256];
+  for (int l = 0; l < 255; ++l) side[l] = bset_has(S, l) ? 0 : 1;
+  side[255] = (std::uint8_t)d;
+  std::uint8_t* out = W.rcol[W.rcur].data();
+  const std::uint8_t* xv = D.col(v);
+  bart_for_chunks(D, W.pool, [&](int c) {
+    for (int i = D.cb[c]; i < D.cb[c + 1]; ++i) out[i] = side[xv[i]];
+  });
+  return out;
 }
 
 // --------------------------------------------- Metropolis-Hastings step ----
@@ -1043,6 +1537,14 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     }
   }
 
+  // Categorical attributes among the predictors scored.
+  const bool cat1 = D.any_cat && move != 0 && D.cat[v1];
+  const bool cat2 = D.any_cat && move == 4 && D.cat[v2];
+  const bool catmove = cat1 || cat2;
+  // Histogram range: the bins of a categorical attribute are its level codes.
+  const int hlo1 = cat1 ? 0 : lo1, hhi1 = cat1 ? D.ncut[v1] : hi1;
+  const int hlo2 = cat2 ? 0 : lo2, hhi2 = cat2 ? D.ncut[v2] : hi2;
+
   // Rules of the predictors scored: cuts, times two with a direction.
   const int R1 = (hi1 - lo1) * D.rules_per_cut(v1);
   const int R2 = (hi2 - lo2) * D.rules_per_cut(v2);
@@ -1099,8 +1601,8 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
       }
     }
   };
-  if (hist >= 1) clear_hist(W.h1se, W.h1cnt, W.h1sw, lo1, hi1, mia1);
-  if (hist == 2) clear_hist(W.h2se, W.h2cnt, W.h2sw, lo2, hi2, mia2);
+  if (hist >= 1) clear_hist(W.h1se, W.h1cnt, W.h1sw, hlo1, hhi1, mia1);
+  if (hist == 2) clear_hist(W.h2se, W.h2cnt, W.h2sw, hlo2, hhi2, mia2);
   {
     const int a = (move == 1) ? node : lc;
     const int b = (move == 1) ? -1 : rc;
@@ -1142,8 +1644,8 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
       const double* q = W.se.data() + (std::size_t)c * sse_stride;
       for (std::size_t k = 0; k < nse; ++k) W.se[k] += q[k];
     }
-    if (hist >= 1) merge_hist(W.h1se, W.h1cnt, W.h1sw, lo1, hi1, mia1);
-    if (hist == 2) merge_hist(W.h2se, W.h2cnt, W.h2sw, lo2, hi2, mia2);
+    if (hist >= 1) merge_hist(W.h1se, W.h1cnt, W.h1sw, hlo1, hhi1, mia1);
+    if (hist == 2) merge_hist(W.h2se, W.h2cnt, W.h2sw, hlo2, hhi2, mia2);
   }
   const double* se4 = W.se.data();
   // Residual sum of leaf k with this tree taken out of the fit.
@@ -1169,7 +1671,187 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     if (mia) C.score_mia(P, hc.data(), hs.data(), hw, mua, mub, lo, hi, navail, dep, s2, invd, rsq);
     else     C.score(P, hc.data(), hs.data(), hw, mua, mub, lo, hi, navail, dep, s2, invd, rsq);
   };
-  if (move == 1) {
+  // Categorical attribute(s) in the move: the rules are scored by BartCatRules
+  // (see there) and the rule drawn is a left set.
+  bool newcat = false;                    // the accepted rule is on a categorical attribute
+  BartSet nset = {{0, 0, 0, 0}};          // ... its left set
+  const BartCatRules* usedc = nullptr;
+  if (catmove) {
+    const double neg_inf = -std::numeric_limits<double>::infinity();
+    auto cat_setup = [&](BartCatRules& C, int v, const std::vector<int>& hc,
+                         const std::vector<double>& hs, const double* hw,
+                         double mua, double mub, int dep) {
+      BartSet A;
+      bart_cat_levels(D, t, node, v, A);
+      C.setup(D, P, A, v, hc.data(), hs.data(), hw, mua, mub, navail, dep, s2);
+    };
+    if (move == 1) {
+      ++acc.grow_try;
+      const BartNode& x = t.nd[node];
+      const int d = x.depth;
+      BartCatRules& C = W.cat1;
+      cat_setup(C, v1, W.h1cnt, W.h1se, hsw1, x.mu, 0.0, d);
+      if (C.any) {
+        const int par = x.parent;
+        const int nW_new = nW + 1 - ((par >= 0 && t.is_nog(par)) ? 1 : 0);
+        const double p_fwd = root_only ? 1.0 : P.p_grow;
+        double la = std::log(P.p_prune) - std::log((double)nW_new) -
+                    std::log(p_fwd) + std::log((double)nG);
+        la += P.lsplit[d] - P.lnosplit[d];
+        // Tier 1: the average weight of a rule, S / R. Tier 2: the rule is
+        // drawn first, from g, and its own W / (R g) takes the place of that.
+        BartSet rS = {{0, 0, 0, 0}};
+        int rd = 0;
+        bool ok = true;
+        double lterm;
+        if (C.guided) {
+          C.draw(rng, rS, rd);
+          double lw, lg;
+          C.eval(rS, rd, lw, lg);
+          ok = lw > neg_inf;
+          lterm = lw - C.logR - lg;
+        } else {
+          lterm = C.logsum - C.logR;
+        }
+        if (ok) {
+          la += lterm - bart_logm(x.sw, leaf_sr(node), s2, tau);
+          accept = std::log(rng.unif()) < la;
+          if (accept) {
+            if (!C.guided) C.draw(rng, rS, rd);
+            newcat = true;
+            nset = rS;
+            dir = rd;
+            usedc = &C;
+          }
+        }
+      }
+    } else if (move == 2) {
+      ++acc.prune_try;
+      const BartNode& x = t.nd[node];
+      const BartNode& L = t.nd[lc];
+      const BartNode& R = t.nd[rc];
+      const int d = x.depth;
+      BartCatRules& C = W.cat1;
+      cat_setup(C, v1, W.h1cnt, W.h1se, hsw1, L.mu, R.mu, d);
+      const int nG_new = nG - (bart_growable(L, P) ? 1 : 0) -
+                         (bart_growable(R, P) ? 1 : 0) + 1;
+      const bool root_after = (x.parent < 0);
+      const double p_rev = root_after ? 1.0 : P.p_grow;
+      double la = std::log(p_rev) - std::log((double)nG_new) -
+                  std::log(P.p_prune) + std::log((double)nW);
+      la += P.lnosplit[d] - P.lsplit[d];
+      const double lm = bart_logm(L.sw + R.sw, leaf_sr(lc) + leaf_sr(rc), s2, tau);
+      if (!C.guided) {
+        accept = C.any && std::log(rng.unif()) < la + lm + C.logR - C.logsum;
+      } else {
+        // The reverse grow would draw the current rule from g on these rows.
+        double lw, lg;
+        C.eval(t.cs[node], x.mdir, lw, lg);
+        accept = std::log(rng.unif()) < la + lm + C.logR + lg - lw;
+      }
+    } else if (move == 3) {
+      ++acc.change_try;
+      BartCatRules& C = W.cat1;
+      cat_setup(C, v1, W.h1cnt, W.h1se, hsw1, t.nd[lc].mu, t.nd[rc].mu,
+                t.nd[node].depth);
+      if (C.any) {
+        BartSet rS = {{0, 0, 0, 0}};
+        int rd = 0;
+        C.draw(rng, rS, rd);
+        // Nothing to do when the rule drawn is the current one.
+        const bool same = bset_eq(rS, t.cs[node]) && rd == t.nd[node].mdir;
+        if (same) {
+          ++acc.change_acc;
+        } else if (!C.guided) {
+          accept = true;
+        } else {
+          double lw1, lg1, lw0, lg0;
+          C.eval(rS, rd, lw1, lg1);
+          if (lw1 > neg_inf) {
+            C.eval(t.cs[node], t.nd[node].mdir, lw0, lg0);
+            accept = std::log(rng.unif()) < (lw1 - lg1) - (lw0 - lg0);
+          }
+        }
+        if (accept) {
+          newcat = true;
+          nset = rS;
+          dir = rd;
+          usedc = &C;
+        }
+      }
+    } else if (move == 4) {
+      ++acc.switch_try;
+      const int d = t.nd[node].depth;
+      bool ok1, ok2;
+      if (cat1) {
+        cat_setup(W.cat1, v1, W.h1cnt, W.h1se, hsw1, t.nd[lc].mu, t.nd[rc].mu, d);
+        ok1 = W.cat1.any;
+      } else {
+        score_cuts(W.cuts1, mia1, W.h1cnt, W.h1se, hsw1, t.nd[lc].mu,
+                   t.nd[rc].mu, lo1, hi1, d);
+        ok1 = W.cuts1.any;
+      }
+      if (cat2) {
+        cat_setup(W.cat2, v2, W.h2cnt, W.h2se, hsw2, t.nd[lc].mu, t.nd[rc].mu, d);
+        ok2 = W.cat2.any;
+      } else {
+        score_cuts(W.cuts2, mia2, W.h2cnt, W.h2se, hsw2, t.nd[lc].mu,
+                   t.nd[rc].mu, lo2, hi2, d);
+        ok2 = W.cuts2.any;
+      }
+      if (ok1 && ok2) {
+        // log of [average weight of a rule of the predictor] for each side:
+        // S / R, or W(rho) / (R g(rho)) for a rule of a guided attribute (the
+        // current rule for the old predictor, the rule drawn for the new one).
+        double t1, t2;
+        bool ok = true;
+        BartSet rS2 = {{0, 0, 0, 0}};
+        int rd2 = 0;
+        bool drawn2 = false;
+        if (cat1) {
+          if (W.cat1.guided) {
+            double lw, lg;
+            W.cat1.eval(t.cs[node], t.nd[node].mdir, lw, lg);
+            t1 = lw - lg - W.cat1.logR;
+          } else {
+            t1 = W.cat1.logsum - W.cat1.logR;
+          }
+        } else {
+          t1 = W.cuts1.logsum - std::log((double)R1);
+        }
+        if (cat2) {
+          if (W.cat2.guided) {
+            W.cat2.draw(rng, rS2, rd2);
+            drawn2 = true;
+            double lw, lg;
+            W.cat2.eval(rS2, rd2, lw, lg);
+            ok = lw > neg_inf;
+            t2 = lw - lg - W.cat2.logR;
+          } else {
+            t2 = W.cat2.logsum - W.cat2.logR;
+          }
+        } else {
+          t2 = W.cuts2.logsum - std::log((double)R2);
+        }
+        if (ok) {
+          accept = std::log(rng.unif()) < t2 - t1;
+          if (accept) {
+            var = v2;
+            if (cat2) {
+              if (!drawn2) W.cat2.draw(rng, rS2, rd2);
+              newcat = true;
+              nset = rS2;
+              dir = rd2;
+              usedc = &W.cat2;
+            } else {
+              cut = W.cuts2.draw(rng, dir, ent);
+              used = &W.cuts2;
+            }
+          }
+        }
+      }
+    }
+  } else if (move == 1) {
     ++acc.grow_try;
     const BartNode& x = t.nd[node];
     const int d = x.depth;
@@ -1238,16 +1920,27 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
   int c_l = 0, c_r = 0, nav_l = 0, nav_r = 0;
   double sw_l = 0.0, sr_l = 0.0, sw_r = 0.0, sr_r = 0.0;
   if (accept && move != 2) {
-    const BartCuts& C = *used;
-    const int j = ent;
-    c_l = C.cl[j];
-    sw_l = C.swl[j];
-    sr_l = C.srl[j];
-    c_r = C.cnt - c_l;
-    sw_r = C.sw - sw_l;
-    sr_r = C.sr - sr_l;
-    nav_l = navail - (cut == C.lo ? 1 : 0);
-    nav_r = navail - (cut + 1 == C.hi ? 1 : 0);
+    if (newcat) {
+      const BartCatRules& C = *usedc;
+      C.left_stats(nset, dir, c_l, sw_l, sr_l);
+      c_r = C.cnt - c_l;
+      sw_r = C.sw - sw_l;
+      sr_r = C.sr - sr_l;
+      const int a = bset_count(nset);
+      nav_l = navail - (a == 1 ? 1 : 0);
+      nav_r = navail - (C.m - a == 1 ? 1 : 0);
+    } else {
+      const BartCuts& C = *used;
+      const int j = ent;
+      c_l = C.cl[j];
+      sw_l = C.swl[j];
+      sr_l = C.srl[j];
+      c_r = C.cnt - c_l;
+      sw_r = C.sw - sw_l;
+      sr_r = C.sr - sr_l;
+      nav_l = navail - (cut == C.lo ? 1 : 0);
+      nav_r = navail - (cut + 1 == C.hi ? 1 : 0);
+    }
   }
 
   // A grow needs two free node slots.
@@ -1292,6 +1985,7 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     t.nd[node].var = var;
     t.nd[node].cut = cut;
     t.nd[node].mdir = dir;
+    if (newcat) t.cs[node] = nset;
     ++S.varcount[var];
     BartNode& L = t.nd[nl];
     BartNode& R = t.nd[nr];
@@ -1305,8 +1999,14 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     R.sw = sw_r;
     L.mu = bart_draw_mu(sw_l, sr_l, s2, tau, rng);
     R.mu = bart_draw_mu(sw_r, sr_r, s2, tau, rng);
-    pd.xv = D.col(var, dir);
-    pd.cut = cut;
+    if (newcat) {
+      pd.xv = bart_side_col(D, W, nset, dir, var);
+      pd.cut = 0;
+      W.rcur ^= 1;
+    } else {
+      pd.xv = D.col(var, dir);
+      pd.cut = cut;
+    }
     pd.nid[2 * node] = (std::uint16_t)nl;
     pd.nid[2 * node + 1] = (std::uint16_t)nr;
     pd.d2[2 * node] = mu_old - L.mu;
@@ -1342,6 +2042,7 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     x.var = var;
     x.cut = cut;
     x.mdir = dir;
+    if (newcat) t.cs[node] = nset;
     ++S.varcount[var];
     L.navail = nav_l;
     R.navail = nav_r;
@@ -1351,8 +2052,14 @@ void bart_mh_tree_scored(const BartData& D, const BartPar& P, BartTree& t,
     R.sw = sw_r;
     L.mu = bart_draw_mu(sw_l, sr_l, s2, tau, rng);
     R.mu = bart_draw_mu(sw_r, sr_r, s2, tau, rng);
-    pd.xv = D.col(var, dir);
-    pd.cut = cut;
+    if (newcat) {
+      pd.xv = bart_side_col(D, W, nset, dir, var);
+      pd.cut = 0;
+      W.rcur ^= 1;
+    } else {
+      pd.xv = D.col(var, dir);
+      pd.cut = cut;
+    }
     pd.nid[2 * lc] = pd.nid[2 * rc] = (std::uint16_t)lc;
     pd.nid[2 * lc + 1] = pd.nid[2 * rc + 1] = (std::uint16_t)rc;
     pd.d2[2 * lc] = mu_l - L.mu;
@@ -1464,17 +2171,37 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
 
   int node = -1, var = 0, cut = 0, dir = 0, lc = -1, rc = -1;
   int nav_l = 0, nav_r = 0;   // predictors left in the two children
+  bool catrule = false;       // the proposed rule is on a categorical attribute
+  BartSet cset = {{0, 0, 0, 0}};   // ... and this is its left set
   if (move == 1 || move == 3) {
     node = (move == 1) ? W.grow_list[rng.below(nG)] : W.nog_list[rng.below(nW)];
     const int navail = t.nd[node].navail;
     int vlo = 0, vhi = 0;
     var = bart_pick_var(D, t, node, navail, rng.below(navail), W.lo, W.hi, vlo, vhi);
-    cut = vlo + rng.below(vhi - vlo);
-    // A predictor with missing values: a direction for them, a fair coin.
-    // (No random number is drawn for any other predictor.)
-    dir = (D.any_mia && D.mia[var]) ? rng.below(2) : 0;
-    nav_l = navail - (cut == vlo ? 1 : 0);
-    nav_r = navail - (cut + 1 == vhi ? 1 : 0);
+    if (D.any_cat && D.cat[var]) {
+      // A categorical attribute: the rule is drawn from its prior, a partition
+      // of the available levels (and a direction for missing values).
+      catrule = true;
+      BartCatRules& C = W.cat1;
+      BartSet A;
+      bart_cat_levels(D, t, node, var, A);
+      C.lev.clear();
+      for (int l = 0; l <= D.ncut[var]; ++l)
+        if (bset_has(A, l)) C.lev.push_back(l);
+      C.m = (int)C.lev.size();
+      C.miss = D.any_mia && D.mia[var];
+      C.draw_prior(rng, cset, dir);
+      const int a = bset_count(cset);
+      nav_l = navail - (a == 1 ? 1 : 0);
+      nav_r = navail - (C.m - a == 1 ? 1 : 0);
+    } else {
+      cut = vlo + rng.below(vhi - vlo);
+      // A predictor with missing values: a direction for them, a fair coin.
+      // (No random number is drawn for any other predictor.)
+      dir = (D.any_mia && D.mia[var]) ? rng.below(2) : 0;
+      nav_l = navail - (cut == vlo ? 1 : 0);
+      nav_r = navail - (cut + 1 == vhi ? 1 : 0);
+    }
     if (move == 3) {
       lc = t.nd[node].left;
       rc = t.nd[node].right;
@@ -1497,8 +2224,17 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
   {
     // Without a rule to try, every row counts as "left".
     const bool rule = (move == 1 || move == 3);
-    const std::uint8_t* xv = rule ? D.col(var, dir) : D.col(0);
-    const int xcut = rule ? cut : 255;
+    const std::uint8_t* xv = D.col(0);
+    int xcut = 255;
+    if (rule) {
+      if (catrule) {
+        xv = bart_side_col(D, W, cset, dir, var);
+        xcut = 0;
+      } else {
+        xv = D.col(var, dir);
+        xcut = cut;
+      }
+    }
     const std::uint16_t* leaf = t.leaf.data();
     const int pend = pd.active ? (pd.relabel ? 2 : 1) : 0;
     double* ep = e.data();
@@ -1677,6 +2413,7 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
     t.nd[node].var = var;
     t.nd[node].cut = cut;
     t.nd[node].mdir = dir;
+    if (catrule) t.cs[node] = cset;
     ++S.varcount[var];
     BartNode& L = t.nd[nl];
     BartNode& R = t.nd[nr];
@@ -1690,8 +2427,14 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
     R.sw = sw_r;
     L.mu = bart_draw_mu(sw_l, sr_l, s2, tau, rng);
     R.mu = bart_draw_mu(sw_r, sr_r, s2, tau, rng);
-    pd.xv = D.col(var, dir);
-    pd.cut = cut;
+    if (catrule) {
+      pd.xv = W.rcol[W.rcur].data();
+      pd.cut = 0;
+      W.rcur ^= 1;
+    } else {
+      pd.xv = D.col(var, dir);
+      pd.cut = cut;
+    }
     pd.nid[2 * node] = (std::uint16_t)nl;
     pd.nid[2 * node + 1] = (std::uint16_t)nr;
     pd.d2[2 * node] = mu_old - L.mu;
@@ -1726,6 +2469,7 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
     x.var = var;
     x.cut = cut;
     x.mdir = dir;
+    if (catrule) t.cs[node] = cset;
     ++S.varcount[var];
     L.navail = nav_l;
     R.navail = nav_r;
@@ -1735,8 +2479,14 @@ void bart_mh_tree_uniform(const BartData& D, const BartPar& P, BartTree& t,
     R.sw = sw_r;
     L.mu = bart_draw_mu(sw_l, sr_l, s2, tau, rng);
     R.mu = bart_draw_mu(sw_r, sr_r, s2, tau, rng);
-    pd.xv = D.col(var, dir);
-    pd.cut = cut;
+    if (catrule) {
+      pd.xv = W.rcol[W.rcur].data();
+      pd.cut = 0;
+      W.rcur ^= 1;
+    } else {
+      pd.xv = D.col(var, dir);
+      pd.cut = cut;
+    }
     pd.nid[2 * lc] = pd.nid[2 * rc] = (std::uint16_t)lc;
     pd.nid[2 * lc + 1] = pd.nid[2 * rc + 1] = (std::uint16_t)rc;
     pd.d2[2 * lc] = mu_l - L.mu;
@@ -1796,6 +2546,11 @@ struct BartStore {
   // (0 for a leaf), aligned with code.
   std::vector<int> mdir;
   std::vector<int> sub;          // work: training rows below each node
+  // Categorical attributes: for each node the index of its left set among the
+  // sets of this store (-1 when the rule is not on one), and the sets, catw
+  // 32-bit words each (bit l: level l goes left).
+  std::vector<int> cix, catbits;
+  int nsets = 0;
 
   // Rows below node k: the sum over the leaves under it.
   int count_rows(const BartTree& t, int k) {
@@ -1810,7 +2565,8 @@ struct BartStore {
   // more training rows (left on a tie): where a missing value in new data
   // goes.
   void add_tree(const BartTree& t, std::vector<int>& stack,
-                const std::vector<std::uint8_t>* mia = nullptr) {
+                const std::vector<std::uint8_t>* mia = nullptr,
+                const std::vector<std::uint8_t>* cat = nullptr, int catw = 0) {
     tree_start.push_back((int)code.size());
     const int base = (int)code.size();
     if (mia) {
@@ -1834,12 +2590,24 @@ struct BartStore {
         right.push_back(0);
         mu.push_back(x.mu);
         if (mia) mdir.push_back(0);
+        if (cat) cix.push_back(-1);
       } else {
-        code.push_back(x.var * 256 + x.cut);
+        const bool iscat = cat && (*cat)[x.var];
+        code.push_back(iscat ? x.var * 256 : x.var * 256 + x.cut);
         right.push_back(0);
         mu.push_back(0.0);
         if (mia)
           mdir.push_back((*mia)[x.var] ? x.mdir : (sub[x.right] > sub[x.left] ? 1 : 0));
+        if (cat) {
+          if (iscat) {
+            cix.push_back(nsets++);
+            const BartSet& cs = t.cs[k];
+            for (int w = 0; w < catw; ++w)
+              catbits.push_back((int)(std::uint32_t)((cs[w >> 1] >> (32 * (w & 1))) & 0xFFFFFFFFULL));
+          } else {
+            cix.push_back(-1);
+          }
+        }
         stack.push_back(x.right);
         stack.push_back(pos);
         stack.push_back(x.left);
@@ -1961,7 +2729,8 @@ struct BartChainWorker : public RcppParallel::Worker {
         O.varcount.insert(O.varcount.end(), S.varcount.begin(), S.varcount.end());
         if (keep_trees)
           for (int m = 0; m < P.ntree; ++m)
-            O.store.add_tree(S.trees[m], C.stack, D.with_mdir ? &D.mia : nullptr);
+            O.store.add_tree(S.trees[m], C.stack, D.with_mdir ? &D.mia : nullptr,
+                             D.any_cat ? &D.cat : nullptr, D.catw);
       }
     }
     // The chain has ended: its worker threads are no longer needed.
@@ -1991,6 +2760,10 @@ struct BartChainWorker : public RcppParallel::Worker {
 // miss   -- NULL, or an integer vector with one 0/1 flag per column of xbin:
 //           1 for a predictor with missing values (see the header). The
 //           result then also holds `mdir`, aligned with `code`.
+// cat    -- NULL, or an integer vector with one 0/1 flag per column of xbin:
+//           1 for a categorical attribute (ncut + 1 levels, 3 to 255). The
+//           result then also holds `cix`, `catbits` and `catw` (see
+//           BartStore).
 //
 // Returns the kept draws of all chains, chain after chain.
 // ============================================================================
@@ -2009,7 +2782,8 @@ Rcpp::List bart_fit_cpp(
     double p_grow, double p_prune, double p_cut, bool scored,
     const Rcpp::IntegerVector& seed,
     int nthreads, bool keep_trees,
-    Rcpp::Nullable<Rcpp::IntegerVector> miss = R_NilValue
+    Rcpp::Nullable<Rcpp::IntegerVector> miss = R_NilValue,
+    Rcpp::Nullable<Rcpp::IntegerVector> cat = R_NilValue
 ) {
   const int n = xbin.nrow(), p = xbin.ncol();
   if (n < 1 || p < 1) Rcpp::stop("bart_fit_cpp: x must have rows and columns.");
@@ -2039,10 +2813,29 @@ Rcpp::List bart_fit_cpp(
     }
     if (D.any_mia) D.xl.resize(p);
   }
+  if (cat.isNotNull()) {
+    const Rcpp::IntegerVector cv(cat.get());
+    if (cv.size() != p) Rcpp::stop("bart_fit_cpp: cat has the wrong length.");
+    D.cat.assign(p, 0);
+    int maxL = 0;
+    for (int v = 0; v < p; ++v) {
+      if (cv[v] != 0 && cv[v] != 1) Rcpp::stop("bart_fit_cpp: cat must hold 0 or 1.");
+      D.cat[v] = (std::uint8_t)cv[v];
+      if (cv[v] == 1) {
+        if (ncut[v] < 2 || ncut[v] > 254)
+          Rcpp::stop("bart_fit_cpp: a categorical predictor needs 3 to 255 levels.");
+        D.any_cat = true;
+        maxL = std::max(maxL, ncut[v] + 1);
+      }
+    }
+    if (D.any_cat) D.catw = (maxL + 31) / 32;
+    else           D.cat.clear();
+  }
   for (int v = 0; v < p; ++v) {
     if (D.ncut[v] < 0 || D.ncut[v] > 255)
       Rcpp::stop("bart_fit_cpp: ncut must be between 0 and 255.");
     const bool with_na = D.with_mdir && D.mia[v];
+    const bool is_cat = D.any_cat && D.cat[v];
     if (with_na && D.ncut[v] > 254)
       Rcpp::stop("bart_fit_cpp: ncut must be at most 254 for a predictor with missing values.");
     for (int i = 0; i < n; ++i) {
@@ -2053,7 +2846,7 @@ Rcpp::List bart_fit_cpp(
       }
       D.xb[(std::size_t)v * n + i] = (std::uint8_t)b;
     }
-    if (with_na) {
+    if (with_na && !is_cat) {
       // The copy of the column in which a missing value is left of every cut.
       D.xl[v].assign(D.xb.begin() + (std::size_t)v * n,
                      D.xb.begin() + (std::size_t)(v + 1) * n);
@@ -2094,6 +2887,7 @@ Rcpp::List bart_fit_cpp(
   BartState S0;
   S0.trees.resize(ntree);
   for (int m = 0; m < ntree; ++m) {
+    S0.trees[m].use_cs = D.any_cat;
     S0.trees[m].reset(n);
     S0.trees[m].nd[0].cnt = n;
     S0.trees[m].nd[0].navail = 0;
@@ -2149,13 +2943,19 @@ Rcpp::List bart_fit_cpp(
     Rcpp::stop("bart_fit_cpp: too many tree nodes to store; keep fewer draws.");
   Rcpp::IntegerVector code((R_xlen_t)nnode), right((R_xlen_t)nnode);
   Rcpp::IntegerVector mdir_out(D.with_mdir ? (R_xlen_t)nnode : 0);
+  Rcpp::IntegerVector cix_out(D.any_cat ? (R_xlen_t)nnode : 0);
+  R_xlen_t nbits = 0;
+  if (D.any_cat)
+    for (int ch = 0; ch < nchain; ++ch) nbits += (R_xlen_t)out(ch).store.catbits.size();
+  Rcpp::IntegerVector catbits_out(nbits);
   Rcpp::NumericVector mu((R_xlen_t)nnode);
   Rcpp::IntegerVector tree_start(keep_trees ? (R_xlen_t)ndraw * ntree + 1 : 0);
   Rcpp::NumericVector sig(ndraw), fit(n), prob(binary ? n : 0);
   Rcpp::IntegerMatrix vc(ndraw, p);
   Rcpp::NumericMatrix accept(nchain, 4);
   {
-    R_xlen_t at = 0, tr = 0, dr = 0;
+    R_xlen_t at = 0, tr = 0, dr = 0, bit_off = 0;
+    int set_off = 0;
     for (int ch = 0; ch < nchain; ++ch) {
       const BartChainOut& O = out(ch);
       std::copy(O.store.code.begin(), O.store.code.end(), code.begin() + at);
@@ -2163,6 +2963,14 @@ Rcpp::List bart_fit_cpp(
       std::copy(O.store.mu.begin(), O.store.mu.end(), mu.begin() + at);
       if (D.with_mdir)
         std::copy(O.store.mdir.begin(), O.store.mdir.end(), mdir_out.begin() + at);
+      if (D.any_cat) {
+        // The sets are numbered chain after chain.
+        for (std::size_t k = 0; k < O.store.cix.size(); ++k)
+          cix_out[at + (R_xlen_t)k] = (O.store.cix[k] < 0) ? -1 : O.store.cix[k] + set_off;
+        std::copy(O.store.catbits.begin(), O.store.catbits.end(), catbits_out.begin() + bit_off);
+        set_off += O.store.nsets;
+        bit_off += (R_xlen_t)O.store.catbits.size();
+      }
       for (std::size_t k = 0; k < O.store.tree_start.size(); ++k)
         tree_start[tr++] = (int)(at + O.store.tree_start[k]);
       at += (R_xlen_t)O.store.code.size();
@@ -2186,8 +2994,9 @@ Rcpp::List bart_fit_cpp(
       for (int i = 0; i < n; ++i) prob[i] /= ndraw;
   }
 
+  Rcpp::List res;
   if (D.with_mdir) {
-    return Rcpp::List::create(
+    res = Rcpp::List::create(
       Rcpp::Named("code")       = code,
       Rcpp::Named("right")      = right,
       Rcpp::Named("mu")         = mu,
@@ -2199,18 +3008,25 @@ Rcpp::List bart_fit_cpp(
       Rcpp::Named("accept")     = accept,
       Rcpp::Named("mdir")       = mdir_out
     );
+  } else {
+    res = Rcpp::List::create(
+      Rcpp::Named("code")       = code,
+      Rcpp::Named("right")      = right,
+      Rcpp::Named("mu")         = mu,
+      Rcpp::Named("tree_start") = tree_start,
+      Rcpp::Named("sigma")      = sig,
+      Rcpp::Named("fit")        = fit,
+      Rcpp::Named("prob")       = prob,
+      Rcpp::Named("varcount")   = vc,
+      Rcpp::Named("accept")     = accept
+    );
   }
-  return Rcpp::List::create(
-    Rcpp::Named("code")       = code,
-    Rcpp::Named("right")      = right,
-    Rcpp::Named("mu")         = mu,
-    Rcpp::Named("tree_start") = tree_start,
-    Rcpp::Named("sigma")      = sig,
-    Rcpp::Named("fit")        = fit,
-    Rcpp::Named("prob")       = prob,
-    Rcpp::Named("varcount")   = vc,
-    Rcpp::Named("accept")     = accept
-  );
+  if (D.any_cat) {
+    res.push_back(cix_out, "cix");
+    res.push_back(catbits_out, "catbits");
+    res.push_back(D.catw, "catw");
+  }
+  return res;
 }
 
 // ============================================================================
@@ -2228,6 +3044,9 @@ Rcpp::List bart_fit_cpp(
 // draws  -- also return the draws x rows matrix
 // mdir   -- NULL, or for every node the direction (0 left, 1 right) of a
 //           row whose bin is 255 (a missing value) at that node
+// cix, catbits, catw -- NULL/0, or the left sets of categorical rules (see
+//           BartStore): a row goes right at such a node when its level code is
+//           not in the set
 //
 // Returns the mean over the draws, the requested quantiles (rows x
 // length(probs)), and the draws when asked for. Rows are worked on in
@@ -2250,14 +3069,29 @@ struct BartFlat {
   // x > cut && x < hi, with hi = 255 when missing rows (x = 255) go left
   // and 256 when they go right. A leaf: cut 255, hi 256, so no row moves.
   std::vector<std::uint16_t> hi;       // by node, or empty
+  // Categorical attributes (cixp given): for each node the index of its left
+  // set, or -1, and the sets (catw 32-bit words each; bit l: level l goes
+  // left). A row goes right at such a node when its level is not in the set;
+  // a missing value (255) goes the way hi says, as at any other node.
+  std::vector<int> cix;
+  const int* bits = nullptr;
+  int catw = 0;
 
   BartFlat(const int* code, const int* right, const int* tree_start,
-           std::size_t ntrees, std::size_t nnode, const int* mdir = nullptr)
+           std::size_t ntrees, std::size_t nnode, const int* mdir = nullptr,
+           const int* cixp = nullptr, const int* bits_ = nullptr, int catw_ = 0)
     : var(nnode), to0(nnode), to1(nnode), cut(nnode), depth(ntrees) {
     if (mdir) {
       hi.resize(nnode);
       for (std::size_t k = 0; k < nnode; ++k)
         hi[k] = (std::uint16_t)((code[k] >= 0 && mdir[k] == 0) ? 255 : 256);
+    } else if (cixp) {
+      hi.assign(nnode, 256);
+    }
+    if (cixp) {
+      cix.assign(cixp, cixp + nnode);
+      bits = bits_;
+      catw = catw_;
     }
     std::vector<int> dep;
     for (std::size_t t = 0; t < ntrees; ++t) {
@@ -2312,13 +3146,16 @@ struct BartPredictWorker : public RcppParallel::Worker {
 
   void operator()(std::size_t begin, std::size_t end) {
     fp.apply();
-    if (F.hi.empty()) work<false>(begin, end);
-    else              work<true>(begin, end);
+    if (!F.cix.empty())  work<2>(begin, end);
+    else if (F.hi.empty()) work<0>(begin, end);
+    else                   work<1>(begin, end);
   }
 
-  // MIA: the rules carry a direction for missing rows (bin 255).
-  template <bool MIA>
+  // MODE 0: plain; 1: the rules carry a direction for missing rows (bin
+  // 255); 2: some rules are on categorical attributes.
+  template <int MODE>
   void work(std::size_t begin, std::size_t end) {
+    constexpr bool MIA = (MODE != 0);
     std::vector<double> buf((std::size_t)ndraw * block), col(ndraw);
     std::vector<int> at(block);
     std::vector<double> sum(block);
@@ -2345,13 +3182,25 @@ struct BartPredictWorker : public RcppParallel::Worker {
           const int* to1 = F.to1.data() + base;
           const std::uint8_t* cut = F.cut.data() + base;
           const std::uint16_t* hi = MIA ? F.hi.data() + base : nullptr;
+          const int* cixp = (MODE == 2) ? F.cix.data() + base : nullptr;
+          // MODE 2: 1 when the row goes right at node k.
+          auto go_cat = [&](int k, int x) -> int {
+            const int ci = cixp[k];
+            if (ci < 0) return (int)((x > (int)cut[k]) & (x < (int)hi[k]));
+            if (x >= 255) return (int)hi[k] == 256 ? 1 : 0;
+            const int w = x >> 5;
+            const int bit = (w < F.catw)
+              ? ((F.bits[(std::size_t)ci * F.catw + w] >> (x & 31)) & 1) : 0;
+            return 1 - bit;
+          };
           if (dep == 1) {
             // One split: the leaf value is picked from the two directly.
             const int v0 = var[0], c0 = cut[0];
             const double m2[2] = {mv[to0[0]], mv[to1[0]]};
             for (int j = 0; j < nb; ++j) {
               const int x0 = xr0[(std::size_t)j * p + v0];
-              if constexpr (MIA) sum[j] += m2[(int)((x0 > c0) & (x0 < (int)hi[0]))];
+              if constexpr (MODE == 2) sum[j] += m2[go_cat(0, x0)];
+              else if constexpr (MIA) sum[j] += m2[(int)((x0 > c0) & (x0 < (int)hi[0]))];
               else     sum[j] += m2[(int)(x0 > c0)];
             }
             continue;
@@ -2362,7 +3211,8 @@ struct BartPredictWorker : public RcppParallel::Worker {
             const int da = a1 - a0;
             for (int j = 0; j < nb; ++j) {
               const int x0 = xr0[(std::size_t)j * p + v0];
-              if constexpr (MIA) at[j] = a0 + (int)((x0 > c0) & (x0 < (int)hi[0])) * da;
+              if constexpr (MODE == 2) at[j] = a0 + go_cat(0, x0) * da;
+              else if constexpr (MIA) at[j] = a0 + (int)((x0 > c0) & (x0 < (int)hi[0])) * da;
               else     at[j] = a0 + (int)(x0 > c0) * da;
             }
           }
@@ -2370,8 +3220,10 @@ struct BartPredictWorker : public RcppParallel::Worker {
             for (int j = 0; j < nb; ++j) {
               const int k = at[j];
               const int xk = xr0[(std::size_t)j * p + var[k]];
-              const int go = MIA ? (int)((xk > (int)cut[k]) & (xk < (int)hi[k]))
-                                 : (int)(xk > cut[k]);
+              int go;
+              if constexpr (MODE == 2) go = go_cat(k, xk);
+              else if constexpr (MIA) go = (int)((xk > (int)cut[k]) & (xk < (int)hi[k]));
+              else go = (int)(xk > cut[k]);
               at[j] = to0[k] + go * (to1[k] - to0[k]);
             }
           }
@@ -2425,7 +3277,10 @@ Rcpp::List bart_predict_cpp(
     const Rcpp::NumericVector& probs,
     bool binary, bool link, double offset, double scale, double shift,
     bool draws, int nthreads,
-    Rcpp::Nullable<Rcpp::IntegerVector> mdir = R_NilValue
+    Rcpp::Nullable<Rcpp::IntegerVector> mdir = R_NilValue,
+    Rcpp::Nullable<Rcpp::IntegerVector> cix = R_NilValue,
+    Rcpp::Nullable<Rcpp::IntegerVector> catbits = R_NilValue,
+    int catw = 0
 ) {
   const int m = xbin.nrow(), p = xbin.ncol();
   if (ntree < 1 || tree_start.size() < 1 || (tree_start.size() - 1) % ntree != 0)
@@ -2478,9 +3333,26 @@ Rcpp::List bart_predict_cpp(
       if (mdir_v[k] != 0 && mdir_v[k] != 1)
         Rcpp::stop("bart_predict_cpp: mdir must hold 0 or 1.");
   }
+  Rcpp::IntegerVector cix_v, bits_v;
+  if (cix.isNotNull()) {
+    cix_v = Rcpp::IntegerVector(cix.get());
+    if (cix_v.size() != nnode)
+      Rcpp::stop("bart_predict_cpp: cix must have one value per node.");
+    if (catbits.isNull() || catw < 1)
+      Rcpp::stop("bart_predict_cpp: catbits and catw are needed with cix.");
+    bits_v = Rcpp::IntegerVector(catbits.get());
+    const R_xlen_t nsets = bits_v.size() / catw;
+    if (bits_v.size() % catw != 0)
+      Rcpp::stop("bart_predict_cpp: catbits must hold catw words per set.");
+    for (R_xlen_t k = 0; k < nnode; ++k)
+      if (cix_v[k] < -1 || cix_v[k] >= nsets || (code[k] < 0 && cix_v[k] != -1))
+        Rcpp::stop("bart_predict_cpp: cix is not consistent with the stored trees.");
+  }
   const BartFlat flat(code.begin(), right.begin(), tree_start.begin(),
                       (std::size_t)ndraw * ntree, (std::size_t)nnode,
-                      mdir.isNotNull() ? mdir_v.begin() : nullptr);
+                      mdir.isNotNull() ? mdir_v.begin() : nullptr,
+                      cix.isNotNull() ? cix_v.begin() : nullptr,
+                      cix.isNotNull() ? bits_v.begin() : nullptr, catw);
   BartPredictWorker worker(flat, mu.begin(),
                            tree_start.begin(), ntree, ndraw, m, p, xb, pr,
                            binary, link, offset, scale, shift, mean.begin(),
