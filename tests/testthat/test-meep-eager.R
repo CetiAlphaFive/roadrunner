@@ -4,7 +4,7 @@ newX <- local({ set.seed(70); rbind(d$X[1:50, ], matrix(rnorm(50 * 5), 50, 5, di
 compare_modes <- function(learners, tol_exact = TRUE, ..., tune = "none") {
   args <- list(X = d$X, y = d$Y, treatment = d$D, learners = learners, folds = d$f, seed = 5, tune = tune,
                calibrate = "none", frf_args = list(num.trees = 100), bart_args = list(n.samples = 200, n.burn = 100))
-  # ares/krls autotune draws from R's RNG (meep's seed does not govern it): fix it per call
+  # meep's seed now governs ares/krls autotune; set.seed per call is kept so both fits start from the same R state
   set.seed(99); fl <- do.call(roadrunner::meep, c(args, list(final_fit = "lazy"), list(...)))
   set.seed(99); fe <- do.call(roadrunner::meep, c(args, list(final_fit = "eager"), list(...)))
   list(l = fl, e = fe)
