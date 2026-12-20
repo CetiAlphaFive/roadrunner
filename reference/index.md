@@ -57,9 +57,9 @@ and marginal effects.
 ## Causal ensemble: meep()
 
 Cross-fitted, stacked ensemble of the package’s base learners (frf,
-bart, boosted_trees, enet and TabPFN by name; optionally ranger/dbarts)
-for DML and causal-forest nuisance estimation, with a choice of
-nuisances.
+bart, boosted_trees, enet, lasso, ridge and TabPFN by name; optionally
+ranger/dbarts) for DML and causal-forest nuisance estimation, with a
+choice of nuisances.
 
 - [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
   : Fast cross-fitted causal ensemble
@@ -289,14 +289,14 @@ out-of-bag scores computed during the fit.
   [`print(`*`<summary.ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.ferns.md)
   : Summarise a random ferns fit
 
-## Elastic-net logistic regression: enet()
+## Elastic-net regression (binomial or gaussian): enet()
 
 Elastic-net penalised logistic regression with a cross-validated lambda
 (Friedman, Hastie & Tibshirani 2010); folds fitted in parallel,
 identical for any number of threads.
 
 - [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
-  : Elastic-net logistic regression with a cross-validated lambda
+  : Elastic-net regression with a cross-validated lambda
 
 - [`predict(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.enet.md)
   :

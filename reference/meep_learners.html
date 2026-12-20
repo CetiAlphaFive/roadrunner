@@ -21,7 +21,7 @@ values with a ranger version that accepts them (checked with ranger 0.18.0)."></
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9093</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9094</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -115,10 +115,12 @@ call's <code>learner_info</code> records what actually happened.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 7            frf       learners     TRUE     TRUE             TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 8           bart       learners     TRUE     TRUE             TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9  boosted_trees       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10          enet       learners    FALSE     TRUE            FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11        tabpfn       learners     TRUE     TRUE            FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12        forest extra.learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13          BART extra.learners     TRUE     TRUE             TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 10          enet       learners     TRUE     TRUE             TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11         lasso       learners     TRUE     TRUE             TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12         ridge       learners     TRUE     TRUE             TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13        tabpfn       learners     TRUE     TRUE            FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14        forest extra.learners     TRUE     TRUE             TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15          BART extra.learners     TRUE     TRUE             TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    weights_binomial na_native factor_native  seed thread_invariant tuned</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1              TRUE     FALSE         FALSE FALSE             TRUE  TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2              TRUE     FALSE         FALSE FALSE             TRUE  TRUE</span>
@@ -130,9 +132,11 @@ call's <code>learner_info</code> records what actually happened.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 8             FALSE      TRUE         FALSE  TRUE             TRUE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9              TRUE      TRUE          TRUE  TRUE             TRUE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 10             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11            FALSE      TRUE          TRUE  TRUE            FALSE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12             TRUE      TRUE          TRUE FALSE            FALSE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13             TRUE     FALSE         FALSE FALSE            FALSE FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13            FALSE      TRUE          TRUE  TRUE            FALSE FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14             TRUE      TRUE          TRUE FALSE            FALSE FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15             TRUE     FALSE         FALSE FALSE            FALSE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    package installed default</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1     &lt;NA&gt;      TRUE    TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2     &lt;NA&gt;      TRUE    TRUE</span>
@@ -144,9 +148,11 @@ call's <code>learner_info</code> records what actually happened.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 8     &lt;NA&gt;      TRUE   FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9     &lt;NA&gt;      TRUE   FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 10    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11  tabpfn      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12  ranger      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13  dbarts      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13  tabpfn      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14  ranger      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15  dbarts      TRUE   FALSE</span>
 <span class="r-in"><span><span class="fu">meep_learners</span><span class="op">(</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"learner"</span>, <span class="st">"na_native"</span>, <span class="st">"factor_native"</span><span class="op">)</span><span class="op">]</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>          learner na_native factor_native</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1           ares     FALSE         FALSE</span>
@@ -159,9 +165,11 @@ call's <code>learner_info</code> records what actually happened.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 8           bart      TRUE         FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9  boosted_trees      TRUE          TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 10          enet     FALSE         FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11        tabpfn      TRUE          TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12        forest      TRUE          TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13          BART     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11         lasso     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12         ridge     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13        tabpfn      TRUE          TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14        forest      TRUE          TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15          BART     FALSE         FALSE</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

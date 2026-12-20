@@ -31,7 +31,8 @@ with thin, base-R-style interfaces. For the moment, thirteen algorithms:
 - **[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)**
   – Random ferns.
 - **[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)**
-  – Elastic-net logistic regression with a cross-validated penalty.
+  – Elastic-net regression (binomial or gaussian) with a cross-validated
+  penalty.
 - **[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)**
   – A single classification tree (CART).
 - **[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)**
@@ -254,8 +255,10 @@ dim(p)                                                       # rows x classes x 
 
 ### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
 
-Small, fast classifiers for work that refits many times (permutation
-tests, cross-fitting).
+Small, fast classifiers
+([`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+also fits a continuous outcome with `family = "gaussian"`) for work that
+refits many times (permutation tests, cross-fitting).
 
 ``` r
 
@@ -362,9 +365,11 @@ chosen automatically per nuisance by family: regression nuisances use
 `ares`/`krls`/`logreg`/`plda`. By default the cross-fitted propensity is
 isotonically calibrated (van der Laan et al. 2023) for more reliable
 DML/AIPW inference; disable with `calibrate = "none"`. `learners` also
-accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"` and `"tabpfn"` by
-name (`"tabpfn"` needs the optional `tabpfn` package and a Python
-environment).
+accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"`, `"lasso"`,
+`"ridge"` and `"tabpfn"` by name (`"lasso"` and `"ridge"` are `enet`
+with `alpha` fixed at 1 and 0, so one stack can hold both; `enet`,
+`lasso` and `ridge` serve continuous and binary nuisances) (`"tabpfn"`
+needs the optional `tabpfn` package and a Python environment).
 [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
 lists what each can take: missing values, factors, weights, families.
 `bart` takes missing values natively through

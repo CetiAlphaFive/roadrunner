@@ -5,7 +5,9 @@ least squares when `weights` are supplied. For a well-conditioned design
 the solver forms the normal equations in C++ and corrects their solution
 with one refinement step; any other design is solved by a Householder QR
 factorisation (LAPACK). A rank-deficient design matrix is rejected with
-a clear error rather than silently dropping columns.
+a clear error by default; with `singular.ok = TRUE` the aliased columns
+are dropped as [`stats::lm()`](https://rdrr.io/r/stats/lm.html) does
+(see `singular.ok`).
 
 ## Usage
 
@@ -36,6 +38,7 @@ ols(
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  singular.ok = FALSE,
   ...
 )
 ```
@@ -141,6 +144,21 @@ ols(
   are enough rows to gain from them, and the result is identical for
   every value.
 
+- singular.ok:
+
+  Logical, as in [`stats::lm()`](https://rdrr.io/r/stats/lm.html).
+  `FALSE` (default): a rank-deficient design is an error. `TRUE`: the
+  model is fitted on a maximal set of linearly independent columns
+  chosen by a pivoted QR (LINPACK, tolerance `1e-7`, so a column that is
+  a combination of earlier columns is the one dropped and the intercept
+  is never dropped before later columns); the dropped columns get `NA`
+  coefficients, [`predict()`](https://rdrr.io/r/stats/predict.html) uses
+  the fitted columns only, and the fit gains `$aliased` (a named logical
+  over all columns) and `$dropped`. `$X`, `$XtXinv`, `$vcov` and
+  `$hatvalues` then refer to the fitted columns, `$p` to all columns,
+  and `$rank` and `$df.residual` to the rank. A full-rank design gives
+  the same fit either way.
+
 ## Value
 
 An object of class `"ols"`: a list with the fitted `coefficients`,
@@ -148,7 +166,8 @@ An object of class `"ols"`: a list with the fitted `coefficients`,
 classical variance-covariance matrix `vcov`, the numerical `rank`,
 `hatvalues`, `(X'WX)^-1` as `XtXinv`, the design matrix `X` and response
 `y`, echoed `weights`, the `call`, and (when requested) `$varmod` and
-`$boot` fields.
+`$boot` fields, and `$aliased` (all `FALSE` unless `singular.ok = TRUE`
+dropped columns).
 
 ## Details
 

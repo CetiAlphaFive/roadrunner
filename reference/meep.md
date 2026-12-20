@@ -87,7 +87,7 @@ meep(
 - learners:
 
   Character subset of
-  `c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "tabpfn")`
+  `c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "tabpfn")`
   (see *Learners by name*), or a named list of adapter closures
   (extensibility hook). The default is
   `c("ares", "krls", "ols", "logreg", "plda")`; `"bgam"` is opt-in.
@@ -325,8 +325,10 @@ meep(
 
   A named list of extra arguments spliced into every
   [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
-  call (binomial nuisances only). The adapter owns `x`, `y` and
-  `weights`.
+  call of `"enet"`, `"lasso"` and `"ridge"` (binomial and gaussian
+  nuisances). The adapter owns `x`, `y`, `family` and `weights`, and for
+  `"lasso"` and `"ridge"` also `alpha` (1 and 0); an `alpha` given here
+  applies to `"enet"` only.
 
 - tabpfn_args:
 
@@ -460,17 +462,17 @@ default `learners` behave as before, and 20 calls checked against
 0.0.0.9085 were equal or within the release's own run-to-run noise
 (largest difference 1.8e-14). Two kinds of call change on purpose: (1) a
 `learners` vector that includes `"frf"`, `"bart"`, `"boosted_trees"`,
-`"enet"` or `"tabpfn"` now fits that learner; on 0.0.0.9085 such a name
-was silently ignored when another name in the vector was valid; (2) a
-custom adapter whose `fit` or `predict` names a `seed` or `nthreads`
-argument now receives meep's `seed` / `nthreads` when you pass them. A
-user-supplied list of adapters is otherwise treated exactly as before,
-whatever its element names (checked: 20 adapter-name by family by
-alone/mixed cells and 8 legacy-name cells were identical to the release
-with deterministic adapters). The 20 calls covered default learners,
-binary and continuous treatment, outcome-only fits, ensemble rules,
-tuning settings, weights, clusters, user folds, `arm_models`,
-`nthreads`, data frames with factors and missing values,
+`"enet"`, `"lasso"`, `"ridge"` or `"tabpfn"` now fits that learner; on
+0.0.0.9085 such a name was silently ignored when another name in the
+vector was valid; (2) a custom adapter whose `fit` or `predict` names a
+`seed` or `nthreads` argument now receives meep's `seed` / `nthreads`
+when you pass them. A user-supplied list of adapters is otherwise
+treated exactly as before, whatever its element names (checked: 20
+adapter-name by family by alone/mixed cells and 8 legacy-name cells were
+identical to the release with deterministic adapters). The 20 calls
+covered default learners, binary and continuous treatment, outcome-only
+fits, ensemble rules, tuning settings, weights, clusters, user folds,
+`arm_models`, `nthreads`, data frames with factors and missing values,
 `extra.learners`, a custom adapter and calibration bounds. The release
 is not bit-for-bit repeatable on some fields. One caveat that is older
 than this version: with a `folds` vector, `seed` did not govern the
@@ -506,19 +508,26 @@ Besides `"ares"`, `"krls"`, `"ols"`, `"logreg"`, `"plda"` and `"bgam"`,
 ([`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)),
 `"boosted_trees"`
 ([`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)),
-`"enet"`
-([`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md))
-and `"tabpfn"` (the CRAN package tabpfn; it needs a Python environment
-with the TabPFN model, see
+`"enet"`, `"lasso"` and `"ridge"`
+([`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+with its default `alpha`, `alpha = 1` and `alpha = 0`) and `"tabpfn"`
+(the CRAN package tabpfn; it needs a Python environment with the TabPFN
+model, see
 [`?tabpfn::tab_pfn`](https://tabpfn.tidymodels.org/reference/tab_pfn.html),
 and is slow per fit, has no observation weights and CPU row limits –
 5,000 rows on CPU for TabPFN v3.5 unless
 `ignore_pretraining_limits = TRUE` in `tabpfn_args`). These names match
 exactly (no partial matching). `frf`, `bart` and `boosted_trees` serve
-gaussian and binary nuisances, `enet` binary ones only, `tabpfn` both.
-`tune` does not apply to the new names: they are plain refits per fold.
-Observation weights: `bart` accepts them for a gaussian nuisance only,
-`tabpfn` not at all (both are checked before any fitting).
+gaussian and binary nuisances, as do `enet`, `lasso`, `ridge`
+(elastic-net linear or logistic regression) and `tabpfn`. `lasso` and
+`ridge` are `enet` with `alpha` fixed at 1 and 0, so that one stack can
+hold both (a stack column is keyed by learner name); they share
+`enet_args`, which may not set `alpha` for them, while `enet` keeps
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)'s
+0.5 or `enet_args$alpha`. `tune` does not apply to the new names: they
+are plain refits per fold. Observation weights: `bart` accepts them for
+a gaussian nuisance only, `tabpfn` not at all (both are checked before
+any fitting).
 [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
 returns this table, and the capabilities it lists (families, weights,
 native missing values / factors, seed, thread invariance, tuning,
@@ -535,11 +544,11 @@ no weights, and is slow on a CPU.
 The capabilities are, in short: `frf`, `boosted_trees` and `tabpfn` take
 missing values and factors natively; `bart` takes missing values
 natively by default (its `na.action = "na.learn"`) and expands factors
-unless `bart_args = list(encoding = "native")`; `enet`, like the six
-original learners, gets missing values filled and factors expanded first
-(see *Missing values and factors*). Weights are not accepted by `plda`
-or `tabpfn`, and by `bart` only for a gaussian nuisance. The full table
-is
+unless `bart_args = list(encoding = "native")`; `enet`, `lasso` and
+`ridge`, like the six original learners, gets missing values filled and
+factors expanded first (see *Missing values and factors*). Weights are
+not accepted by `plda` or `tabpfn`, and by `bart` only for a gaussian
+nuisance. The full table is
 [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md).
 
 ## Missing values and factors
@@ -551,11 +560,11 @@ cross-fitting, the eager final fit and the lazy refit in
 [`predict()`](https://rdrr.io/r/stats/predict.html)); a level absent
 from the training rows of an arm stays a known level. Every other
 built-in learner (`ares`, `krls`, `ols`, `logreg`, `plda`, `bgam`, and
-the new `bart` and `enet`) keeps receiving `na.action` / `encoding` /
-`encoding_spec`, fills or drops missing values, and expands factors,
-exactly as before; a set of learners can mix both kinds. `bart` is the
-exception for missing values (next paragraph). The external
-`extra.learners` are never passed these arguments. With
+the new `bart`, `enet`, `lasso` and `ridge`) keeps receiving `na.action`
+/ `encoding` / `encoding_spec`, fills or drops missing values, and
+expands factors, exactly as before; a set of learners can mix both
+kinds. `bart` is the exception for missing values (next paragraph). The
+external `extra.learners` are never passed these arguments. With
 `na.action = "omit"` a non-native learner returns `NA` for rows with
 missing predictors, while a native one would use them, which would
 silently change the stacking sample. So this is an error:
@@ -637,22 +646,23 @@ factor level with no training row is not changed.
 ## Seeds and threads
 
 When `seed` is not `NULL`, it is the seed of every fit of a learner that
-has one – `frf`, `bart`, `boosted_trees`, `enet`, `tabpfn` (as
-`random_state`) and any custom adapter whose `fit` names a `seed`
-argument – in every nuisance, every fold, the eager final fit and the
-lazy refit. A fit then depends on its training rows, the arguments and
-the seed, not on the nuisance, the fold, the other learners or the
+has one – `frf`, `bart`, `boosted_trees`, `enet`, `lasso`, `ridge`,
+`tabpfn` (as `random_state`) and any custom adapter whose `fit` names a
+`seed` argument – in every nuisance, every fold, the eager final fit and
+the lazy refit. A fit then depends on its training rows, the arguments
+and the seed, not on the nuisance, the fold, the other learners or the
 thread count. The same `seed` is passed to every fit (every fold, every
 nuisance), which is what makes an arms-only forest equal a hand-written
 fold loop. A `seed` in a learner's own `*_args` wins. `nthreads` reaches
 `frf` (as `num.threads`, also in `predict`), `boosted_trees`, `enet`,
-`bart` and any adapter whose `fit` / `predict` names an `nthreads`
-argument. `frf`, `bart` (with a seed), `boosted_trees` and `enet` return
-the same fit for every thread count; no such promise is made for
-`tabpfn`, `forest` and `BART`. For `ares` and `krls`, `seed` seeds R's
-random number generator (when `folds` is a single number this happens
-while the folds are built, with a `folds` vector right after it is
-read), so their autotune and internal CV repeat.
+`lasso`, `ridge`, `bart` and any adapter whose `fit` / `predict` names
+an `nthreads` argument. `frf`, `bart` (with a seed), `boosted_trees`,
+`enet`, `lasso` and `ridge` return the same fit for every thread count;
+no such promise is made for `tabpfn`, `forest` and `BART`. For `ares`
+and `krls`, `seed` seeds R's random number generator (when `folds` is a
+single number this happens while the folds are built, with a `folds`
+vector right after it is read), so their autotune and internal CV
+repeat.
 
 ## Errors
 
@@ -682,6 +692,30 @@ fold subset), its column for that fold becomes `NA`, the ensemble
 weights are renormalized over the surviving learners on a per-row basis,
 and the event is logged in `$fold_failures`. If *every* learner fails a
 fold, `meep()` stops.
+
+Nothing a learner returns can abort the stacking step. An out-of-fold
+prediction that is non-finite, or absurdly large (more than 1e6 times
+the largest absolute response, at least 1), is set to `NA` and the
+learner is named in `$fold_failures` (reason beginning "predict:"), so a
+misbehaving learner is visible rather than quietly down-weighted. If the
+non-negative least-squares solve of `ensemble = "stack"` still fails,
+`meep()` warns, uses equal weights over the surviving learners for that
+nuisance, and logs an entry with `learner = "(stack)"`.
+
+## Learners that cannot serve a nuisance
+
+A learner you name in `learners` that cannot serve a nuisance's family
+(`ols` on a binary target, `logreg` or `plda` on a continuous one) is
+left out of that nuisance's stack with weight 0. `meep()` says so once,
+in a warning that names the learner and the nuisance(s). The warning is
+not given when `learners` is left at its default, when `learners` is a
+list of adapters, or when the usual pair is present (`ols` with `logreg`
+or `plda`, which cover each other's family). If no named learner can
+serve a nuisance, `meep()` stops. `ols` and `logreg` fit with
+`singular.ok = TRUE` inside `meep()` (aliased columns are dropped, as
+[`stats::lm()`](https://rdrr.io/r/stats/lm.html) does, instead of losing
+the learner on that fold); a `singular.ok` in `ols_args` or
+`logreg_args` wins.
 
 ## DoubleML recipe
 

@@ -1,10 +1,12 @@
-# Elastic-net logistic regression with a cross-validated lambda
+# Elastic-net regression with a cross-validated lambda
 
 Fits the elastic-net penalised logistic regression path of Friedman,
 Hastie and Tibshirani (2010) and chooses the penalty `lambda` by K-fold
-cross-validation of the binomial deviance. The model minimises, over the
-intercept \\\beta_0\\ and coefficients \\\beta\\, \$\$-\frac{1}{\sum_i
-w_i}\sum_i w_i \ell_i(\beta_0, \beta) +
+cross-validation of the binomial deviance (`family = "binomial"`, the
+default) or of the squared error (`family = "gaussian"`, see below). The
+binomial model minimises, over the intercept \\\beta_0\\ and
+coefficients \\\beta\\, \$\$-\frac{1}{\sum_i w_i}\sum_i w_i
+\ell_i(\beta_0, \beta) +
 \lambda\left\[\frac{1-\alpha}{2}\\\beta\\\_2^2 +
 \alpha\\\beta\\\_1\right\],\$\$ where \\\ell_i\\ is the binomial
 log-likelihood of observation \\i\\ and, with `standardize = TRUE`, the
@@ -38,6 +40,7 @@ enet(
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
+  family = c("binomial", "gaussian"),
   ...
 )
 ```
@@ -60,9 +63,11 @@ enet(
 
 - y:
 
-  A binary response of length `nrow(x)`: a 0/1 numeric vector, a logical
-  vector, or a factor with two levels (the second level is the modelled
-  class). Each class needs at least two observations.
+  For `family = "binomial"`, a binary response of length `nrow(x)`: a
+  0/1 numeric vector, a logical vector, or a factor with two levels (the
+  second level is the modelled class); each class needs at least two
+  observations. For `family = "gaussian"`, a finite numeric vector (or a
+  logical, taken as 0/1) with at least two distinct values.
 
 - alpha:
 
@@ -153,14 +158,19 @@ enet(
   Optional per-column encoding recipe passed to
   [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md).
 
+- family:
+
+  `"binomial"` (default; logistic regression for a binary response) or
+  `"gaussian"` (linear regression for a continuous response).
+
 ## Value
 
 An object of class `"enet"`: a list with the path (`lambda`, intercepts
 `a0`, coefficient matrix `beta` with one column per `lambda`, number of
 nonzero coefficients `df`, fraction of null deviance explained
-`dev.ratio`, and `nulldev`), the CV curve (`cvm`, `cvsd`, `cvup`,
-`cvlo`), `lambda.min`, `lambda.1se`, their positions `index`, the
-`foldid` used, and the settings of the fit.
+`dev.ratio` (\\R^2\\ for the gaussian family), and `nulldev`), the CV
+curve (`cvm`, `cvsd`, `cvup`, `cvlo`), `lambda.min`, `lambda.1se`, their
+positions `index`, the `foldid` used, and the settings of the fit.
 
 ## Details
 
@@ -199,6 +209,42 @@ that minimum. These rules are those of
 `glmnet::cv.glmnet(family = "binomial")`, whose results `enet()`
 reproduces given the same `foldid`. The full-data path and the folds are
 fitted in parallel over `nthreads`.
+
+**Gaussian family.** With `family = "gaussian"` the response is
+continuous and the model minimises, in glmnet's scaling,
+\$\$\frac{1}{2}\sum_i \tilde w_i (y_i - \beta_0 - z_i^\top\beta)^2 +
+\lambda\left\[\alpha\\\beta\\\_1 + \frac{1-\alpha}{2
+s_y}\\\beta\\\_2^2\right\],\$\$ where \\\tilde w_i\\ are the weights
+rescaled to sum to one, \\z_i\\ the standardised predictors and \\s_y\\
+the weighted standard deviation of `y` (about zero without an
+intercept). The factor \\1/s_y\\ on the ridge part is what glmnet's own
+rescaling of `y` produces: it fits `y / s_y` and reports `lambda` times
+\\s_y\\, so the lasso part is the same on both scales and the ridge part
+is not. The response itself is not standardised and `lambda` is on the
+scale of `y`. \\\lambda\_{max}\\ is the binomial formula with the
+gradient at the weighted mean of `y`. The loss is exactly quadratic, so
+each `lambda` needs one coordinate-descent solve (no Newton loop). At
+\\\alpha = 0\\ (ridge) the first `lambda` is not the null model and is
+solved exactly (the coefficients are small but nonzero, about 2e-3 in a
+simulated check, and match the closed-form ridge solution); glmnet
+reports an essentially null first solution there (coefficients near
+1e-36), so a path comparison with `glmnet()` at `alpha = 0` should skip
+index 1. A generated path stops early, after at least five values, once
+the \\R^2\\ gained between successive values is below \\10^{-5}\\ of the
+current \\R^2\\, or \\R^2\\ exceeds 0.999. Cross-validation proceeds in
+two stages, as in `cv.glmnet(lambda = fit$lambda)`: the full-data path
+is fitted first, then each training fold on exactly those `lambda`
+values (no interpolation); the held-out loss is the weighted squared
+error, `cvm` its weight-averaged mean over the folds, and `cvsd` the
+standard error over the folds. `dev.ratio` is \\R^2\\ and `nulldev` is
+the weighted total sum of squares about the weighted mean (about zero
+without an intercept). With `intercept = FALSE` and `standardize = TRUE`
+the scale is still the centred standard deviation, as in glmnet. Given
+the same `foldid` and a tight `thresh`, coefficients along the path and
+the CV choice agree with
+[`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
+[`glmnet::cv.glmnet()`](https://rdrr.io/pkg/glmnet/man/cv.glmnet.html)
+(`family = "gaussian"`).
 
 Missing predictor values follow `na.action`; a missing response is an
 error.
@@ -248,4 +294,13 @@ predict(fit2, df[1:3, ], type = "class")
 #>     Mazda RX4 Mazda RX4 Wag    Datsun 710 
 #>             1             1             1 
 #> Levels: 0 1
+
+# a continuous response
+yc <- x[, 1] - 0.5 * x[, 2] + rnorm(200)
+fit3 <- enet(x, yc, family = "gaussian", alpha = 1, seed = 1, nthreads = 1)
+coef(fit3, s = "lambda.1se")
+#> (Intercept)          V1          V2          V3          V4          V5 
+#>  0.01528504  0.71106264 -0.28977459  0.00000000  0.00000000  0.00000000 
+#>          V6          V7          V8          V9         V10 
+#>  0.00000000  0.00000000  0.00000000  0.00000000  0.00000000 
 ```

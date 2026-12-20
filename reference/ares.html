@@ -13,7 +13,7 @@ minimising the GCV criterion (or a K-fold CV criterion if requested)."></head><b
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9093</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9094</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -348,6 +348,12 @@ fits carry <code>$boot</code>.</p>
     <p>Two interfaces are provided. The formula method takes a model formula
 and a data frame. The default method takes a numeric predictor matrix
 <code>x</code> and a numeric response vector <code>y</code>.</p>
+<p>The returned basis is rank-checked with a pivoted QR (tolerance <code>1e-7</code>):
+linearly dependent columns (for example both mirror hinges of a second
+knot on a variable that already has a pair) are dropped from <code>bx</code>,
+<code>selected.terms</code> and <code>coefficients</code>, which are refitted on the rest.
+<code>rss</code>, <code>gcv</code> and the <code>path.*</code> fields are not recomputed after a drop, and
+the bootstrap and cross-validation sub-fits are not guarded.</p>
 <p>Fits are deterministic across thread counts: at a fixed <code>seed.cv</code>,
 results are bit-for-bit identical regardless of <code>nthreads</code>.</p>
     </div>

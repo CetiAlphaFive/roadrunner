@@ -37,6 +37,7 @@ logreg(
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  singular.ok = FALSE,
   ...
 )
 ```
@@ -136,6 +137,21 @@ logreg(
   are enough rows to gain from them, and the result is identical for
   every value.
 
+- singular.ok:
+
+  Logical, as in [`stats::lm()`](https://rdrr.io/r/stats/lm.html).
+  `FALSE` (default): a rank-deficient design is an error. `TRUE`: the
+  model is fitted on a maximal set of linearly independent columns
+  chosen by a pivoted QR of the prior-weighted design (LINPACK,
+  tolerance `1e-7`; a column that is a combination of earlier columns is
+  the one dropped); the dropped columns get `NA` coefficients,
+  [`predict()`](https://rdrr.io/r/stats/predict.html) uses the fitted
+  columns only, and the fit gains `$aliased` (a named logical over all
+  columns) and `$dropped`. `$X`, `$XtWXinv`, `$vcov` and `$hatvalues`
+  then refer to the fitted columns, `$p` to all columns, and `$rank`,
+  `$df.residual` and `$aic` to the rank. A full-rank design gives the
+  same fit either way.
+
 ## Value
 
 An object of class `"logreg"`: a list with the fitted `coefficients`,
@@ -144,8 +160,9 @@ working `residuals`, `deviance`, `null.deviance`, `aic`, `df.residual`,
 `df.null`, the classical variance-covariance matrix `vcov`, the IRLS
 `iter` count and `converged` flag, the numerical `rank`, `hatvalues`,
 `(X'WX)^-1` as `XtWXinv`, the design matrix `X` and the (numeric 0/1)
-response `y`, echoed `weights`, the `call`, and (when requested) a
-`$boot` field.
+response `y`, echoed `weights`, the `call`, (when requested) a `$boot`
+field, and `$aliased` (all `FALSE` unless `singular.ok = TRUE` dropped
+columns).
 
 ## Details
 

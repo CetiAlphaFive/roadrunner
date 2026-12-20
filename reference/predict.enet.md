@@ -37,7 +37,9 @@ predict(
 - type:
 
   `"response"` (default) for probabilities of the second class, `"link"`
-  for log-odds, or `"class"` for the predicted class.
+  for log-odds, or `"class"` for the predicted class. For a gaussian fit
+  `"response"` and `"link"` both return the linear predictor and
+  `"class"` is an error.
 
 - ...:
 

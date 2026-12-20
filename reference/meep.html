@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9093</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9094</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -132,7 +132,7 @@ length-n integer vector of fold ids that is honored verbatim.</p></dd>
 
 
 <dt id="arg-learners">learners<a class="anchor" aria-label="anchor" href="#arg-learners"></a></dt>
-<dd><p>Character subset of <code>c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "tabpfn")</code> (see <em>Learners by name</em>), or a named list of adapter closures
+<dd><p>Character subset of <code>c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "tabpfn")</code> (see <em>Learners by name</em>), or a named list of adapter closures
 (extensibility hook). The default is
 <code>c("ares", "krls", "ols", "logreg", "plda")</code>; <code>"bgam"</code> is opt-in.
 <code>ares</code> and <code>krls</code> are family-agnostic and apply to every nuisance.
@@ -361,8 +361,10 @@ call (when <code>"frf"</code> is among <code>learners</code>). The adapter owns 
 
 <dt id="arg-enet-args">enet_args<a class="anchor" aria-label="anchor" href="#arg-enet-args"></a></dt>
 <dd><p>A named list of extra arguments spliced into every
-<code><a href="enet.html">enet()</a></code> call (binomial nuisances only). The adapter owns <code>x</code>, <code>y</code> and
-<code>weights</code>.</p></dd>
+<code><a href="enet.html">enet()</a></code> call of <code>"enet"</code>, <code>"lasso"</code> and <code>"ridge"</code> (binomial and gaussian
+nuisances). The adapter owns <code>x</code>, <code>y</code>, <code>family</code> and <code>weights</code>, and for
+<code>"lasso"</code> and <code>"ridge"</code> also <code>alpha</code> (1 and 0); an <code>alpha</code> given here
+applies to <code>"enet"</code> only.</p></dd>
 
 
 <dt id="arg-tabpfn-args">tabpfn_args<a class="anchor" aria-label="anchor" href="#arg-tabpfn-args"></a></dt>
@@ -495,7 +497,7 @@ fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 default <code>learners</code> behave as before, and 20 calls checked against 0.0.0.9085
 were equal or within the release's own run-to-run noise (largest difference
 1.8e-14). Two kinds of call change on purpose: (1) a <code>learners</code> vector that
-includes <code>"frf"</code>, <code>"bart"</code>, <code>"boosted_trees"</code>, <code>"enet"</code> or <code>"tabpfn"</code> now
+includes <code>"frf"</code>, <code>"bart"</code>, <code>"boosted_trees"</code>, <code>"enet"</code>, <code>"lasso"</code>, <code>"ridge"</code> or <code>"tabpfn"</code> now
 fits that learner; on 0.0.0.9085 such a name was silently ignored when
 another name in the vector was valid; (2) a custom adapter whose <code>fit</code> or
 <code>predict</code> names a <code>seed</code> or <code>nthreads</code> argument now receives meep's <code>seed</code> /
@@ -538,14 +540,19 @@ frozen only for the families of the nuisances that are fitted.</p>
 
 <p>Besides <code>"ares"</code>, <code>"krls"</code>, <code>"ols"</code>, <code>"logreg"</code>, <code>"plda"</code> and <code>"bgam"</code>,
 <code>learners</code> accepts <code>"frf"</code> (<code><a href="frf.html">frf()</a></code>), <code>"bart"</code> (<code><a href="bart.html">bart()</a></code>),
-<code>"boosted_trees"</code> (<code><a href="boosted_trees.html">boosted_trees()</a></code>), <code>"enet"</code> (<code><a href="enet.html">enet()</a></code>) and <code>"tabpfn"</code>
-(the CRAN package <span class="pkg">tabpfn</span>; it needs a Python environment with the
+<code>"boosted_trees"</code> (<code><a href="boosted_trees.html">boosted_trees()</a></code>), <code>"enet"</code>, <code>"lasso"</code> and <code>"ridge"</code>
+(<code><a href="enet.html">enet()</a></code> with its default <code>alpha</code>, <code>alpha = 1</code> and <code>alpha = 0</code>) and
+<code>"tabpfn"</code> (the CRAN package <span class="pkg">tabpfn</span>; it needs a Python environment with the
 TabPFN model, see <code><a href="https://tabpfn.tidymodels.org/reference/tab_pfn.html" class="external-link">?tabpfn::tab_pfn</a></code>, and is slow per fit, has no
 observation weights and CPU row limits – 5,000 rows on CPU for TabPFN
 v3.5 unless <code>ignore_pretraining_limits = TRUE</code> in <code>tabpfn_args</code>). These
 names match exactly (no partial matching). <code>frf</code>, <code>bart</code> and
-<code>boosted_trees</code> serve gaussian and binary nuisances, <code>enet</code> binary ones
-only, <code>tabpfn</code> both. <code>tune</code> does not apply to the new names: they are
+<code>boosted_trees</code> serve gaussian and binary nuisances, as do <code>enet</code>, <code>lasso</code>,
+<code>ridge</code> (elastic-net linear or logistic regression) and <code>tabpfn</code>. <code>lasso</code>
+and <code>ridge</code> are <code>enet</code> with <code>alpha</code> fixed at 1 and 0, so that one stack can
+hold both (a stack column is keyed by learner name); they share <code>enet_args</code>,
+which may not set <code>alpha</code> for them, while <code>enet</code> keeps <code><a href="enet.html">enet()</a></code>'s 0.5 or
+<code>enet_args$alpha</code>. <code>tune</code> does not apply to the new names: they are
 plain refits per fold. Observation weights: <code>bart</code> accepts them for a
 gaussian nuisance only, <code>tabpfn</code> not at all (both are checked before any
 fitting). <code><a href="meep_learners.html">meep_learners()</a></code> returns this table, and the capabilities it
@@ -560,7 +567,7 @@ and a working Python environment, takes no weights, and is slow on a CPU.</p>
 <p>The capabilities are, in short: <code>frf</code>, <code>boosted_trees</code> and <code>tabpfn</code> take
 missing values and factors natively; <code>bart</code> takes missing values natively by
 default (its <code>na.action = "na.learn"</code>) and expands factors unless
-<code>bart_args = list(encoding = "native")</code>; <code>enet</code>, like the six original
+<code>bart_args = list(encoding = "native")</code>; <code>enet</code>, <code>lasso</code> and <code>ridge</code>, like the six original
 learners, gets missing values filled and factors expanded first (see
 <em>Missing values and factors</em>). Weights are not accepted by <code>plda</code> or
 <code>tabpfn</code>, and by <code>bart</code> only for a gaussian nuisance. The full table is
@@ -575,8 +582,8 @@ natively. They are called <strong>without</strong> <code>na.action</code>, <code
 <code>encoding_spec</code> and receive <code>X</code> exactly as supplied (in cross-fitting, the
 eager final fit and the lazy refit in <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>); a level absent from the
 training rows of an arm stays a known level. Every other built-in learner
-(<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>plda</code>, <code>bgam</code>, and the new <code>bart</code> and
-<code>enet</code>) keeps receiving <code>na.action</code> / <code>encoding</code> / <code>encoding_spec</code>, fills or
+(<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>plda</code>, <code>bgam</code>, and the new <code>bart</code>,
+<code>enet</code>, <code>lasso</code> and <code>ridge</code>) keeps receiving <code>na.action</code> / <code>encoding</code> / <code>encoding_spec</code>, fills or
 drops missing values, and expands factors, exactly as before; a set of
 learners can mix both kinds. <code>bart</code> is the exception for missing values (next
 paragraph). The external <code>extra.learners</code> are never passed
@@ -646,7 +653,7 @@ and <code>logreg</code> for a factor level with no training row is not changed.<
 
 
 <p>When <code>seed</code> is not <code>NULL</code>, it is the seed of every fit of a learner that has
-one – <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>tabpfn</code> (as <code>random_state</code>)
+one – <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>lasso</code>, <code>ridge</code>, <code>tabpfn</code> (as <code>random_state</code>)
 and any custom adapter whose <code>fit</code> names a <code>seed</code> argument – in every
 nuisance, every fold, the eager final fit and the lazy refit. A fit then
 depends on its training rows, the arguments and the seed, not on the
@@ -654,9 +661,9 @@ nuisance, the fold, the other learners or the thread count. The same <code>seed<
 is passed to every fit (every fold, every nuisance), which is what makes an
 arms-only forest equal a hand-written fold loop. A <code>seed</code> in a
 learner's own <code>*_args</code> wins. <code>nthreads</code> reaches <code>frf</code> (as <code>num.threads</code>,
-also in <code>predict</code>), <code>boosted_trees</code>, <code>enet</code>, <code>bart</code> and any adapter whose
+also in <code>predict</code>), <code>boosted_trees</code>, <code>enet</code>, <code>lasso</code>, <code>ridge</code>, <code>bart</code> and any adapter whose
 <code>fit</code> / <code>predict</code> names an <code>nthreads</code> argument. <code>frf</code>, <code>bart</code> (with a
-seed), <code>boosted_trees</code> and <code>enet</code> return the same fit for every thread
+seed), <code>boosted_trees</code>, <code>enet</code>, <code>lasso</code> and <code>ridge</code> return the same fit for every thread
 count; no such promise is made for <code>tabpfn</code>, <code>forest</code> and <code>BART</code>. For <code>ares</code>
 and <code>krls</code>, <code>seed</code> seeds R's random number generator (when <code>folds</code> is a
 single number this happens while the folds are built, with a <code>folds</code> vector
@@ -692,6 +699,30 @@ fold subset), its column for that fold becomes <code>NA</code>, the ensemble
 weights are renormalized over the surviving learners on a per-row basis,
 and the event is logged in <code>$fold_failures</code>. If <em>every</em> learner fails a
 fold, <code>meep()</code> stops.</p>
+<p>Nothing a learner returns can abort the stacking step. An out-of-fold
+prediction that is non-finite, or absurdly large (more than 1e6 times the
+largest absolute response, at least 1), is set to <code>NA</code> and the learner is
+named in <code>$fold_failures</code> (reason beginning "predict:"), so a misbehaving
+learner is visible rather than quietly down-weighted. If the non-negative
+least-squares solve of <code>ensemble = "stack"</code> still fails, <code>meep()</code> warns,
+uses equal weights over the surviving learners for that nuisance, and logs
+an entry with <code>learner = "(stack)"</code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="learners-that-cannot-serve-a-nuisance">Learners that cannot serve a nuisance<a class="anchor" aria-label="anchor" href="#learners-that-cannot-serve-a-nuisance"></a></h2>
+
+
+<p>A learner you name in <code>learners</code> that cannot serve a nuisance's family
+(<code>ols</code> on a binary target, <code>logreg</code> or <code>plda</code> on a continuous one) is left
+out of that nuisance's stack with weight 0. <code>meep()</code> says so once, in a
+warning that names the learner and the nuisance(s). The warning is not
+given when <code>learners</code> is left at its default, when <code>learners</code> is a list of
+adapters, or when the usual pair is present (<code>ols</code> with <code>logreg</code> or <code>plda</code>,
+which cover each other's family). If no named learner can serve a nuisance,
+<code>meep()</code> stops. <code>ols</code> and <code>logreg</code> fit with <code>singular.ok = TRUE</code> inside
+<code>meep()</code> (aliased columns are dropped, as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">stats::lm()</a></code> does, instead of
+losing the learner on that fold); a <code>singular.ok</code> in <code>ols_args</code> or
+<code>logreg_args</code> wins.</p>
     </div>
     <div class="section level2">
     <h2 id="doubleml-recipe">DoubleML recipe<a class="anchor" aria-label="anchor" href="#doubleml-recipe"></a></h2>
