@@ -21,7 +21,7 @@ reference:
   - unslim_krls
   - get_landmarks
 - title: "Causal ensemble: meep()"
-  desc: "Cross-fitted, stacked ensemble of the package's base learners (frf, bart, boosted_trees, enet and TabPFN by name; optionally ranger/dbarts) for DML and causal-forest nuisance estimation, with a choice of nuisances."
+  desc: "Cross-fitted, stacked ensemble of the package's base learners (frf, bart, boosted_trees, enet, lasso, ridge and TabPFN by name; optionally ranger/dbarts) for DML and causal-forest nuisance estimation, with a choice of nuisances."
   contents:
   - meep
   - meep_learners
@@ -92,7 +92,7 @@ reference:
   - predict.ferns
   - print.ferns
   - summary.ferns
-- title: "Elastic-net logistic regression: enet()"
+- title: "Elastic-net regression (binomial or gaussian): enet()"
   desc: "Elastic-net penalised logistic regression with a cross-validated lambda (Friedman, Hastie & Tibshirani 2010); folds fitted in parallel, identical for any number of threads."
   contents:
   - enet
