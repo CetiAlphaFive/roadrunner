@@ -1144,7 +1144,12 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `bart` ([bart()]) takes missing values natively by default: `meep()` passes
 #' `na.action = "na.learn"`, also when `X` has no missing value, where the fit
 #' is draw for draw the same as with `"impute"`, so complete-data numbers do not
-#' move. `bart_args = list(na.action = "impute")` gives the old behaviour
+#' move (identical to 0.0.0.9086 on the complete-data calls checked; calls with
+#' `encoding = "means"` agree to about 1e-14 only, as that path is not
+#' reproducible bit for bit on either version). Native missing values cost a
+#' few percent of RMSE when values are missing completely at random and gain
+#' under informative missingness (see `NEWS.md` for the simulation and its
+#' limits). `bart_args = list(na.action = "impute")` gives the old behaviour
 #' (median fill), and so does an explicit `na.action = "omit"` in `meep()`,
 #' where `bart` stays non-native and drops rows with non-finite predictors. Three
 #' cases keep the old path instead of `"na.learn"`: `bart_args$numcut` above
@@ -1158,8 +1163,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `X`, so every fold sees the same levels). Native factors are an option to try
 #' for a factor with many levels, not a replacement: in small pilots they were
 #' better at 30 levels and worse at 12 levels or on pure noise (see
-#' `NEWS.md`). A level at `predict()` that `bart()` never saw is an error from
-#' `bart()`, shown by `meep()` as a "prediction failed" warning for `bart`.
+#' `NEWS.md`). A level at `predict()` that `bart()` never saw makes `bart()`
+#' stop; `meep()` turns that into a "prediction failed" warning naming `bart`
+#' and returns `NA` predictions for the whole call.
 #' The `learner_info` entry of `bart` records what the call did.
 #'
 #' Custom adapter lists may declare `na_native` / `factor_native` fields, which

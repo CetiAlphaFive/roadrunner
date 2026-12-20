@@ -5,20 +5,29 @@
 - `learners = "bart"` now passes missing predictor values to `bart(na.action = "na.learn")` instead of
   median-filling them, and `meep_learners()` reports `na_native = TRUE` for it, so code that reads the table
   (for example `dr_learner()` in UtopiaPlanitia) no longer imputes for bart. With no missing value in `X` the
-  numbers are those of 0.0.0.9086, draw for draw; every other learner and `bart()` itself are unchanged.
-  `bart_args = list(na.action = "impute")` gives the old behaviour; an explicit `na.action = "omit"` too.
-  Three cases keep the old path rather than fail: `bart_args$numcut` above 254, and a categorical column with
+  numbers are those of 0.0.0.9086 (checked on a battery of complete-data calls; one caveat below); every other
+  learner and `bart()` itself are unchanged (direct `bart()` predictions identical to 0.0.0.9088).
+  `bart_args = list(na.action = "impute")` restores the previous behaviour (median fill); an explicit
+  `na.action = "omit"` does too. Native missing values are not free: under completely random missingness they
+  cost a few percent (see the evidence below). Three cases keep the old path rather than fail: `bart_args$numcut` above 254, and a categorical column with
   missing values together with a `meep()`-level `encoding` of `"means"`, `"integer"` or `"auto"` or an
   `encoding_spec` that is not all `"onehot"`. A held-out fold or new data with missing values in a column that had
-  none in training gives `bart()`'s own warning.
+  none in training gives `bart()`'s own warning. `learner_info$bart` records which path a call took.
+  The caveat on identity: calls that use `encoding = "means"` are not reproducible run to run at the 1e-14 level
+  on either build (this predates 0.0.0.9089), so for them 0.0.0.9086 and this version agree to that tolerance,
+  not bit for bit.
 - `bart_args = list(encoding = "native")` uses bart's native factors in `meep()` (characters are turned
-  into factors with the levels of the whole `X`). One-hot stays the default and `factor_native` stays
-  `FALSE` for bart: in a small pilot through `meep()` (400 rows, 200 trees, 6 replicates) native was worse
+  into factors with the levels of the whole `X`). An unseen factor level at `predict()` under native factors
+  gives `NA` predictions for the call and a warning naming `bart`. One-hot stays the default and `factor_native` stays
+  `FALSE` for bart: in a small planner pilot through `meep()` (400 rows, 200 trees, 6 replicates; not repeated by the independent tester) native was worse
   than one-hot at 12 levels (RMSE ratio 1.11, worse in 5 of 6) and on pure noise (1.08) and better at 30 levels (0.95);
   with 50 trees at 12 levels 0.93. Pilots only, not a guarantee.
-- Missing-value evidence (8 replicates, 500 rows, 50 trees, one of three predictors 25% missing): RMSE ratio
-  of na.learn to impute 1.05 when missing completely at random (a small cost) and 0.93 when missingness depends
-  on the signal. Pilots only.
+- Missing-value evidence (independent test, one run of 8 replicates, 500 rows, 50 trees, 300 draws, one of three
+  predictors 25% missing): the RMSE ratio of native to impute averaged 1.039 (range 1.011 to 1.074; native
+  better in 0 of 8) when values were missing completely at random, and 0.930 (0.871 to 0.976; native better in
+  8 of 8) when missingness depended on the signal. So native missing values cost a few percent under
+  completely random missingness and gain about 7% under informative missingness. One small simulation, one
+  design each; not a guarantee. `bart_args = list(na.action = "impute")` restores the previous behaviour.
 - Merged from the three open branches: 0.0.0.9086 (meep nuisances), 0.0.0.9087 (bart MIA), 0.0.0.9088 (bart native factors).
 
 # roadrunner 0.0.0.9090

@@ -457,7 +457,12 @@ missing values natively, see below).
 \code{bart} (\code{\link[=bart]{bart()}}) takes missing values natively by default: \code{meep()} passes
 \code{na.action = "na.learn"}, also when \code{X} has no missing value, where the fit
 is draw for draw the same as with \code{"impute"}, so complete-data numbers do not
-move. \code{bart_args = list(na.action = "impute")} gives the old behaviour
+move (identical to 0.0.0.9086 on the complete-data calls checked; calls with
+\code{encoding = "means"} agree to about 1e-14 only, as that path is not
+reproducible bit for bit on either version). Native missing values cost a
+few percent of RMSE when values are missing completely at random and gain
+under informative missingness (see \code{NEWS.md} for the simulation and its
+limits). \code{bart_args = list(na.action = "impute")} gives the old behaviour
 (median fill), and so does an explicit \code{na.action = "omit"} in \code{meep()},
 where \code{bart} stays non-native and drops rows with non-finite predictors. Three
 cases keep the old path instead of \code{"na.learn"}: \code{bart_args$numcut} above
@@ -471,8 +476,9 @@ as factors (character columns become factors with the levels of the whole
 \code{X}, so every fold sees the same levels). Native factors are an option to try
 for a factor with many levels, not a replacement: in small pilots they were
 better at 30 levels and worse at 12 levels or on pure noise (see
-\code{NEWS.md}). A level at \code{predict()} that \code{bart()} never saw is an error from
-\code{bart()}, shown by \code{meep()} as a "prediction failed" warning for \code{bart}.
+\code{NEWS.md}). A level at \code{predict()} that \code{bart()} never saw makes \code{bart()}
+stop; \code{meep()} turns that into a "prediction failed" warning naming \code{bart}
+and returns \code{NA} predictions for the whole call.
 The \code{learner_info} entry of \code{bart} records what the call did.
 
 Custom adapter lists may declare \code{na_native} / \code{factor_native} fields, which
