@@ -143,6 +143,7 @@ ols.formula <- function(x, data = NULL, subset = NULL,
   nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "ols")
   mf <- nf$df
   mm <- stats::model.matrix(formula, mf)
+  mm <- .rr_drop_empty_level_cols(mm, mf, stats::terms(formula, data = data))
   if (nf$force) attr(mm, "rr_na_force") <- TRUE
 
   out <- ols.default(x = mm, y = as.numeric(yv), weights = w,

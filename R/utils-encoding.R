@@ -404,3 +404,47 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
   if (length(drop)) x <- x[, !(colnames(x) %in% drop), drop = FALSE]
   list(x = x, dropped = drop)
 }
+
+# Formula interface: drop the model-matrix columns that a factor level without
+# a row makes collinear, so the fit succeeds as lm()/glm() do. Acts only when a
+# factor in the model frame has a declared level with no row; any other design
+# comes back unchanged. The all-zero and first-level cases go through
+# `.rr_drop_empty_dummies()` (main effects keep the x/y convention, the dropped
+# first level becomes the reference); what still aliases within the terms of
+# such a factor (an interaction with a numeric) is dropped by a pivoted QR with
+# lm()'s tolerance. A collinearity outside those terms is left for the fit to
+# report. `mm` is the model matrix of `tt` on `mf`.
+#
+# @keywords internal
+.rr_drop_empty_level_cols <- function(mm, mf, tt) {
+  fac <- attr(tt, "factors")
+  asg <- attr(mm, "assign")
+  if (is.null(fac) || is.null(asg) || !length(fac)) return(mm)
+  vars <- intersect(rownames(fac), names(mf))
+  empty_var <- vapply(vars, function(v) {
+    z <- mf[[v]]
+    is.factor(z) && any(tabulate(z, nlevels(z)) == 0L)
+  }, logical(1L))
+  if (!any(empty_var)) return(mm)
+  hit <- which(colSums(fac[vars[empty_var], , drop = FALSE] > 0) > 0)
+  has_int <- isTRUE(attr(tt, "intercept") == 1L)
+  cn <- colnames(mm)
+  main <- hit[colSums(fac[, hit, drop = FALSE] > 0) == 1L]
+  oth <- setdiff(hit, main)
+  grp <- function(ids) lapply(ids, function(i) cn[asg == i])
+  mm <- .rr_drop_empty_dummies(mm, grp(main), has_int)$x
+  mm <- .rr_drop_empty_dummies(mm, grp(oth), FALSE)$x
+  # what still aliases inside the affected terms (e.g. `f * x` with the first
+  # level of f empty): drop it, as lm() does
+  cols <- which(colnames(mm) %in% cn[asg %in% hit])
+  ok <- stats::complete.cases(mm)
+  if (length(cols) && sum(ok) > ncol(mm)) {
+    q <- qr(mm[ok, , drop = FALSE], tol = 1e-7)
+    if (q$rank < ncol(mm)) {
+      alias <- q$pivot[(q$rank + 1L):ncol(mm)]
+      alias <- intersect(alias, cols)
+      if (length(alias)) mm <- mm[, -alias, drop = FALSE]
+    }
+  }
+  mm
+}
