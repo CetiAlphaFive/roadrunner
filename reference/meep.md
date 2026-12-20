@@ -473,11 +473,10 @@ tuning settings, weights, clusters, user folds, `arm_models`,
 `nthreads`, data frames with factors and missing values,
 `extra.learners`, a custom adapter and calibration bounds. The release
 is not bit-for-bit repeatable on some fields. One caveat that is older
-than this version: `seed` does not govern the autotune of `ares` and
-`krls` (with `tune = "once"` or `"per_fold"`), which draws from R's
-random number generator; call
-[`set.seed()`](https://rdrr.io/r/base/Random.html) before `meep()` if
-you need those runs to repeat.
+than this version: with a `folds` vector, `seed` did not govern the
+autotune of `ares` and `krls`; it now seeds R's random number generator
+before they run, so two identical calls agree (with a single `folds`
+number, `seed` already did).
 
 ## Choosing nuisances
 
@@ -610,6 +609,11 @@ stop; `meep()` turns that into a "prediction failed" warning naming
 `bart` and returns `NA` predictions for the whole call. The
 `learner_info` entry of `bart` records what the call did.
 
+A row of `newdata` carrying a factor level with no training row is
+predicted at the reference level; `meep()` and
+[`predict()`](https://rdrr.io/r/stats/predict.html) summarise such rows
+from `ols` and `logreg` in a single warning per call.
+
 Custom adapter lists may declare `na_native` / `factor_native` fields,
 which only feed this rule and the stored `learner_info`; `meep()` never
 alters `X` for an adapter.
@@ -645,8 +649,10 @@ fold loop. A `seed` in a learner's own `*_args` wins. `nthreads` reaches
 `bart` and any adapter whose `fit` / `predict` names an `nthreads`
 argument. `frf`, `bart` (with a seed), `boosted_trees` and `enet` return
 the same fit for every thread count; no such promise is made for
-`tabpfn`, `forest` and `BART`. The seed of `ares` and `krls` autotuning
-is not governed by `seed` (see *What stays the same*).
+`tabpfn`, `forest` and `BART`. For `ares` and `krls`, `seed` seeds R's
+random number generator (when `folds` is a single number this happens
+while the folds are built, with a `folds` vector right after it is
+read), so their autotune and internal CV repeat.
 
 ## Errors
 

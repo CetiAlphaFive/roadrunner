@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9091</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9092</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -508,9 +508,9 @@ ensemble rules, tuning settings, weights, clusters, user folds, <code>arm_models
 <code>nthreads</code>, data frames with factors and missing values, <code>extra.learners</code>, a
 custom adapter and calibration bounds. The release is not
 bit-for-bit repeatable on some fields. One caveat that is older than this
-version: <code>seed</code> does not govern the autotune of <code>ares</code> and <code>krls</code> (with
-<code>tune = "once"</code> or <code>"per_fold"</code>), which draws from R's random number
-generator; call <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> before <code>meep()</code> if you need those runs to repeat.</p>
+version: with a <code>folds</code> vector, <code>seed</code> did not govern the autotune of <code>ares</code>
+and <code>krls</code>; it now seeds R's random number generator before they run, so two
+identical calls agree (with a single <code>folds</code> number, <code>seed</code> already did).</p>
     </div>
     <div class="section level2">
     <h2 id="choosing-nuisances">Choosing nuisances<a class="anchor" aria-label="anchor" href="#choosing-nuisances"></a></h2>
@@ -621,6 +621,9 @@ better at 30 levels and worse at 12 levels or on pure noise (see
 stop; <code>meep()</code> turns that into a "prediction failed" warning naming <code>bart</code>
 and returns <code>NA</code> predictions for the whole call.
 The <code>learner_info</code> entry of <code>bart</code> records what the call did.</p>
+<p>A row of <code>newdata</code> carrying a factor level with no training row is
+predicted at the reference level; <code>meep()</code> and <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> summarise such
+rows from <code>ols</code> and <code>logreg</code> in a single warning per call.</p>
 <p>Custom adapter lists may declare <code>na_native</code> / <code>factor_native</code> fields, which
 only feed this rule and the stored <code>learner_info</code>; <code>meep()</code> never alters <code>X</code>
 for an adapter.</p>
@@ -654,9 +657,10 @@ learner's own <code>*_args</code> wins. <code>nthreads</code> reaches <code>frf<
 also in <code>predict</code>), <code>boosted_trees</code>, <code>enet</code>, <code>bart</code> and any adapter whose
 <code>fit</code> / <code>predict</code> names an <code>nthreads</code> argument. <code>frf</code>, <code>bart</code> (with a
 seed), <code>boosted_trees</code> and <code>enet</code> return the same fit for every thread
-count; no such promise is made for <code>tabpfn</code>, <code>forest</code> and <code>BART</code>. The seed
-of <code>ares</code> and <code>krls</code> autotuning is not governed by <code>seed</code> (see <em>What stays
-the same</em>).</p>
+count; no such promise is made for <code>tabpfn</code>, <code>forest</code> and <code>BART</code>. For <code>ares</code>
+and <code>krls</code>, <code>seed</code> seeds R's random number generator (when <code>folds</code> is a
+single number this happens while the folds are built, with a <code>folds</code> vector
+right after it is read), so their autotune and internal CV repeat.</p>
     </div>
     <div class="section level2">
     <h2 id="errors">Errors<a class="anchor" aria-label="anchor" href="#errors"></a></h2>

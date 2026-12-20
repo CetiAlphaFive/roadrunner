@@ -149,6 +149,12 @@ response `y`, echoed `weights`, the `call`, and (when requested) a
 
 ## Details
 
+A factor level with no training row (declared but unused, or absent
+after `subset`) gets no coefficient;
+[`predict()`](https://rdrr.io/r/stats/predict.html) puts a new row
+carrying it at the reference level and warns once, naming the column and
+the level.
+
 Two interfaces are provided. The formula method takes a model formula
 and a data frame. The default method takes a numeric predictor matrix
 `x` and a binary response `y`.

@@ -19,7 +19,7 @@ dropping columns."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9091</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9092</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -193,7 +193,10 @@ matrix <code>X</code> and response <code>y</code>, echoed <code>weights</code>, 
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>Two interfaces are provided. The formula method takes a model formula
+    <p>A factor level with no training row (declared but unused, or absent after
+<code>subset</code>) gets no coefficient; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> puts a new row carrying it at the
+reference level and warns once, naming the column and the level.</p>
+<p>Two interfaces are provided. The formula method takes a model formula
 and a data frame. The default method takes a numeric predictor matrix
 <code>x</code> and a numeric response vector <code>y</code>.</p>
 <p>Optional bagging (<code>n.boot &gt; 0</code>) refits the model on bootstrap-weight

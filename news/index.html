@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9091</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9092</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,32 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9092" id="roadrunner-0009092">roadrunner 0.0.0.9092<a class="anchor" aria-label="anchor" href="#roadrunner-0009092"></a></h2>
+<p>A bug sweep. Nothing here changes a result that was reproducible before, with the exceptions named under the first item; an identity check of 62 call cells against 0.0.0.9089 (run with <code>MKL_CBWR=COMPATIBLE</code>, every returned number compared with <code><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical()</a></code>) found a difference in exactly the two cells that the first item describes.</p>
+<div class="section level3">
+<h3 id="fixes-0-0-0-9092">Fixes<a class="anchor" aria-label="anchor" href="#fixes-0-0-0-9092"></a></h3>
+<ul><li>
+<code>meep(seed = )</code> with a user-supplied fold vector is now reproducible when <code>ares</code> or <code>krls</code> is among the learners. Before, the seed reached the folds and the other learners but not the autotune and internal cross-validation of <code>ares</code> and <code>krls</code>, so two identical calls differed (largest difference in out-of-fold predictions 1.86 with <code>tune = "once"</code>, 1.63 with <code>"per_fold"</code>). Now the call sets the generator from <code>seed</code>, as scalar <code>folds</code> already did, so it also changes <code>.Random.seed</code> afterwards. Only calls with a fold vector, a <code>seed</code> and <code>ares</code> or <code>krls</code> change; they were not reproducible before.</li>
+<li>
+<code><a href="../reference/meep.html">meep()</a></code>: an unknown learner name in <code>learners</code> is an error even when other names are valid. It used to be dropped silently (<code>learners = c("ols", "kruls")</code> fitted <code>ols</code> alone). Unique prefixes that worked (<code>"kr"</code>, <code>"ar"</code>) work as before.</li>
+<li>
+<code><a href="../reference/ols.html">ols()</a></code> and <code><a href="../reference/logreg.html">logreg()</a></code> (x/y and formula interfaces) and <code><a href="../reference/meep.html">meep()</a></code> fit when a factor level has no training rows (a declared level with no data, a level absent after <code>subset</code>, or a level present in one fold or treatment arm only). They used to stop with “rank-deficient model matrix”. The empty level gets no coefficient, as in <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm()</a></code> and <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm()</a></code>; fitted values and predictions on the observed levels agree with <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm()</a></code>/<code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm()</a></code> to 1e-8 (<code>ols</code>) and 1e-6 (<code>logreg</code>) in the cases checked. A new row that carries such a level is predicted at the reference level (base R gives <code>NA</code>), and now with a warning, once per <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> call: “&lt;ols|logreg&gt;: k row(s) have a level of ‘col’ (”lvl”) with no training rows; predicted at the reference level”. <code><a href="../reference/meep.html">meep()</a></code> gives one summary warning per <code><a href="../reference/meep.html">meep()</a></code> or <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> call: “meep: <learner> predicted k out-of-fold row(s) at the reference level for nuisance(s) …: factor level(s) with no rows in the training fold or arm” (new-data rows: “… new-data row(s) … no rows in the training rows”). Not covered: a level that is empty in only one cell of a factor-by-factor interaction.</learner></li>
+<li>
+<code>meep(extra.learners = "BART")</code> (dbarts) with missing predictor values now records a clear failure, “extra.learner”BART” (dbarts) cannot use missing predictor values; use learners = “bart” (roadrunner’s own, which can), or complete the data.” Before, a numeric or matrix <code>NA</code> gave an R length error and a factor <code>NA</code> crashed the R session (segmentation fault). Complete data gives the same results as before.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="tests-0-0-0-9092">Tests<a class="anchor" aria-label="anchor" href="#tests-0-0-0-9092"></a></h3>
+<ul><li>“byte-identical across thread counts” in <code>test-meep-linear.R</code> and <code>test-bug-001-bag-refit-indices.R</code> failed on machines using MKL (the first in 4 of 10 runs, the second in 10 of 10; 0 of 10 for each after the change). Cause: MKL’s BLAS results are not bit-stable from run to run. The stacking weights differ by up to 2.9e-14 between identical fits, because non-negative least squares on strongly correlated columns amplifies a 1-ulp difference in an <code>ares</code> out-of-fold column; and the bag-refit test used perfectly separable data (no finite maximum likelihood, coefficients in the thousands), where the last bit decides the iteration. The weights are now compared to 1e-12 (the out-of-fold predictions are still compared exactly), and the bag-refit test uses non-separable data with a coefficient tolerance of 1e-8, plus a negative control: refitting on another bag’s indices moves the coefficients by at least 16, so the test still fails if the refit used the wrong rows. A real thread bug changes the out-of-fold predictions, which stay exact.</li>
+<li>New <code>test-bug-sweep.R</code> covers the four fixes above.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="diagnosed-and-left-alone-0-0-0-9092">Diagnosed and left alone<a class="anchor" aria-label="anchor" href="#diagnosed-and-left-alone-0-0-0-9092"></a></h3>
+<ul><li>On machines using MKL, results are reproducible only to about 1e-14 (stacking weights about 3e-14) unless <code>MKL_CBWR=COMPATIBLE</code> is set before R starts; the cause is MKL, not roadrunner. The tests pass on GitHub’s reference BLAS.</li>
+<li>Unknown arguments in <code>meep(...)</code> are ignored without a message, and a unique prefix of a real argument (<code>fold =</code>, <code>tre =</code>) matches it. Not changed.</li>
+<li>The binomial <code>bart</code> difference with an unused factor level could not be reproduced (6 repeats each at 1 and 4 threads, with and without <code>MKL_CBWR</code>: largest difference 0).</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9091" id="roadrunner-0009091">roadrunner 0.0.0.9091<a class="anchor" aria-label="anchor" href="#roadrunner-0009091"></a></h2>
 <div class="section level3">
