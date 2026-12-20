@@ -33,6 +33,14 @@
 
 ## Fixes
 
+- `ares()` no longer returns a rank-deficient selected basis. With default arguments the forward pass could admit both
+  mirror hinges of a second knot on a variable that already had a pair (four hinges and the intercept are exactly linearly
+  dependent), and the least-squares fit then returned coefficients near 1e12 and predictions near 1e14 without a message
+  (seen on a slider-like integer predictor with a predictor in the tens of thousands; about 3% of simulated designs of
+  that kind). The final basis is now checked with a pivoted QR (tolerance 1e-7); dependent columns are dropped from
+  `$bx`, `$selected.terms` and `$coefficients`, and the coefficients refitted on the rest. A full-rank basis is returned
+  unchanged, bit for bit (66 simulated fits identical to 0.0.0.9093).
+
 - `meep()`: the stacking step can no longer abort the call. A learner whose out-of-fold column held a few extreme values
   (around 1e10) made the non-negative least-squares solve stop with "system is computationally singular", outside every
   per-learner handler, and the whole `meep()` died. The solve now falls back to a column-scaled ridge and then a
