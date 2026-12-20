@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9089</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9090</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -171,7 +171,11 @@ resolve to the same learner). Cannot be combined with a custom list of
 <dt id="arg-ensemble">ensemble<a class="anchor" aria-label="anchor" href="#arg-ensemble"></a></dt>
 <dd><p>How to combine learners: <code>"stack"</code> (non-negative least
 squares on the OOF matrix), <code>"average"</code> (equal weights), or <code>"best"</code>
-(pick the single lowest-OOF-loss learner).</p></dd>
+(pick the single lowest-OOF-loss learner). If a learner fails on some
+folds and <code>"stack"</code> gives every learner that predicted a row zero weight,
+those out-of-fold values are <code>NA</code> and <code>meep()</code> warns (only when a learner
+fit failed for that nuisance; rows dropped by <code>na.action = "omit"</code> do not
+warn); <code>"average"</code> fills them from the other learners.</p></dd>
 
 
 <dt id="arg-arm-models">arm_models<a class="anchor" aria-label="anchor" href="#arg-arm-models"></a></dt>
@@ -575,6 +579,19 @@ non-native learner.
 Custom adapter lists may declare <code>na_native</code> / <code>factor_native</code> fields, which
 only feed this rule and the stored <code>learner_info</code>; <code>meep()</code> never alters <code>X</code>
 for an adapter.</p>
+<p>A character column of a data-frame <code>X</code> is turned into a factor whose levels
+are those of the whole <code>X</code> before any fold or arm is fitted (and, in
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, new character values are aligned to those levels), so a level
+that is absent from one training fold or treatment arm no longer stops the
+learners that expand factors; a value not seen in training stays visible and
+the learner reports it: the encoder learners return <code>NA</code> for the whole
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> call (with the "prediction failed" warning when the fit is eager
+or the learner is one of the by-name learners; the six original learners
+return <code>NA</code> silently, as before), whereas <code>frf</code> and <code>boosted_trees</code> return
+finite values. This applies to the built-in learners,
+not to a custom list of adapters, which always receive <code>X</code> as given. <code>tabpfn</code>
+still receives the column as character. The rank-deficiency failure of <code>ols</code>
+and <code>logreg</code> for a factor level with no training row is not changed.</p>
     </div>
     <div class="section level2">
     <h2 id="seeds-and-threads">Seeds and threads<a class="anchor" aria-label="anchor" href="#seeds-and-threads"></a></h2>

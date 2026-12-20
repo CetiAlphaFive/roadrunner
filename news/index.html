@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9089</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9090</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,26 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9090" id="roadrunner-0009090">roadrunner 0.0.0.9090<a class="anchor" aria-label="anchor" href="#roadrunner-0009090"></a></h2>
+<div class="section level3">
+<h3 id="meep-character-columns-with-a-level-missing-from-a-fold-or-arm-0-0-0-9090">
+<code>meep()</code>: character columns with a level missing from a fold or arm<a class="anchor" aria-label="anchor" href="#meep-character-columns-with-a-level-missing-from-a-fold-or-arm-0-0-0-9090"></a></h3>
+<ul><li>A character column of <code>X</code> (data frame) now behaves like a factor with the levels of the whole <code>X</code>. Before, a character column with a level absent from a training fold or a treatment arm made every learner that expands factors through <code><a href="../reference/meep.html">meep()</a></code> fail with “out-of-vocabulary factor level”: the call stopped for the default learners, <code>bgam</code>, <code>bart</code> and <code>enet</code>, and a mixed stack such as <code>c("frf", "bart")</code> completed with fold failures and <code>NA</code> out-of-fold rows and no warning. This was already so in 0.0.0.9085 for the learners that existed there. Now these calls complete, and give the same numbers as the same data with a factor column. In <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, character new data is aligned to the same levels; a value not seen in training makes the encoder learners return <code>NA</code> for the whole <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> call (with the “prediction failed” warning when the fit is eager or the learner is one of the by-name learners; the six original learners return <code>NA</code> silently, as before), while <code>frf</code> and <code>boosted_trees</code> return finite values. Custom adapter lists and <code>tabpfn</code> still receive the column as character.</li>
+<li>
+<code><a href="../reference/meep.html">meep()</a></code> now warns when pooled out-of-fold values are <code>NA</code> and a learner fit failed for that nuisance: “nuisance ‘<nm>’: <k> out-of-fold row(s) have no prediction (NA). Learner fit(s) failed for this nuisance (learner(s) ‘<l>’, fold(s) <f>) and the ensemble weights leave no other learner for those rows.” <code>ensemble = "average"</code> fills such rows from the other learners. Rows dropped by <code>na.action = "omit"</code> do not trigger it.</f></l></k></nm></li>
+<li>No call that worked changes. A tester battery of 99 calls against 0.0.0.9086, the development build of the same meep code before this fix (character and factor data, matrix and numeric data, all-NA and one-value columns, <code>na.action = "omit"</code>, eager and lazy) found 92 identical, including the warnings raised; the other 7 were the calls that stopped before. A reviewer compared 33 character-column calls under two collations and found them equal wherever that build runs. The new test file (84 expectations in quick mode, 178 in full) fails on that build (11 failures). Not covered: <code>tabpfn</code> and the <code>BART</code> (dbarts) extra were not run. The rank-deficiency fold failure of <code>ols</code> and <code>logreg</code> when a factor level has no training row remains.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="bart-predict-with-ordered-factors-0-0-0-9090">
+<code>bart()</code>: <code>predict()</code> with ordered factors<a class="anchor" aria-label="anchor" href="#bart-predict-with-ordered-factors-0-0-0-9090"></a></h3>
+<ul><li>
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> on new data failed with “subscript out of bounds” for any ordered factor column on the default one-hot path (the default interface, <code>encoding = "onehot"</code>). The failure was already present in 0.0.0.9085. Now the column is rebuilt as an ordered factor at predict, so the polynomial contrasts match the fit.</li>
+<li>On the formula interface, <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> returned silently different numbers when a column that was an ordered factor in training (three or more levels) was supplied in new data as an unordered factor or as character. Now such a column is rebuilt as ordered with the training levels, and the predictions equal those for ordered new data. A level not seen in training is an error, as before.</li>
+<li>Fits are unchanged. A tester compared 136 cells (data frame, formula and matrix inputs; one-hot, means, integer, auto and native encodings; <code>na.action</code> impute, omit and na.learn; gaussian and binomial; weights; ordered columns of 2, 3 and 6 levels) against 0.0.0.9088: all fits (fitted values, sigma, trees) were identical, and the only predictions that differ are those that failed or were wrong before. <code>encoding = "native"</code> is unaffected. Not run: full-mode tests and <code>R CMD check</code> for this part.</li>
+<li>Models fitted before this version do not carry the stored ordering and keep the old behaviour; refit them to benefit. Formula fits now store one extra element, <code>xordered</code>.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9089" id="roadrunner-0009089">roadrunner 0.0.0.9089<a class="anchor" aria-label="anchor" href="#roadrunner-0009089"></a></h2>
 <div class="section level3">
