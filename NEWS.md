@@ -57,6 +57,11 @@
   `predict()` on new data does not refit.
 - New function `meep_learners()` lists the learner names and what each can take
   (families, weights, missing values, factors, seed, thread invariance).
+- A character column of `X` now behaves like a factor with the levels of the whole `X`: a level that is absent
+  from a training fold or a treatment arm no longer makes `ares`, `krls`, `ols`, `logreg`, `plda`, `bgam`, `bart`,
+  `enet` or the `BART` extra stop ("out-of-vocabulary factor level"). New data in `predict()` is aligned to the
+  same levels. Numbers of calls that already worked are unchanged. `meep()` now warns when out-of-fold values are
+  `NA` because a learner failed on some folds and the stacking weights leave no other learner for those rows.
 
 # roadrunner 0.0.0.9088
 

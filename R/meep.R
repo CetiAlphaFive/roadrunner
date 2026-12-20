@@ -851,6 +851,32 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   out
 }
 
+# Levels of the character columns of a data-frame X, as `factor()` orders them
+# for the whole column (NULL when there is none to convert).
+.meep_chr_levels <- function(X) {
+  if (!is.data.frame(X)) return(NULL)
+  lv <- list()
+  for (nm in names(X)) {
+    x <- X[[nm]]
+    if (is.character(x) && any(!is.na(x))) lv[[nm]] <- levels(factor(x))
+  }
+  if (length(lv)) lv else NULL
+}
+
+# Turn the character columns named in `lv` into factors with those levels. A
+# value not in `lv` (new data) is kept as an extra last level, so that the
+# learner reports it itself instead of it becoming NA.
+.meep_chr_apply <- function(X, lv) {
+  if (is.null(lv) || !is.data.frame(X)) return(X)
+  for (nm in intersect(names(lv), names(X))) {
+    x <- X[[nm]]
+    if (!is.character(x)) next          # already a factor (or other type)
+    extra <- sort(setdiff(unique(x[!is.na(x)]), lv[[nm]]))
+    X[[nm]] <- factor(x, levels = c(lv[[nm]], extra))
+  }
+  X
+}
+
 # ----------------------------------------------------------------------------
 #  meep() -- main entry point
 # ----------------------------------------------------------------------------
@@ -1029,6 +1055,15 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' only feed this rule and the stored `learner_info`; `meep()` never alters `X`
 #' for an adapter.
 #'
+#' A character column of a data-frame `X` is turned into a factor whose levels
+#' are those of the whole `X` before any fold or arm is fitted (and, in
+#' `predict()`, new character values are aligned to those levels), so a level
+#' that is absent from one training fold or treatment arm no longer stops the
+#' learners that expand factors; a value not seen in training stays visible and
+#' the learner reports it. This applies to the built-in learners, not to a
+#' custom list of adapters, which always receive `X` as given. `tabpfn` still
+#' receives the column as character.
+#'
 #' @section Seeds and threads:
 #' When `seed` is not `NULL`, it is the seed of every fit of a learner that has
 #' one -- `frf`, `bart`, `boosted_trees`, `enet`, `tabpfn` (as `random_state`)
@@ -1117,7 +1152,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   `learners`.
 #' @param ensemble How to combine learners: `"stack"` (non-negative least
 #'   squares on the OOF matrix), `"average"` (equal weights), or `"best"`
-#'   (pick the single lowest-OOF-loss learner).
+#'   (pick the single lowest-OOF-loss learner). If a learner fails on some
+#'   folds and `"stack"` gives every learner that predicted a row zero weight,
+#'   those out-of-fold values are `NA` and `meep()` warns; `"average"` fills
+#'   them from the other learners.
 #' @param arm_models `"auto"` fits arm-specific outcome models
 #'   (\eqn{\mu_0}, \eqn{\mu_1}) only when the treatment is binary;
 #'   `"always"` forces them; `"never"` suppresses them.
@@ -1423,6 +1461,10 @@ meep <- function(X, y, treatment = NULL,
 
   # ---- resolve learner specs --------------------------------------------
   learners_is_builtin <- !is.list(learners)
+  # character columns -> factors with the levels of the whole X (not of one
+  # fold or arm), for built-in learners only
+  chr_levels <- if (learners_is_builtin) .meep_chr_levels(X) else NULL
+  if (!is.null(chr_levels)) X <- .meep_chr_apply(X, chr_levels)
   learner_native_na <- NULL     # per-learner NA-native flag (rule 7.4)
   learner_info <- list()
   strict_predict <- identical(final_fit, "eager")
@@ -1484,6 +1526,22 @@ meep <- function(X, y, treatment = NULL,
                         "bart_rr", learner_names)
     learner_specs <- all_specs[spec_keys]
     names(learner_specs) <- learner_names
+    if (!is.null(chr_levels) && "tabpfn" %in% learners) {
+      # tabpfn keeps receiving the character columns, as before
+      unfac <- function(X) {
+        for (nm in intersect(names(chr_levels), names(X)))
+          if (is.factor(X[[nm]])) X[[nm]] <- as.character(X[[nm]])
+        X
+      }
+      tp <- learner_specs[["tabpfn"]]
+      fit0 <- tp$fit
+      pred0 <- tp$predict
+      tp$fit <- function(X, y, family, weights, hp)
+        fit0(unfac(X), y, family, weights, hp)
+      tp$predict <- function(model, newX, family)
+        pred0(model, unfac(newX), family)
+      learner_specs[["tabpfn"]] <- tp
+    }
   }
   L <- length(learner_specs)
   if (L < 1L)
@@ -1934,6 +1992,25 @@ meep <- function(X, y, treatment = NULL,
       }
     }
 
+    # Out-of-fold rows left without a prediction (a learner failed some folds
+    # and the weights leave no other learner for them): warn, change nothing.
+    na_n <- sum(!is.finite(pred))
+    if (na_n > 0L) {
+      ff <- Filter(function(z) identical(z$nuisance, nm), fold_failures)
+      who <- unique(vapply(ff, function(z) z$learner, character(1L)))
+      fl <- sort(unique(vapply(ff, function(z) as.integer(z$fold),
+                               integer(1L))))
+      warning("meep: nuisance '", nm, "': ", na_n,
+              " out-of-fold row(s) have no prediction (NA)",
+              if (length(who))
+                paste0(" because learner(s) ",
+                       paste0("'", who, "'", collapse = ", "),
+                       " failed on fold(s) ", paste(fl, collapse = ", ")),
+              "; the ensemble weights leave no other learner for those rows.",
+              " See `$fold_failures`; `ensemble = \"average\"` fills such ",
+              "rows from the other learners.", call. = FALSE)
+    }
+
     # Causal isotonic calibration of binomial nuisances (ON by default).
     # Pooled isotonic regression of the response on the cross-fitted combined
     # probability, then truncate to `calibrate_bounds`. Only the combined
@@ -2049,7 +2126,8 @@ meep <- function(X, y, treatment = NULL,
                       bgam_args = bgam_args,
                       learner_specs = learner_specs,
                       strict_predict = strict_predict,
-                      nuisances_given = nuisances_given)
+                      nuisances_given = nuisances_given,
+                      char_levels = chr_levels)
   class(out) <- "meep"
   out
 }
@@ -2230,6 +2308,7 @@ predict.meep <- function(object, newdata,
   }
   if (missing(newdata) || is.null(newdata))
     stop("meep: predict() requires `newdata`.", call. = FALSE)
+  newdata <- .meep_chr_apply(newdata, object$.train$char_levels)
   if (!nuisance %in% names(object$oof_matrix))
     stop("meep: nuisance '", nuisance,
          "' was not fitted by this meep() call.", call. = FALSE)

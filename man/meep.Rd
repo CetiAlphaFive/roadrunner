@@ -92,7 +92,10 @@ resolve to the same learner). Cannot be combined with a custom list of
 
 \item{ensemble}{How to combine learners: \code{"stack"} (non-negative least
 squares on the OOF matrix), \code{"average"} (equal weights), or \code{"best"}
-(pick the single lowest-OOF-loss learner).}
+(pick the single lowest-OOF-loss learner). If a learner fails on some
+folds and \code{"stack"} gives every learner that predicted a row zero weight,
+those out-of-fold values are \code{NA} and \code{meep()} warns; \code{"average"} fills
+them from the other learners.}
 
 \item{arm_models}{\code{"auto"} fits arm-specific outcome models
 (\eqn{\mu_0}, \eqn{\mu_1}) only when the treatment is binary;
@@ -442,6 +445,15 @@ non-native learner.
 Custom adapter lists may declare \code{na_native} / \code{factor_native} fields, which
 only feed this rule and the stored \code{learner_info}; \code{meep()} never alters \code{X}
 for an adapter.
+
+A character column of a data-frame \code{X} is turned into a factor whose levels
+are those of the whole \code{X} before any fold or arm is fitted (and, in
+\code{predict()}, new character values are aligned to those levels), so a level
+that is absent from one training fold or treatment arm no longer stops the
+learners that expand factors; a value not seen in training stays visible and
+the learner reports it. This applies to the built-in learners, not to a
+custom list of adapters, which always receive \code{X} as given. \code{tabpfn} still
+receives the column as character.
 }
 
 \section{Seeds and threads}{
