@@ -35,7 +35,6 @@ test_that("S4.2 non-native learners keep filling (and warn)", {
     expect_true(all(is.finite(r$value$y_hat_oof)))
   }
   chk(d$Y, d$D, learners = "ols")
-  chk(d$Y, d$D, learners = "bart")
   chk(d$Yb, d$D, learners = "enet")
 })
 

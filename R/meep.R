@@ -72,7 +72,7 @@
   tok <- c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart",
            "boosted_trees", "enet", "tabpfn", "forest", "BART")
   TF <- function(...) c(...)
-  data.frame(
+  reg <- data.frame(
     learner = tok,
     channel = c(rep("learners", 11L), rep("extra.learners", 2L)),
     #              ares  krls  ols   logreg plda  bgam  frf   bart  bt    enet  tabpfn forest BART
@@ -88,6 +88,58 @@
     package          = c(rep(NA_character_, 10L), "tabpfn", "ranger", "dbarts"),
     default          = TF(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE),
     stringsAsFactors = FALSE)
+  # roadrunner's bart() takes missing values natively (na.action = "na.learn")
+  # by default when the installed bart offers it; factors stay expanded.
+  reg$na_native[reg$learner == "bart"] <- .meep_bart_caps()$na_learn
+  reg
+}
+
+# What the installed bart() offers, read from the documented hooks on its
+# formals. Evaluated at call time.
+.meep_bart_caps <- function() {
+  list(na_learn = isTRUE("na.learn" %in% eval(formals(bart.default)$na.action)),
+       native   = isTRUE("native" %in% eval(formals(bart.default)$encoding)))
+}
+
+# Per-call plan for the bart learner: whether bart gets na.action = "na.learn",
+# whether it gets native factors, whether an all-"onehot" encoding_spec is left
+# out, and the reason when the call keeps the legacy path. Consumes no RNG.
+.meep_bart_plan <- function(bart_args, X, na_given, na.action, encoding,
+                            encoding_spec) {
+  user <- as.list(bart_args)
+  caps <- .meep_bart_caps()
+  reason <- NULL
+  native_factors <- identical(user[["encoding"]], "native")
+  if (native_factors && !caps$native)
+    stop("meep: bart_args = list(encoding = \"native\") needs a roadrunner ",
+         "whose bart() offers native factors.", call. = FALSE)
+  native_factors <- native_factors && is.data.frame(X)
+  has_cat_na <- is.data.frame(X) &&
+    any(vapply(X, function(z) .rr_is_cat(z) && anyNA(z), logical(1L)))
+  enc <- if ("encoding" %in% names(user)) user$encoding else
+    .meep_default_enc(encoding)
+  spec <- if ("encoding_spec" %in% names(user)) user$encoding_spec else
+    .meep_default_spec(X, "bart", encoding, encoding_spec)
+  spec_onehot <- is.null(spec) || all(unlist(spec) == "onehot")
+  if ("na.action" %in% names(user)) {
+    na_learn <- caps$na_learn && identical(user$na.action, "na.learn")
+  } else {
+    numcut_ok <- is.null(user$numcut) ||
+      (is.numeric(user$numcut) && length(user$numcut) == 1L &&
+         user$numcut <= 254)
+    cat_ok <- !has_cat_na || native_factors ||
+      (identical(enc, "onehot") && spec_onehot)
+    asked_omit <- na_given && identical(na.action, "omit")
+    na_learn <- caps$na_learn && !asked_omit && numcut_ok && cat_ok
+    if (caps$na_learn && !asked_omit && !na_learn)
+      reason <- c(if (!numcut_ok) "numcut above 254, which na.learn does not take",
+                  if (!cat_ok)
+                    "an encoding other than one-hot with a categorical NA")
+  }
+  drop_spec <- na_learn && has_cat_na && !native_factors &&
+    identical(enc, "onehot") && spec_onehot
+  list(na_learn = na_learn, native_factors = native_factors,
+       drop_spec = drop_spec, reason = reason)
 }
 
 # The five learner names that resolve through the registry rather than the
@@ -104,6 +156,15 @@
 #' The table is the one `meep()` itself dispatches on, so a caller does not
 #' need to hard-code learner lists. The `forest` extra (ranger) takes missing
 #' values with a ranger version that accepts them (checked with ranger 0.18.0).
+#'
+#' The two native columns describe the **default** settings of a call. For
+#' `bart`, missing values are used natively by default (`bart()`'s
+#' `na.action = "na.learn"`, when the installed `bart()` offers it, so
+#' `na_native` is `TRUE`), and factors are one-hot expanded by default
+#' (`factor_native` is `FALSE`; native factors are opt-in with
+#' `bart_args = list(encoding = "native")`). An explicit `bart_args` entry or
+#' `na.action = "omit"` can switch a single call to the old behaviour, and the
+#' call's `learner_info` records what actually happened.
 #'
 #' @param installed Logical; if `TRUE`, drop the rows whose required package
 #'   is not installed. For `"tabpfn"` this checks only the R package, not the
@@ -372,7 +433,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                                 encoding = "onehot", encoding_spec = NULL,
                                 frf_args = list(), boosted_trees_args = list(),
                                 enet_args = list(), tabpfn_args = list(),
-                                seed = NULL, nthreads = NULL) {
+                                seed = NULL, nthreads = NULL,
+                                bart_plan = NULL) {
   # Front-end defaults shared by the adapters that run behind a na.action /
   # encoding front end (bart, enet): meep's value unless the user's own
   # `*_args` already names the argument.
@@ -673,8 +735,19 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
       user <- as.list(bart_args)
       user <- user[setdiff(names(user), c(names(base), "x", "y", "family",
                                           "weights"))]
+      # an all-"onehot" spec equals bart's own one-hot under na.learn; bart
+      # refuses a spec together with na.learn and a categorical NA
+      if (!is.null(bart_plan) && bart_plan$drop_spec)
+        user <- user[setdiff(names(user), "encoding_spec")]
+      fe <- front_end(user, X, "bart")
+      if (!is.null(bart_plan)) {
+        if (bart_plan$na_learn && !("na.action" %in% names(user)))
+          fe$na.action <- "na.learn"
+        if (bart_plan$native_factors || bart_plan$drop_spec)
+          fe <- fe[setdiff(names(fe), "encoding_spec")]
+      }
       do.call(bart, c(base, seed_default(user), thread_default(user, "nthreads"),
-                      front_end(user, X, "bart"), user))
+                      fe, user))
     },
     predict = function(model, newX, family) {
       as.numeric(predict(model, newX, type = "response"))
@@ -1029,8 +1102,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' and a working Python environment, takes no weights, and is slow on a CPU.
 #'
 #' The capabilities are, in short: `frf`, `boosted_trees` and `tabpfn` take
-#' missing values and factors natively; `bart` and `enet`, like the six
-#' original learners, get missing values filled and factors expanded first (see
+#' missing values and factors natively; `bart` takes missing values natively by
+#' default (its `na.action = "na.learn"`) and expands factors unless
+#' `bart_args = list(encoding = "native")`; `enet`, like the six original
+#' learners, gets missing values filled and factors expanded first (see
 #' *Missing values and factors*). Weights are not accepted by `plda` or
 #' `tabpfn`, and by `bart` only for a gaussian nuisance. The full table is
 #' `meep_learners()`.
@@ -1044,13 +1119,52 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' (`ares`, `krls`, `ols`, `logreg`, `plda`, `bgam`, and the new `bart` and
 #' `enet`) keeps receiving `na.action` / `encoding` / `encoding_spec`, fills or
 #' drops missing values, and expands factors, exactly as before; a set of
-#' learners can mix both kinds. The external `extra.learners` are never passed
+#' learners can mix both kinds. `bart` is the exception for missing values (next
+#' paragraph). The external `extra.learners` are never passed
 #' these arguments. With `na.action = "omit"` a non-native learner returns `NA`
 #' for rows with missing predictors, while a native one would use them, which
 #' would silently change the stacking sample. So this is an error: `na.action =
 #' "omit"` given explicitly, `X` with missing values, and at least one of
 #' `frf`, `boosted_trees`, `tabpfn` requested together with at least one
-#' non-native learner.
+#' non-native learner (`bart` counts as native in this rule whenever it uses
+#' missing values natively, see below).
+#'
+#' `bart` ([bart()]) takes missing values natively by default: `meep()` passes
+#' `na.action = "na.learn"`, also when `X` has no missing value, where the fit
+#' is draw for draw the same as with `"impute"`, so complete-data numbers do not
+#' move (identical to 0.0.0.9086 on the complete-data calls checked; calls with
+#' `encoding = "means"` agree to about 1e-14 only, as that path is not
+#' reproducible bit for bit on either version). Native missing values cost a
+#' few percent of RMSE when values are missing completely at random and gain
+#' under informative missingness (see `NEWS.md` for the simulation and its
+#' limits). `bart_args = list(na.action = "impute")` gives the old behaviour
+#' (median fill), and so does an explicit `na.action = "omit"` in `meep()`,
+#' where `bart` stays non-native and drops rows with non-finite predictors. A
+#' `meep()`-level `na.action = "impute"` does not make `bart` impute: `bart`
+#' takes the values natively, and only `bart_args = list(na.action = "impute")`
+#' gives the median fill. Two
+#' cases keep the old path instead of `"na.learn"`: `bart_args$numcut` above
+#' 254 (`"na.learn"` allows at most 254 cut points); and a categorical column
+#' with missing values together with a `meep()`-level `encoding` of `"means"`,
+#' `"integer"` or `"auto"` or an `encoding_spec` that is not all `"onehot"`
+#' (ordered factor columns are fine).
+#' An `encoding_spec` that is all `"onehot"` in `bart_args` is
+#' dropped when `"na.learn"` is used (it describes bart's own one-hot). When such a
+#' call has missing values in `X` and the user did not ask for the old path,
+#' `meep()` gives one `message()` naming the reason and that `bart` will
+#' median-impute. A
+#' held-out fold or new data with missing values in a column that had none in
+#' training gives `bart()`'s own warning. Factors are one-hot expanded by
+#' default; `bart_args = list(encoding = "native")` hands them to `bart()`
+#' as factors (character columns become factors with the levels of the whole
+#' `X`, so every fold sees the same levels). Native factors are an option to try
+#' for a factor with many levels, not a replacement: in small pilots they were
+#' better at 30 levels and worse at 12 levels or on pure noise (see
+#' `NEWS.md`). A level at `predict()` that `bart()` never saw makes `bart()`
+#' stop; `meep()` turns that into a "prediction failed" warning naming `bart`
+#' and returns `NA` predictions for the whole call.
+#' The `learner_info` entry of `bart` records what the call did.
+#'
 #' Custom adapter lists may declare `na_native` / `factor_native` fields, which
 #' only feed this rule and the stored `learner_info`; `meep()` never alters `X`
 #' for an adapter.
@@ -1172,9 +1286,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param tune One of `"once"`, `"per_fold"`, `"none"`. See *Tuning*.
 #' @param na.action Missing-value strategy for the predictors `X`, threaded
 #'   into the learners that fill or drop (`ares`, `krls`, `ols`, `logreg`,
-#'   `bgam`, `plda`, `bart`, `enet`); not into `frf`, `boosted_trees`,
-#'   `tabpfn`, which take missing values natively (see *Missing values and
-#'   factors*, including the `"omit"` rule). One of `"impute"` (default;
+#'   `bgam`, `plda`, `enet`); not into `frf`, `boosted_trees`, `tabpfn`, which
+#'   take missing values natively, nor into `bart`, which uses its own
+#'   `"na.learn"` unless `na.action = "omit"` is given here or `bart_args`
+#'   says otherwise (see *Missing values and factors*, including the `"omit"`
+#'   rule). One of `"impute"` (default;
 #'   median fill) or `"omit"` (drop rows
 #'   with non-finite predictors). A per-learner `*_args` entry (e.g.
 #'   `ols_args = list(na.action = "omit")`) overrides this value for that
@@ -1186,7 +1302,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param encoding Factor / categorical encoding for the predictors `X`,
 #'   threaded into the learners that expand factors (`ares`, `krls`, `ols`,
 #'   `logreg`, `bgam`, `plda`, `bart`, `enet`); not into `frf`,
-#'   `boosted_trees`, `tabpfn`. One of `"per_learner"` (default), `"onehot"`,
+#'   `boosted_trees`, `tabpfn`. `bart` expands factors by default and keeps them
+#'   as factors with `bart_args = list(encoding = "native")`. One of `"per_learner"` (default), `"onehot"`,
 #'   `"means"`, `"integer"`, or `"auto"`. `"per_learner"` picks a sensible
 #'   default per learner and per factor column: a binary factor is one-hot
 #'   (0/1) everywhere; a multi-level (>=3) factor uses sufrep `"means"` for the
@@ -1256,7 +1373,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   `dbarts::bart()` call when `"BART"` is among `extra.learners` (a key the
 #'   adapter also sets, e.g. `keeptrees`, `verbose`, takes the user value), or
 #'   into every roadrunner [bart()] call when `"bart"` is among `learners`
-#'   (the adapter owns `x`, `y`, `family`, `weights`).
+#'   (the adapter owns `x`, `y`, `family`, `weights`). For roadrunner's
+#'   [bart()]: `na.action` (default `"na.learn"`, see *Missing values and
+#'   factors*) and `encoding = "native"` (native factors, opt-in) are the two
+#'   entries that change how missing values and factors are handled.
 #' @param verbose Logical; if `TRUE`, print progress per nuisance / fold.
 #' @param frf_args A named list of extra arguments spliced into every [frf()]
 #'   call (when `"frf"` is among `learners`). The adapter owns `x`, `y`,
@@ -1290,7 +1410,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   `fold_failures`, `cluster`, `weights`, `seed`, and `call`, plus
 #'   `nuisances` (the fitted nuisance names, in fit order), `final_fit` and
 #'   `learner_info` (per learner, whether it took missing values and factors
-#'   natively). `y_hat_oof`, `d_hat_oof`, `mu0_hat_oof`, `mu1_hat_oof`,
+#'   natively; for `bart` it records what the call did). `y_hat_oof`, `d_hat_oof`, `mu0_hat_oof`, `mu1_hat_oof`,
 #'   `y_resid` and `d_resid` are `NULL` for a nuisance that was not fitted.
 #'
 #' @examples
@@ -1513,6 +1633,14 @@ meep <- function(X, y, treatment = NULL,
            "Python environment with the TabPFN model; install the package ",
            "with install.packages(\"tabpfn\") and see ?tabpfn::tab_pfn for ",
            "the Python setup.", call. = FALSE)
+    bart_plan <- if ("bart" %in% learners)
+      .meep_bart_plan(bart_args, X, na_action_given, na.action, encoding,
+                      encoding_spec)
+    if (!is.null(bart_plan) && !is.null(bart_plan$reason) &&
+        (if (is.data.frame(X)) any(vapply(X, anyNA, logical(1L))) else anyNA(X)))
+      message("meep: bart keeps median imputation for this call (",
+              paste(bart_plan$reason, collapse = "; "),
+              "); see fit$learner_info$bart")
     all_specs <- .meep_learner_specs(ares_args, krls_args,
                                      ols_args, logreg_args, bgam_args,
                                      plda_args, forest_args, bart_args,
@@ -1523,7 +1651,8 @@ meep <- function(X, y, treatment = NULL,
                                      boosted_trees_args = boosted_trees_args,
                                      enet_args = enet_args,
                                      tabpfn_args = tabpfn_args,
-                                     seed = seed, nthreads = nthreads)
+                                     seed = seed, nthreads = nthreads,
+                                     bart_plan = bart_plan)
     # Append the opt-in external learners (deduped, extras after built-ins).
     learner_names <- unique(c(learners, extra_resolved))
     # roadrunner's bart() lives under an internal key; the legacy key "bart"
@@ -1582,6 +1711,9 @@ meep <- function(X, y, treatment = NULL,
     learner_info <- lapply(seq_along(learner_names), function(i) list(
       na_native = reg$na_native[ri[i]], factor_native = reg$factor_native[ri[i]]))
     names(learner_info) <- learner_names
+    if (!is.null(bart_plan))
+      learner_info[["bart"]] <- list(na_native = bart_plan$na_learn,
+                                     factor_native = bart_plan$native_factors)
     # rule 7.4 counts only the by-name learners as NA-native: the external
     # learners keep their legacy behaviour under na.action = "omit".
     learner_native_na <- learner_names %in% .meep_new_learner_names &
