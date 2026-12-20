@@ -1,3 +1,47 @@
+# roadrunner 0.0.0.9090
+
+## `meep()`: character columns with a level missing from a fold or arm
+
+- A character column of `X` (data frame) now behaves like a factor with the levels of the whole `X`. Before, a
+  character column with a level absent from a training fold or a treatment arm made every learner that expands
+  factors through `meep()` fail with "out-of-vocabulary factor level": the call stopped for the default learners,
+  `bgam`, `bart` and `enet`, and a mixed stack such as `c("frf", "bart")`
+  completed with fold failures and `NA` out-of-fold rows and no warning. This was already so in 0.0.0.9085 for the
+  learners that existed there. Now these calls complete, and give the same numbers as the same data with a factor
+  column. In `predict()`, character new data is aligned to the same levels; a value not seen in training makes the
+  encoder learners return `NA` for the whole `predict()` call (with the "prediction failed" warning when the fit is
+  eager or the learner is one of the by-name learners; the six original learners return `NA` silently, as before),
+  while `frf` and `boosted_trees` return finite values. Custom adapter lists and `tabpfn` still receive the column
+  as character.
+- `meep()` now warns when pooled out-of-fold values are `NA` and a learner fit failed for that nuisance: "nuisance
+  '<nm>': <k> out-of-fold row(s) have no prediction (NA). Learner fit(s) failed for this nuisance (learner(s) '<l>',
+  fold(s) <f>) and the ensemble weights leave no other learner for those rows." `ensemble = "average"` fills such
+  rows from the other learners. Rows dropped by `na.action = "omit"` do not trigger it.
+- No call that worked changes. A tester battery of 99 calls against 0.0.0.9086, the development build of the same meep code before this fix (character and factor data, matrix
+  and numeric data, all-NA and one-value columns, `na.action = "omit"`, eager and lazy) found 92 identical,
+  including the warnings raised; the other 7 were the calls that stopped before. A reviewer compared 33
+  character-column calls under two collations and found them equal wherever that build runs. The new test file
+  (84 expectations in quick mode, 178 in full) fails on that build (11 failures).
+  Not covered: `tabpfn` and the `BART` (dbarts) extra were not run. The rank-deficiency fold
+  failure of `ols` and `logreg` when a factor level has no training row remains.
+
+## `bart()`: `predict()` with ordered factors
+
+- `predict()` on new data failed with "subscript out of bounds" for any ordered factor column on the default
+  one-hot path (the default interface, `encoding = "onehot"`). The failure was already present in 0.0.0.9085.
+  Now the column is rebuilt as an ordered factor at predict, so the polynomial contrasts match the fit.
+- On the formula interface, `predict()` returned silently different numbers when a column that was an ordered
+  factor in training (three or more levels) was supplied in new data as an unordered factor or as character. Now
+  such a column is rebuilt as ordered with the training levels, and the predictions equal those for ordered new
+  data. A level not seen in training is an error, as before.
+- Fits are unchanged. A tester compared 136 cells (data frame, formula and matrix inputs; one-hot, means, integer,
+  auto and native encodings; `na.action` impute, omit and na.learn; gaussian and binomial; weights; ordered columns
+  of 2, 3 and 6 levels) against 0.0.0.9088: all fits (fitted values, sigma, trees) were identical, and the only
+  predictions that differ are those that failed or were wrong before. `encoding = "native"` is unaffected. Not
+  run: full-mode tests and `R CMD check` for this part.
+- Models fitted before this version do not carry the stored ordering and keep the old behaviour; refit them to
+  benefit. Formula fits now store one extra element, `xordered`.
+
 # roadrunner 0.0.0.9089
 
 ## `meep()`: choose the nuisances, name more learners, keep missing values and factors
@@ -57,27 +101,6 @@
   `predict()` on new data does not refit.
 - New function `meep_learners()` lists the learner names and what each can take
   (families, weights, missing values, factors, seed, thread invariance).
-- A character column of `X` (data frame) now behaves like a factor with the levels of the whole `X`. Before, a
-  character column with a level absent from a training fold or a treatment arm made every learner that expands
-  factors through `meep()` fail with "out-of-vocabulary factor level": the call stopped for the default learners,
-  `bgam`, `bart` and `enet`, and a mixed stack such as `c("frf", "bart")`
-  completed with fold failures and `NA` out-of-fold rows and no warning. This was already so in 0.0.0.9085 for the
-  learners that existed there. Now these calls complete, and give the same numbers as the same data with a factor
-  column. In `predict()`, character new data is aligned to the same levels; a value not seen in training makes the
-  encoder learners return `NA` for the whole `predict()` call (with the "prediction failed" warning when the fit is
-  eager or the learner is one of the by-name learners; the six original learners return `NA` silently, as before),
-  while `frf` and `boosted_trees` return finite values. Custom adapter lists and `tabpfn` still receive the column
-  as character.
-- `meep()` now warns when pooled out-of-fold values are `NA` and a learner fit failed for that nuisance: "nuisance
-  '<nm>': <k> out-of-fold row(s) have no prediction (NA). Learner fit(s) failed for this nuisance (learner(s) '<l>',
-  fold(s) <f>) and the ensemble weights leave no other learner for those rows." `ensemble = "average"` fills such
-  rows from the other learners. Rows dropped by `na.action = "omit"` do not trigger it.
-- No call that worked changes. A tester battery of 99 calls against 0.0.0.9086 (character and factor data, matrix
-  and numeric data, all-NA and one-value columns, `na.action = "omit"`, eager and lazy) found 92 identical,
-  including the warnings raised; the other 7 were the calls that stopped before. A reviewer compared 33
-  character-column calls under two collations and found them equal wherever 0.0.0.9086 runs. The new test file
-  (84 expectations in quick mode, 178 in full) fails on 0.0.0.9086 (11 failures). Not covered: `tabpfn` and the `BART` (dbarts) extra were not run. The rank-deficiency fold
-  failure of `ols` and `logreg` when a factor level has no training row remains.
 
 # roadrunner 0.0.0.9088
 
