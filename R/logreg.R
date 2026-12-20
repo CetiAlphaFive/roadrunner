@@ -207,8 +207,15 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
         # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
         mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
         xmm <- stats::model.matrix(stats::terms(mf), mf)
+        asg <- attr(xmm, "assign")
         if ("(Intercept)" %in% colnames(xmm))
           xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
+        # a factor level without a row leaves a collinear dummy column
+        lab <- attr(stats::terms(mf), "term.labels")
+        xmm <- .rr_drop_empty_dummies(
+          xmm, lapply(which(lab %in% names(x)[is_cat]),
+                      function(i) colnames(xmm)[asg[asg > 0L] == i]),
+          intercept)$x
         factor_info <- list(xlevels = xlevels, orig_names = names(x),
                             is_cat = is_cat,
                             expanded_names = colnames(xmm))
@@ -228,6 +235,12 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
       x <- enc$x
       encoding_info <- enc$encoding_info
       factor_info <- NULL
+      dm <- .rr_drop_empty_dummies(
+        x, lapply(Filter(function(e) identical(e$mode, "onehot"),
+                         encoding_info$encoders), `[[`, "dummy_names"),
+        intercept)
+      x <- dm$x
+      encoding_info$expanded_names <- colnames(x)
     }
   }
   if (!is.matrix(x) || !is.numeric(x))

@@ -377,3 +377,30 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
   rownames(enc_x) <- rownames(newdata)
   list(x = enc_x)
 }
+
+# Drop the one-hot dummy columns that make a linear design rank deficient
+# because a factor level has no row: a column that is zero in every row, and,
+# when the fit has an intercept and the surviving dummies of a factor add to
+# one in every row (the first level is the missing one), the first of them.
+# `groups` is a list with the dummy column names of each factor. Returns the
+# reduced matrix and the dropped names; a design without such a column comes
+# back unchanged, so fits that work today are not touched.
+#
+# @keywords internal
+.rr_drop_empty_dummies <- function(x, groups, intercept = TRUE) {
+  drop <- character(0)
+  for (g in groups) {
+    g <- intersect(g, colnames(x))
+    if (!length(g)) next
+    empty <- colSums(x[, g, drop = FALSE] != 0, na.rm = TRUE) == 0
+    keep <- g[!empty]
+    drop <- c(drop, g[empty])
+    if (isTRUE(intercept) && length(keep)) {
+      rs <- rowSums(x[, keep, drop = FALSE])
+      if (any(!is.na(rs)) && all(rs == 1, na.rm = TRUE))
+        drop <- c(drop, keep[1L])
+    }
+  }
+  if (length(drop)) x <- x[, !(colnames(x) %in% drop), drop = FALSE]
+  list(x = x, dropped = drop)
+}
