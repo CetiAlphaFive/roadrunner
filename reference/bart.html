@@ -13,7 +13,7 @@ draws give point predictions together with their uncertainty."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9087</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9088</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -87,7 +87,7 @@ draws give point predictions together with their uncertainty.</p>
 <span>  nthreads <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  keep.trees <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span>, <span class="st">"na.learn"</span><span class="op">)</span>,</span>
-<span>  encoding <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"onehot"</span>, <span class="st">"means"</span>, <span class="st">"integer"</span>, <span class="st">"auto"</span><span class="op">)</span>,</span>
+<span>  encoding <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"onehot"</span>, <span class="st">"means"</span>, <span class="st">"integer"</span>, <span class="st">"auto"</span>, <span class="st">"native"</span><span class="op">)</span>,</span>
 <span>  encoding_spec <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
@@ -236,7 +236,12 @@ that <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">
 
 <dt id="arg-encoding-encoding-spec">encoding, encoding_spec<a class="anchor" aria-label="anchor" href="#arg-encoding-encoding-spec"></a></dt>
 <dd><p>How factor columns of a data frame are
-turned into numeric columns; see <code><a href="rr_encode_factors.html">rr_encode_factors()</a></code>.</p></dd>
+turned into numeric columns; see <code><a href="rr_encode_factors.html">rr_encode_factors()</a></code>. <code>encoding = "native"</code> keeps each factor as one attribute whose rules divide its levels
+into two groups (see Details): an unordered factor with three or more
+declared levels is such an attribute, a two-level factor or a logical
+column is a 0/1 column, an ordered factor a column of level numbers, and a
+character column is first made a factor with <code>factor(as.character(x))</code>. It cannot be combined with
+<code>encoding_spec</code>, and a matrix <code>x</code> ignores <code>encoding</code>.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -266,7 +271,15 @@ missing values (<code>cols</code>), the groups of columns sharing a pattern
 of the indicators (<code>names</code>).</p></dd>
 
 <dt><code>trees</code></dt>
-<dd><p>The stored trees of every draw.</p></dd>
+<dd><p>The stored trees of every draw. With a native factor also
+<code>cix</code> (for each node, the index of its set of levels, or -1), <code>catbits</code>
+(the sets, <code>catw</code> 32-bit words each; bit <code>l</code> of a set: level code <code>l</code>
+goes left) and <code>catw</code>.</p></dd>
+
+<dt><code>native</code></dt>
+<dd><p><code>encoding = "native"</code> fits on a data frame only: <code>names</code>
+of the columns, their <code>type</code>, the declared <code>levels</code> of the non-numeric
+ones and <code>cat</code>, 1 for the columns that are categorical attributes.</p></dd>
 
 <dt><code>n.draws</code></dt>
 <dd><p>Number of posterior draws, <code>n.samples * n.chains</code>.</p></dd>
@@ -348,6 +361,77 @@ last bit, as in roadrunner 0.0.0.9085. A fit made with <code>"na.learn"</code> s
 extra tree information and cannot be read by an older roadrunner; fits made
 by older versions still predict identically. With <code>"na.learn"</code>, NaN and
 infinite values in <code>x</code> are errors.</p>
+<p>With <code>encoding = "native"</code> a factor is not expanded into indicator columns.
+A factor with at least three declared levels is one attribute of the
+sampler, and a split on it sends some of its levels left and the others
+right. The prior is uniform over the ways to divide the levels still
+available at the node (the ones no split above it has already separated)
+into two non-empty groups, a division counted once, and, when the factor
+has missing values, over the side the missing rows take. A split on a
+factor with <code>m</code> available levels is therefore charged about <code>(m - 1) log(2)</code>
+nats by the prior, much more than a split on a number: a grouping effect
+has to earn it. With at most 8 available levels every division is scored by
+its marginal likelihood and one is drawn in proportion, as the cut points
+of a number are with <code>proposal = "likelihood"</code>. With more, the levels are
+ordered by the average residual of their rows, the divisions along that
+order are scored, and a division is drawn from a mixture of those scores
+(weight 0.9) and the prior (weight 0.1); the acceptance probability of the
+move is corrected for that proposal, so the target stays the posterior
+under the uniform prior whatever the ordering. <code>proposal = "auto"</code>
+therefore uses <code>"likelihood"</code> whenever a fit has a native factor;
+<code>proposal = "uniform"</code> draws divisions from the prior and may mix slowly
+with many levels (it targets the same posterior). A declared level with no
+training row is an ordinary level with no data: the prior sends it to
+either side; <code><a href="https://rdrr.io/r/base/droplevels.html" class="external-link">droplevels()</a></code> removes such levels. At most 255 levels are
+allowed per factor. A two-level factor or a logical column becomes a 0/1
+column and an ordered factor a column of its level numbers, split by
+level order, so a fit without an unordered factor of three or more levels
+is the fit of those numeric columns (for two-level factors and logical
+columns, the one-hot fit, to the last bit). A character column is turned
+into a factor with <code>factor(as.character(x))</code> first, so its levels are the
+sorted unique strings. In a formula, any main-effect term whose value is a
+factor or character vector, including <code>factor(g)</code>, <code>as.character(g)</code> or
+<code>I(f)</code>, is one native categorical attribute (predict rebuilds it from new
+data and aligns its levels with training); a factor inside an interaction
+(<code>:</code>, <code>*</code>, <code>%in%</code>) is an error. A transformation that gives a numeric
+column is expanded by <code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">model.matrix()</a></code> as usual. With <code>na.action = "na.learn"</code> a
+missing factor value is sent by the side the rule names, like a missing
+number. In <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> a level that was not declared in training is an
+error (set the value to <code>NA</code> in a fit made with <code>"na.learn"</code> to send it like
+a missing value); a declared level without training rows follows the side
+the sampler gave it. Missing factor values in <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> from a fit made
+with the default <code>na.action = "impute"</code> are filled as for numeric columns in
+that mode; the finite prediction with a warning for a column that had no
+missing values in training applies to <code>"na.learn"</code> fits.</p>
+<p>The default stays <code>encoding = "onehot"</code>: calls that do not ask for
+<code>"native"</code>, and every call on a matrix, return the numbers of 0.0.0.9087 to
+the last bit (checked in 34 cross-build scenarios, and a fit without a
+native factor gains no element). A fit with a native factor cannot be read
+by an older version of the package. Other code can test for the option with
+<code>"native" %in% eval(formals(roadrunner:::bart.default)$encoding)</code>. Target
+statistics are not offered: they use the response to build a predictor,
+which a posterior sampler that conditions on the predictors cannot do;
+<code>encoding = "means"</code> is the analogue that does not.</p>
+<p>When it helps, and when it does not. <code>"native"</code> is an option to try for a
+factor with many levels, not a replacement for the default. Held-out root
+mean squared error against the noiseless truth, native over one-hot, in
+small simulated designs (not a guarantee for other data):</p><ul><li><p>The effect is a grouping of the levels into three groups (two numeric
+covariates, noise sd 1). With 12 levels, 400 rows and 10 replicates the
+ratio was 0.74 with 10 trees and 0.93 with 50 trees (native better in
+10 and 8 of 10). With 30 levels (five groups), 600 rows and 8 replicates
+it was 0.64 with 10 trees and 0.72 with 50 trees (better in 8 of 8 both
+times).</p></li>
+<li><p>One-hot is adequate (3 levels, one of them shifted, 300 rows, 20
+replicates): 0.90 with 10 trees and 1.00 with 50 trees.</p></li>
+<li><p>Pure noise, no effect of the factor: the error of native was 1.15 times
+that of one-hot with 6 levels and 1.24 times with 20 levels (10
+replicates each).</p></li>
+</ul><p>The advantage shrinks as trees are added and can reverse at about a dozen
+levels with the default number of trees: in an informal check by the
+author of the change (12 levels, 400 rows, 100 trees, 6 seeds) the error
+was 0.300 for native and 0.277 for one-hot. The prior charges a split on a
+factor with many levels more than the few splits that one-hot needs for a
+small group, so a grouping has to be strong to earn it.</p>
 <p>In small simulated designs (400 to 600 training rows; 20 or 30 replicates
 each; evidence for these designs, not a guarantee) the ratio of the
 held-out root mean squared error of <code>"na.learn"</code> to that of <code>"impute"</code>,
@@ -410,6 +494,15 @@ additive regression trees. arXiv:1306.0618.</p>
 <span class="r-in"><span>             na.action <span class="op">=</span> <span class="st">"na.learn"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fitm</span>, <span class="va">xm</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">3</span>, <span class="op">]</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 9.318873 6.976096 8.044122</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># A factor whose effect is a grouping of its levels, kept as one attribute</span></span></span>
+<span class="r-in"><span><span class="va">g</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sample.html" class="external-link">sample</a></span><span class="op">(</span><span class="va">letters</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">12</span><span class="op">]</span>, <span class="fl">300</span>, <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">d</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>g <span class="op">=</span> <span class="va">g</span>, x <span class="op">=</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">1</span><span class="op">]</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">yg</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer</a></span><span class="op">(</span><span class="va">g</span><span class="op">)</span> <span class="op"><a href="https://rdrr.io/r/base/Arithmetic.html" class="external-link">%%</a></span> <span class="fl">3</span> <span class="op">+</span> <span class="fl">1</span><span class="op">]</span> <span class="op">+</span> <span class="va">d</span><span class="op">$</span><span class="va">x</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">300</span>, sd <span class="op">=</span> <span class="fl">0.3</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fitg</span> <span class="op">&lt;-</span> <span class="fu">bart</span><span class="op">(</span><span class="va">d</span>, <span class="va">yg</span>, n.trees <span class="op">=</span> <span class="fl">50</span>, n.samples <span class="op">=</span> <span class="fl">100</span>, n.burn <span class="op">=</span> <span class="fl">50</span>, seed <span class="op">=</span> <span class="fl">1</span>,</span></span>
+<span class="r-in"><span>             encoding <span class="op">=</span> <span class="st">"native"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fitg</span>, <span class="va">d</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">3</span>, <span class="op">]</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1]  1.2193854  0.3174750 -0.4750043</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

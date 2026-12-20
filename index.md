@@ -300,6 +300,22 @@ random (RMSE ratio 1.01) and did better when missingness carried signal
 fit <- bart(x, y, na.action = "na.learn")   # x may contain NA; predict() accepts NA too
 ```
 
+Factors are one-hot encoded by default. `encoding = "native"` keeps a
+factor with three or more levels as one predictor that a tree splits by
+subsets of its levels. It is an option to try for factors with many
+levels, not a new default: in small simulated designs where the effect
+is a grouping of levels, held-out RMSE relative to one-hot was 0.74 (10
+trees) and 0.93 (50 trees) for 12 levels and 0.64 and 0.72 for 30
+levels. It cost a little on pure noise (1.15 to 1.24 times one-hot’s
+error), and with 12 levels and 100 trees it can be worse. A factor can
+have at most 255 declared levels, and a level not seen in training is an
+error in [`predict()`](https://rdrr.io/r/stats/predict.html).
+
+``` r
+
+fit <- bart(d, y, encoding = "native")   # d: data frame with a many-level factor
+```
+
 ### Boosted trees with categorical predictors via `boosted_trees()`
 
 [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9087</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9088</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,28 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9088" id="roadrunner-0009088">roadrunner 0.0.0.9088<a class="anchor" aria-label="anchor" href="#roadrunner-0009088"></a></h2>
+<div class="section level3">
+<h3 id="bart-native-categorical-predictors-0-0-0-9088">
+<code>bart()</code>: native categorical predictors<a class="anchor" aria-label="anchor" href="#bart-native-categorical-predictors-0-0-0-9088"></a></h3>
+<ul><li>New value <code>encoding = "native"</code> for <code><a href="../reference/bart.html">bart()</a></code> on a data frame: an unordered factor with three or more declared levels is kept as one attribute, and a split on it divides its levels into two groups (no indicator columns). The prior is uniform over the divisions of the levels still available at the node (up to swapping the two groups) and, when the factor has missing values, over the side the missing rows take, so a split on a factor with <code>m</code> available levels costs the prior about <code>(m - 1) log(2)</code> nats. Up to 8 available levels every division is scored by its marginal likelihood and one is drawn in proportion (<code>proposal = "likelihood"</code>). With more levels the divisions along the order of the levels by their average residual are scored and the division is drawn from a mixture of those scores and the prior; the acceptance probability carries the exact proposal probabilities of the forward and the reverse move, so the target is the same posterior under the uniform prior. Both samplers, both families, weights, chains and threads are covered, and a fit is the same for every number of threads.</li>
+<li>Levels: a factor may have at most 255 declared levels (an error names the factor otherwise); levels are the declared ones, used or not. Two-level factors and logical columns are 0/1 columns, a one-level factor is a constant, an ordered factor is a column of its level numbers (split by level order, not by subsets) and a character column is turned into a factor first. A fit with no unordered factor of three or more levels is the <code>"onehot"</code> fit of the same data when every factor has two levels, to the last bit.</li>
+<li>
+<code>proposal = "auto"</code> uses <code>"likelihood"</code> when the fit has a native factor (otherwise as before). <code>encoding_spec</code> cannot be combined with <code>"native"</code>.</li>
+<li>
+<code>na.action = "na.learn"</code> works with it: a missing factor value is routed by a learned side, with no extra indicator columns for the factor’s own levels. With <code>"impute"</code>/<code>"omit"</code> the usual fill by the most frequent level is done first.</li>
+<li>
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> takes a data frame with the original columns. A level that was not declared in training is an error (in an <code>"na.learn"</code> fit, set it to <code>NA</code> to route it like a missing value); a declared level that had no training rows follows the side the sampler gave it.</li>
+<li>Formula method: any main-effect term whose value is a factor or character vector, including <code>factor(g)</code>, <code>as.character(g)</code> and <code>I(f)</code>, is one native categorical attribute; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> rebuilds it from new data and aligns levels with training. A factor inside an interaction (<code>:</code>, <code>*</code>, <code>%in%</code>) is an error pointing to <code>encoding = "onehot"</code>. A transformation that gives a numeric column is expanded by <code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">model.matrix()</a></code> as before. A character column is treated as <code>factor(as.character(x))</code> (levels: sorted unique strings).</li>
+<li>Missing factor values in <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> from a default <code>na.action = "impute"</code> fit are filled as for numeric columns in that mode; the finite prediction with a warning for a column without missing values in training applies to <code>"na.learn"</code> fits.</li>
+<li>The fit gains <code>native</code> (names, types, declared levels, which columns are categorical) and, with <code>keep.trees = TRUE</code>, <code>trees$cix</code>, <code>trees$catbits</code> and <code>trees$catw</code>; <code>varcount</code> has one column per original variable. Target statistics are not offered.</li>
+<li>The default stays <code>encoding = "onehot"</code>. Calls that do not say <code>encoding = "native"</code>, and every call on a matrix, give the same results to the last bit as 0.0.0.9087 (34 scenarios compared across the two builds in separate R processes, 0 differences), and a fit without a native factor gains no element. A fit with a native factor cannot be read by an older version. Another package can test for the capability with <code>"native" %in% eval(formals(roadrunner:::bart.default)$encoding)</code>.</li>
+<li>Limits: at most 255 declared levels (use <code><a href="https://rdrr.io/r/base/droplevels.html" class="external-link">droplevels()</a></code>); a level not declared in training is an error in <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>; interactions of a factor are an error in a formula; a missing factor value is handled natively only with <code>na.action = "na.learn"</code>.</li>
+<li>When it helps, and when it does not. It is an option to try for factors with many levels, not a new default. Held-out RMSE against the noiseless truth, native over one-hot, in small simulated designs (not a guarantee): the effect is a grouping of levels into three groups, 12 levels, 400 rows, 10 replicates: 0.74 with 10 trees and 0.93 with 50 trees; 30 levels (five groups), 600 rows, 8 replicates: 0.64 and 0.72. One-hot adequate (3 levels, 300 rows, 20 replicates): 0.90 and 1.00. Pure noise (10 replicates): 1.15 with 6 levels and 1.24 with 20 levels, so native costs a little when the factor does nothing. The advantage shrinks as trees are added and can reverse at about a dozen levels with the default number of trees: in an informal check by the author of the change (12 levels, 400 rows, 100 trees, 6 seeds) the RMSE was 0.300 for native and 0.277 for one-hot.</li>
+<li>This version is stacked on 0.0.0.9087 (<code>na.action = "na.learn"</code>); the version and NEWS lines need a trivial rebase if that pull request changes.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9087" id="roadrunner-0009087">roadrunner 0.0.0.9087<a class="anchor" aria-label="anchor" href="#roadrunner-0009087"></a></h2>
 <div class="section level3">

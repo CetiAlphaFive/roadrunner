@@ -47,7 +47,7 @@ bart(
   nthreads = 0L,
   keep.trees = TRUE,
   na.action = c("impute", "omit", "na.learn"),
-  encoding = c("onehot", "means", "integer", "auto"),
+  encoding = c("onehot", "means", "integer", "auto", "native"),
   encoding_spec = NULL,
   ...
 )
@@ -199,6 +199,13 @@ bart(
   How factor columns of a data frame are turned into numeric columns;
   see
   [`rr_encode_factors()`](https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.md).
+  `encoding = "native"` keeps each factor as one attribute whose rules
+  divide its levels into two groups (see Details): an unordered factor
+  with three or more declared levels is such an attribute, a two-level
+  factor or a logical column is a 0/1 column, an ordered factor a column
+  of level numbers, and a character column is first made a factor with
+  `factor(as.character(x))`. It cannot be combined with `encoding_spec`,
+  and a matrix `x` ignores `encoding`.
 
 ## Value
 
@@ -235,7 +242,16 @@ An object of class `"bart_rr"` (the name avoids a clash with the
 
 - `trees`:
 
-  The stored trees of every draw.
+  The stored trees of every draw. With a native factor also `cix` (for
+  each node, the index of its set of levels, or -1), `catbits` (the
+  sets, `catw` 32-bit words each; bit `l` of a set: level code `l` goes
+  left) and `catw`.
+
+- `native`:
+
+  `encoding = "native"` fits on a data frame only: `names` of the
+  columns, their `type`, the declared `levels` of the non-numeric ones
+  and `cat`, 1 for the columns that are categorical attributes.
 
 - `n.draws`:
 
@@ -322,6 +338,92 @@ information and cannot be read by an older roadrunner; fits made by
 older versions still predict identically. With `"na.learn"`, NaN and
 infinite values in `x` are errors.
 
+With `encoding = "native"` a factor is not expanded into indicator
+columns. A factor with at least three declared levels is one attribute
+of the sampler, and a split on it sends some of its levels left and the
+others right. The prior is uniform over the ways to divide the levels
+still available at the node (the ones no split above it has already
+separated) into two non-empty groups, a division counted once, and, when
+the factor has missing values, over the side the missing rows take. A
+split on a factor with `m` available levels is therefore charged about
+`(m - 1) log(2)` nats by the prior, much more than a split on a number:
+a grouping effect has to earn it. With at most 8 available levels every
+division is scored by its marginal likelihood and one is drawn in
+proportion, as the cut points of a number are with
+`proposal = "likelihood"`. With more, the levels are ordered by the
+average residual of their rows, the divisions along that order are
+scored, and a division is drawn from a mixture of those scores (weight
+0.9) and the prior (weight 0.1); the acceptance probability of the move
+is corrected for that proposal, so the target stays the posterior under
+the uniform prior whatever the ordering. `proposal = "auto"` therefore
+uses `"likelihood"` whenever a fit has a native factor;
+`proposal = "uniform"` draws divisions from the prior and may mix slowly
+with many levels (it targets the same posterior). A declared level with
+no training row is an ordinary level with no data: the prior sends it to
+either side; [`droplevels()`](https://rdrr.io/r/base/droplevels.html)
+removes such levels. At most 255 levels are allowed per factor. A
+two-level factor or a logical column becomes a 0/1 column and an ordered
+factor a column of its level numbers, split by level order, so a fit
+without an unordered factor of three or more levels is the fit of those
+numeric columns (for two-level factors and logical columns, the one-hot
+fit, to the last bit). A character column is turned into a factor with
+`factor(as.character(x))` first, so its levels are the sorted unique
+strings. In a formula, any main-effect term whose value is a factor or
+character vector, including `factor(g)`, `as.character(g)` or `I(f)`, is
+one native categorical attribute (predict rebuilds it from new data and
+aligns its levels with training); a factor inside an interaction (`:`,
+`*`, `%in%`) is an error. A transformation that gives a numeric column
+is expanded by
+[`model.matrix()`](https://rdrr.io/r/stats/model.matrix.html) as usual.
+With `na.action = "na.learn"` a missing factor value is sent by the side
+the rule names, like a missing number. In
+[`predict()`](https://rdrr.io/r/stats/predict.html) a level that was not
+declared in training is an error (set the value to `NA` in a fit made
+with `"na.learn"` to send it like a missing value); a declared level
+without training rows follows the side the sampler gave it. Missing
+factor values in [`predict()`](https://rdrr.io/r/stats/predict.html)
+from a fit made with the default `na.action = "impute"` are filled as
+for numeric columns in that mode; the finite prediction with a warning
+for a column that had no missing values in training applies to
+`"na.learn"` fits.
+
+The default stays `encoding = "onehot"`: calls that do not ask for
+`"native"`, and every call on a matrix, return the numbers of 0.0.0.9087
+to the last bit (checked in 34 cross-build scenarios, and a fit without
+a native factor gains no element). A fit with a native factor cannot be
+read by an older version of the package. Other code can test for the
+option with
+`"native" %in% eval(formals(roadrunner:::bart.default)$encoding)`.
+Target statistics are not offered: they use the response to build a
+predictor, which a posterior sampler that conditions on the predictors
+cannot do; `encoding = "means"` is the analogue that does not.
+
+When it helps, and when it does not. `"native"` is an option to try for
+a factor with many levels, not a replacement for the default. Held-out
+root mean squared error against the noiseless truth, native over
+one-hot, in small simulated designs (not a guarantee for other data):
+
+- The effect is a grouping of the levels into three groups (two numeric
+  covariates, noise sd 1). With 12 levels, 400 rows and 10 replicates
+  the ratio was 0.74 with 10 trees and 0.93 with 50 trees (native better
+  in 10 and 8 of 10). With 30 levels (five groups), 600 rows and 8
+  replicates it was 0.64 with 10 trees and 0.72 with 50 trees (better in
+  8 of 8 both times).
+
+- One-hot is adequate (3 levels, one of them shifted, 300 rows, 20
+  replicates): 0.90 with 10 trees and 1.00 with 50 trees.
+
+- Pure noise, no effect of the factor: the error of native was 1.15
+  times that of one-hot with 6 levels and 1.24 times with 20 levels (10
+  replicates each).
+
+The advantage shrinks as trees are added and can reverse at about a
+dozen levels with the default number of trees: in an informal check by
+the author of the change (12 levels, 400 rows, 100 trees, 6 seeds) the
+error was 0.300 for native and 0.277 for one-hot. The prior charges a
+split on a factor with many levels more than the few splits that one-hot
+needs for a small group, so a grouping has to be strong to earn it.
+
 In small simulated designs (400 to 600 training rows; 20 or 30
 replicates each; evidence for these designs, not a guarantee) the ratio
 of the held-out root mean squared error of `"na.learn"` to that of
@@ -387,4 +489,13 @@ fitm <- bart(xm, y, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1,
              na.action = "na.learn")
 predict(fitm, xm[1:3, ])
 #> [1] 9.318873 6.976096 8.044122
+
+# A factor whose effect is a grouping of its levels, kept as one attribute
+g <- factor(sample(letters[1:12], 300, TRUE))
+d <- data.frame(g = g, x = x[, 1])
+yg <- c(-1, 0, 1)[as.integer(g) %% 3 + 1] + d$x + rnorm(300, sd = 0.3)
+fitg <- bart(d, yg, n.trees = 50, n.samples = 100, n.burn = 50, seed = 1,
+             encoding = "native")
+predict(fitg, d[1:3, ])
+#> [1]  1.2193854  0.3174750 -0.4750043
 ```
