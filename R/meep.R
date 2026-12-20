@@ -1998,20 +1998,19 @@ meep <- function(X, y, treatment = NULL,
     # Out-of-fold rows left without a prediction (a learner failed some folds
     # and the weights leave no other learner for them): warn, change nothing.
     na_n <- sum(!is.finite(pred))
-    if (na_n > 0L) {
-      ff <- Filter(function(z) identical(z$nuisance, nm), fold_failures)
+    ff <- Filter(function(z) identical(z$nuisance, nm), fold_failures)
+    if (na_n > 0L && length(ff)) {
       who <- unique(vapply(ff, function(z) z$learner, character(1L)))
       fl <- sort(unique(vapply(ff, function(z) as.integer(z$fold),
                                integer(1L))))
       warning("meep: nuisance '", nm, "': ", na_n,
-              " out-of-fold row(s) have no prediction (NA)",
-              if (length(who))
-                paste0(" because learner(s) ",
-                       paste0("'", who, "'", collapse = ", "),
-                       " failed on fold(s) ", paste(fl, collapse = ", ")),
-              "; the ensemble weights leave no other learner for those rows.",
-              " See `$fold_failures`; `ensemble = \"average\"` fills such ",
-              "rows from the other learners.", call. = FALSE)
+              " out-of-fold row(s) have no prediction (NA). Learner fit(s) ",
+              "failed for this nuisance (learner(s) ",
+              paste0("'", who, "'", collapse = ", "), ", fold(s) ",
+              paste(fl, collapse = ", "), ") and the ensemble weights leave ",
+              "no other learner for those rows. See `$fold_failures`; ",
+              "`ensemble = \"average\"` fills such rows from the other ",
+              "learners.", call. = FALSE)
     }
 
     # Causal isotonic calibration of binomial nuisances (ON by default).
