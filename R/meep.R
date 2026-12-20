@@ -127,20 +127,12 @@
     numcut_ok <- is.null(user$numcut) ||
       (is.numeric(user$numcut) && length(user$numcut) == 1L &&
          user$numcut <= 254)
-    # bart(na.action = "na.learn") with its default one-hot path fails on an
-    # ordered factor column next to a categorical NA (a bart-side defect in
-    # predict(newdata)); such a call keeps the legacy path. Native factors are fine.
-    ordered_ok <- !has_cat_na || native_factors || !is.data.frame(X) ||
-      !any(vapply(X, is.ordered, logical(1L)))
     cat_ok <- !has_cat_na || native_factors ||
       (identical(enc, "onehot") && spec_onehot)
     asked_omit <- na_given && identical(na.action, "omit")
-    na_learn <- caps$na_learn && !asked_omit && numcut_ok && cat_ok &&
-      ordered_ok
+    na_learn <- caps$na_learn && !asked_omit && numcut_ok && cat_ok
     if (caps$na_learn && !asked_omit && !na_learn)
       reason <- c(if (!numcut_ok) "numcut above 254, which na.learn does not take",
-                  if (!ordered_ok)
-                    "an ordered factor column next to a categorical NA",
                   if (!cat_ok)
                     "an encoding other than one-hot with a categorical NA")
   }
