@@ -108,6 +108,7 @@
                             encoding_spec) {
   user <- as.list(bart_args)
   caps <- .meep_bart_caps()
+  reason <- NULL
   native_factors <- identical(user[["encoding"]], "native")
   if (native_factors && !caps$native)
     stop("meep: bart_args = list(encoding = \"native\") needs a roadrunner ",
@@ -126,10 +127,22 @@
     numcut_ok <- is.null(user$numcut) ||
       (is.numeric(user$numcut) && length(user$numcut) == 1L &&
          user$numcut <= 254)
+    # bart(na.action = "na.learn") with its default one-hot path fails on an
+    # ordered factor column next to a categorical NA (a bart-side defect in
+    # predict(newdata)); such a call keeps the legacy path. Native factors are fine.
+    ordered_ok <- !has_cat_na || native_factors || !is.data.frame(X) ||
+      !any(vapply(X, is.ordered, logical(1L)))
     cat_ok <- !has_cat_na || native_factors ||
       (identical(enc, "onehot") && spec_onehot)
-    na_learn <- caps$na_learn && !(na_given && identical(na.action, "omit")) &&
-      numcut_ok && cat_ok
+    asked_omit <- na_given && identical(na.action, "omit")
+    na_learn <- caps$na_learn && !asked_omit && numcut_ok && cat_ok &&
+      ordered_ok
+    if (caps$na_learn && !asked_omit && !na_learn)
+      reason <- c(if (!numcut_ok) "numcut above 254, which na.learn does not take",
+                  if (!ordered_ok)
+                    "an ordered factor column next to a categorical NA",
+                  if (!cat_ok)
+                    "an encoding other than one-hot with a categorical NA")
   }
   drop_spec <- na_learn && has_cat_na && !native_factors &&
     identical(enc, "onehot") && spec_onehot
@@ -142,7 +155,7 @@
     })
   }
   list(na_learn = na_learn, native_factors = native_factors,
-       drop_spec = drop_spec, levels = levels)
+       drop_spec = drop_spec, levels = levels, reason = reason)
 }
 
 # The five learner names that resolve through the registry rather than the
@@ -738,6 +751,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
       user <- as.list(bart_args)
       user <- user[setdiff(names(user), c(names(base), "x", "y", "family",
                                           "weights"))]
+      # an all-"onehot" spec equals bart's own one-hot under na.learn; bart
+      # refuses a spec together with na.learn and a categorical NA
+      if (!is.null(bart_plan) && bart_plan$drop_spec)
+        user <- user[setdiff(names(user), "encoding_spec")]
       fe <- front_end(user, X, "bart")
       if (!is.null(bart_plan)) {
         if (bart_plan$na_learn && !("na.action" %in% names(user)))
@@ -1151,11 +1168,22 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' under informative missingness (see `NEWS.md` for the simulation and its
 #' limits). `bart_args = list(na.action = "impute")` gives the old behaviour
 #' (median fill), and so does an explicit `na.action = "omit"` in `meep()`,
-#' where `bart` stays non-native and drops rows with non-finite predictors. Three
+#' where `bart` stays non-native and drops rows with non-finite predictors. A
+#' `meep()`-level `na.action = "impute"` does not make `bart` impute: `bart`
+#' takes the values natively, and only `bart_args = list(na.action = "impute")`
+#' gives the median fill. Four
 #' cases keep the old path instead of `"na.learn"`: `bart_args$numcut` above
-#' 254 (`"na.learn"` allows at most 254 cut points), and a categorical column
+#' 254 (`"na.learn"` allows at most 254 cut points); a categorical column
 #' with missing values together with a `meep()`-level `encoding` of `"means"`,
-#' `"integer"` or `"auto"` or an `encoding_spec` that is not all `"onehot"`. A
+#' `"integer"` or `"auto"` or an `encoding_spec` that is not all `"onehot"`; and
+#' a categorical column with missing values in a data frame that also has an
+#' ordered factor column (`bart(na.action = "na.learn")` fails on that
+#' combination with one-hot factors; native factors are not affected).
+#' An `encoding_spec` that is all `"onehot"` in `bart_args` is
+#' dropped when `"na.learn"` is used (it describes bart's own one-hot). When such a
+#' call has missing values in `X` and the user did not ask for the old path,
+#' `meep()` gives one `message()` naming the reason and that `bart` will
+#' median-impute. A
 #' held-out fold or new data with missing values in a column that had none in
 #' training gives `bart()`'s own warning. Factors are one-hot expanded by
 #' default; `bart_args = list(encoding = "native")` hands them to `bart()`
@@ -1639,6 +1667,11 @@ meep <- function(X, y, treatment = NULL,
     bart_plan <- if ("bart" %in% learners)
       .meep_bart_plan(bart_args, X, na_action_given, na.action, encoding,
                       encoding_spec)
+    if (!is.null(bart_plan) && !is.null(bart_plan$reason) &&
+        (if (is.data.frame(X)) any(vapply(X, anyNA, logical(1L))) else anyNA(X)))
+      message("meep: bart keeps median imputation for this call (",
+              paste(bart_plan$reason, collapse = "; "),
+              "); see fit$learner_info$bart")
     all_specs <- .meep_learner_specs(ares_args, krls_args,
                                      ols_args, logreg_args, bgam_args,
                                      plda_args, forest_args, bart_args,
