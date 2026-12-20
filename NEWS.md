@@ -1,3 +1,26 @@
+# roadrunner 0.0.0.9091
+
+## `meep()`: the `bart` learner takes missing values natively
+
+- `learners = "bart"` now passes missing predictor values to `bart(na.action = "na.learn")` instead of
+  median-filling them, and `meep_learners()` reports `na_native = TRUE` for it, so code that reads the table
+  (for example `dr_learner()` in UtopiaPlanitia) no longer imputes for bart. With no missing value in `X` the
+  numbers are those of 0.0.0.9086, draw for draw; every other learner and `bart()` itself are unchanged.
+  `bart_args = list(na.action = "impute")` gives the old behaviour; an explicit `na.action = "omit"` too.
+  Three cases keep the old path rather than fail: `bart_args$numcut` above 254, and a categorical column with
+  missing values together with a `meep()`-level `encoding` of `"means"`, `"integer"` or `"auto"` or an
+  `encoding_spec` that is not all `"onehot"`. A held-out fold or new data with missing values in a column that had
+  none in training gives `bart()`'s own warning.
+- `bart_args = list(encoding = "native")` uses bart's native factors in `meep()` (characters are turned
+  into factors with the levels of the whole `X`). One-hot stays the default and `factor_native` stays
+  `FALSE` for bart: in a small pilot through `meep()` (400 rows, 200 trees, 6 replicates) native was worse
+  than one-hot at 12 levels (RMSE ratio 1.11, worse in 5 of 6) and on pure noise (1.08) and better at 30 levels (0.95);
+  with 50 trees at 12 levels 0.93. Pilots only, not a guarantee.
+- Missing-value evidence (8 replicates, 500 rows, 50 trees, one of three predictors 25% missing): RMSE ratio
+  of na.learn to impute 1.05 when missing completely at random (a small cost) and 0.93 when missingness depends
+  on the signal. Pilots only.
+- Merged from the three open branches: 0.0.0.9086 (meep nuisances), 0.0.0.9087 (bart MIA), 0.0.0.9088 (bart native factors).
+
 # roadrunner 0.0.0.9090
 
 ## `meep()`: character columns with a level missing from a fold or arm

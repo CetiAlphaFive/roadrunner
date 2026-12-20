@@ -33,6 +33,16 @@ The table is the one \code{meep()} itself dispatches on, so a caller does not
 need to hard-code learner lists. The \code{forest} extra (ranger) takes missing
 values with a ranger version that accepts them (checked with ranger 0.18.0).
 }
+\details{
+The two native columns describe the \strong{default} settings of a call. For
+\code{bart}, missing values are used natively by default (\code{bart()}'s
+\code{na.action = "na.learn"}, when the installed \code{bart()} offers it, so
+\code{na_native} is \code{TRUE}), and factors are one-hot expanded by default
+(\code{factor_native} is \code{FALSE}; native factors are opt-in with
+\code{bart_args = list(encoding = "native")}). An explicit \code{bart_args} entry or
+\code{na.action = "omit"} can switch a single call to the old behaviour, and the
+call's \code{learner_info} records what actually happened.
+}
 \examples{
 meep_learners()
 meep_learners()[, c("learner", "na_native", "factor_native")]

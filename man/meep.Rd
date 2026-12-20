@@ -112,9 +112,11 @@ auto-detects.}
 
 \item{na.action}{Missing-value strategy for the predictors \code{X}, threaded
 into the learners that fill or drop (\code{ares}, \code{krls}, \code{ols}, \code{logreg},
-\code{bgam}, \code{plda}, \code{bart}, \code{enet}); not into \code{frf}, \code{boosted_trees},
-\code{tabpfn}, which take missing values natively (see \emph{Missing values and
-factors}, including the \code{"omit"} rule). One of \code{"impute"} (default;
+\code{bgam}, \code{plda}, \code{enet}); not into \code{frf}, \code{boosted_trees}, \code{tabpfn}, which
+take missing values natively, nor into \code{bart}, which uses its own
+\code{"na.learn"} unless \code{na.action = "omit"} is given here or \code{bart_args}
+says otherwise (see \emph{Missing values and factors}, including the \code{"omit"}
+rule). One of \code{"impute"} (default;
 median fill) or \code{"omit"} (drop rows
 with non-finite predictors). A per-learner \verb{*_args} entry (e.g.
 \code{ols_args = list(na.action = "omit")}) overrides this value for that
@@ -127,7 +129,8 @@ indicator scale under \code{"impute"}; use \code{"omit"} to drop such rows.}
 \item{encoding}{Factor / categorical encoding for the predictors \code{X},
 threaded into the learners that expand factors (\code{ares}, \code{krls}, \code{ols},
 \code{logreg}, \code{bgam}, \code{plda}, \code{bart}, \code{enet}); not into \code{frf},
-\code{boosted_trees}, \code{tabpfn}. One of \code{"per_learner"} (default), \code{"onehot"},
+\code{boosted_trees}, \code{tabpfn}. \code{bart} expands factors by default and keeps them
+as factors with \code{bart_args = list(encoding = "native")}. One of \code{"per_learner"} (default), \code{"onehot"},
 \code{"means"}, \code{"integer"}, or \code{"auto"}. \code{"per_learner"} picks a sensible
 default per learner and per factor column: a binary factor is one-hot
 (0/1) everywhere; a multi-level (>=3) factor uses sufrep \code{"means"} for the
@@ -212,7 +215,10 @@ The adapter-set \code{x}/\code{y}/\code{probability} arguments are not overridab
 \code{dbarts::bart()} call when \code{"BART"} is among \code{extra.learners} (a key the
 adapter also sets, e.g. \code{keeptrees}, \code{verbose}, takes the user value), or
 into every roadrunner \code{\link[=bart]{bart()}} call when \code{"bart"} is among \code{learners}
-(the adapter owns \code{x}, \code{y}, \code{family}, \code{weights}).}
+(the adapter owns \code{x}, \code{y}, \code{family}, \code{weights}). For roadrunner's
+\code{\link[=bart]{bart()}}: \code{na.action} (default \code{"na.learn"}, see \emph{Missing values and
+factors}) and \code{encoding = "native"} (native factors, opt-in) are the two
+entries that change how missing values and factors are handled.}
 
 \item{verbose}{Logical; if \code{TRUE}, print progress per nuisance / fold.}
 
@@ -254,7 +260,7 @@ not calibrated), \code{ensemble}, \code{n}, \code{p}, \code{frozen_hyperparams},
 \code{fold_failures}, \code{cluster}, \code{weights}, \code{seed}, and \code{call}, plus
 \code{nuisances} (the fitted nuisance names, in fit order), \code{final_fit} and
 \code{learner_info} (per learner, whether it took missing values and factors
-natively). \code{y_hat_oof}, \code{d_hat_oof}, \code{mu0_hat_oof}, \code{mu1_hat_oof},
+natively; for \code{bart} it records what the call did). \code{y_hat_oof}, \code{d_hat_oof}, \code{mu0_hat_oof}, \code{mu1_hat_oof},
 \code{y_resid} and \code{d_resid} are \code{NULL} for a nuisance that was not fitted.
 }
 \description{
@@ -420,8 +426,10 @@ an optional dependency: it needs the R package \pkg{tabpfn} (in \code{Suggests})
 and a working Python environment, takes no weights, and is slow on a CPU.
 
 The capabilities are, in short: \code{frf}, \code{boosted_trees} and \code{tabpfn} take
-missing values and factors natively; \code{bart} and \code{enet}, like the six
-original learners, get missing values filled and factors expanded first (see
+missing values and factors natively; \code{bart} takes missing values natively by
+default (its \code{na.action = "na.learn"}) and expands factors unless
+\code{bart_args = list(encoding = "native")}; \code{enet}, like the six original
+learners, gets missing values filled and factors expanded first (see
 \emph{Missing values and factors}). Weights are not accepted by \code{plda} or
 \code{tabpfn}, and by \code{bart} only for a gaussian nuisance. The full table is
 \code{meep_learners()}.
@@ -437,12 +445,36 @@ training rows of an arm stays a known level. Every other built-in learner
 (\code{ares}, \code{krls}, \code{ols}, \code{logreg}, \code{plda}, \code{bgam}, and the new \code{bart} and
 \code{enet}) keeps receiving \code{na.action} / \code{encoding} / \code{encoding_spec}, fills or
 drops missing values, and expands factors, exactly as before; a set of
-learners can mix both kinds. The external \code{extra.learners} are never passed
+learners can mix both kinds. \code{bart} is the exception for missing values (next
+paragraph). The external \code{extra.learners} are never passed
 these arguments. With \code{na.action = "omit"} a non-native learner returns \code{NA}
 for rows with missing predictors, while a native one would use them, which
 would silently change the stacking sample. So this is an error: \code{na.action = "omit"} given explicitly, \code{X} with missing values, and at least one of
 \code{frf}, \code{boosted_trees}, \code{tabpfn} requested together with at least one
-non-native learner.
+non-native learner (\code{bart} counts as native in this rule whenever it uses
+missing values natively, see below).
+
+\code{bart} (\code{\link[=bart]{bart()}}) takes missing values natively by default: \code{meep()} passes
+\code{na.action = "na.learn"}, also when \code{X} has no missing value, where the fit
+is draw for draw the same as with \code{"impute"}, so complete-data numbers do not
+move. \code{bart_args = list(na.action = "impute")} gives the old behaviour
+(median fill), and so does an explicit \code{na.action = "omit"} in \code{meep()},
+where \code{bart} stays non-native and drops rows with non-finite predictors. Three
+cases keep the old path instead of \code{"na.learn"}: \code{bart_args$numcut} above
+254 (\code{"na.learn"} allows at most 254 cut points), and a categorical column
+with missing values together with a \code{meep()}-level \code{encoding} of \code{"means"},
+\code{"integer"} or \code{"auto"} or an \code{encoding_spec} that is not all \code{"onehot"}. A
+held-out fold or new data with missing values in a column that had none in
+training gives \code{bart()}'s own warning. Factors are one-hot expanded by
+default; \code{bart_args = list(encoding = "native")} hands them to \code{bart()}
+as factors (character columns become factors with the levels of the whole
+\code{X}, so every fold sees the same levels). Native factors are an option to try
+for a factor with many levels, not a replacement: in small pilots they were
+better at 30 levels and worse at 12 levels or on pure noise (see
+\code{NEWS.md}). A level at \code{predict()} that \code{bart()} never saw is an error from
+\code{bart()}, shown by \code{meep()} as a "prediction failed" warning for \code{bart}.
+The \code{learner_info} entry of \code{bart} records what the call did.
+
 Custom adapter lists may declare \code{na_native} / \code{factor_native} fields, which
 only feed this rule and the stored \code{learner_info}; \code{meep()} never alters \code{X}
 for an adapter.
