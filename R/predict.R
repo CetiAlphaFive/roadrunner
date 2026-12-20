@@ -481,6 +481,7 @@ predict.ols <- function(object, newdata = NULL,
     storage.mode(xnew) <- "double"
   } else {
     xnew <- .ols_newdata_matrix(object, newdata)
+    .rr_warn_empty_levels(object, newdata, "ols")
     storage.mode(xnew) <- "double"
     # Reapply training NA-handling to newdata: impute with stored medians,
     # or (omit-fit) zero-fill and flag NA rows so their predictions are
@@ -758,6 +759,7 @@ predict.logreg <- function(object, newdata = NULL,
     storage.mode(xnew) <- "double"
   } else {
     xnew <- .logreg_newdata_matrix(object, newdata)
+    .rr_warn_empty_levels(object, newdata, "logreg")
     storage.mode(xnew) <- "double"
     # Reapply training NA-handling to newdata: impute with stored medians,
     # or (omit-fit) zero-fill and flag NA rows so their predictions are

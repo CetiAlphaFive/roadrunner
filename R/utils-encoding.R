@@ -448,3 +448,90 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
   }
   mm
 }
+
+# Declared factor levels of the columns of `df` that have no non-missing row,
+# as a named list (column -> levels); NULL when there is none. Stored on a fit
+# as `$empty.levels` so predict() can say which rows it had to place at the
+# reference level.
+#
+# @keywords internal
+.rr_empty_levels_df <- function(df, cols = names(df)) {
+  out <- list()
+  for (cn in intersect(cols, names(df))) {
+    z <- df[[cn]]
+    if (!is.factor(z)) next
+    e <- levels(z)[tabulate(z, nlevels(z)) == 0L]
+    if (length(e)) out[[cn]] <- e
+  }
+  if (length(out)) out else NULL
+}
+
+# Formula version: the model-frame variables (by their formula name, e.g.
+# "f" or "factor(f)") with an empty declared level.
+#
+# @keywords internal
+.rr_empty_levels_mf <- function(mf, tt) {
+  fac <- attr(tt, "factors")
+  if (is.null(fac)) return(NULL)
+  .rr_empty_levels_df(mf, intersect(rownames(fac), names(mf)))
+}
+
+# Predict time: one classed warning when rows of `newdata` carry a level the
+# fit stored in `$empty.levels` (no training rows; the row is predicted at the
+# reference level). The condition has class "rr_empty_level" and fields `n`
+# (rows) so meep() can fold it into a single summary.
+#
+# @keywords internal
+.rr_warn_empty_levels <- function(object, newdata, prefix, env = parent.frame()) {
+  el <- object$empty.levels
+  if (is.null(el) || !is.data.frame(newdata)) return(invisible(NULL))
+  hit_rows <- logical(nrow(newdata))
+  parts <- character(0)
+  for (nm in names(el)) {
+    z <- if (nm %in% names(newdata)) newdata[[nm]] else
+      tryCatch(eval(str2lang(nm), newdata, environment(object$terms)),
+               error = function(e) NULL)
+    if (is.null(z) || length(z) != nrow(newdata)) next
+    zc <- as.character(z)
+    h <- !is.na(zc) & zc %in% el[[nm]]
+    if (!any(h)) next
+    hit_rows <- hit_rows | h
+    parts <- c(parts, paste0("'", nm, "' (",
+                             paste0("\"", unique(zc[h]), "\"", collapse = ", "), ")"))
+  }
+  k <- sum(hit_rows)
+  if (!k) return(invisible(NULL))
+  msg <- paste0(prefix, ": ", k, " row(s) have a level of ", paste(parts, collapse = ", "),
+                " with no training rows; predicted at the reference level")
+  warning(structure(class = c("rr_empty_level", "warning", "condition"),
+                    list(message = msg, call = NULL, n = k)))
+  invisible(NULL)
+}
+
+# Run `expr` (a learner's predict), muffle its "rr_empty_level" warnings and
+# record the row counts in `acc` (an environment) for one summary later.
+#
+# @keywords internal
+.meep_collect_empty <- function(expr, acc, learner, nuisance) {
+  withCallingHandlers(expr, rr_empty_level = function(w) {
+    acc$rows <- c(acc$rows, list(list(learner = learner, nuisance = nuisance, n = w$n)))
+    invokeRestart("muffleWarning")
+  })
+}
+
+# One warning summarising what `.meep_collect_empty()` gathered.
+#
+# @keywords internal
+.meep_warn_empty <- function(acc, what = "out-of-fold", where = "training fold or arm") {
+  r <- acc$rows
+  if (!length(r)) return(invisible(NULL))
+  ln <- vapply(r, `[[`, "", "learner")
+  nn <- vapply(r, `[[`, "", "nuisance")
+  k <- vapply(r, `[[`, 0L, "n")
+  per <- vapply(unique(ln), function(l) sum(k[ln == l]), 0L)
+  for_nu <- vapply(unique(ln), function(l) paste(unique(nn[ln == l]), collapse = ", "), "")
+  warning("meep: ", paste0(unique(ln), " predicted ", per, " ", what, " row(s) at the reference level",
+                           " for nuisance(s) ", for_nu, collapse = "; "),
+          ": factor level(s) with no rows in the ", where, call. = FALSE)
+  invisible(NULL)
+}

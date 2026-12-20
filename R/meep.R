@@ -1179,6 +1179,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' and returns `NA` predictions for the whole call.
 #' The `learner_info` entry of `bart` records what the call did.
 #'
+#' A row of `newdata` carrying a factor level with no training row is
+#' predicted at the reference level; `meep()` and `predict()` summarise such
+#' rows from `ols` and `logreg` in a single warning per call.
+#'
 #' Custom adapter lists may declare `na_native` / `factor_native` fields, which
 #' only feed this rule and the stored `learner_info`; `meep()` never alters `X`
 #' for an adapter.
@@ -1965,6 +1969,7 @@ meep <- function(X, y, treatment = NULL,
     }
   }
 
+  empty_acc <- new.env(parent = emptyenv())
   # ---- assemble the nuisance task list ----------------------------------
   nuis_tasks <- list(
     outcome = list(resp = y_model, fam = family, rows = NULL)
@@ -2071,7 +2076,8 @@ meep <- function(X, y, treatment = NULL,
           next
         }
         pr <- tryCatch(
-          spec$predict(fit_l, Xte, fam),
+          .meep_collect_empty(spec$predict(fit_l, Xte, fam), empty_acc,
+                              lname, nm),
           error = function(e) e)
         if (inherits(pr, "error")) {
           fold_failures[[length(fold_failures) + 1L]] <- list(
@@ -2246,6 +2252,7 @@ meep <- function(X, y, treatment = NULL,
     }
   }
 
+  .meep_warn_empty(empty_acc)
   out <- list(
     y_hat_oof        = y_hat_oof,
     d_hat_oof        = d_hat_oof,
@@ -2500,6 +2507,7 @@ predict.meep <- function(object, newdata,
     warning("meep: predict() ", what, " failed for learner '", lname,
             "' on nuisance '", nuisance, "': ", conditionMessage(e),
             call. = FALSE)
+  empty_acc <- new.env(parent = emptyenv())
   P <- matrix(NA_real_, nrow(as.data.frame(newdata)), L)
   for (li in seq_len(L)) {
     lname <- object$learners[li]
@@ -2532,7 +2540,8 @@ predict.meep <- function(object, newdata,
       }
       assign(key, fitted_model, envir = object$.full_fits)
     }
-    pr <- tryCatch(specs[[li]]$predict(fitted_model, newdata, fam),
+    pr <- tryCatch(.meep_collect_empty(specs[[li]]$predict(fitted_model, newdata, fam),
+                                       empty_acc, lname, nuisance),
                    error = function(e) e)
     if (inherits(pr, "error") && strict && from_cache) {
       # a stored model that no longer predicts (e.g. an external pointer that
@@ -2545,7 +2554,8 @@ predict.meep <- function(object, newdata,
         next
       }
       assign(key, fitted_model, envir = object$.full_fits)
-      pr <- tryCatch(specs[[li]]$predict(fitted_model, newdata, fam),
+      pr <- tryCatch(.meep_collect_empty(specs[[li]]$predict(fitted_model, newdata, fam),
+                                         empty_acc, lname, nuisance),
                      error = function(e) e)
     }
     if (inherits(pr, "error")) {
@@ -2554,6 +2564,7 @@ predict.meep <- function(object, newdata,
     }
     P[, li] <- as.numeric(pr)
   }
+  .meep_warn_empty(empty_acc, what = "new-data", where = "training rows")
   combined <- .meep_apply_weights(P, wts)
   # apply the stored isotonic calibrator so new-data predictions land on the
   # same calibrated probability scale as the training OOF predictions.

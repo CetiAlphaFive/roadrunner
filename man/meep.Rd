@@ -490,6 +490,8 @@ stop; \code{meep()} turns that into a "prediction failed" warning naming \code{b
 and returns \code{NA} predictions for the whole call.
 The \code{learner_info} entry of \code{bart} records what the call did.
 
+A row of \code{newdata} carrying a factor level with no training row is predicted at the reference level; \code{meep()} and \code{predict()} summarise such rows from \code{ols} and \code{logreg} in a single warning per call.
+
 Custom adapter lists may declare \code{na_native} / \code{factor_native} fields, which
 only feed this rule and the stored \code{learner_info}; \code{meep()} never alters \code{X}
 for an adapter.

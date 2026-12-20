@@ -117,6 +117,8 @@ design matrix is rejected with a clear error rather than silently
 dropping columns.
 }
 \details{
+A factor level with no training row (declared but unused, or absent after \code{subset}) gets no coefficient; \code{predict()} puts a new row carrying it at the reference level and warns once, naming the column and the level.
+
 Two interfaces are provided. The formula method takes a model formula
 and a data frame. The default method takes a numeric predictor matrix
 \code{x} and a numeric response vector \code{y}.

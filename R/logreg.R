@@ -31,6 +31,10 @@
 #' must be binary; it may be supplied as a 0/1 numeric vector, a logical
 #' vector, or a two-level factor.
 #'
+#' A factor level with no training row (declared but unused, or absent after
+#' `subset`) gets no coefficient; `predict()` puts a new row carrying it at the
+#' reference level and warns once, naming the column and the level.
+#'
 #' Two interfaces are provided. The formula method takes a model formula
 #' and a data frame. The default method takes a numeric predictor matrix
 #' `x` and a binary response `y`.
@@ -161,6 +165,7 @@ logreg.formula <- function(x, data = NULL, subset = NULL,
   tt <- stats::terms(formula, data = data)
   out$terms <- tt
   out$xlevels <- stats::.getXlevels(tt, mf)
+  out$empty.levels <- .rr_empty_levels_mf(mf, tt)
   out
 }
 
@@ -196,6 +201,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   # dropped here so the `intercept` argument below controls it uniformly.
   factor_info <- NULL
   encoding_info <- NULL
+  empty_levels <- NULL
   if (is.data.frame(x)) {
     if (identical(encoding, "onehot") && is.null(encoding_spec)) {
       is_cat <- vapply(x, \(z) is.factor(z) || is.character(z), logical(1L))
@@ -203,6 +209,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
         for (j in which(is_cat))
           if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
         xlevels <- lapply(x[is_cat], levels)
+        empty_levels <- .rr_empty_levels_df(x)
         # Build with na.action = na.pass so incomplete rows SURVIVE into the
         # expanded matrix; the shared `.rr_na_action_x` helper below then
         # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
@@ -233,6 +240,8 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
       # encoder returns a de-intercepted numeric design and a replay recipe.
       enc <- rr_encode_factors(x, mode = encoding, spec = encoding_spec,
                                prefix = "logreg")
+      empty_levels <- .rr_empty_levels_df(x, names(Filter(
+        function(e) identical(e$mode, "onehot"), enc$encoding_info$encoders)))
       x <- enc$x
       encoding_info <- enc$encoding_info
       factor_info <- NULL
@@ -473,6 +482,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     out$boot <- list(coefficients = boot_coef, n.boot = n_boot)
   }
 
+  out$empty.levels <- empty_levels
   class(out) <- "logreg"
   out
 }
