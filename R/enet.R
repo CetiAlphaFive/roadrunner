@@ -69,19 +69,27 @@
 #' **Gaussian family.** With `family = "gaussian"` the response is continuous
 #' and the model minimises, in glmnet's scaling,
 #' \deqn{\frac{1}{2}\sum_i \tilde w_i (y_i - \beta_0 - z_i^\top\beta)^2 +
-#'   \lambda\left[\frac{1-\alpha}{2}\|\beta\|_2^2 + \alpha\|\beta\|_1\right],}{
-#'   sum_i wt_i (y_i - b0 - z_i'b)^2 / 2 + lambda * ((1 - alpha) / 2 * ||b||_2^2
-#'   + alpha * ||b||_1),}
-#' where \eqn{\tilde w_i}{wt_i} are the weights rescaled to sum to one and
-#' \eqn{z_i}{z_i} the standardised predictors. The response is not
-#' standardised, so `lambda` is on the scale of `y`, and
+#'   \lambda\left[\alpha\|\beta\|_1 + \frac{1-\alpha}{2 s_y}\|\beta\|_2^2\right],}{
+#'   sum_i wt_i (y_i - b0 - z_i'b)^2 / 2 + lambda * (alpha * ||b||_1
+#'   + (1 - alpha) / (2 s_y) * ||b||_2^2),}
+#' where \eqn{\tilde w_i}{wt_i} are the weights rescaled to sum to one,
+#' \eqn{z_i}{z_i} the standardised predictors and \eqn{s_y}{s_y} the weighted
+#' standard deviation of `y` (about zero without an intercept). The factor
+#' \eqn{1/s_y}{1/s_y} on the ridge part is what glmnet's own rescaling of `y`
+#' produces: it fits `y / s_y` and reports `lambda` times \eqn{s_y}{s_y}, so
+#' the lasso part is the same on both scales and the ridge part is not. The
+#' response itself is not standardised and `lambda` is on the scale of `y`.
 #' \eqn{\lambda_{max}}{lambda_max} is the binomial formula with the gradient
 #' at the weighted mean of `y`. The loss is exactly quadratic, so each `lambda`
 #' needs one coordinate-descent solve (no Newton loop). At \eqn{\alpha = 0}{alpha = 0}
-#' (ridge) the first `lambda` is not the null model and is solved, as in
-#' glmnet. A generated path stops early, after at least five values, once the
-#' \eqn{R^2}{R^2} gained between successive values is below \eqn{10^{-5}}{1e-5} of
-#' the current \eqn{R^2}{R^2}, or \eqn{R^2} exceeds 0.999. Cross-validation
+#' (ridge) the first `lambda` is not the null model and is solved exactly (the
+#' coefficients are small but nonzero, about 2e-3 in a simulated check, and
+#' match the closed-form ridge solution); glmnet reports an essentially null
+#' first solution there (coefficients near 1e-36), so a path comparison with
+#' `glmnet()` at `alpha = 0` should skip index 1. A generated
+#' path stops early, after at least five values, once the \eqn{R^2}{R^2} gained
+#' between successive values is below \eqn{10^{-5}}{1e-5} of the current
+#' \eqn{R^2}{R^2}, or \eqn{R^2}{R^2} exceeds 0.999. Cross-validation
 #' proceeds in two stages, as in `cv.glmnet(lambda = fit$lambda)`: the
 #' full-data path is fitted first, then each training fold on exactly those
 #' `lambda` values (no interpolation); the held-out loss is the weighted

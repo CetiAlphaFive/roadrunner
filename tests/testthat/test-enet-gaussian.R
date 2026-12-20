@@ -22,7 +22,8 @@ compare_gauss <- function(d, alpha, tol_beta = 1e-5, ...) {
   expect_identical(length(e$lambda), length(g$lambda))
   expect_lt(max(abs(e$lambda / g$lambda - 1)), 1e-10)
   expect_equal(e$nulldev, g$nulldev, tolerance = 1e-12)
-  # the first ridge solution is loosely converged in glmnet itself
+  # at alpha = 0 glmnet's first solution is essentially null (|beta| ~ 1e-36);
+  # enet() solves it exactly (see the closed-form test below)
   k <- seq_along(g$lambda)
   if (alpha == 0) k <- k[-1L]
   B <- as.matrix(g$beta)

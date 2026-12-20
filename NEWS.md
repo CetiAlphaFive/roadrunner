@@ -10,7 +10,8 @@
   the full-data path first, then the training folds on exactly those lambdas, scored by the weighted squared error
   (`cvm`, `cvsd`, `lambda.min`, `lambda.1se`). On the scale of `y` the penalty is `lambda * (alpha * |b|_1 + (1 -
   alpha) / (2 sd(y)) * |b|_2^2)`, which is what glmnet minimises after it scales `y`. At `alpha = 0` the first lambda
-  is solved, not the null model. `predict()` returns the linear predictor for `type = "response"` and `"link"`; `print`,
+  is solved exactly, not recorded as the null model; glmnet's own first ridge solution is essentially null (its
+  coefficients are near 1e-36 against about 2e-3 here), so path comparisons with glmnet skip index 1 at `alpha = 0`. `predict()` returns the linear predictor for `type = "response"` and `"link"`; `print`,
   `summary`, `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the same `foldid` and `thresh = 1e-14`
   it matches `glmnet::glmnet()` and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients (path
   lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1, with and without weights, without an intercept and

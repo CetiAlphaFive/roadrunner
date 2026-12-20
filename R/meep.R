@@ -2235,6 +2235,9 @@ meep <- function(X, y, treatment = NULL,
         X[te, , drop = FALSE]
       ytr <- resp[tr]
       wtr <- if (is.null(weights)) NULL else weights[tr]
+      # rows with a missing predictor legitimately get NA from a learner that
+      # does not take missing values (na.action = "omit"): not a failure
+      na_row <- !stats::complete.cases(Xte)
 
       n_failed_here <- 0L
       ff_start <- length(fold_failures)
@@ -2274,7 +2277,9 @@ meep <- function(X, y, treatment = NULL,
           next
         }
         pr <- as.numeric(pr)
-        if (length(pr) != length(te) || all(!is.finite(pr))) {
+        if (length(pr) == 1L) pr <- rep(pr, length(te))
+        if (length(pr) != length(te) ||
+            (all(!is.finite(pr)) && !all(na_row))) {
           fold_failures[[length(fold_failures) + 1L]] <- list(
             nuisance = nm, fold = k, learner = lname,
             reason = if (length(pr) != length(te))
@@ -2284,19 +2289,21 @@ meep <- function(X, y, treatment = NULL,
           n_failed_here <- n_failed_here + 1L
           next
         }
-        # A prediction that is non-finite or absurdly large (beyond
-        # `abs_limit`, far outside anything the response can take) is set to
-        # NA, so it cannot reach the stacking step, and reported in
-        # `fold_failures` -- the learner is named, not silently down-weighted.
+        # A prediction that is non-finite (on a row with complete predictors)
+        # or absurdly large (beyond `abs_limit`, far outside anything the
+        # response can take) is set to NA, so it cannot reach the stacking
+        # step, and reported in `fold_failures` -- the learner is named, not
+        # silently down-weighted.
         chk <- if (is.null(arm_rows)) rep(TRUE, length(te)) else
           te %in% arm_rows
         bad_nf <- !is.finite(pr)
         bad_big <- !bad_nf & chk & abs(pr) > abs_limit
-        if (any(bad_nf[chk]) || any(bad_big)) {
+        rep_nf <- bad_nf & chk & !na_row
+        if (any(rep_nf) || any(bad_big)) {
           fold_failures[[length(fold_failures) + 1L]] <- list(
             nuisance = nm, fold = k, learner = lname,
             reason = paste0(
-              "predict: ", sum(bad_nf[chk]), " non-finite and ", sum(bad_big),
+              "predict: ", sum(rep_nf), " non-finite and ", sum(bad_big),
               " absurdly large (|prediction| > ", format(abs_limit, digits = 3),
               ") out-of-fold prediction(s) of ", length(te),
               " set to NA"))
