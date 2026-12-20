@@ -10,12 +10,11 @@
   `bart_args = list(na.action = "impute")` restores the previous behaviour (median fill); an explicit
   `na.action = "omit"` does too. Native missing values are not free: under completely random missingness they
   cost a few percent (see the evidence below). A `meep()`-level `na.action = "impute"` does not make bart impute (bart takes the values
-  natively; `bart_args = list(na.action = "impute")` does). Four cases keep the old path rather than fail:
-  `bart_args$numcut` above 254; a categorical column with missing values together with a `meep()`-level
-  `encoding` of `"means"`, `"integer"` or `"auto"` or an `encoding_spec` that is not all `"onehot"`; and a categorical
-  column with missing values in a data frame that also has an ordered factor column (bart's `na.learn` fails on that
-  combination with one-hot factors; `encoding = "native"` is not affected). Each such call, when `X` has missing values and the old path was not asked for, gives one `message()`
-  naming the reason. An all-`"onehot"` `encoding_spec` in `bart_args` is dropped when `na.learn` is used. A held-out fold or new data with missing values in a column that had
+  natively; `bart_args = list(na.action = "impute")` does). Two cases keep the old path rather than fail:
+  `bart_args$numcut` above 254; and a categorical column with missing values together with a `meep()`-level
+  `encoding` of `"means"`, `"integer"` or `"auto"` or an `encoding_spec` that is not all `"onehot"`. Ordered factor
+  columns are fine. Each such call, when `X` has missing values and the old path was not asked for, gives one
+  `message()` naming the reason. An all-`"onehot"` `encoding_spec` in `bart_args` is dropped when `na.learn` is used. A held-out fold or new data with missing values in a column that had
   none in training gives `bart()`'s own warning. `learner_info$bart` records which path a call took.
   The caveat on identity: calls that use `encoding = "means"` are not reproducible run to run at the 1e-14 level
   on either build (this predates 0.0.0.9089), so for them 0.0.0.9086 and this version agree to that tolerance,
@@ -32,7 +31,6 @@
   8 of 8) when missingness depended on the signal. So native missing values cost a few percent under
   completely random missingness and gain about 7% under informative missingness. One small simulation, one
   design each; not a guarantee. `bart_args = list(na.action = "impute")` restores the previous behaviour.
-- Merged from the three open branches: 0.0.0.9086 (meep nuisances), 0.0.0.9087 (bart MIA), 0.0.0.9088 (bart native factors).
 
 # roadrunner 0.0.0.9090
 

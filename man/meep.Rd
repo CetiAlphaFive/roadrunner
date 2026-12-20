@@ -467,14 +467,12 @@ limits). \code{bart_args = list(na.action = "impute")} gives the old behaviour
 where \code{bart} stays non-native and drops rows with non-finite predictors. A
 \code{meep()}-level \code{na.action = "impute"} does not make \code{bart} impute: \code{bart}
 takes the values natively, and only \code{bart_args = list(na.action = "impute")}
-gives the median fill. Four
+gives the median fill. Two
 cases keep the old path instead of \code{"na.learn"}: \code{bart_args$numcut} above
-254 (\code{"na.learn"} allows at most 254 cut points); a categorical column
+254 (\code{"na.learn"} allows at most 254 cut points); and a categorical column
 with missing values together with a \code{meep()}-level \code{encoding} of \code{"means"},
-\code{"integer"} or \code{"auto"} or an \code{encoding_spec} that is not all \code{"onehot"}; and
-a categorical column with missing values in a data frame that also has an
-ordered factor column (\code{bart(na.action = "na.learn")} fails on that
-combination with one-hot factors; native factors are not affected).
+\code{"integer"} or \code{"auto"} or an \code{encoding_spec} that is not all \code{"onehot"}
+(ordered factor columns are fine).
 An \code{encoding_spec} that is all \code{"onehot"} in \code{bart_args} is
 dropped when \code{"na.learn"} is used (it describes bart's own one-hot). When such a
 call has missing values in \code{X} and the user did not ask for the old path,

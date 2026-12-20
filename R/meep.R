@@ -1142,14 +1142,12 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' where `bart` stays non-native and drops rows with non-finite predictors. A
 #' `meep()`-level `na.action = "impute"` does not make `bart` impute: `bart`
 #' takes the values natively, and only `bart_args = list(na.action = "impute")`
-#' gives the median fill. Four
+#' gives the median fill. Two
 #' cases keep the old path instead of `"na.learn"`: `bart_args$numcut` above
-#' 254 (`"na.learn"` allows at most 254 cut points); a categorical column
+#' 254 (`"na.learn"` allows at most 254 cut points); and a categorical column
 #' with missing values together with a `meep()`-level `encoding` of `"means"`,
-#' `"integer"` or `"auto"` or an `encoding_spec` that is not all `"onehot"`; and
-#' a categorical column with missing values in a data frame that also has an
-#' ordered factor column (`bart(na.action = "na.learn")` fails on that
-#' combination with one-hot factors; native factors are not affected).
+#' `"integer"` or `"auto"` or an `encoding_spec` that is not all `"onehot"`
+#' (ordered factor columns are fine).
 #' An `encoding_spec` that is all `"onehot"` in `bart_args` is
 #' dropped when `"na.learn"` is used (it describes bart's own one-hot). When such a
 #' call has missing values in `X` and the user did not ask for the old path,
