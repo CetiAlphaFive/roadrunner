@@ -20,7 +20,7 @@ A project that builds LLM-optimized, low-or-no-dependency versions of classical 
 - **`bgam()`** -- Component-wise P-spline gradient boosting.
 - **`frf()`** -- Random forests in the style of `ranger` and `grf` (classification, regression, probability, quantile, survival).
 - **`ferns()`** -- Random ferns.
-- **`enet()`** -- Elastic-net logistic regression with a cross-validated penalty.
+- **`enet()`** -- Elastic-net regression (binomial or gaussian) with a cross-validated penalty.
 - **`cart()`** -- A single classification tree (CART).
 - **`bart()`** -- Bayesian additive regression trees (BART).
 - **`boosted_trees()`** -- Gradient-boosted symmetric trees with native categorical predictors (in the manner of CatBoost).
@@ -184,7 +184,7 @@ dim(p)                                                       # rows x classes x 
 
 ### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
 
-Small, fast classifiers for work that refits many times (permutation tests, cross-fitting).
+Small, fast classifiers (`enet()` also fits a continuous outcome with `family = "gaussian"`) for work that refits many times (permutation tests, cross-fitting).
 
 ```r
 fe <- ferns(Species ~ ., data = iris, seed = 1)       # out-of-bag scores come with the fit
@@ -250,7 +250,7 @@ nuisance by family: regression nuisances use `ares`/`krls`/`ols`,
 classification nuisances use `ares`/`krls`/`logreg`/`plda`. By default the
 cross-fitted propensity is isotonically calibrated (van der Laan et al. 2023)
 for more reliable DML/AIPW inference; disable with `calibrate = "none"`.
-`learners` also accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"` and `"tabpfn"` by name (`"tabpfn"` needs the optional `tabpfn` package and a Python environment). `meep_learners()` lists what each can take: missing values, factors, weights, families. `bart` takes missing values natively through `meep()` and one-hot expands factors unless `bart_args = list(encoding = "native")`.
+`learners` also accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"`, `"lasso"`, `"ridge"` and `"tabpfn"` by name (`"lasso"` and `"ridge"` are `enet` with `alpha` fixed at 1 and 0, so one stack can hold both; `enet`, `lasso` and `ridge` serve continuous and binary nuisances) (`"tabpfn"` needs the optional `tabpfn` package and a Python environment). `meep_learners()` lists what each can take: missing values, factors, weights, families. `bart` takes missing values natively through `meep()` and one-hot expands factors unless `bart_args = list(encoding = "native")`.
 
 ```r
 set.seed(1995)

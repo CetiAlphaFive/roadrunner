@@ -39,7 +39,8 @@
   (seen on a slider-like integer predictor with a predictor in the tens of thousands; about 3% of simulated designs of
   that kind). The final basis is now checked with a pivoted QR (tolerance 1e-7); dependent columns are dropped from
   `$bx`, `$selected.terms` and `$coefficients`, and the coefficients refitted on the rest. A full-rank basis is returned
-  unchanged, bit for bit (66 simulated fits identical to 0.0.0.9093).
+  unchanged, bit for bit (66 simulated fits identical to 0.0.0.9093). `$rss`, `$gcv` and the `$path.*` fields are not recomputed after a drop, and the bootstrap and
+  cross-validation sub-fits are not guarded.
 
 - `meep()`: the stacking step can no longer abort the call. A learner whose out-of-fold column held a few extreme values
   (around 1e10) made the non-negative least-squares solve stop with "system is computationally singular", outside every

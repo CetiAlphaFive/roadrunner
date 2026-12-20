@@ -245,6 +245,13 @@ Two interfaces are provided. The formula method takes a model formula
 and a data frame. The default method takes a numeric predictor matrix
 \code{x} and a numeric response vector \code{y}.
 
+The returned basis is rank-checked with a pivoted QR (tolerance \code{1e-7}):
+linearly dependent columns (for example both mirror hinges of a second
+knot on a variable that already has a pair) are dropped from \code{bx},
+\code{selected.terms} and \code{coefficients}, which are refitted on the rest.
+\code{rss}, \code{gcv} and the \verb{path.*} fields are not recomputed after a drop, and
+the bootstrap and cross-validation sub-fits are not guarded.
+
 Fits are deterministic across thread counts: at a fixed \code{seed.cv},
 results are bit-for-bit identical regardless of \code{nthreads}.
 }

@@ -30,6 +30,13 @@
 #' and a data frame. The default method takes a numeric predictor matrix
 #' `x` and a numeric response vector `y`.
 #'
+#' The returned basis is rank-checked with a pivoted QR (tolerance `1e-7`):
+#' linearly dependent columns (for example both mirror hinges of a second
+#' knot on a variable that already has a pair) are dropped from `bx`,
+#' `selected.terms` and `coefficients`, which are refitted on the rest.
+#' `rss`, `gcv` and the `path.*` fields are not recomputed after a drop, and
+#' the bootstrap and cross-validation sub-fits are not guarded.
+#'
 #' Fits are deterministic across thread counts: at a fixed `seed.cv`,
 #' results are bit-for-bit identical regardless of `nthreads`.
 #'
