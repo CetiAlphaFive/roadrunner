@@ -58,3 +58,13 @@ test_that("unnamed matrix stays positional (back-compat)", {
   # Wrong column count still errors.
   expect_error(predict(fit, matrix(runif(6 * 2), 6, 2)), "columns")
 })
+
+test_that("named matrix may carry columns dropped as constant at fit time", {
+  set.seed(4)
+  x <- cbind(a = rnorm(200), b = rnorm(200), c = rep(0:1, c(150, 50)))
+  y <- x[, "a"] + rnorm(200)
+  fit <- suppressWarnings(ares(x[1:150, ], y[1:150], nthreads = 2))  # c constant here
+  expect_identical(fit$dropped, "c")
+  expect_no_error(p <- predict(fit, x[151:200, ]))
+  expect_equal(p, predict(fit, x[151:200, c("a", "b")]))
+})
