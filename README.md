@@ -44,42 +44,66 @@ pak::pak("CetiAlphaFive/roadrunner")
 
 ## Speed and accuracy against the reference packages
 
-<img src="man/figures/README-speed.png" alt="Fit time of each reference package divided by roadrunner's, at one thread and at eight" width="100%" />
+<img src="man/figures/README-speed.png" alt="Fit time of each reference package divided by roadrunner's, at one thread and at four" width="100%" />
 
 Each fitter against the package it is usually compared with, on the same simulated
 data. Bars right of the dashed line mean roadrunner fits faster. In the table each
 cell is roadrunner / reference, and accuracy is measured on held-out rows.
 
-| Fitter | Reference | Task | Rows × columns | Fit, 1 thread | Fit, 8 threads | Accuracy |
+| Fitter | Reference | Task | Rows × columns | Fit, 1 thread | Fit, 4 threads | Accuracy |
 |:---|:---|:---|:---|---:|---:|:---|
-| `ares()` | earth | MARS regression, degree 2 | 10,000 × 10 | 38 ms / 185 ms (4.9×) | 17 ms / 185 ms (11×) † | MSE: 1.09 / 1.13 |
-| `krls()` | KRLS | kernel regularised least squares, exact | 1,500 × 5 | 930 ms / 28 s (30×) | 344 ms / 28 s (81×) † | MSE: 0.386 / 0.408 |
-| `plda()` | penalizedLDA | penalised LDA, L1, K = 2 | 2,000 × 500 | 13 ms / 98 ms (7.8×) | 12 ms / 98 ms (8.3×) † | misclassification: 0.189 / 0.189 |
-| `ols()` | `lm()` | least squares, formula | 200,000 × 20 | 88 ms / 70 ms (0.8×) | 67 ms / 70 ms (1.0×) † | MSE: 1.35 / 1.35 |
-| `logreg()` | `glm()` | logistic regression, formula | 200,000 × 20 | 158 ms / 440 ms (2.8×) | 84 ms / 440 ms (5.2×) † | misclassification: 0.252 / 0.252 |
-| `bgam()` | mboost | P-spline boosting, 200 steps | 5,000 × 6 | 9.6 ms / 272 ms (28×) | 9.6 ms / 272 ms (28×) † | MSE: 2.87 / 2.88 |
-| `bart()` | dbarts | BART, 4 chains of 250 draws | 5,000 × 10 | 2.1 s / 4.2 s (2.0×) | 444 ms / 1.2 s (2.8×) | MSE: 1.11 / 1.10 |
-| `frf()` | ranger | forest, classification | 20,000 × 20 | 3.1 s / 22 s (7.3×) | 375 ms / 2.9 s (7.7×) | misclassification: 0.326 / 0.327 |
-| `frf()` | ranger | forest, regression | 20,000 × 20 | 4.5 s / 24 s (5.3×) | 576 ms / 3.2 s (5.5×) | MSE: 1.39 / 1.44 |
-| `frf()` | ranger | forest, class probabilities | 20,000 × 20 | 2.9 s / 21 s (7.2×) | 356 ms / 2.9 s (8.1×) | Brier score: 0.425 / 0.424 |
-| `frf()` | ranger | forest, survival | 5,000 × 20 | 18 s / 216 s (12×) | 2.2 s / 31 s (14×) | C-index: 0.698 / 0.698 |
-| `frf()` | grf | honest forest, regression | 20,000 × 20 | 3.7 s / 21 s (5.8×) | 471 ms / 2.8 s (6.0×) | MSE: 1.43 / 1.43 |
-| `quantile_frf()` | grf | forest, quantiles | 20,000 × 20 | 15 s / 20 s (1.3×) | 1.9 s / 2.6 s (1.4×) | pinball loss: 0.308 / 0.308 |
-| `probability_frf()` | grf | honest forest, class probabilities | 20,000 × 20 | 6.3 s / 29 s (4.6×) | 797 ms / 4.0 s (5.1×) | Brier score: 0.421 / 0.421 |
-| `survival_frf()` | grf | honest forest, survival | 5,000 × 20 | 9.9 s / 10 s (1.1×) | 1.2 s / 1.3 s (1.1×) | C-index: 0.701 / 0.701 |
-| `boosted_trees()` | catboost | boosted trees, 4 factors | 20,000 × 14 | 4.6 s / 9.1 s (2.0×) | 1.4 s / 3.4 s (2.4×) | MSE: 1.50 / 1.52 |
-| `boosted_trees()` | catboost | boosted trees, 4 factors, binary | 20,000 × 14 | 4.7 s / 15 s (3.1×) | 1.5 s / 6.0 s (4.1×) | log loss: 0.567 / 0.568 |
-| `ferns()` | rFerns | random ferns, 500 of depth 5 | 20,000 × 20 | 43 ms / 74 ms (1.7×) | 8.1 ms / 74 ms (9.1×) | misclassification: 0.344 / 0.349 |
-| `enet()` | glmnet | elastic-net logistic, 5-fold CV | 20,000 × 50 | 606 ms / 513 ms (0.8×) | 117 ms / 513 ms (4.4×) † | log loss: 0.510 / 0.510 |
-| `cart()` | rpart | classification tree | 20,000 × 20 | 15 ms / 56 ms (3.7×) | 7.8 ms / 56 ms (7.1×) † | misclassification: 0.389 / 0.389 |
-| `lda()` | MASS | linear discriminant analysis | 20,000 × 50 | 12 ms / 1.2 s (102×) | 12 ms / 1.2 s (101×) † | misclassification: 0.314 / 0.314 |
-| `qda()` | MASS | quadratic discriminant analysis | 20,000 × 50 | 11 ms / 78 ms (6.8×) | 5.8 ms / 78 ms (13×) † | misclassification: 0.322 / 0.322 |
+| `ares()` | earth | MARS regression, degree 2 | 10,000 × 10 | 83 ms / 551 ms (6.7×) | 49 ms / 539 ms (11×) † | MSE: 1.09 / 1.13 |
+| `krls()` | KRLS | kernel regularised least squares, exact | 1,500 × 5 | 2.2 s / 6.8 s (3.0×) | 916 ms / 5.4 s (5.9×) † | MSE: 0.386 / 0.408 |
+| `plda()` | penalizedLDA | penalised LDA, L1, K = 2 | 2,000 × 500 | 3.7 ms / 98 ms (27×) | 2.6 ms / 96 ms (38×) † | misclassification: 0.189 / 0.189 |
+| `ols()` | `lm()` | least squares, formula | 200,000 × 20 | 73 ms / 242 ms (3.3×) | 44 ms / 186 ms (4.3×) † | MSE: 1.35 / 1.35 |
+| `logreg()` | `glm()` | logistic regression, formula | 200,000 × 20 | 250 ms / 1.4 s (5.7×) | 108 ms / 855 ms (7.9×) † | misclassification: 0.252 / 0.252 |
+| `bgam()` | mboost | P-spline boosting, 200 steps | 5,000 × 6 | 15 ms / 312 ms (21×) | 15 ms / 375 ms (26×) † | MSE: 2.87 / 2.88 |
+| `bart()` | dbarts | BART, 4 chains of 250 draws | 5,000 × 10 | 5.2 s / 9.9 s (1.9×) | 1.6 s / 3.2 s (2.0×) | MSE: 1.11 / 1.10 |
+| `frf()` | ranger | forest, classification | 20,000 × 20 | 7.6 s / 50 s (6.6×) | 1.9 s / 15 s (8.1×) | misclassification: 0.326 / 0.327 |
+| `frf()` | ranger | forest, regression | 20,000 × 20 | 11 s / 56 s (5.0×) | 2.4 s / 16 s (6.8×) | MSE: 1.39 / 1.44 |
+| `frf()` | ranger | forest, class probabilities | 20,000 × 20 | 6.5 s / 53 s (8.2×) | 1.8 s / 14 s (7.7×) | Brier score: 0.425 / 0.424 |
+| `frf()` | ranger | forest, survival | 5,000 × 20 | 46 s / 586 s (13×) | 15 s / 156 s (10×) | C-index: 0.698 / 0.698 |
+| `frf()` | grf | honest forest, regression | 20,000 × 20 | 7.6 s / 47 s (6.2×) | 2.0 s / 13 s (6.7×) | MSE: 1.43 / 1.43 |
+| `quantile_frf()` | grf | forest, quantiles | 20,000 × 20 | 37 s / 40 s (1.1×) | 9.1 s / 12 s (1.3×) | pinball loss: 0.308 / 0.308 |
+| `probability_frf()` | grf | honest forest, class probabilities | 20,000 × 20 | 12 s / 56 s (4.5×) | 3.4 s / 19 s (5.6×) | Brier score: 0.421 / 0.421 |
+| `survival_frf()` | grf | honest forest, survival | 5,000 × 20 | 19 s / 18 s (0.93×) | 5.8 s / 5.2 s (0.89×) | C-index: 0.701 / 0.701 |
+| `boosted_trees()` | catboost | boosted trees, 4 factors | 20,000 × 14 | 10 s / 17 s (1.7×) | 3.4 s / 8.5 s (2.5×) | MSE: 1.50 / 1.52 |
+| `boosted_trees()` | catboost | boosted trees, 4 factors, binary | 20,000 × 14 | 10 s / 27 s (2.6×) | 4.4 s / 15 s (3.3×) | log loss: 0.567 / 0.569 |
+| `boosted_trees()` | xgboost | boosted trees, numeric | 20,000 × 20 | 4.0 s / 6.0 s (1.5×) | 1.5 s / 2.9 s (1.9×) | MSE: 1.06 / 1.16 |
+| `boosted_trees()` | lightgbm | boosted trees, numeric | 20,000 × 20 | 4.0 s / 2.9 s (0.73×) | 1.5 s / 1.8 s (1.2×) | MSE: 1.06 / 1.15 |
+| `boosted_trees()` | xgboost | boosted trees, 4 factors | 20,000 × 14 | 10 s / 14 s (1.4×) | 3.4 s / 6.0 s (1.8×) | MSE: 1.50 / 3.03 |
+| `boosted_trees()` | lightgbm | boosted trees, 4 factors | 20,000 × 14 | 10 s / 4.0 s (0.39×) | 3.4 s / 2.5 s (0.73×) | MSE: 1.50 / 1.87 |
+| `boosted_trees()` | xgboost | boosted trees, 4 factors, binary | 20,000 × 14 | 10 s / 13 s (1.3×) | 4.4 s / 5.4 s (1.2×) | log loss: 0.567 / 0.982 |
+| `boosted_trees()` | lightgbm | boosted trees, 4 factors, binary | 20,000 × 14 | 10 s / 4.1 s (0.39×) | 4.4 s / 2.6 s (0.58×) | log loss: 0.567 / 0.665 |
+| `ferns()` | rFerns | random ferns, 500 of depth 5 | 20,000 × 20 | 64 ms / 231 ms (3.6×) | 35 ms / 61 ms (1.7×) | misclassification: 0.344 / 0.349 |
+| `enet()` | glmnet | elastic-net logistic, 5-fold CV | 20,000 × 50 | 1.2 s / 1.8 s (1.4×) | 352 ms / 1.7 s (4.9×) † | log loss: 0.510 / 0.510 |
+| `enet()` | glmnet | elastic-net least squares, 5-fold CV | 20,000 × 50 | 560 ms / 316 ms (0.56×) | 271 ms / 322 ms (1.2×) † | MSE: 1.32 / 1.32 |
+| `cart()` | rpart | classification tree | 20,000 × 20 | 44 ms / 112 ms (2.6×) | 23 ms / 115 ms (5.0×) † | misclassification: 0.389 / 0.389 |
+| `lda()` | MASS | linear discriminant analysis | 20,000 × 50 | 27 ms / 204 ms (7.6×) | 16 ms / 134 ms (8.1×) † | misclassification: 0.314 / 0.314 |
+| `qda()` | MASS | quadratic discriminant analysis | 20,000 × 50 | 24 ms / 81 ms (3.3×) | 16 ms / 81 ms (5.0×) † | misclassification: 0.322 / 0.322 |
+| `meep()` | SuperLearner | stack of 4 learners, 5 folds | 5,000 × 20 | 8.4 s / 45 s (5.3×) | 2.3 s / 13 s (5.8×) | MSE: 1.30 / 1.29 |
 
-† The reference has no thread option, so its one-thread time is used. Times are
-medians of at least three runs on an Arm machine (NVIDIA GB10, Cortex-X925 cores), the
-job pinned to 10 of its cores, with R's reference BLAS and LAPACK. Code that leans on
-LAPACK, such as KRLS, is much faster with a tuned BLAS. `krls()` and KRLS choose
-different default kernel widths and penalties, hence the accuracy gap in that row. Settings, versions and scripts are in
+† The reference has no thread option of its own; only the math library can use the extra
+threads. Times are medians of three runs of roadrunner 0.0.0.9094 on a 4-core Intel Xeon
+(2.1 GHz cloud machine) with OpenBLAS, a tuned math library, held to the thread count of
+the column.
+
+**Where roadrunner is slower.** In fitting: `boosted_trees()` takes 1.4 to 2.6 times as long as
+LightGBM on one thread and is still behind on four when there are factors; `enet()`
+on a continuous outcome takes 1.8 times as long as glmnet on one thread; `survival_frf()`
+is about 10% slower than grf. In prediction (not in the table):
+`ols()` and `logreg()` take about twice as long as `lm()` and `glm()`, 8 to 10 ms against 4 to 5 ms
+for 20,000 rows.
+
+**Reading the rows.** `krls()` and KRLS choose different default kernel widths and
+penalties, hence the accuracy gap. XGBoost and LightGBM get the same number of trees (1,000),
+learning rate and depth as `boosted_trees()`, untuned; at their own defaults of 100 trees they fit several times
+faster, with a larger error than `boosted_trees()` in all three data sets. The factors, one of them with 1,000 levels,
+favour the CatBoost-style encoding that `boosted_trees()` uses.
+
+The math library matters: with R's plain reference library on an Arm machine, an
+earlier version was 30 times as fast as KRLS and 102 times as fast as `MASS::lda()` on one thread, against 3.0
+and 7.6 times here. Both machines' results, settings, package versions and scripts are in
 [`dev/bench`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench).
 
 ## Usage
@@ -224,7 +248,7 @@ fit <- bart(d, y, encoding = "native")   # d: data frame with a many-level facto
 
 ### Boosted trees with categorical predictors via `boosted_trees()`
 
-`boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost's in the comparison above (20,000 rows, 1,000 trees: 0.030 s against 0.093 s on one thread, 0.005 s against 0.020 s on eight).
+`boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost's in the comparison above (20,000 rows, 1,000 trees: 0.078 s against 0.216 s on one thread, 0.026 s against 0.071 s on four).
 
 ```r
 set.seed(1)
