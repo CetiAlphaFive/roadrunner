@@ -51,23 +51,22 @@ test_that("INNER-1: krls_autotune_inner_cpp matches sequential R reference", {
     d    <- e$values
     V    <- e$vectors
     Vty  <- as.numeric(crossprod(V, y_tr))
-    Vsq  <- roadrunner:::krls_vsq_cpp(V)
     q    <- which.min(abs(d - max(d) / 1000))
     L    <- roadrunner:::.krls_lower_penalty(d, q)
     U    <- length(y_tr)
     while (sum(d / (d + U)) < 1) U <- U - 1
     gr   <- (sqrt(5) - 1) / 2
     X1 <- L + (1 - gr) * (U - L); X2 <- L + gr * (U - L)
-    S1 <- roadrunner:::krls_loo_loss_cpp(d, V, Vsq, Vty, X1)
-    S2 <- roadrunner:::krls_loo_loss_cpp(d, V, Vsq, Vty, X2)
+    S1 <- roadrunner:::krls_loo_loss_cpp(d, V, Vty, X1)
+    S2 <- roadrunner:::krls_loo_loss_cpp(d, V, Vty, X2)
     while (abs(S1 - S2) > 1e-6) {
       if (S1 < S2) { U <- X2; X2 <- X1; X1 <- L + (1 - gr) * (U - L)
-                     S2 <- S1; S1 <- roadrunner:::krls_loo_loss_cpp(d, V, Vsq, Vty, X1)
+                     S2 <- S1; S1 <- roadrunner:::krls_loo_loss_cpp(d, V, Vty, X1)
       } else      { L <- X1; X1 <- X2; X2 <- L + gr * (U - L)
-                     S1 <- S2; S2 <- roadrunner:::krls_loo_loss_cpp(d, V, Vsq, Vty, X2) }
+                     S1 <- S2; S2 <- roadrunner:::krls_loo_loss_cpp(d, V, Vty, X2) }
     }
     lam <- (X1 + X2) / 2
-    sol <- roadrunner:::krls_solve_cpp(d, V, Vsq, Vty, lam)
+    sol <- roadrunner:::krls_solve_cpp(d, V, Vty, lam)
     alpha <- sol$coeffs
     yhat  <- as.numeric(K_te %*% alpha)
     ref_mse[i] <- mean((y_te - yhat)^2)

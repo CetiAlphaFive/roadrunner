@@ -241,16 +241,20 @@ krls_eigvals_cpp <- function(K, nthreads = 0L) {
     .Call(`_roadrunner_krls_eigvals_cpp`, K, nthreads)
 }
 
+krls_simd_level_cpp <- function(level = -1L) {
+    .Call(`_roadrunner_krls_simd_level_cpp`, level)
+}
+
 krls_vdvt_cpp <- function(V, w, nthreads = 0L) {
     .Call(`_roadrunner_krls_vdvt_cpp`, V, w, nthreads)
 }
 
-krls_solve_cpp <- function(d, V, Vsq, Vty, lambda) {
-    .Call(`_roadrunner_krls_solve_cpp`, d, V, Vsq, Vty, lambda)
+krls_solve_cpp <- function(d, V, Vty, lambda) {
+    .Call(`_roadrunner_krls_solve_cpp`, d, V, Vty, lambda)
 }
 
-krls_loo_loss_cpp <- function(d, V, Vsq, Vty, lambda) {
-    .Call(`_roadrunner_krls_loo_loss_cpp`, d, V, Vsq, Vty, lambda)
+krls_loo_loss_cpp <- function(d, V, Vty, lambda) {
+    .Call(`_roadrunner_krls_loo_loss_cpp`, d, V, Vty, lambda)
 }
 
 krls_gcv_loss_cpp <- function(d, Vty, yty, n_y, lambda) {
@@ -263,10 +267,6 @@ krls_deriv_cpp <- function(X, K, c, sigma_vec, kernel_type = 0L, kernel_c = 1.0)
 
 krls_avg_deriv_var_cpp <- function(X, K, V, d, sigma_vec, lambda, sigma2, kernel_type = 0L, kernel_c = 1.0) {
     .Call(`_roadrunner_krls_avg_deriv_var_cpp`, X, K, V, d, sigma_vec, lambda, sigma2, kernel_type, kernel_c)
-}
-
-krls_vsq_cpp <- function(V) {
-    .Call(`_roadrunner_krls_vsq_cpp`, V)
 }
 
 krls_posterior_var_cpp <- function(Xnew, Xtr, V, d, lambda, kernel_type, sigma_vec, kernel_c) {

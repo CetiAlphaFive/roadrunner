@@ -1,3 +1,28 @@
+# roadrunner 0.0.0.9095
+
+## `krls()` is no longer slower with a tuned math library
+
+Version 0.0.0.9081 moved the exact and logistic fits from LAPACK to the package's own threaded code. That was much
+faster with R's reference BLAS and slower with MKL. The package's code now holds its own against MKL, so there is no
+switch between the two and the results still do not depend on the library's threading.
+
+| 4 cores, 10 predictors | 0.0.0.9080 | 0.0.0.9094 | 0.0.0.9095 |
+|---|---|---|---|
+| MKL: `krls()`, 2,000 rows | 1.0 s | 2.3 s | 1.1 s |
+| MKL: `krls()`, 5,000 rows | 14.4 s | 29.4 s | 12.8 s |
+| MKL: `krls(loss = "logistic")`, 2,000 rows | 11.4 s | 18.1 s | 5.4 s |
+| reference BLAS: `krls()`, 2,000 rows | | 2.2 s | 1.2 s |
+| reference BLAS: `krls()`, 5,000 rows | | 30.6 s | 14.7 s |
+| reference BLAS: `krls(loss = "logistic")`, 2,000 rows | | 82 s | 68 s |
+
+- The matrix products, the Cholesky factor, the leverages of a logistic fit and the back-transformation of the
+  eigenvectors work on blocks that fit in the cache, and use AVX2 or AVX-512 where the processor has them (chosen at
+  run time; not on Windows, where the compiler does not support it safely).
+- The eigenvectors of the tridiagonal matrix, the last step of the decomposition that ran on one thread, are computed on
+  threads from 1,000 rows on.
+- A fit is the same for every thread count, as before, and the package's own kernels give the same bits for every
+  instruction set. Compared with 0.0.0.9094 a fit can differ in the last digits (under 1e-12 relative in the fits compared).
+
 # roadrunner 0.0.0.9094
 
 ## New

@@ -88,3 +88,45 @@ test_that("the logistic solver's hat diagonal agrees with base R", {
   expect_gt(sum(W2 * H2 > 1e-2), 3L)
   expect_equal(as.numeric(f2$H_diag), H2, tolerance = 1e-6)
 })
+
+test_that("the dense kernels give the same bits for every instruction set and thread count", {
+  on.exit(roadrunner:::krls_simd_level_cpp(-1L))
+  best <- roadrunner:::krls_simd_level_cpp(-1L)
+  set.seed(8)
+  # sizes on both sides of the tile and block sizes of the kernels
+  for (n in c(1L, 7L, 25L, 48L, 49L, 50L, 97L, 193L, 260L)) {
+    x <- matrix(rnorm(n * 3), n)
+    K <- exp(-as.matrix(dist(x))^2 / 3)
+    y <- rbinom(n, 1, 0.5)
+    w <- runif(n)
+    all_of_it <- function(nt) {
+      list(roadrunner:::krls_eig_cpp(K, nt),
+           roadrunner:::krls_eigvals_cpp(K, nt),
+           roadrunner:::krls_vdvt_cpp(K, w, nt),
+           # the large penalty takes the second formula for the leverages
+           roadrunner:::krls_logistic_grid_cpp(K, y, c(1e-3, 0.5, 1e5), nthreads = nt))
+    }
+    ref <- all_of_it(1L)
+    for (level in 0:best) {
+      expect_identical(roadrunner:::krls_simd_level_cpp(level), level)
+      expect_identical(all_of_it(1L), ref)
+      expect_identical(all_of_it(4L), ref)
+    }
+    f <- ref[[4L]][[3L]]
+    H <- K %*% solve(K %*% (as.numeric(f$W) * K) + 1e5 * diag(n), K)
+    expect_equal(as.numeric(f$H_diag), unname(diag(H)), tolerance = 1e-9)
+  }
+})
+
+test_that("the threaded tridiagonal solver keeps the vectors orthogonal", {
+  skip_on_cran()
+  set.seed(9)
+  n <- 1200L
+  gauss <- function(p) exp(-as.matrix(dist(matrix(rnorm(n * p), n)))^2 / p)
+  eig_check(gauss(10))                             # a spectrum cut into many ranges
+  eig_check(gauss(1))                              # most eigenvalues at rounding level
+  eig_check(tcrossprod(matrix(rnorm(n * 5), n)))   # rank 5
+  eig_check(diag(rep(1:3, n / 3)))                 # splits, three distinct eigenvalues
+  x <- round(matrix(runif(2 * n), n), 1)
+  eig_check(exp(-as.matrix(dist(x))^2))            # duplicated rows
+})
