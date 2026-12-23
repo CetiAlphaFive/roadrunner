@@ -26,10 +26,9 @@
   na.action <- match.arg(na.action)
   na_medians <- NULL
   keep <- NULL
-  # A finite sum means every value is finite: no NA, NaN or Inf, and none of
-  # the element-wise checks below is needed. (A sum that is not finite says
-  # nothing either way, since large finite values can overflow.)
-  clean <- is.double(x) && is.finite(sum(x))
+  # Every value finite: no NA, NaN or Inf, and none of the element-wise checks
+  # below is needed.
+  clean <- is.double(x) && rr_all_finite_cpp(x)
   if (!clean && (any(is.nan(x)) || any(is.infinite(x))))
     stop(prefix, ": x contains NaN or +/-Inf values; aborting fit.",
          " (NA is handled via `na.action`; NaN / Inf are not.)", call. = FALSE)

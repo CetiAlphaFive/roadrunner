@@ -1,0 +1,89 @@
+# The vector kernels (src/rr_simd_kernels.h) are built for the default target
+# and for AVX2. Both builds, and every thread count, must give the same bits.
+
+with_default_build <- function(code) {
+  rr_simd_use_cpp(FALSE)
+  on.exit(rr_simd_use_cpp(TRUE))
+  force(code)
+}
+
+strip <- function(fit) {
+  fit$call <- fit$terms <- fit$nthreads_used <- NULL
+  fit
+}
+
+test_that("ols() is identical in both builds, for every column count and remainder", {
+  set.seed(1)
+  for (p in c(1:9, 14L)) {
+    n <- 200L + p
+    x <- matrix(rnorm(n * p), n, p)
+    y <- rnorm(n) + x[, 1]
+    w <- runif(n, 0.5, 2)
+    a <- strip(ols(x, y, weights = w, nthreads = 1))
+    b <- strip(with_default_build(ols(x, y, weights = w, nthreads = 1)))
+    expect_identical(a, b)
+    lf <- stats::lm.wfit(cbind(1, x), y, w)
+    expect_equal(unname(a$coefficients), unname(lf$coefficients), tolerance = 1e-10)
+    expect_equal(a$hatvalues, stats::hat(lf$qr), tolerance = 1e-10)
+  }
+})
+
+test_that("logreg() and enet() are identical in both builds and for every thread count", {
+  set.seed(2)
+  n <- 1003L
+  x <- matrix(rnorm(n * 11), n, 11)
+  y <- rbinom(n, 1, plogis(x[, 1] - 0.5 * x[, 2]))
+  fid <- sample(rep_len(1:5, n))
+  expect_identical(strip(logreg(x, y, nthreads = 1)),
+                   strip(with_default_build(logreg(x, y, nthreads = 1))))
+  for (fam in c("binomial", "gaussian")) {
+    yy <- if (fam == "binomial") y else y + x[, 3]
+    for (a in c(0, 0.5, 1)) {
+      f <- function(nt) strip(enet(x, yy, alpha = a, foldid = fid, family = fam, nthreads = nt))
+      ref <- f(1)
+      expect_identical(ref, f(3))
+      expect_identical(ref, with_default_build(f(1)))
+    }
+  }
+})
+
+test_that("enet() solves the KKT conditions with any number of active columns", {
+  # The coordinates are updated in blocks of four; one to nine columns cover
+  # every block remainder, with and without an intercept.
+  set.seed(3)
+  n <- 501L
+  for (p in 1:9) for (int in c(TRUE, FALSE)) {
+    x <- matrix(rnorm(n * p), n, p)
+    y <- rbinom(n, 1, plogis(0.3 + x %*% rep(0.4, p)))
+    lam <- 0.02
+    f <- enet(x, y, alpha = 0.5, lambda = c(0.1, lam), standardize = FALSE, intercept = int,
+              foldid = rep_len(1:5, n), thresh = 1e-14, nthreads = 1)
+    b <- f$beta[, 2]
+    r <- y - plogis(f$a0[[2]] + drop(x %*% b))
+    g <- drop(crossprod(x, r)) / n - 0.5 * lam * b
+    expect_lt(max(abs(g[b != 0] - 0.5 * lam * sign(b[b != 0])), 0), 1e-7)
+    expect_true(all(abs(g[b == 0]) <= 0.5 * lam + 1e-7))
+    if (int) expect_lt(abs(mean(r)), 1e-7)
+  }
+})
+
+test_that("the elementwise functions and the finite check are right", {
+  x <- c(seq(-690, 690, length.out = 5001), -1e-300, 0, 1e-10)
+  p <- c(1e-9, 1e-5, seq(0.001, 0.999, length.out = 997), 1 - 1e-9)
+  chk <- function() {
+    m <- rr_simd_math_cpp(x, p)
+    expect_lt(max(abs(m$sigmoid / (1 / (1 + exp(-x))) - 1)), 1e-15)
+    expect_lt(max(abs(m$log / log(p) - 1)), 1e-15)
+    for (n in c(0L, 1L, 15L, 16L, 17L, 4096L, 5000L)) {
+      z <- rep(.Machine$double.xmax, n)
+      expect_true(rr_all_finite_cpp(z))
+      for (bad in list(NA_real_, NaN, Inf, -Inf)) for (at in unique(c(1L, n)[n > 0])) {
+        z2 <- z
+        z2[at] <- bad
+        expect_false(rr_all_finite_cpp(z2))
+      }
+    }
+    m
+  }
+  expect_identical(chk(), with_default_build(chk()))
+})

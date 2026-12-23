@@ -268,7 +268,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   if (length(y) != nrow(x))
     stop("ols: length(y) (", length(y), ") must equal nrow(x) (",
          nrow(x), ").")
-  storage.mode(x) <- "double"
+  if (!is.double(x)) storage.mode(x) <- "double"   # copies x even when it is double
   y <- as.numeric(y)
 
   # ---- Observation weights (validation) -----------------------------------
@@ -322,8 +322,9 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
   if (isTRUE(intercept)) {
     cn <- colnames(x)
     if (is.null(cn)) cn <- paste0("V", seq_len(ncol(x)))
-    x <- cbind(`(Intercept)` = 1, x)
-    colnames(x) <- c("(Intercept)", cn)
+    rn <- rownames(x)
+    x <- cbind(1, x, deparse.level = 0)
+    dimnames(x) <- list(rn, c("(Intercept)", cn))
   } else if (is.null(colnames(x))) {
     colnames(x) <- paste0("V", seq_len(ncol(x)))
   }
