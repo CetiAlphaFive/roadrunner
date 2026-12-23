@@ -129,7 +129,7 @@ predict.ares <- function(object, newdata = NULL,
       if (length(missing_cols))
         stop("ares: newdata matrix is missing column(s): ",
              paste(missing_cols, collapse = ", "), ".")
-      extra_cols <- setdiff(cn, object$namesx)
+      extra_cols <- setdiff(cn, c(object$namesx, object$dropped))
       if (length(extra_cols))
         stop("ares: newdata matrix has unexpected column(s): ",
              paste(extra_cols, collapse = ", "), ".")
