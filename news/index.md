@@ -26,10 +26,10 @@
   predictor for `type = "response"` and `"link"`; `print`, `summary`,
   `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the
   same `foldid` and `thresh = 1e-14` it matches
-  [`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
-  `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients
-  (path lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1,
-  with and without weights, without an intercept and without
+  [`glmnet::glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html)
+  and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in
+  coefficients (path lengths and lambdas agree exactly) for `alpha` in
+  0, 0.5, 1, with and without weights, without an intercept and without
   standardising. Results are identical for any `nthreads`. Binomial
   results are unchanged (identical to 0.0.0.9093 on the fits compared,
   with `MKL_CBWR=COMPATIBLE`); the fit gains a `family` element, and an
