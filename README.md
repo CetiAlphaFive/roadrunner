@@ -91,7 +91,7 @@ the column.
 **Where roadrunner is slower.** In fitting: `boosted_trees()` takes 1.4 to 2.6 times as long as
 LightGBM on one thread and is still behind on four when there are factors; `enet()`
 on a continuous outcome takes 1.8 times as long as glmnet on one thread; `survival_frf()`
-is about 10% slower than grf. In prediction (not in the table):
+came out about 10% slower than grf, which is within what a shared machine can drift. In prediction (not in the table):
 `ols()` and `logreg()` take about twice as long as `lm()` and `glm()`, 8 to 10 ms against 4 to 5 ms
 for 20,000 rows.
 

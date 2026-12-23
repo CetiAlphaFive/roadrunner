@@ -145,7 +145,8 @@ Intel run (`boosting_defaults.R`). Fit seconds at 1 and 4 threads, then held-out
 LAPACK. roadrunner 0.0.0.9094, KRLS, penalizedLDA were built from source with GCC 16.2; the
 other packages are conda-forge binaries. All use conda-forge's compiler flags, whose
 baseline (`-march=nocona -O2`) does not assume AVX. Exact versions are in
-`readme_bench_session.txt`. On a shared cloud machine other users' work can disturb a timing.
+`readme_bench_session.txt`. On a shared cloud machine whole-fit times
+can drift by 10 to 30% between runs, so ratios between about 0.8 and 1.3 are not a clear win for either side.
 
 **Arm (`readme_bench_arm_9083.csv`).** An NVIDIA GB10 (Arm), the job pinned to 10 of its Cortex-X925 cores (`taskset`) with
 another user's light desktop session running; R 4.6.2 with R's reference BLAS and LAPACK
