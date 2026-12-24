@@ -1,5 +1,38 @@
 # Changelog
 
+## roadrunner 0.0.0.9095
+
+### Speed
+
+- [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md)
+  takes about half the time (200,000 rows, 20 predictors, formula
+  interface, one thread: 85 ms to 41 ms, with
+  [`lm()`](https://rdrr.io/r/stats/lm.html) at 226 ms on the same
+  machine). The passes over the rows use vector kernels that handle
+  several columns at once, the check for non-finite predictors is one
+  fast pass, and the design matrix is no longer copied on the way to the
+  engine. Every number returned was
+  [`identical()`](https://rdrr.io/r/base/identical.html) to 0.0.0.9094
+  on the fits compared (weighted, bagged, without an intercept, one and
+  four threads).
+  [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md)
+  shares the cross-product kernel and is unchanged in the same sense.
+- [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+  takes about half the time on one thread (20,000 rows, 50 predictors,
+  5-fold cross-validation: 938 ms to 508 ms, with `cv.glmnet()` 5.2 at
+  1,097 ms). Coordinate descent updates four coefficients per pass over
+  the rows instead of one, through the cross products of the four
+  columns; the iterates are those of one-at-a-time descent, so the
+  number of passes is the same. The logistic function and the logarithm
+  of the deviance are now vectorised. In a build with
+  `-O3 -march=native` the gain is smaller (667 ms to 459 ms).
+  Coefficients and the CV curve moved by less than 1e-14 on the
+  benchmark data.
+- The kernels come in a default and an AVX2 build, chosen when the
+  package is loaded. Both give the same bits, as does every thread
+  count. The AVX2 build is not used on Windows (a GCC stack-alignment
+  bug), so the gain is smaller there.
+
 ## roadrunner 0.0.0.9094
 
 ### New
@@ -26,10 +59,10 @@
   predictor for `type = "response"` and `"link"`; `print`, `summary`,
   `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the
   same `foldid` and `thresh = 1e-14` it matches
-  [`glmnet::glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html)
-  and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in
-  coefficients (path lengths and lambdas agree exactly) for `alpha` in
-  0, 0.5, 1, with and without weights, without an intercept and without
+  [`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
+  `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients
+  (path lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1,
+  with and without weights, without an intercept and without
   standardising. Results are identical for any `nthreads`. Binomial
   results are unchanged (identical to 0.0.0.9093 on the fits compared,
   with `MKL_CBWR=COMPATIBLE`); the fit gains a `family` element, and an
