@@ -27,8 +27,9 @@
 // Determinism. Every random number is a hash of the seed and of what it is
 // for (tree, row, candidate split), and every sum over rows is formed in an
 // order the thread count does not change (in row order, or in row order
-// within fixed chunks of 8192 rows, the chunks' sums added in chunk order),
-// so a fit is the same for every thread count.
+// within fixed chunks of rows, the chunks' sums added in chunk order; the
+// chunk size depends on the number of rows alone), so a fit is the same for
+// every thread count.
 // [[Rcpp::depends(RcppParallel)]]
 #include "fpcontract.h"  // first: see the header
 #include <Rcpp.h>
@@ -52,6 +53,7 @@
 #include <utility>
 #include <vector>
 
+#include "boost_simd.h"
 #include "rr_fpenv.h"
 #include "bt_pool.h"
 
@@ -70,6 +72,13 @@ inline std::uint64_t hkey(std::uint64_t seed, std::uint64_t a, std::uint64_t b,
   return mix64(mix64(mix64(mix64(seed) ^ a) ^ (b * 0x9E3779B97F4A7C15ull)) ^
                (c * 0xC2B2AE3D27D4EB4Full));
 }
+// hkey(seed, a, b, c) for many c.
+struct HashKey {
+  std::uint64_t k;
+  HashKey(std::uint64_t seed, std::uint64_t a, std::uint64_t b)
+    : k(mix64(mix64(mix64(seed) ^ a) ^ (b * 0x9E3779B97F4A7C15ull))) {}
+  std::uint64_t operator()(std::uint64_t c) const { return mix64(k ^ (c * 0xC2B2AE3D27D4EB4Full)); }
+};
 inline double u01(std::uint64_t h) {
   return ((double)(h >> 11) + 0.5) * (1.0 / 9007199254740992.0);
 }
@@ -198,28 +207,47 @@ struct Data {
   std::vector<std::vector<int>> ccode;           // pc x n; -1: level not in the training data
 };
 
+// The training rows in the order of one permutation. A tree is grown on the
+// rows in the order of the permutation that chooses it, so that every pass
+// over the rows, the ordered statistics included, reads memory in sequence.
+// "Row" below means a position in that order.
+struct View {
+  std::vector<int> row;                          // position -> row of the data; empty: the same
+  std::vector<std::vector<std::uint8_t>> fbin;   // pf x n
+  std::vector<std::vector<int>> ccode;           // pc x n
+  std::vector<std::vector<std::uint8_t>> ccode8; // one-hot predictors only
+  std::vector<std::vector<int>> forder;          // rows of each numeric predictor by bin, filled when first needed
+  std::vector<double> y, w;
+  std::vector<std::uint8_t> cls;                 // upper class of the response
+};
+
 // A combination of categorical predictors and numeric splits whose joint
 // value is treated as one categorical value.
 struct Proj {
   std::vector<int> cats;                    // increasing
   std::vector<std::pair<int, int>> fs;      // (numeric predictor, border): the value is bin > border
   std::vector<double> stride;               // mixed-radix place of each element, cats first
-  std::unordered_map<std::uint64_t, int> ids;   // joint value -> id
+  std::size_t nval = 0;                     // distinct joint values in the training data (0: not built yet)
+  // The tables of the model, over all training rows: filled by
+  // build_tables() for the projections the model keeps.
   std::vector<std::uint64_t> keys;          // id -> joint value
-  std::vector<int> code;                    // training rows -> id
-  std::vector<int> cnt1, tot;               // per id, over all training rows
+  std::vector<int> cnt1, tot;               // per id
   int maxtot = 0;
-  // bins of the statistics on the training rows: [perm * 3 + prior] ordered
-  // (each permutation filled when first needed), and the counter
-  std::vector<std::vector<std::uint8_t>> ts;
-  std::vector<std::uint8_t> counter;
+  std::unordered_map<std::uint64_t, int> ids;   // joint value -> id
+  // The bins of the statistics on the training rows, in the order of each
+  // permutation (filled when first needed): the priors' in bytes 0 to 2, the
+  // counter's in byte 3.
+  std::vector<std::vector<std::uint32_t>> ts;
+  std::vector<unsigned char> full;          // per permutation: whether the counter's byte is filled too
+  // The histogram of the last level that listed it, for the next level.
+  std::vector<double> hist;
+  int hist_tree = -1, hist_level = -1;
   // bins on the evaluation rows, filled when first needed: [kind]
   std::vector<std::vector<std::uint8_t>> ev;
   int used = 0;                             // splits of the model that use it
   int used_ts = 0, used_counter = 0;        // ... by the ordered statistics, by the counter
   double place = 1.0;                       // number of possible joint values
-  const std::uint32_t* fsbits = nullptr;    // the joint value of its numeric splits per row (while built)
-  bool live = false;                        // codes and counter are in memory
+  bool live = false;                        // some of its statistics are in memory
   int stamp = -1;                           // last tree that listed it
   std::uint64_t tag = 0;                    // the tag of its statistics (from its name)
   int next_same = -1;                       // the next projection with the same lookup hash
@@ -285,17 +313,48 @@ struct Params {
   bool ordered = false;    // boosting_type = "Ordered"
 };
 
-// A candidate predictor at one level of a tree.
+// A candidate predictor at one level of a tree. The bins of a statistic are
+// one byte of a projection's packed words.
 struct Cand {
   int type, idx, kind;
-  const std::uint8_t* bins;   // training rows
-  int nbins;                  // bins are 0 .. nbins - 1
-  std::uint64_t tag;          // identifies the candidate in the random stream
-  double mult;                // factor on the score (the model-size penalty)
-  const int* order;           // the rows by bin (ties in row order), or nullptr
-  std::vector<double>* store; // a numeric predictor's table, kept from level to level
-  int* store_level;           // the level that table is for (-1: none)
+  const std::uint8_t* bins;     // training rows; nullptr for a statistic
+  const std::uint32_t* packed;  // a statistic: byte `kind` of each word
+  int nbins;                    // bins are 0 .. nbins - 1
+  std::uint64_t tag;            // identifies the candidate in the random stream
+  double mult;                  // factor on the score (the model-size penalty)
+  std::vector<int>* order;      // the rows by bin (ties in row order), filled when first needed; or nullptr
+  std::vector<double>* store;   // a numeric predictor's table, kept from level to level
+  int* store_level;             // the level that table is for (-1: none)
 };
+
+// Sampled rows side by side with what a histogram needs of them.
+struct RowSet {
+  std::vector<int> row, leaf;
+  std::vector<double> gw;       // (weight * gradient, weight) pairs
+  std::size_t size() const { return row.size(); }
+  void resize(std::size_t m) {
+    row.resize(m);
+    leaf.resize(m);
+    gw.resize(2 * m);
+  }
+  // Moves the first cnt[k] rows of each block k of `block` rows together.
+  void close_up(const std::vector<std::size_t>& cnt, std::size_t block) {
+    std::size_t w = 0;
+    for (std::size_t k = 0; k < cnt.size(); ++k) {
+      const std::size_t from = k * block, m = cnt[k];
+      if (w != from && m > 0) {
+        std::memmove(row.data() + w, row.data() + from, m * sizeof(int));
+        std::memmove(leaf.data() + w, leaf.data() + from, m * sizeof(int));
+        std::memmove(gw.data() + 2 * w, gw.data() + 2 * from, 2 * m * sizeof(double));
+      }
+      w += m;
+    }
+    resize(w);
+  }
+};
+
+// Two doubles in one vector register, at any 8-byte boundary.
+typedef double Pair __attribute__((vector_size(16), aligned(8), may_alias));
 
 struct BestOf {
   double score = -std::numeric_limits<double>::infinity();
@@ -304,33 +363,33 @@ struct BestOf {
 
 // The best split of each candidate: a histogram of the weighted gradients of
 // the sampled rows by (leaf, bin), then every border scored over all leaves.
-struct LevelWorker : public RcppParallel::Worker {
+struct LevelWorker {
   const std::vector<Cand>& cands;
-  const std::vector<int>& rows;        // sampled rows
+  const RowSet& rows;                  // sampled rows
+  const RowSet& rows_small;            // sampled rows in the smaller child of each parent leaf
   const std::vector<double>& bg;       // weight * gradient
   const std::vector<double>& bw;       // weight
   const std::vector<int>& leaf;
   const std::vector<int>& lcnt;        // sampled rows in each leaf
-  const std::vector<int>& rows_small;  // sampled rows in the smaller child of each parent leaf
   const std::vector<unsigned char>& small_upper;   // per parent: is that the child with the new bit set
   int nleaf;
   double lambda, noise_sd;
+  double wtol;                         // a cell whose weight is not above this is empty
   int score;
   std::uint64_t seed, tree, level;
   std::vector<BestOf>& out;
-  rr::FpEnv fp;
+  const boost_simd::Kernels& K;
 
-  LevelWorker(const std::vector<Cand>& cands_, const std::vector<int>& rows_,
+  LevelWorker(const std::vector<Cand>& cands_, const RowSet& rows_, const RowSet& rows_small_,
               const std::vector<double>& bg_, const std::vector<double>& bw_,
               const std::vector<int>& leaf_, const std::vector<int>& lcnt_,
-              const std::vector<int>& rows_small_,
               const std::vector<unsigned char>& small_upper_, int nleaf_, double lambda_,
-              double noise_sd_, int score_, std::uint64_t seed_,
+              double noise_sd_, double wtol_, int score_, std::uint64_t seed_,
               std::uint64_t tree_, std::uint64_t level_, std::vector<BestOf>& out_)
-    : cands(cands_), rows(rows_), bg(bg_), bw(bw_), leaf(leaf_), lcnt(lcnt_), rows_small(rows_small_),
+    : cands(cands_), rows(rows_), rows_small(rows_small_), bg(bg_), bw(bw_), leaf(leaf_), lcnt(lcnt_),
       small_upper(small_upper_), nleaf(nleaf_),
-      lambda(lambda_), noise_sd(noise_sd_), score(score_), seed(seed_),
-      tree(tree_), level(level_), out(out_) {}
+      lambda(lambda_), noise_sd(noise_sd_), wtol(wtol_), score(score_), seed(seed_),
+      tree(tree_), level(level_), out(out_), K(boost_simd::kernels()) {}
 
   // The same scores when the rows are few against (leaves x bins): the rows
   // are walked in bin order and each leaf collects its filled bins as a short
@@ -364,8 +423,16 @@ struct LevelWorker : public RcppParallel::Worker {
     ev_w.resize(nr);
     const std::uint8_t* bins = c.bins;
     const int n = (int)leaf.size();
+    if (c.order->empty() && n > 0) {
+      int start[257] = {0};
+      for (int i = 0; i < n; ++i) start[bins[i] + 1] += 1;
+      for (int k = 0; k < 256; ++k) start[k + 1] += start[k];
+      c.order->resize(n);
+      for (int i = 0; i < n; ++i) (*c.order)[start[bins[i]]++] = i;
+    }
+    const int* order = c.order->data();
     for (int t = 0; t < n; ++t) {
-      const int i = c.order[t];
+      const int i = order[t];
       if (!(bw[i] > 0.0)) continue;
       const int l = leaf[i], b = bins[i], f = ev_fill[l];
       if (f > ev_start[l] && ev_bin[f - 1] == b) {
@@ -431,94 +498,100 @@ struct LevelWorker : public RcppParallel::Worker {
   }
 
   struct Dense {   // one per thread
-    std::vector<double> h, cs, cw, num, den;
+    std::vector<double> h, both, num, den;
     std::vector<unsigned char> div;
-    Dense() : cs(256), cw(256), num(256), den(256), div(256) {}
+    std::vector<int> many;
+    Dense() : both(256), num(256), den(256), div(256) {}
   };
 
   // The best border of a candidate from its table H: (sum of weight *
   // gradient, sum of weight) by (leaf, bin). num and den are the two sums of
   // the score of each border, over the leaves in order.
   void score_dense(const Cand& c, const double* H, std::size_t ci, Dense& z) const {
-    score_sums(c, H, z.num.data(), z.den.data(), z.div.data(), z);
+    score_sums(c, H, 2 * (std::size_t)c.nbins, z.num.data(), z.den.data(), z.div.data(), z);
     pick(c, z.num.data(), z.den.data(), z.div.data(), ci);
   }
 
-  // num, den and div of score_dense(): ncut values each.
-  void score_sums(const Cand& c, const double* H, double* num, double* den, unsigned char* div,
-                  Dense& z) const {
+  // num, den and div of score_dense(): ncut values each. The table of leaf l
+  // starts at H + l * stride.
+  void score_sums(const Cand& c, const double* H, std::size_t stride, double* num, double* den,
+                  unsigned char* div, Dense& z) const {
     const int nb = c.nbins;
     const int ncut = c.type == 1 ? nb : nb - 1;
-    double* cs = z.cs.data();
-    double* cw = z.cw.data();
-    for (int k = 0; k < ncut; ++k) { num[k] = 0.0; den[k] = 0.0; div[k] = 0; }
+    double* both = z.both.data();   // products of the two sides' weights
+    for (int k = 0; k < ncut; ++k) { num[k] = 0.0; den[k] = 0.0; both[k] = 0.0; }
     const double lam = lambda;
+    // leaves with rows in many bins are added four at a time, the ones with
+    // few first, one by one; a leaf without rows adds nothing
+    const double* h4[4];
+    int m4 = 0;
+    bool few = false;
+    int at[257], cut_at[257] = {0};
+    double dn[257] = {0.0}, dd[257] = {0.0};
+    std::vector<int>& many = z.many;
+    many.clear();
     for (int l = 0; l < nleaf; ++l) {
-      const double* hl = H + (std::size_t)l * nb * 2;
-      // running sums over the bins; the totals are the last ones
-      double ts = 0.0, tw = 0.0;
-      int filled = 0;
+      if (lcnt[l] == 0) continue;
+      if (c.type == 1 || lcnt[l] * 4 >= ncut) { many.push_back(l); continue; }
+      // The leaf's terms change only at the bins that hold rows: the changes
+      // are noted there, and added up over the borders after the leaves.
+      const double* hl = H + (std::size_t)l * stride;
+      int nf = 0;
       for (int k = 0; k < nb; ++k) {
-        ts += hl[2 * k];
-        tw += hl[2 * k + 1];
-        cs[k] = ts;
-        cw[k] = tw;
-        filled += hl[2 * k + 1] != 0.0;
+        at[nf] = k;
+        nf += hl[2 * k + 1] != 0.0;
       }
-      if (filled == 0) continue;   // an empty leaf adds nothing to any border
-      if (c.type != 1 && filled * 4 < ncut) {
-        // Few bins hold rows: the leaf's terms change only at those bins,
-        // so they are recomputed there and repeated in between. The values
-        // are the ones the loop below would compute.
-        double a1 = ts / (tw + lam);
-        double cn = score == 0 ? 0.0 * 0.0 + ts * a1 : 0.0 * (0.0 / (0.0 + lam)) + ts * (ts / (tw + lam));
-        double cd = 0.0 * 0.0 * 0.0 + tw * a1 * a1;
-        unsigned char cv = 0;
-        for (int k = 0; k < ncut; ++k) {
-          if (hl[2 * k + 1] != 0.0 || hl[2 * k] != 0.0) {
-            const double s = cs[k], w = cw[k];
-            const double s1 = ts - s, w1 = tw - w;
-            const double a0 = s / (w + lam);
-            a1 = s1 / (w1 + lam);
-            if (score == 0) {
-              cn = s * a0 + s1 * a1;
-              cd = w * a0 * a0 + w1 * a1 * a1;
-            } else {
-              cn = s * (s / (w + lam)) + s1 * (s1 / (w1 + lam));
-            }
-            cv = (unsigned char)((w > 0.0) & (w1 > 0.0));
-          }
-          num[k] += cn;
-          den[k] += cd;
-          div[k] |= cv;
-        }
-        continue;
+      double ts = 0.0, tw = 0.0;
+      for (int e = 0; e < nf; ++e) { ts += hl[2 * at[e]]; tw += hl[2 * at[e] + 1]; }
+      double s = 0.0, w = 0.0, cn = ts * (ts / (tw + lam)), cd = tw * (ts / (tw + lam)) * (ts / (tw + lam));
+      dn[0] += cn;
+      dd[0] += cd;
+      for (int e = 0; e + 1 < nf; ++e) {   // from the last bin on, every row is below the border
+        const int k = at[e];
+        s += hl[2 * k];
+        w += hl[2 * k + 1];
+        const double s1 = ts - s, w1 = tw - w;
+        const double d0 = w + lam, d1 = w1 + lam, q = 1.0 / (d0 * d1);
+        const double a0 = s * (d1 * q), a1 = s1 * (d0 * q);
+        const double n2 = s * a0 + s1 * a1, v2 = w * a0 * a0 + w1 * a1 * a1;
+        dn[k] += n2 - cn;
+        dd[k] += v2 - cd;
+        cn = n2;
+        cd = v2;
       }
-      if (c.type == 1) {
-        // one level against the rest
-        for (int k = 0; k < ncut; ++k) { cs[k] = ts - hl[2 * k]; cw[k] = tw - hl[2 * k + 1]; }
+      if (nf > 1) {
+        cut_at[at[0]] += 1;
+        cut_at[at[nf - 1]] -= 1;
+        const int k = at[nf - 1];
+        if (k < ncut) {
+          const double a = ts / (tw + lam);
+          dn[k] += ts * a - cn;
+          dd[k] += tw * a * a - cd;
+        }
       }
-      double* __restrict__ np_ = num;
-      double* __restrict__ dp_ = den;
-      unsigned char* __restrict__ vp = div;
-      const double* __restrict__ sp = cs;
-      const double* __restrict__ wp = cw;
-      if (score == 0) {
-        for (int k = 0; k < ncut; ++k) {
-          const double s0 = sp[k], w0 = wp[k], s1 = ts - s0, w1 = tw - w0;
-          const double a0 = s0 / (w0 + lam), a1 = s1 / (w1 + lam);
-          np_[k] += s0 * a0 + s1 * a1;
-          dp_[k] += w0 * a0 * a0 + w1 * a1 * a1;
-          vp[k] |= (unsigned char)((w0 > 0.0) & (w1 > 0.0));
-        }
-      } else {
-        for (int k = 0; k < ncut; ++k) {
-          const double s0 = sp[k], w0 = wp[k], s1 = ts - s0, w1 = tw - w0;
-          np_[k] += s0 * (s0 / (w0 + lam)) + s1 * (s1 / (w1 + lam));
-          vp[k] |= (unsigned char)((w0 > 0.0) & (w1 > 0.0));
-        }
+      few = true;
+    }
+    if (few) {
+      double cn = 0.0, cd = 0.0;
+      int cc = 0;
+      for (int k = 0; k < ncut; ++k) {
+        num[k] = cn += dn[k];
+        den[k] = cd += dd[k];
+        both[k] = (cc += cut_at[k]) > 0 ? 1.0 : 0.0;
       }
     }
+    static const double none[512] = {0.0};
+    for (int l : many) {
+      h4[m4++] = H + (std::size_t)l * stride;
+      if (m4 < 4) continue;
+      K.score4(h4, nb, ncut, c.type == 1, score == 0, lam, num, den, both);
+      m4 = 0;
+    }
+    if (m4 > 0) {
+      while (m4 < 4) h4[m4++] = none;
+      K.score4(h4, nb, ncut, c.type == 1, score == 0, lam, num, den, both);
+    }
+    for (int k = 0; k < ncut; ++k) div[k] = both[k] > 0.0;
   }
 
   // The best border from num, den and div: each border's score, times the
@@ -528,8 +601,15 @@ struct LevelWorker : public RcppParallel::Worker {
     const int ncut = c.type == 1 ? c.nbins : c.nbins - 1;
     BestOf best;
     const std::uint64_t nh = hkey(seed, tree * 64 + level, c.tag, 0);
+    // A border cannot win when its score is at most `floor`, the best so far
+    // less the largest draw. For the cosine score num / sqrt(den) * mult
+    // that is seen without the root and the division (num is never
+    // negative); the margin covers their rounding.
+    const bool quick = score == 0 && c.mult > 0.0;
+    double floor2 = -1.0;
     for (int k = 0; k < ncut; ++k) {
       if (!div[k]) continue;
+      if (quick && num[k] * num[k] < floor2 * den[k]) continue;
       double sc = score == 0 ? (den[k] > 0.0 ? num[k] / std::sqrt(den[k]) : 0.0) : num[k];
       sc *= c.mult;
       if (noise_sd > 0.0) {
@@ -540,6 +620,8 @@ struct LevelWorker : public RcppParallel::Worker {
       if (sc > best.score) {
         best.score = sc;
         best.bin = k;
+        const double fl = (sc - kGaussMax * noise_sd) / c.mult;
+        floor2 = fl > 0.0 ? fl * fl * (1.0 - 1e-9) : -1.0;
       }
     }
     out[ci] = best;
@@ -552,7 +634,6 @@ struct LevelWorker : public RcppParallel::Worker {
   // is the mean gradient of the body rows in its leaf under that model, and
   // the score compares these steps with the tail rows' own gradients.
   struct Ordered {
-    const int* order = nullptr;            // the rows in permutation order
     int nseg = 0;
     const int* blen = nullptr;
     const int* tlen = nullptr;
@@ -563,6 +644,17 @@ struct LevelWorker : public RcppParallel::Worker {
 
   // num, den and div of a candidate under ordered boosting, as score_sums().
   void ordered_sums(const Cand& c, double* num, double* den, unsigned char* div, Dense& z) const {
+    if (c.bins != nullptr) {
+      const std::uint8_t* bins = c.bins;
+      ordered_sums(c, [bins](int i) { return (int)bins[i]; }, num, den, div, z);
+    } else {
+      const std::uint32_t* pk = c.packed;
+      const int sh = 8 * c.kind;
+      ordered_sums(c, [pk, sh](int i) { return (int)((pk[i] >> sh) & 0xFFu); }, num, den, div, z);
+    }
+  }
+  template <class Bin>
+  void ordered_sums(const Cand& c, Bin bin, double* num, double* den, unsigned char* div, Dense& z) const {
     const int nb = c.nbins;
     const int ncut = c.type == 1 ? nb : nb - 1;
     for (int k = 0; k < ncut; ++k) { num[k] = 0.0; den[k] = 0.0; div[k] = 0; }
@@ -573,27 +665,23 @@ struct LevelWorker : public RcppParallel::Worker {
     const int* lf = leaf.data();
     const double* g = bg.data();
     const double* w = bw.data();
-    const std::uint8_t* bins = c.bins;
-    const int* order = ord->order;
     const double lam = lambda;
     for (int j = 0; j < ord->nseg; ++j) {
       std::fill(hb, hb + 2 * sz, 0.0);
       const int b = ord->blen[j], e = ord->tlen[j];
       const double* gb = ord->bgb + ord->boff[j];
       for (int p = 0; p < b; ++p) {
-        const int i = order[p];
-        const double wi = w[i];
+        const double wi = w[p];
         if (!(wi > 0.0)) continue;
-        double* cell = hb + ((std::size_t)lf[i] * nb + bins[i]) * 2;
+        double* cell = hb + ((std::size_t)lf[p] * nb + bin(p)) * 2;
         cell[0] += gb[p];
         cell[1] += wi;
       }
       for (int p = b; p < e; ++p) {
-        const int i = order[p];
-        const double wi = w[i];
+        const double wi = w[p];
         if (!(wi > 0.0)) continue;
-        double* cell = ht + ((std::size_t)lf[i] * nb + bins[i]) * 2;
-        cell[0] += g[i];
+        double* cell = ht + ((std::size_t)lf[p] * nb + bin(p)) * 2;
+        cell[0] += g[p];
         cell[1] += wi;
       }
       // the last segment holds every row: whether a border divides a leaf
@@ -645,116 +733,148 @@ struct LevelWorker : public RcppParallel::Worker {
       pick(cands[c0], dense.num.data(), dense.den.data(), dense.div.data(), c0);
       return;
     }
-    const int* lf = leaf.data();
-    const double* g = bg.data();
-    const double* w = bw.data();
     const Cand& c = cands[c0];
     const int nb = c.nbins;
     if (c.order != nullptr && rows.size() * 2 < (std::size_t)nleaf * nb) {
       sparse(c, c0, scratch);
       return;
     }
-    const std::size_t sz = (std::size_t)nleaf * nb * 2;
-    if (c.store != nullptr && rows.size() * 2 >= (std::size_t)nleaf * nb) {
-      // A numeric predictor with many rows per cell keeps its table. From
-      // the second level on only the rows of the smaller child of each
-      // parent leaf are added up; the other child is the parent less that.
-      std::vector<double>& H = *c.store;
-      const std::uint8_t* bins = c.bins;
-      const int half = nleaf >> 1;
-      if (level > 0 && *c.store_level == (int)level - 1 && H.size() == sz / 2 &&
-          rows.size() >= (std::size_t)nleaf * nb) {
-        H.resize(sz, 0.0);
-        double* hp = H.data();
-        for (int i : rows_small) {
-          double* cell = hp + ((std::size_t)((lf[i] & (half - 1)) + half) * nb + bins[i]) * 2;
-          cell[0] += g[i];
-          cell[1] += w[i];
-        }
-        const std::size_t per = (std::size_t)nb * 2;
-        for (int p = 0; p < half; ++p) {
-          double* lo = hp + (std::size_t)p * per;
-          double* up = hp + (std::size_t)(p + half) * per;
-          if (small_upper[p]) {
-            for (std::size_t k = 0; k < per; ++k) lo[k] -= up[k];
-          } else {
-            for (std::size_t k = 0; k < per; ++k) {
-              const double small = up[k];
-              up[k] = lo[k] - small;
-              lo[k] = small;
-            }
-          }
-        }
-      } else {
-        H.assign(sz, 0.0);
-        double* hp = H.data();
-        for (int i : rows) {
-          double* cell = hp + ((std::size_t)lf[i] * nb + bins[i]) * 2;
-          cell[0] += g[i];
-          cell[1] += w[i];
-        }
+    const std::size_t per = (std::size_t)nb * 2;
+    if (c.store != nullptr) {
+      const bool grown = open_table(c);
+      add_rows(grown ? rows_small : rows, c.bins, per, c.store->data());
+      close_table(c, c0, grown, dense);
+      return;
+    }
+    dense.h.assign(nleaf * per, 0.0);
+    add_rows(rows, c.bins, per, dense.h.data());
+    score_dense(c, dense.h.data(), c0, dense);
+  }
+
+  // Two candidates at once, which shares the reading of the rows.
+  void two(std::size_t c0, std::size_t c1, Dense& dense, Scratch& scratch) const {
+    const Cand &a = cands[c0], &b = cands[c1];
+    auto tabled = [&](const Cand& c) {
+      return !ord && c.store != nullptr && rows.size() * 2 >= (std::size_t)nleaf * c.nbins;
+    };
+    if (!tabled(a) || !tabled(b)) {
+      one(c0, dense, scratch);
+      one(c1, dense, scratch);
+      return;
+    }
+    const bool ga = open_table(a), gb = open_table(b);
+    const std::size_t pa = 2 * (std::size_t)a.nbins, pb = 2 * (std::size_t)b.nbins;
+    double* ha = a.store->data();
+    double* hb = b.store->data();
+    if (ga == gb) {
+      const RowSet& R = ga ? rows_small : rows;
+      const std::size_t m = R.size();
+      const int* row = R.row.data();
+      const int* lf = R.leaf.data();
+      const Pair* gw = reinterpret_cast<const Pair*>(R.gw.data());
+      const std::uint8_t* ba = a.bins;
+      const std::uint8_t* bb = b.bins;
+      for (std::size_t j = 0; j < m; ++j) {
+        const std::size_t i = (std::size_t)row[j], l = (std::size_t)lf[j];
+        const Pair v = gw[j];
+        *reinterpret_cast<Pair*>(ha + l * pa + 2 * (std::size_t)ba[i]) += v;
+        *reinterpret_cast<Pair*>(hb + l * pb + 2 * (std::size_t)bb[i]) += v;
       }
-      *c.store_level = (int)level;
-      score_dense(c, H.data(), c0, dense);
-      return;
+    } else {
+      add_rows(ga ? rows_small : rows, a.bins, pa, ha);
+      add_rows(gb ? rows_small : rows, b.bins, pb, hb);
     }
-    dense.h.assign(sz, 0.0);
-    double* hp = dense.h.data();
-    const std::uint8_t* bins = c.bins;
-    for (int i : rows) {
-      double* cell = hp + ((std::size_t)lf[i] * nb + bins[i]) * 2;
-      cell[0] += g[i];
-      cell[1] += w[i];
-    }
-    score_dense(c, hp, c0, dense);
+    close_table(a, c0, ga, dense);
+    close_table(b, c1, gb, dense);
   }
 
-  // The four statistics of a combination (c4[0..3], the same number of
-  // bins) in one pass over the rows: num, den and div of each, ncut values
-  // each, one after the other. Their factors and noise come later, in pick().
-  void four(const Cand* c4, double* num, double* den, unsigned char* div, Dense& dense) const {
+  // A numeric predictor with many rows per cell keeps its table for the next
+  // level. open_table() makes it ready for the rows to be added and tells
+  // which: those of the smaller children (true) or all; close_table()
+  // completes and scores it.
+  bool open_table(const Cand& c) const {
+    const bool grow = level > 0 && *c.store_level == (int)level - 1 && rows.size() >= (std::size_t)nleaf * c.nbins;
+    return open_table(*c.store, 2 * (std::size_t)c.nbins, grow);
+  }
+  void close_table(const Cand& c, std::size_t ci, bool grown, Dense& dense) const {
+    if (grown) subtract(c.store->data(), 2 * (std::size_t)c.nbins);
+    *c.store_level = (int)level;
+    score_dense(c, c.store->data(), ci, dense);
+  }
+
+  // Adds rows to a table with `per` numbers per leaf.
+  static void add_rows(const RowSet& R, const std::uint8_t* bins, std::size_t per, double* H) {
+    const std::size_t m = R.size();
+    const int* row = R.row.data();
+    const int* lf = R.leaf.data();
+    const Pair* gw = reinterpret_cast<const Pair*>(R.gw.data());
+    for (std::size_t j = 0; j < m; ++j)
+      *reinterpret_cast<Pair*>(H + (std::size_t)lf[j] * per + 2 * (std::size_t)bins[row[j]]) += gw[j];
+  }
+
+  // The table of a level, `per` numbers (pairs by bin) for each leaf. With
+  // `grow`, H holds the table of the level before, and only the rows of the
+  // smaller child of each parent leaf are added up, in the place of the
+  // upper child; subtract() then makes the other child, the parent less
+  // that, and puts the two in order.
+  bool open_table(std::vector<double>& H, std::size_t per, bool grow) const {
+    if (grow && H.size() == (std::size_t)(nleaf >> 1) * per) {
+      H.resize(nleaf * per, 0.0);
+      return true;
+    }
+    H.assign(nleaf * per, 0.0);
+    return false;
+  }
+  void subtract(double* H, std::size_t per) const {
+    const int half = nleaf >> 1;
+    for (int p = 0; p < half; ++p) {
+      double* lo = H + (std::size_t)p * per;
+      double* up = H + (std::size_t)(p + half) * per;
+      // nothing to take away when the smaller child has no rows
+      if (lcnt[small_upper[p] ? p + half : p] > 0) K.subtract(lo, up, per, wtol);
+      if (!small_upper[p]) std::swap_ranges(lo, lo + per, up);
+    }
+  }
+
+  // The four statistics of a projection (the same number of bins) in one
+  // pass over the rows: num, den and div of each, ncut values each, one after
+  // the other. Their factors and noise come later, in pick(). H is the
+  // projection's table, a leaf's four one after the other; with `grow` it
+  // holds the level before.
+  void four(const std::uint32_t* pk, int nb, std::vector<double>& H, bool grow, double* num,
+            double* den, unsigned char* div, Dense& dense) const {
+    Cand c{2, 0, 0, nullptr, pk, nb, 0, 1.0, nullptr, nullptr, nullptr};
+    const int ncut = nb - 1;
     if (ord) {
-      const int ncut4 = c4[0].nbins - 1;
-      for (int j = 0; j < 4; ++j)
-        ordered_sums(c4[j], num + j * ncut4, den + j * ncut4, div + j * ncut4, dense);
+      for (c.kind = 0; c.kind < 4; ++c.kind)
+        ordered_sums(c, num + c.kind * ncut, den + c.kind * ncut, div + c.kind * ncut, dense);
       return;
     }
-    const int* lf = leaf.data();
-    const double* g = bg.data();
-    const double* w = bw.data();
-    const int nb = c4[0].nbins, ncut = nb - 1;
-    const std::size_t sz = (std::size_t)nleaf * nb * 2;
-    dense.h.assign(sz * 4, 0.0);
-    double* hp = dense.h.data();
-    const std::uint8_t* b0 = c4[0].bins;
-    const std::uint8_t* b1 = c4[1].bins;
-    const std::uint8_t* b2 = c4[2].bins;
-    const std::uint8_t* b3 = c4[3].bins;
-    for (int i : rows) {
-      const std::size_t base = (std::size_t)lf[i] * nb;
-      const double gi_ = g[i], wi = w[i];
-      double* q0 = hp + (base + b0[i]) * 2;
-      double* q1 = hp + sz + (base + b1[i]) * 2;
-      double* q2 = hp + 2 * sz + (base + b2[i]) * 2;
-      double* q3 = hp + 3 * sz + (base + b3[i]) * 2;
-      q0[0] += gi_; q0[1] += wi;
-      q1[0] += gi_; q1[1] += wi;
-      q2[0] += gi_; q2[1] += wi;
-      q3[0] += gi_; q3[1] += wi;
+    const std::size_t one = (std::size_t)nb * 2, per = 4 * one;
+    const bool grown = open_table(H, per, grow && rows.size() >= (std::size_t)nleaf * nb);
+    const RowSet& R = grown ? rows_small : rows;
+    const std::size_t m = R.size();
+    const int* row = R.row.data();
+    const int* lf = R.leaf.data();
+    const Pair* gw = reinterpret_cast<const Pair*>(R.gw.data());
+    double* hp = H.data();
+    for (std::size_t j = 0; j < m; ++j) {
+      const std::uint32_t v = pk[row[j]];
+      double* h = hp + (std::size_t)lf[j] * per;
+      const Pair a = gw[j];
+      *reinterpret_cast<Pair*>(h + 2 * (v & 0xFFu)) += a;
+      *reinterpret_cast<Pair*>(h + one + 2 * ((v >> 8) & 0xFFu)) += a;
+      *reinterpret_cast<Pair*>(h + 2 * one + 2 * ((v >> 16) & 0xFFu)) += a;
+      *reinterpret_cast<Pair*>(h + 3 * one + 2 * (v >> 24)) += a;
     }
+    if (grown) subtract(H.data(), per);
     for (int j = 0; j < 4; ++j)
-      score_sums(c4[j], hp + sz * j, num + j * ncut, den + j * ncut, div + j * ncut, dense);
+      score_sums(c, H.data() + j * one, per, num + j * ncut, den + j * ncut, div + j * ncut, dense);
   }
 
-  void operator()(std::size_t begin, std::size_t end) {
-    fp.apply();
-    Dense dense;
-    Scratch scratch;
-    for (std::size_t ci = begin; ci < end; ++ci) one(ci, dense, scratch);
-  }
 };
 
-// A table from joint values to ids for build_codes() when the joint values
+// A table from joint values to ids for Fitter::codes() when the joint values
 // are too many for a direct table: open addressing with linear probing,
 // at most half full (n rows give at most n distinct values). Kept between
 // builds so that each build only clears it.
@@ -783,27 +903,33 @@ struct KeyTable {
 
 struct Fitter {
   const Params& P;
+  const boost_simd::Kernels& K = boost_simd::kernels();
   Data tr, ev;
   bool has_ev = false;
   std::vector<double> y, w, yev, wev;
   std::vector<std::vector<double>> borders;
   std::vector<int> ccard;                         // levels of each categorical
-  std::vector<std::vector<std::uint8_t>> ccode8;  // one-hot predictors only
-  std::vector<std::vector<int>> forder;           // rows of each numeric predictor by bin
   std::vector<std::vector<double>> fhist;         // table of each numeric predictor at the last level
   std::vector<int> fhist_level;
-  std::vector<int> tcls;                          // upper class of the response
+  std::vector<std::uint8_t> tcls;                 // upper class of the response
   std::vector<double> inv_count;                  // ctr_borders / (count + 1)
   std::vector<std::vector<int>> perm;             // nperm permutations of the rows
-  std::vector<std::vector<std::uint8_t>> pcls;    // tcls of the rows in the order of each permutation
-  std::vector<std::vector<int>> ppos;             // the position of each row in each permutation
+  std::vector<View> view;                         // the rows in the order of each permutation
   std::vector<Proj> projs;
   std::unordered_map<std::uint64_t, int> proj_of;   // lookup hash -> first projection with it
-  std::map<std::vector<std::pair<int, int>>, std::vector<std::uint32_t>> fsbits_cache;   // per tree
+  // Per tree: for a permutation and a set of numeric splits, the outcomes of
+  // the splits as the bits of one number per row.
+  std::map<std::pair<int, std::vector<std::pair<int, int>>>, std::vector<std::uint32_t>> fsbits;
   std::vector<Tree> trees;
-  // hash tables of build_codes(), one per build running at once
-  mutable std::mutex tables_mu;
-  mutable std::vector<std::unique_ptr<KeyTable>> tables;
+  // scratch of build(), one per build running at once
+  struct BuildScratch {
+    KeyTable map;
+    std::vector<std::uint32_t> code;
+    std::vector<std::uint64_t> cc;
+    std::vector<std::uint32_t> lut;
+  };
+  mutable std::mutex scratch_mu;
+  mutable std::vector<std::unique_ptr<BuildScratch>> scratches;
   // the workers of the parallel passes, while fit() runs with more than one
   // thread; none otherwise, and the passes run on the calling thread
   std::unique_ptr<rr::BtPool> pool;
@@ -816,8 +942,8 @@ struct Fitter {
 
   bool is_onehot(int c) const { return ccard[c] <= P.one_hot_max; }
 
-  // The index of a projection, registered when it is new (its codes and
-  // statistics are built by build_codes() and build_ts()). -1 when its joint
+  // The index of a projection, registered when it is new (its statistics are
+  // built by build()). -1 when its joint
   // values would not fit in an exact integer.
   int get_proj(const std::vector<int>& cats, const std::vector<std::pair<int, int>>& fs) {
     // a hash of the combination finds it; equal elements confirm it
@@ -843,7 +969,8 @@ struct Fitter {
     }
     if (!(place < 9.0e15)) return -1;
     p.place = place;
-    p.ts.assign((std::size_t)P.nperm * 3, std::vector<std::uint8_t>());
+    p.ts.assign((std::size_t)P.nperm, std::vector<std::uint32_t>());
+    p.full.assign((std::size_t)P.nperm, 0);
     p.ev.assign(4, std::vector<std::uint8_t>());
     std::uint64_t nh = 1469598103934665603ull;   // FNV-1a of the name
     for (unsigned char ch : proj_name(p)) nh = (nh ^ ch) * 1099511628211ull;
@@ -855,200 +982,211 @@ struct Fitter {
     return id;
   }
 
-  // The codes of the training rows (ids in order of first appearance), the
-  // counts over all rows and the counter statistic. Touches only `p`, so
-  // different projections can be built at the same time. Rebuilding a
-  // projection whose arrays were dropped gives the same ids again.
-  void build_codes(Proj& p) const {
-    build_dedup(p);
-    build_counts(p);
+  std::unique_ptr<BuildScratch> take_scratch() const {
+    std::lock_guard<std::mutex> lock(scratch_mu);
+    if (scratches.empty()) return std::unique_ptr<BuildScratch>(new BuildScratch());
+    std::unique_ptr<BuildScratch> z = std::move(scratches.back());
+    scratches.pop_back();
+    return z;
+  }
+  void give_scratch(std::unique_ptr<BuildScratch> z) const {
+    std::lock_guard<std::mutex> lock(scratch_mu);
+    scratches.push_back(std::move(z));
   }
 
-  // The first stage of build_codes(): the ids of the joint values (p.keys)
-  // and the codes of the training rows (p.code). build_ts() needs only this.
-  void build_dedup(Proj& p) const {
-    const int n = tr.n;
-    p.code.resize(n);
-    p.keys.clear();
-    const bool direct = p.place <= std::max(65536.0, 4.0 * (double)n);
-    std::vector<int> table;
-    std::unique_ptr<KeyTable> map;
-    if (direct) {
-      table.assign((std::size_t)p.place, -1);
-    } else {
-      {
-        std::lock_guard<std::mutex> lock(tables_mu);
-        if (!tables.empty()) {
-          map = std::move(tables.back());
-          tables.pop_back();
-        }
+  // Whether the joint values of p are few enough to index a table directly.
+  bool direct(const Proj& p) const { return p.place <= std::max(65536.0, 4.0 * (double)tr.n); }
+
+  // A code in [0, returned number) for the joint value of each row, in the
+  // order of permutation q, into z.code: the joint value itself when they
+  // are few, else a number in order of first appearance, whose joint value
+  // goes to `keys` when it is given.
+  std::size_t codes(const Proj& p, int q, BuildScratch& z, std::vector<std::uint64_t>* keys) const {
+    const std::size_t n = (std::size_t)tr.n, nc = p.cats.size();
+    const View& V = view[q];
+    const std::uint32_t* fb = p.fs.empty() ? nullptr : fsbits.at(std::make_pair(q, p.fs)).data();
+    z.code.resize(n);
+    std::uint32_t* code = z.code.data();
+    if (direct(p)) {
+      const int* c0 = V.ccode[p.cats[0]].data();
+      K.code_first(c0, fb, fb ? (std::uint32_t)p.stride[nc] : 0, n, code);
+      for (std::size_t e = 1; e < nc; ++e)
+        K.code_next(V.ccode[p.cats[e]].data(), (std::uint32_t)p.stride[e], n, code);
+      return (std::size_t)p.place;
+    }
+    KeyTable& map = z.map;
+    map.reset(tr.n);
+    const std::uint64_t sf = fb ? (std::uint64_t)p.stride[nc] : 0;
+    int m = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      std::uint64_t key = fb ? sf * (std::uint64_t)fb[i] : 0;
+      for (std::size_t e = 0; e < nc; ++e)
+        key += (std::uint64_t)p.stride[e] * (std::uint64_t)V.ccode[p.cats[e]][i];
+      const std::size_t s = map.find(key);
+      if (map.id[s] < 0) {
+        map.key[s] = key;
+        map.id[s] = m++;
+        if (keys) keys->push_back(key);
       }
-      if (!map) map.reset(new KeyTable());
-      map->reset(n);
+      code[i] = (std::uint32_t)map.id[s];
     }
-    // the joint value of a row: its categorical codes in mixed radix, then
-    // the bits of the numeric splits
-    const std::size_t nc = p.cats.size();
-    const int* c0 = nc > 0 ? tr.ccode[p.cats[0]].data() : nullptr;
-    const int* c1p = nc > 1 ? tr.ccode[p.cats[1]].data() : nullptr;
-    const std::uint64_t s1 = nc > 1 ? (std::uint64_t)p.stride[1] : 0;
-    const std::uint64_t sf = p.fs.empty() ? 0 : (std::uint64_t)p.stride[nc];
-    const std::uint32_t* fb = p.fsbits;
-    for (int i = 0; i < n; ++i) {
-      std::uint64_t key = c0 ? (std::uint64_t)c0[i] : 0;
-      if (c1p) key += s1 * (std::uint64_t)c1p[i];
-      for (std::size_t e = 2; e < nc; ++e)
-        key += (std::uint64_t)p.stride[e] * (std::uint64_t)tr.ccode[p.cats[e]][i];
-      if (fb) key += sf * (std::uint64_t)fb[i];
-      int id;
-      if (direct) {
-        id = table[key];
-        if (id < 0) {
-          id = (int)p.keys.size();
-          table[key] = id;
-          p.keys.push_back(key);
-        }
-      } else {
-        const std::size_t s = map->find(key);
-        id = map->id[s];
-        if (id < 0) {
-          id = (int)p.keys.size();
-          map->key[s] = key;
-          map->id[s] = id;
-          p.keys.push_back(key);
-        }
-      }
-      p.code[i] = id;
-    }
-    if (map) {
-      std::lock_guard<std::mutex> lock(tables_mu);
-      tables.push_back(std::move(map));
-    }
+    return (std::size_t)m;
   }
 
-  // The second stage of build_codes(), after build_dedup(): the counts of
-  // each id over all rows and the counter statistic. Reads p.code and
-  // writes only what build_ts() does not read, so the two can run at once.
-  void build_counts(Proj& p) const {
-    const int n = tr.n;
-    const int m = (int)p.keys.size();
-    p.cnt1.assign(m, 0);
-    p.tot.assign(m, 0);
-    for (int i = 0; i < n; ++i) {
-      p.tot[p.code[i]] += 1;
-      p.cnt1[p.code[i]] += tcls[i];
-    }
-    p.maxtot = *std::max_element(p.tot.begin(), p.tot.end());
-    const int nb = P.ctr_borders;
-    std::vector<std::uint8_t> cbin(m);
-    for (int k = 0; k < m; ++k) cbin[k] = ctr_bin((double)p.tot[k] / ((double)p.maxtot + 1.0), nb);
-    p.counter.resize(n);
-    for (int i = 0; i < n; ++i) p.counter[i] = cbin[p.code[i]];
-    p.live = true;
-  }
-
-  // The ordered statistics of permutation r: the bins of the three priors.
-  void build_ts(Proj& p, int r) const {
-    if (!p.ts[(std::size_t)r * 3].empty()) return;
-    const int n = tr.n, m = (int)p.keys.size(), nb = P.ctr_borders;
-    // the two counts of an id side by side: one cache line per row
-    std::vector<int> cc(2 * (std::size_t)m, 0);
-    std::uint8_t* out[3];
-    for (int k = 0; k < 3; ++k) {
-      p.ts[(std::size_t)r * 3 + k].resize(n);
-      out[k] = p.ts[(std::size_t)r * 3 + k].data();
-    }
-    const int* order = perm[r].data();
+  // The statistics of p on the training rows in the order of permutation q.
+  // Touches only p.ts[q] and, on a projection built for the first time,
+  // p.nval: different projections, and different permutations of one that
+  // has been built before, can be built at the same time. The numeric splits'
+  // bits must be there (set_fsbits()). The counter is left out unless `counter`.
+  bool built(const Proj& p, int q, bool counter) const { return !p.ts[q].empty() && (p.full[q] || !counter); }
+  void build(Proj& p, int q, bool counter = true) const {
+    if (built(p, q, counter)) return;
+    std::unique_ptr<BuildScratch> zp = take_scratch();
+    BuildScratch& z = *zp;
+    const std::size_t n = (std::size_t)tr.n;
+    const std::size_t card = codes(p, q, z, nullptr);
+    const std::uint32_t* code = z.code.data();
+    // the counts of the rows so far by joint value: all rows in the low
+    // half, the upper class in the high half
+    z.cc.assign(card, 0);
+    std::uint64_t* cc = z.cc.data();
+    std::vector<std::uint32_t>& out = p.ts[q];
+    out.resize(n);
+    std::uint32_t* pk = out.data();
+    const std::uint8_t* cls = view[q].cls.data();
     const double* inv = inv_count.data();   // inv[c] = nb / (c + 1)
-    const int* code = p.code.data();
-    const std::uint8_t* cls = pcls[r].data();   // cls[t] = tcls[order[t]]
-    // the three bins of the t-th row of the permutation, packed in one word
-    // and written in permutation order, then read back in row order: one
-    // scattered access per row where there were three scattered stores
-    std::vector<std::uint32_t> packed(n);
-    std::uint32_t* pk = packed.data();
-    for (int t = 0; t < n; ++t) {
-      const int id = code[order[t]];
-      int* c = cc.data() + 2 * (std::size_t)id;
-      const int c1 = c[0], ct = c[1];
+    std::size_t nval = 0;
+    std::uint32_t mx = 0;
+    // the counts before each row one after the other, the bins from them a
+    // block of rows at a time
+    double c1[512], fc[512];
+    for (std::size_t lo = 0; lo < n; lo += 512) {
+      const std::size_t m = std::min<std::size_t>(512, n - lo);
+      const std::uint32_t* cd = code + lo;
+      const std::uint8_t* cl = cls + lo;
+      for (std::size_t t = 0; t < m; ++t) {
+        std::uint64_t& cell = cc[cd[t]];
+        const std::uint64_t v = cell;
+        cell = v + 1 + ((std::uint64_t)cl[t] << 32);
+        const std::uint32_t ct = (std::uint32_t)v;
+        nval += ct == 0;
+        mx = std::max(mx, ct + 1);
+        fc[t] = inv[ct];
+        c1[t] = (double)(int)(v >> 32);
+      }
       // floor(nb * (c1 + prior) / (ct + 1) + 1e-6): never above nb, never negative
-      const double q = inv[ct], a = (double)c1;
-      const std::uint32_t b0 = (std::uint8_t)(int)(a * q + 1e-6);
-      const std::uint32_t b1 = (std::uint8_t)(int)((a + 0.5) * q + 1e-6);
-      const std::uint32_t b2 = (std::uint8_t)(int)((a + 1.0) * q + 1e-6);
-      pk[t] = b0 | (b1 << 8) | (b2 << 16);
-      c[0] = c1 + cls[t];
-      c[1] = ct + 1;
+      K.ts_bins(c1, fc, m, pk + lo);
     }
-    const int* pos = ppos[r].data();   // pos[order[t]] = t
-    std::uint8_t* o0 = out[0];
-    std::uint8_t* o1 = out[1];
-    std::uint8_t* o2 = out[2];
-    for (int i = 0; i < n; ++i) {
-      const std::uint32_t v = pk[pos[i]];
-      o0[i] = (std::uint8_t)(v & 0xFFu);
-      o1[i] = (std::uint8_t)((v >> 8) & 0xFFu);
-      o2[i] = (std::uint8_t)((v >> 16) & 0xFFu);
+    // the counter: count / (largest count + 1), by a table over the counts
+    if (counter) {
+      z.lut.resize((std::size_t)mx + 1);
+      std::uint32_t* lut = z.lut.data();
+      for (std::uint32_t k = 0; k <= mx; ++k)
+        lut[k] = (std::uint32_t)ctr_bin((double)k / ((double)mx + 1.0), P.ctr_borders) << 24;
+      for (std::size_t t = 0; t < n; ++t) pk[t] |= lut[(std::uint32_t)cc[code[t]]];
     }
+    p.full[q] = counter;
+    if (p.nval == 0) p.nval = nval;
+    give_scratch(std::move(zp));
   }
 
-  // Makes the listed projections ready for permutation r (or for every
-  // permutation with r < 0), several at a time.
-  void prepare(const std::vector<int>& list, int r) {
-    const std::vector<int> todo = pending(list, r);
-    if (todo.empty()) return;
-    set_fsbits(todo);
-    on_pool(todo.size(), true, [&](std::size_t k) {
-      Proj& p = projs[todo[k]];
-      if (!p.live) build_codes(p);
-      if (r >= 0) build_ts(p, r);
-      else for (int q = 0; q < P.nperm; ++q) build_ts(p, q);
-    });
+  // The tables of p over all training rows. The numeric splits' bits of
+  // permutation 0 must be there.
+  void build_tables(Proj& p) const {
+    if (!p.keys.empty()) return;
+    std::unique_ptr<BuildScratch> zp = take_scratch();
+    BuildScratch& z = *zp;
+    const std::size_t n = (std::size_t)tr.n;
+    std::vector<std::uint64_t> keys;
+    const std::size_t card = codes(p, 0, z, &keys);
+    const std::uint32_t* code = z.code.data();
+    const std::uint8_t* cls = view[0].cls.data();
+    z.cc.assign(card, 0);
+    std::uint64_t* cc = z.cc.data();
+    for (std::size_t t = 0; t < n; ++t) cc[code[t]] += 1 + ((std::uint64_t)cls[t] << 32);
+    const bool dir = direct(p);
+    p.cnt1.clear();
+    p.tot.clear();
+    p.maxtot = 0;
+    for (std::size_t k = 0; k < card; ++k) {
+      const int ct = (int)(std::uint32_t)cc[k];
+      if (ct == 0) continue;
+      if (dir) keys.push_back((std::uint64_t)k);
+      p.cnt1.push_back((int)(cc[k] >> 32));
+      p.tot.push_back(ct);
+      p.maxtot = std::max(p.maxtot, ct);
+    }
+    p.keys = std::move(keys);
+    give_scratch(std::move(zp));
   }
 
-  // The listed projections that are not ready for permutation r (for every
-  // permutation with r < 0).
-  std::vector<int> pending(const std::vector<int>& list, int r) const {
-    std::vector<int> todo;
+  // The bits of the numeric splits of the listed projections in the order
+  // of permutation q, each distinct set of splits once.
+  void set_fsbits(const std::vector<int>& list, int q) {
     for (int pi : list) {
-      const Proj& p = projs[pi];
-      bool ready = p.live;
-      if (ready) {
-        if (r >= 0) ready = !p.ts[(std::size_t)r * 3].empty();
-        else for (int q = 0; q < P.nperm; ++q) if (p.ts[(std::size_t)q * 3].empty()) ready = false;
-      }
-      if (!ready) todo.push_back(pi);
+      const std::vector<std::pair<int, int>>& fs = projs[pi].fs;
+      if (fs.empty()) continue;
+      const auto key = std::make_pair(q, fs);
+      if (fsbits.find(key) != fsbits.end()) continue;
+      std::vector<std::uint32_t> bits(tr.n, 0u);
+      std::uint32_t* bp = bits.data();
+      const View& V = view[q];
+      per_row((std::size_t)tr.n, true, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t e = 0; e < fs.size(); ++e) {
+          K.split_bits(V.fbin[fs[e].first].data() + lo, fs[e].second, (int)e, hi - lo, bp + lo);
+        }
+      });
+      fsbits.emplace(key, std::move(bits));
     }
-    return todo;
   }
 
-  // Before the projections in todo are built: the joint value of each
-  // distinct set of numeric splits, once per set.
-  void set_fsbits(const std::vector<int>& todo) {
-    for (int pi : todo) {
-      Proj& p = projs[pi];
-      p.fsbits = nullptr;
-      if (p.live || p.fs.empty()) continue;
-      auto it = fsbits_cache.find(p.fs);
-      if (it == fsbits_cache.end()) {
-        std::vector<std::uint32_t> bits(tr.n, 0u);
-        const std::vector<std::pair<int, int>>& fs = p.fs;
-        std::uint32_t* bp = bits.data();
-        per_row((std::size_t)tr.n, true, [&](std::size_t lo, std::size_t hi) {
-          for (std::size_t e = 0; e < fs.size(); ++e) {
-            const std::uint8_t* b = tr.fbin[fs[e].first].data();
-            const int border = fs[e].second;
-            for (std::size_t i = lo; i < hi; ++i) bp[i] |= (std::uint32_t)(b[i] > border) << e;
-          }
-        });
-        it = fsbits_cache.emplace(p.fs, std::move(bits)).first;
+  // The rows in the order of permutation r, or in their own with r < 0.
+  // Then the data's own columns are moved, not copied.
+  void make_view(int r, bool last) {
+    View& V = view[(std::size_t)std::max(r, 0)];
+    const std::size_t n = (std::size_t)tr.n;
+    V.forder.resize(tr.pf);
+    if (r < 0) {
+      V.fbin = std::move(tr.fbin);
+      V.ccode = std::move(tr.ccode);
+      V.y = y;
+      V.w = w;
+      V.cls = tcls;
+    } else {
+      V.row = perm[r];
+      const int* o = V.row.data();
+      V.fbin.resize(tr.pf);
+      V.ccode.resize(tr.pc);
+      on_pool((std::size_t)(tr.pf + tr.pc), true, [&](std::size_t k) {
+        if (k < (std::size_t)tr.pf) {
+          std::vector<std::uint8_t>& from = tr.fbin[k];
+          V.fbin[k].resize(n);
+          for (std::size_t t = 0; t < n; ++t) V.fbin[k][t] = from[o[t]];
+          if (last) std::vector<std::uint8_t>().swap(from);
+        } else {
+          const std::size_t c = k - (std::size_t)tr.pf;
+          std::vector<int>& from = tr.ccode[c];
+          V.ccode[c].resize(n);
+          for (std::size_t t = 0; t < n; ++t) V.ccode[c][t] = from[o[t]];
+          if (last) std::vector<int>().swap(from);
+        }
+      });
+      V.y.resize(n);
+      V.w.resize(n);
+      V.cls.resize(n);
+      for (std::size_t t = 0; t < n; ++t) {
+        V.y[t] = y[o[t]];
+        V.w[t] = w[o[t]];
+        V.cls[t] = tcls[o[t]];
       }
-      p.fsbits = it->second.data();
     }
+    V.ccode8.resize(tr.pc);
+    for (int c = 0; c < tr.pc; ++c)
+      if (is_onehot(c)) V.ccode8[c].assign(V.ccode[c].begin(), V.ccode[c].end());
   }
 
   // Drops the arrays of the combinations that have not been listed for the
-  // longest, beyond `keep` of them; the counts stay, and a dropped
+  // longest, beyond `keep` of them; the model's tables stay, and a dropped
   // projection is rebuilt when it is listed again.
   void evict(int tree, std::size_t keep) {
     std::vector<std::pair<int, int>> live;   // (stamp, index)
@@ -1060,9 +1198,8 @@ struct Fitter {
     std::sort(live.begin(), live.end());
     for (std::size_t k = 0; k + keep < live.size(); ++k) {
       Proj& p = projs[live[k].second];
-      std::vector<int>().swap(p.code);
-      std::vector<std::uint8_t>().swap(p.counter);
-      for (auto& v : p.ts) std::vector<std::uint8_t>().swap(v);
+      for (auto& v : p.ts) std::vector<std::uint32_t>().swap(v);
+      std::vector<double>().swap(p.hist);
       p.live = false;
       if (p.used <= 0) {
         std::vector<std::uint64_t>().swap(p.keys);
@@ -1085,6 +1222,8 @@ struct Fitter {
     Proj& p = projs[pi];
     std::vector<std::uint8_t>& b = p.ev[kind];
     if (!b.empty() || ev.n == 0) return b;
+    set_fsbits({pi}, 0);
+    build_tables(p);
     ensure_ids(p);
     b.resize(ev.n);
     const int nb = P.ctr_borders;
@@ -1111,19 +1250,21 @@ struct Fitter {
   // rows go through per_chunk, one partial sum per fixed chunk.
   template <class F> void per_row(std::size_t n, bool par, const F& f) const {
     if (par && pool && n >= 16384) {
-      const std::size_t nck = (n + kRowChunk - 1) / kRowChunk;
+      const std::size_t nck = (n + row_chunk - 1) / row_chunk;
       pool->run((int)nck, [&](int k) {
-        const std::size_t lo = (std::size_t)k * kRowChunk;
-        f(lo, std::min(n, lo + kRowChunk));
+        const std::size_t lo = (std::size_t)k * row_chunk;
+        f(lo, std::min(n, lo + row_chunk));
       });
     } else {
       f((std::size_t)0, n);
     }
   }
 
-  // Rows per chunk of per_chunk's callers: fixed, so the chunks, and what
-  // is kept per chunk, are the same for every thread count.
-  static constexpr std::size_t kRowChunk = 8192;
+  // Rows per chunk of per_chunk's callers: set by the number of rows only,
+  // so the chunks, and what is kept per chunk, are the same for every thread
+  // count. Small enough on small data that a few threads share them evenly.
+  static constexpr std::size_t kMaxChunk = 8192;
+  std::size_t row_chunk = kMaxChunk;
 
   // Runs f(k) for every chunk index k in [0, nchunk): on P.nthreads threads
   // when par is set and there is more than one chunk. f may write only what
@@ -1164,7 +1305,8 @@ struct Fitter {
   void gradient_rows(const double* fp, const double* yp, double* gp, double* hp,
                      std::size_t lo, std::size_t hi) const {
     if (P.loss == 0) {
-      for (std::size_t i = lo; i < hi; ++i) { gp[i] = yp[i] - fp[i]; hp[i] = 1.0; }
+      K.residual(yp + lo, fp + lo, hi - lo, gp + lo);
+      std::fill(hp + lo, hp + hi, 1.0);
     } else {
       for (std::size_t i = lo; i < hi; ++i) {
         const double p = 1.0 / (1.0 + std::exp(-fp[i]));
@@ -1191,33 +1333,34 @@ struct Fitter {
     return P.loss == 0 ? std::sqrt(s / sw) : s / sw;
   }
 
-  // Scratch of sample(), kept by fit() across its trees so it is not
-  // allocated and cleared for each tree; every slot is written before it
-  // is read.
+  // Scratch of sample(), kept by fit() across its trees.
   struct SampleScratch {
-    std::vector<double> gh, ctop, csum, ctot, cpart;
-    std::vector<int> bk, ccnt;
+    std::vector<double> gh, part;
+    double mu = 0.0;   // the last tree's threshold, where the next search starts
   };
 
-  // Sampling weights of the rows for one tree.
-  void sample(int t, const std::vector<double>& g, std::vector<double>& b, SampleScratch& sc) const {
+  // Sampling weights of the rows for one tree. A row's random number belongs
+  // to its place in the data, row[i] (i when `row` is empty).
+  void sample(int t, const std::vector<int>& row, const std::vector<double>& g, std::vector<double>& b, SampleScratch& sc) const {
     const int n = tr.n;
     // every branch but "none" writes each row's weight
     if (P.bootstrap >= 1 && P.bootstrap <= 3) b.resize(n); else b.assign(n, 1.0);
     const std::uint64_t T = (std::uint64_t)t;
     double* bp = b.data();
     const std::uint64_t seed = P.seed;
+    const int* at = row.empty() ? nullptr : row.data();
+    auto id = [at](std::size_t i) { return (std::uint64_t)(at ? (std::size_t)at[i] : i); };
     if (P.bootstrap == 1) {
       const double temp = P.bagging_temperature;
       per_row((std::size_t)n, true, [&](std::size_t lo, std::size_t hi) {
         for (std::size_t i = lo; i < hi; ++i)
-          bp[i] = std::pow(-std::log(u01(hkey(seed, 0x51, T, (std::uint64_t)i))), temp);
+          bp[i] = std::pow(-std::log(u01(hkey(seed, 0x51, T, id(i)))), temp);
       });
     } else if (P.bootstrap == 2) {
       const double sub = P.subsample;
       per_row((std::size_t)n, true, [&](std::size_t lo, std::size_t hi) {
         for (std::size_t i = lo; i < hi; ++i)
-          bp[i] = u01(hkey(seed, 0x52, T, (std::uint64_t)i)) < sub ? 1.0 : 0.0;
+          bp[i] = u01(hkey(seed, 0x52, T, id(i))) < sub ? 1.0 : 0.0;
       });
     } else if (P.bootstrap == 3) {
       // Minimal variance sampling: a row is kept with probability
@@ -1225,169 +1368,78 @@ struct Fitter {
       // inverse; mu makes the expected sample subsample * n. reg is the
       // squared mean absolute gradient.
       //
-      // The largest ghat is the one of the largest |g| (each step from |g|
-      // to ghat rounds monotonically, and fpcontract.h keeps both
-      // expressions unfused), so it is known before ghat is.
-      // the mean and the largest |g|: a sum and a largest value per fixed
-      // chunk of rows, the chunks' sums added in chunk order
-      const std::size_t nck = ((std::size_t)n + kRowChunk - 1) / kRowChunk;
-      double mean_abs = 0.0, gabs = 0.0;
-      {
-        std::vector<double>& cp = sc.cpart;
-        cp.resize(2 * nck);
-        const double* gp = g.data();
-        double* cpp = cp.data();
+      // Each sum is one per fixed chunk of rows, added in chunk order.
+      const std::size_t nck = ((std::size_t)n + row_chunk - 1) / row_chunk;
+      std::vector<double>& gh = sc.gh;
+      std::vector<double>& part = sc.part;
+      gh.resize(n);
+      part.resize(2 * nck);
+      auto chunks = [&](const auto& f) {   // f(rows lo to hi, its two sums); the totals
         per_chunk(nck, n >= 16384, [&](std::size_t c) {
-          const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
-          double sa = 0.0, ma = 0.0;
-          for (std::size_t i = lo; i < hi; ++i) {
-            const double a = std::fabs(gp[i]);
-            sa += a;
-            ma = std::max(ma, a);
-          }
-          cpp[2 * c] = sa;
-          cpp[2 * c + 1] = ma;
+          const std::size_t lo = c * row_chunk;
+          f(lo, std::min((std::size_t)n, lo + row_chunk), &part[2 * c]);
         });
-        for (std::size_t c = 0; c < nck; ++c) {
-          mean_abs += cpp[2 * c];
-          gabs = std::max(gabs, cpp[2 * c + 1]);
-        }
-      }
+      };
+      const double* gp = g.data();
+      double* ghw = gh.data();
+      chunks([&](std::size_t lo, std::size_t hi, double* v) { K.abs_sum_max(gp + lo, hi - lo, v, v + 1); });
+      double mean_abs = 0.0;
+      for (std::size_t c = 0; c < nck; ++c) mean_abs += part[2 * c];
       mean_abs /= (double)n;
       const double reg = mean_abs * mean_abs;
       const double target = P.subsample * (double)n;
-      const bool part = P.subsample < 1.0;
-      const int nbk = 2048;
-      const double gmax = n > 0 ? std::sqrt(gabs * gabs + reg) : 0.0;
-      const double scale = gmax > 0.0 ? (double)nbk / gmax : 0.0;
-      // ghat, and (for mu) each row's bucket by size and each fixed chunk
-      // of rows' counts, sums and largest value per bucket, and its total
-      std::vector<double>& gh = sc.gh;
-      std::vector<int>& bk = sc.bk;
-      std::vector<int>& ccnt = sc.ccnt;
-      std::vector<double>& ctop = sc.ctop;
-      std::vector<double>& csum = sc.csum;
-      std::vector<double>& ctot = sc.ctot;
-      gh.resize(n);
-      if (part) {
-        bk.resize(n);
-        ccnt.resize(nck * nbk);
-        ctop.resize(nck * nbk);
-        csum.resize(nck * nbk);
-        ctot.resize(nck);
-      }
-      {
-        const double* gp = g.data();
-        double* ghp = gh.data();
-        int* bkp = bk.data();
-        int* ccp = ccnt.data();
-        double* ctp = ctop.data();
-        double* csp = csum.data();
-        double* cto = ctot.data();
-        per_chunk(nck, n >= 16384, [&](std::size_t c) {
-          const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
-          for (std::size_t i = lo; i < hi; ++i) ghp[i] = std::sqrt(gp[i] * gp[i] + reg);
-          if (!part) return;
-          int* cc = ccp + c * nbk;
-          double* ct = ctp + c * nbk;
-          double* cs = csp + c * nbk;
-          std::fill(cc, cc + nbk, 0);
-          std::fill(ct, ct + nbk, 0.0);
-          std::fill(cs, cs + nbk, 0.0);
-          double tot = 0.0;
-          for (std::size_t i = lo; i < hi; ++i) {
-            int k = (int)(ghp[i] * scale);
-            if (k >= nbk) k = nbk - 1;
-            bkp[i] = k;
-            cc[k] += 1;
-            if (ghp[i] > ct[k]) ct[k] = ghp[i];
-            cs[k] += ghp[i];
-            tot += ghp[i];
-          }
-          cto[c] = tot;
-        });
-      }
-      // mu: with the k largest kept for certain, mu = (sum of the rest) /
-      // (target - k), for the smallest k whose next largest value is not
-      // above that. The values are bucketed by size, the buckets scanned
-      // from the top, and only the bucket where the condition turns is
-      // sorted.
+      // mu: with the k rows above mu kept for certain, mu = (sum of the rest)
+      // / (target - k). Repeating that rule from any start is Newton's method
+      // on a concave increasing function of 1 / mu: after one step it comes
+      // down to the solution from above, and it ends when k repeats.
       double mu = std::numeric_limits<double>::infinity();
-      if (part) {
-        // counts, sums and largest values over the chunks, in chunk order
-        std::vector<int> cnt(ccnt.begin(), ccnt.begin() + (nck > 0 ? nbk : 0));
-        std::vector<double> top(ctop.begin(), ctop.begin() + (nck > 0 ? nbk : 0));
-        cnt.resize(nbk, 0);
-        top.resize(nbk, 0.0);
-        for (std::size_t c = 1; c < nck; ++c) {
-          const int* cc = ccnt.data() + c * nbk;
-          const double* ct = ctop.data() + c * nbk;
-          for (int k = 0; k < nbk; ++k) {
-            cnt[k] += cc[k];
-            if (ct[k] > top[k]) top[k] = ct[k];
+      chunks([&](std::size_t lo, std::size_t hi, double*) { K.magnitude(gp + lo, reg, hi - lo, ghw + lo); });
+      if (P.subsample < 1.0) {
+        double m = sc.mu > 0.0 && std::isfinite(sc.mu) ? sc.mu : mu, last = -1.0;
+        for (int it = 0; it < 200; ++it) {
+          chunks([&](std::size_t lo, std::size_t hi, double* v) { K.sum_upto(ghw + lo, hi - lo, m, v, v + 1); });
+          double rest = 0.0, k = 0.0;
+          for (std::size_t c = 0; c < nck; ++c) {
+            rest += part[2 * c];
+            k += part[2 * c + 1];
           }
-        }
-        double total = 0.0;
-        std::vector<double> sum(nbk, 0.0);
-        for (std::size_t c = 0; c < nck; ++c) {
-          const double* cs = csum.data() + c * nbk;
-          for (int k = 0; k < nbk; ++k) sum[k] += cs[k];
-          total += ctot[c];
-        }
-        std::vector<int> used;   // the buckets that hold values, from the top
-        for (int bkt = nbk - 1; bkt >= 0; --bkt) if (cnt[bkt] > 0) used.push_back(bkt);
-        int k = 0;              // values in the buckets above the current one
-        double rest = total;    // sum of the values not above it
-        for (std::size_t u = 0; u < used.size(); ++u) {
-          const int bkt = used[u];
-          const double need = target - (double)k;
-          if (need <= 0.0) break;
-          if (top[bkt] <= rest / need) { mu = rest / need; break; }
-          // The largest value of this bucket is still kept for certain. If
-          // the condition also fails once the whole bucket is kept, go on.
-          const int k2 = k + cnt[bkt];
-          const double rest2 = rest - sum[bkt], need2 = target - (double)k2;
-          if (u + 1 < used.size() && need2 > 0.0 && !(top[used[u + 1]] <= rest2 / need2)) {
-            k = k2;
-            rest = rest2;
+          if (!(target - k > 0.0)) {   // too low a start: from the top
+            if (!std::isfinite(m)) break;
+            m = std::numeric_limits<double>::infinity();
+            last = -1.0;
             continue;
           }
-          // It turns inside this bucket: its values one by one, largest
-          // first. Each chunk writes its values at its own offset.
-          std::vector<std::size_t> off(nck + 1, 0);
-          for (std::size_t c = 0; c < nck; ++c) off[c + 1] = off[c] + (std::size_t)ccnt[c * nbk + bkt];
-          std::vector<double> in(off[nck]);
-          {
-            const int* bkp = bk.data();
-            const double* ghp = gh.data();
-            double* inp = in.data();
-            per_chunk(nck, n >= 16384, [&](std::size_t c) {
-              const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
-              std::size_t w = off[c];
-              for (std::size_t i = lo; i < hi; ++i) if (bkp[i] == bkt) inp[w++] = ghp[i];
-            });
-          }
-          std::sort(in.begin(), in.end());
-          bool found = false;
-          for (int j = (int)in.size() - 1; j >= 0; --j) {
-            const double nd = target - (double)k;
-            if (nd <= 0.0) { found = true; break; }
-            if (in[j] <= rest / nd) { mu = rest / nd; found = true; break; }
-            rest -= in[j];
-            k += 1;
-          }
-          if (found) break;
+          mu = rest / (target - k);
+          if (k == last) break;
+          last = k;
+          m = mu;
         }
+        sc.mu = mu;
       }
       const double* ghp = gh.data();
+      const double rmu = mu > 0.0 && std::isfinite(mu) ? 1.0 / mu : std::numeric_limits<double>::infinity();
+      const HashKey key(seed, 0x53, T);
       per_row((std::size_t)n, true, [&](std::size_t lo, std::size_t hi) {
         for (std::size_t i = lo; i < hi; ++i) {
-          const double p = mu > 0.0 && std::isfinite(mu) ? std::min(1.0, ghp[i] / mu) : 1.0;
-          bp[i] = u01(hkey(seed, 0x53, T, (std::uint64_t)i)) < p ? 1.0 / p : 0.0;
+          const double p = std::min(1.0, ghp[i] * rmu);
+          bp[i] = u01(key(id(i))) < p ? 1.0 / p : 0.0;
         }
       });
     }
   }
+
+  // Adds the outcome of split s to the leaf numbers of the rows [lo, hi) in
+  // the order of permutation q, as bit k.
+  void add_split(const Split& s, int q, int k, int* leaf, std::size_t lo, std::size_t hi) const {
+    leaf += lo;
+    if (s.type == 0) K.split_above(view[q].fbin[s.idx].data() + lo, s.bin, k, hi - lo, leaf);
+    else if (s.type == 1) K.split_equal(view[q].ccode8[s.idx].data() + lo, s.bin, k, hi - lo, leaf);
+    else K.split_byte(projs[s.idx].ts[q].data() + lo, s.kind, s.bin, k, hi - lo, leaf);
+  }
+
+  // Room for a chunk's counts per leaf at a level: two per leaf, padded to
+  // cache lines.
+  static std::size_t lcnt_stride(int level) { return std::max<std::size_t>((std::size_t)2 << level, 16); }
 
   void fit() {
     // the workers live while the trees are grown, and are stopped however
@@ -1401,12 +1453,10 @@ struct Fitter {
     } pool_scope(pool, P.nthreads);
     const int n = tr.n;
     if (has_ev) Fev.assign(ev.n, bias);
-    std::vector<double> g, h, b, bg(n), bw(n);
-    std::vector<int> rows, leaf(n), lcnt;
-    // per level: the sampled rows in the smaller child of each parent leaf,
-    // and the per-chunk counts behind rows_small and lcnt
-    std::vector<int> rows_small, ck_lcnt;
-    std::vector<std::size_t> ck_cnt, ck_rows;
+    std::vector<double> g, h, b, bg, bw;
+    RowSet rows, rows_small;   // the sampled rows; per level, those in the smaller child of each parent leaf
+    std::vector<int> leaf(n), lcnt, ck_lcnt;   // each row's leaf; sampled rows per leaf, and per chunk of them
+    std::vector<std::size_t> ck_rows;
     // per fixed chunk of rows: sum of weights and of weighted squared
     // gradients; the update's per-leaf sums
     std::vector<double> ck_sw, upart;
@@ -1419,7 +1469,6 @@ struct Fitter {
     for (int c = 0; c < tr.pc; ++c) if (!is_onehot(c)) big.push_back(c);
     std::vector<int> simple(big.size());
     for (std::size_t k = 0; k < big.size(); ++k) simple[k] = get_proj({big[k]}, {});
-    prepare(simple, -1);
     // One running model per permutation: the rows' values under that
     // permutation's ordered statistics. Permutation 0 gives the leaf values
     // that are kept; a tree's structure is chosen on one of the others, from
@@ -1427,6 +1476,11 @@ struct Fitter {
     const bool ord = P.ordered;
     const int np = big.empty() && !ord ? 1 : P.nperm;
     const int nstruct = std::max(1, np - 1);
+    view.resize(np);
+    if (big.empty() && !ord) make_view(-1, true);
+    else for (int q = 0; q < np; ++q) make_view(q, q == np - 1);
+    // A permutation's values, like everything else kept per row below, are in
+    // that permutation's order.
     std::vector<std::vector<double>> Fp(ord ? 1 : np, std::vector<double>(n, bias));
     std::vector<std::vector<double>> gbuf(np), hbuf(np);
     std::vector<std::vector<int>> lbuf(np);
@@ -1465,77 +1519,78 @@ struct Fitter {
       // the permutation whose ordered statistics choose this tree
       const int r = np > 1
         ? 1 + (int)(hkey(P.seed, 0x54, (std::uint64_t)t, 0) % (std::uint64_t)nstruct) : 0;
+      const View& V = view[r];
       if (ord) {
         // each row's gradient under the model of the segment whose tail
         // holds it; the first row has only the starting value. The body
         // rows' gradients under each segment's model, for the scores.
         g.resize(n);
-        const int* order = perm[r].data();
         const double* A = oA[r].data();
-        const double* yp = y.data();
+        const double* yp = V.y.data();
         double* gp = g.data();
         double* bgp = obgb.data();
-        if (n > 0) gp[order[0]] = grad1(bias, yp[order[0]]);
+        if (n > 0) gp[0] = grad1(bias, yp[0]);
         for (int j = 0; j < nseg; ++j) {
           const double* Aj = A + oaoff[j];
           double* bj = bgp + oboff[j];
           const int bl = oblen[j];
           per_row((std::size_t)otlen[j], true, [&](std::size_t lo, std::size_t hi) {
             for (std::size_t p = lo; p < hi; ++p) {
-              const int i = order[p];
-              const double v = grad1(Aj[p], yp[i]);
-              if ((int)p < bl) bj[p] = v; else gp[i] = v;
+              const double v = grad1(Aj[p], yp[p]);
+              if ((int)p < bl) bj[p] = v; else gp[p] = v;
             }
           });
         }
       } else {
-        gradients(Fp[r], y, g, h, true);
+        gradients(Fp[r], V.y, g, h, true);
       }
-      sample(t, g, b, sscratch);
+      sample(t, V.row, g, b, sscratch);
       // the weights, every row back in leaf 0, and the sampled rows: each
       // fixed chunk of rows keeps its sampled rows in place at the chunk's
       // start, and the chunks are moved together in chunk order, so the
       // rows stay in row order
       {
-        const std::size_t nck = ((std::size_t)n + kRowChunk - 1) / kRowChunk;
+        const std::size_t nck = ((std::size_t)n + row_chunk - 1) / row_chunk;
         rows.resize(n);
         ck_rows.assign(nck, 0);
         ck_sw.resize(2 * nck);
         const double* bp = b.data();
-        const double* wp = w.data();
+        const double* wp = V.w.data();
         const double* gp = g.data();
-        double* bwp = bw.data();
-        double* bgp = bg.data();
-        unsigned char* sp = sampled.data();
-        int* lfp = leaf.data();
-        int* out = rows.data();
+        int* out = rows.row.data();
+        double* gwp = rows.gw.data();
         std::size_t* cc = ck_rows.data();
         double* csw = ck_sw.data();
         per_chunk(nck, n >= 16384, [&](std::size_t k) {
-          const std::size_t lo = k * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+          const std::size_t lo = k * row_chunk, hi = std::min((std::size_t)n, lo + row_chunk);
           std::size_t wr = lo;
-          double s1 = 0.0, s2 = 0.0;   // over the sampled rows
+          K.weight_sums(bp + lo, wp + lo, gp + lo, hi - lo, csw + 2 * k, csw + 2 * k + 1);
           for (std::size_t i = lo; i < hi; ++i) {
-            bwp[i] = bp[i] * wp[i];
-            bgp[i] = bwp[i] * gp[i];
-            const bool s = bwp[i] > 0.0;
-            sp[i] = s;
-            lfp[i] = 0;
+            const double v = bp[i] * wp[i];
             out[wr] = (int)i;
-            wr += s;
-            s1 += s ? bwp[i] : 0.0;
-            s2 += s ? bwp[i] * gp[i] * gp[i] : 0.0;
+            gwp[2 * wr] = v * gp[i];
+            gwp[2 * wr + 1] = v;
+            wr += v > 0.0;
           }
           cc[k] = wr - lo;
-          csw[2 * k] = s1;
-          csw[2 * k + 1] = s2;
         });
-        std::size_t wr = 0;
-        for (std::size_t k = 0; k < nck; ++k) {
-          if (wr != k * kRowChunk) std::memmove(out + wr, out + k * kRowChunk, cc[k] * sizeof(int));
-          wr += cc[k];
+        rows.close_up(ck_rows, row_chunk);
+        std::fill(rows.leaf.begin(), rows.leaf.end(), 0);
+      }
+      // Every row's weights and leaf are kept up to date only where a level
+      // may need them: for ordered boosting, and where LevelWorker::sparse()
+      // may be used. The leaves are otherwise found when the tree is done.
+      std::size_t maxnb = 0;
+      for (int f = 0; f < tr.pf; ++f) maxnb = std::max(maxnb, borders[f].size() + 1);
+      const bool all_rows = ord || rows.size() * 2 < ((std::size_t)1 << (P.depth - 1)) * maxnb;
+      std::fill(leaf.begin(), leaf.end(), 0);
+      if (all_rows) {
+        bw.resize(n);
+        bg.resize(n);
+        for (int i = 0; i < n; ++i) {
+          bw[i] = b[i] * V.w[i];
+          bg[i] = bw[i] * g[i];
         }
-        rows.resize(wr);
       }
       double sw = 0.0, sg2 = 0.0;
       for (std::size_t k = 0; k < ck_sw.size() / 2; ++k) {
@@ -1543,12 +1598,10 @@ struct Fitter {
         sg2 += ck_sw[2 * k + 1];
       }
       if (ord) {   // the body gradients take the rows' sampling weights
-        const int* order = perm[r].data();
         for (int j = 0; j < nseg; ++j) {
           double* bj = obgb.data() + oboff[j];
-          for (int p = 0; p < oblen[j]; ++p) bj[p] *= bw[order[p]];
+          for (int p = 0; p < oblen[j]; ++p) bj[p] *= bw[p];
         }
-        octx.order = order;
         octx.nseg = nseg;
         octx.blen = oblen.data();
         octx.tlen = otlen.data();
@@ -1556,21 +1609,24 @@ struct Fitter {
         octx.bgb = obgb.data();
       }
       const double sdg = sw > 0.0 ? std::sqrt(sg2 / sw) : 0.0;
+      // sums of weights carry rounding errors far below this, weights of rows
+      // are above it
+      const double wtol = 1e-13 * sw;
       const double noise_sd = P.random_strength * sdg / (1.0 + P.lr * (double)t);
 
       Tree tree;
       std::fill(fhist_level.begin(), fhist_level.end(), -1);
-      fsbits_cache.clear();
+      fsbits.clear();
       for (int level = 0; level < P.depth; ++level) {
         std::vector<Cand> cands;
         for (int f = 0; f < tr.pf; ++f) {
           if (borders[f].empty()) continue;
           if (P.rsm < 1.0 && u01(hkey(P.seed, 0x55, (std::uint64_t)t * 64 + level, (std::uint64_t)f)) >= P.rsm) continue;
-          cands.push_back({0, f, 0, tr.fbin[f].data(), (int)borders[f].size() + 1, (std::uint64_t)f, 1.0, forder[f].data(), &fhist[f], &fhist_level[f]});
+          cands.push_back({0, f, 0, V.fbin[f].data(), nullptr, (int)borders[f].size() + 1, (std::uint64_t)f, 1.0, &view[r].forder[f], &fhist[f], &fhist_level[f]});
         }
         for (int c = 0; c < tr.pc; ++c) {
           if (!is_onehot(c) || ccard[c] < 2) continue;
-          cands.push_back({1, c, 0, ccode8[c].data(), ccard[c], ((std::uint64_t)1 << 40) + (std::uint64_t)c, 1.0, nullptr, nullptr, nullptr});
+          cands.push_back({1, c, 0, V.ccode8[c].data(), nullptr, ccard[c], ((std::uint64_t)1 << 40) + (std::uint64_t)c, 1.0, nullptr, nullptr, nullptr});
         }
         // statistics of single predictors, then of what this tree has used
         // so far, combined with every categorical predictor: the
@@ -1615,195 +1671,120 @@ struct Fitter {
         // statistics are added up; each other candidate is scored. The
         // combinations' scores need U (below), which needs every build, so
         // they are finished after the region.
-        const std::vector<int> todo = pending(pl, r);
-        set_fsbits(todo);
+        std::vector<int> todo;
+        for (int pi : pl) if (!built(projs[pi], r, true)) todo.push_back(pi);
+        set_fsbits(todo, r);
         if (level == 0) lcnt.assign(1, (int)rows.size());
-        // the smaller child of each parent leaf, and its sampled rows
+        // the sampled rows in the smaller child of each parent leaf, in row
+        // order: each chunk of rows knows from the leaves' counts where its
+        // own go. A parent's rows have the number of its upper child,
+        // wherever they are: LevelWorker::subtract() expects them there.
         std::vector<unsigned char> small_upper;
-        rows_small.clear();
         if (level > 0) {
           const int half = 1 << (level - 1);
           small_upper.resize(half);
-          for (int p = 0; p < half; ++p) small_upper[p] = lcnt[p + half] <= lcnt[p];
-          // each chunk of rows keeps its rows in place at the chunk's start;
-          // the chunks are then moved together in chunk order, so the rows
-          // stay in row order
-          const std::size_t m = rows.size(), nck = (m + kRowChunk - 1) / kRowChunk;
-          rows_small.resize(m);
-          ck_cnt.assign(nck, 0);
-          int* out = rows_small.data();
-          const int* rp = rows.data();
-          const int* lp = leaf.data();
-          const unsigned char* su = small_upper.data();
-          std::size_t* cc = ck_cnt.data();
-          per_chunk(nck, m >= 16384, [&](std::size_t k) {
-            const std::size_t lo = k * kRowChunk, hi = std::min(m, lo + kRowChunk);
-            std::size_t w = lo;
-            for (std::size_t j = lo; j < hi; ++j) {
-              const int i = rp[j], l = lp[i];
-              out[w] = i;
-              w += (l >= half) == (su[l & (half - 1)] != 0);
-            }
-            cc[k] = w - lo;
-          });
-          std::size_t w = 0;
-          for (std::size_t k = 0; k < nck; ++k) {
-            if (w != k * kRowChunk) std::memmove(out + w, out + k * kRowChunk, cc[k] * sizeof(int));
-            w += cc[k];
+          std::vector<unsigned char> keep(2 * (std::size_t)half);
+          for (int p = 0; p < half; ++p) {
+            small_upper[p] = lcnt[p + half] <= lcnt[p];
+            keep[p] = !small_upper[p];
+            keep[p + half] = small_upper[p];
           }
-          rows_small.resize(w);
+          const std::size_t m = rows.size(), nck = (m + row_chunk - 1) / row_chunk, stride = lcnt_stride(level);
+          ck_rows.assign(nck + 1, 0);
+          for (std::size_t k = 0; k < nck; ++k) {
+            ck_rows[k + 1] = ck_rows[k];
+            for (int l = 0; l < 2 * half; ++l) if (keep[l]) ck_rows[k + 1] += (std::size_t)ck_lcnt[k * stride + l];
+          }
+          rows_small.resize(ck_rows[nck]);
+          per_chunk(nck, m >= 16384, [&](std::size_t k) {
+            const std::size_t lo = k * row_chunk, hi = std::min(m, lo + row_chunk);
+            int at[kMaxChunk + 1];
+            std::size_t w = 0;
+            const int* lp = rows.leaf.data();
+            for (std::size_t j = lo; j < hi; ++j) {
+              at[w] = (int)j;
+              w += keep[lp[j]];
+            }
+            const std::size_t to = ck_rows[k];
+            int* out = rows_small.row.data() + to;
+            int* outl = rows_small.leaf.data() + to;
+            Pair* outgw = reinterpret_cast<Pair*>(rows_small.gw.data() + 2 * to);
+            const int* rp = rows.row.data();
+            const Pair* gw = reinterpret_cast<const Pair*>(rows.gw.data());
+            for (std::size_t j = 0; j < w; ++j) {
+              out[j] = rp[at[j]];
+              outl[j] = lp[at[j]] | half;
+              outgw[j] = gw[at[j]];
+            }
+          });
         }
         const std::size_t nplain = cands.size();
         std::vector<BestOf> best(nplain);
-        LevelWorker worker(cands, rows, bg, bw, leaf, lcnt, rows_small, small_upper, 1 << level, lambda, noise_sd,
+        LevelWorker worker(cands, rows, rows_small, bg, bw, leaf, lcnt, small_upper, 1 << level, lambda, noise_sd, wtol,
                            P.score, P.seed, (std::uint64_t)t, (std::uint64_t)level, best);
         if (ord) worker.ord = &octx;
         const int ncut = P.ctr_borders;
         std::vector<double> pnum(pl.size() * 4 * ncut), pden(pl.size() * 4 * ncut);
         std::vector<unsigned char> pdiv(pl.size() * 4 * ncut);
         // The tasks, the longest first: combinations to build on a hash
-        // table, on a direct table, ones that need only this permutation's
-        // statistics, ready ones, then the other candidates. A task < 0 is
-        // combination -1 - task of pl.
+        // table, on a direct table, ready ones, then the other candidates. A
+        // task < 0 is combination -1 - task of pl. One slot per thread, each
+        // with its own scratch, takes the next task until none is left.
         std::vector<int> tasks;
         {
-          std::vector<int> rank(pl.size(), 3);
-          for (int pi : todo) {
-            const Proj& p = projs[pi];
-            const int j = (int)(std::find(pl.begin(), pl.end(), pi) - pl.begin());
-            rank[j] = p.live ? 2 : p.place <= std::max(65536.0, 4.0 * (double)n) ? 1 : 0;
-          }
-          for (int q = 0; q <= 3; ++q)
+          std::vector<int> rank(pl.size(), 2);
+          for (std::size_t j = 0; j < pl.size(); ++j)
+            if (!built(projs[pl[j]], r, true)) rank[j] = direct(projs[pl[j]]) ? 1 : 0;
+          for (int q = 0; q <= 2; ++q)
             for (std::size_t j = 0; j < pl.size(); ++j) if (rank[j] == q) tasks.push_back(-1 - (int)j);
-          for (std::size_t k = 0; k < nplain; ++k) tasks.push_back((int)k);
+          for (std::size_t k = 0; k < nplain; k += 2) tasks.push_back((int)k);   // two at a time
         }
-        // one slot per thread, each with its own scratch; a slot takes the
-        // next task until none is left.
-        //
-        // With more than one slot, a combination built from scratch is built
-        // in two stages after its ids: build_ts() on the slot that built the
-        // ids, and build_counts() (which build_ts() does not need) offered to
-        // a slot that has run out of tasks. A slot without tasks takes
-        // offered stages until every build has offered its own; the builder
-        // runs its stage itself when no slot has taken it. Whichever of the
-        // two stages ends last adds up the four statistics. Only which thread
-        // runs a pass changes, never the pass.
         {
           std::atomic<std::size_t> next(0);
-          double* num = pnum.data();
-          double* den = pden.data();
-          unsigned char* div = pdiv.data();
           const LevelWorker& lw = worker;
-          const std::size_t nslot = std::min(tasks.size(), (std::size_t)(pool ? pool->threads() : 1));
-          const int nb = ncut + 1;
-          // the combinations of pl built in two stages; per combination of
-          // pl, its stage state (0: not offered, 1: offered, 2: taken) and the
-          // number of its stages done
-          std::vector<std::size_t> staged;
-          if (nslot > 1)
-            for (std::size_t j = 0; j < pl.size(); ++j)
-              if (!projs[pl[j]].live) staged.push_back(j);
-          std::unique_ptr<std::atomic<int>[]> stage(new std::atomic<int>[pl.size() + 1]);
-          std::unique_ptr<std::atomic<int>[]> ndone(new std::atomic<int>[pl.size() + 1]);
-          for (std::size_t j = 0; j <= pl.size(); ++j) {
-            stage[j].store(0, std::memory_order_relaxed);
-            ndone[j].store(0, std::memory_order_relaxed);
-          }
-          std::atomic<int> unoffered((int)staged.size());
-          std::atomic<bool> failed(false);
-          auto add_four = [&](std::size_t j, LevelWorker::Dense& dense) {
-            const int pi = pl[j];
-            const Proj& p = projs[pi];
-            if (p.keys.size() < 2) return;
-            Cand c4[4];
-            for (int q = 0; q < 4; ++q)
-              c4[q] = {2, pi, q, q < 3 ? p.ts[(std::size_t)r * 3 + q].data() : p.counter.data(), nb, 0, 1.0,
-                       nullptr, nullptr, nullptr};
-            const std::size_t off = j * 4 * ncut;
-            lw.four(c4, num + off, den + off, div + off, dense);
-          };
-          on_pool(nslot, true, [&](std::size_t) {
+          on_pool(std::min(tasks.size(), (std::size_t)(pool ? pool->threads() : 1)), true, [&](std::size_t) {
             LevelWorker::Dense dense;
             LevelWorker::Scratch scratch;
-            try {
-              for (;;) {
-                const std::size_t k = next.fetch_add(1);
-                if (k >= tasks.size()) break;
-                if (tasks[k] >= 0) {
-                  lw.one((std::size_t)tasks[k], dense, scratch);
-                  continue;
-                }
-                const std::size_t j = (std::size_t)(-1 - tasks[k]);
-                Proj& p = projs[pl[j]];
-                if (!p.live && nslot > 1) {
-                  build_dedup(p);
-                  stage[j].store(1, std::memory_order_release);
-                  unoffered.fetch_sub(1, std::memory_order_acq_rel);
-                  build_ts(p, r);
-                  int e = 1;
-                  if (stage[j].compare_exchange_strong(e, 2, std::memory_order_acq_rel)) {
-                    build_counts(p);
-                  } else if (ndone[j].fetch_add(1, std::memory_order_acq_rel) == 0) {
-                    continue;   // the other stage ends last and adds up
-                  }
-                } else {
-                  if (!p.live) build_codes(p);
-                  build_ts(p, r);
-                }
-                add_four(j, dense);
+            for (std::size_t k; (k = next.fetch_add(1)) < tasks.size();) {
+              if (tasks[k] >= 0) {
+                const std::size_t c = (std::size_t)tasks[k];
+                if (c + 1 < nplain) lw.two(c, c + 1, dense, scratch);
+                else lw.one(c, dense, scratch);
+                continue;
               }
-              // out of tasks: take the offered stages until every build has
-              // offered its own
-              for (unsigned spins = 0; !staged.empty();) {
-                if (failed.load(std::memory_order_relaxed)) break;
-                const bool last = unoffered.load(std::memory_order_acquire) == 0;
-                bool took = false;
-                for (std::size_t j : staged) {
-                  if (stage[j].load(std::memory_order_relaxed) != 1) continue;
-                  int e = 1;
-                  if (!stage[j].compare_exchange_strong(e, 2, std::memory_order_acq_rel)) continue;
-                  build_counts(projs[pl[j]]);
-                  if (ndone[j].fetch_add(1, std::memory_order_acq_rel) == 1) add_four(j, dense);
-                  took = true;
-                  break;
-                }
-                if (took) {
-                  spins = 0;
-                } else if (last) {
-                  break;
-                } else if (spins++ < 32u) {
-                  BT_POOL_CPU_RELAX();
-                } else {
-                  std::this_thread::yield();
-                }
-              }
-            } catch (...) {
-              failed.store(true);
-              throw;
+              const std::size_t j = (std::size_t)(-1 - tasks[k]), off = j * 4 * ncut;
+              Proj& p = projs[pl[j]];
+              build(p, r);
+              if (p.nval < 2) continue;
+              lw.four(p.ts[r].data(), ncut + 1, p.hist, p.hist_tree == t && p.hist_level == level - 1,
+                      pnum.data() + off, pden.data() + off, pdiv.data() + off, dense);
+              p.hist_tree = t;
+              p.hist_level = level;
             }
           });
         }
         // U of the model-size penalty: the most joint values among this
         // level's candidates
         double msr_U = 1.0;
-        for (int pi : pl) msr_U = std::max(msr_U, (double)projs[pi].keys.size());
+        for (int pi : pl) msr_U = std::max(msr_U, (double)projs[pi].nval);
         for (std::size_t j = 0; j < pl.size(); ++j) {
           const int pi = pl[j];
           projs[pi].stamp = t;
+          projs[pi].live = true;
           const Proj& p = projs[pi];
-          if (p.keys.size() < 2) continue;
+          if (p.nval < 2) continue;
           const std::uint64_t tag = p.tag;
           // A statistic whose table is not in the model yet would add
           // u = (its distinct values) entries: its score is scaled by
           // (1 + u / U)^(-model_size_reg). The ordered statistics of a
           // combination share one table, the counter has its own, and a
           // table counts as in the model from the split that first uses it.
-          const double pen = std::pow(1.0 + (double)p.keys.size() / msr_U, -P.model_size_reg);
+          const double pen = std::pow(1.0 + (double)p.nval / msr_U, -P.model_size_reg);
           const double m_ts = p.used_ts > 0 ? 1.0 : pen, m_cn = p.used_counter > 0 ? 1.0 : pen;
           const std::size_t c0 = cands.size();
-          for (int k = 0; k < 3; ++k)
-            cands.push_back({2, pi, k, p.ts[(std::size_t)r * 3 + k].data(), P.ctr_borders + 1, tag + (std::uint64_t)k, m_ts, nullptr, nullptr, nullptr});
-          cands.push_back({2, pi, 3, p.counter.data(), P.ctr_borders + 1, tag + 3, m_cn, nullptr, nullptr, nullptr});
+          for (int k = 0; k < 4; ++k)
+            cands.push_back({2, pi, k, nullptr, p.ts[r].data(), P.ctr_borders + 1, tag + (std::uint64_t)k,
+                             k < 3 ? m_ts : m_cn, nullptr, nullptr, nullptr});
           best.resize(cands.size());
           for (int k = 0; k < 4; ++k) {
             const std::size_t off = (j * 4 + k) * ncut;
@@ -1820,38 +1801,43 @@ struct Fitter {
         if (s.type == 2) {   // its table is in the model from here on
           if (s.kind == 3) projs[s.idx].used_counter += 1; else projs[s.idx].used_ts += 1;
         }
-        const std::uint8_t* bins = cands[bi].bins;
-        // the rows' new leaves, and the sampled rows in each
-        // over fixed chunks of rows, each with its own counts (padded to a
-        // cache line), added up after
-        const std::size_t nl = (std::size_t)2 << level, stride = std::max<std::size_t>(nl, 16);
-        const std::size_t nck = ((std::size_t)n + kRowChunk - 1) / kRowChunk;
-        lcnt.assign(nl, 0);
-        ck_lcnt.assign(nck * stride, 0);
-        {
-          const unsigned char* smp = sampled.data();
+        if (all_rows) {
           int* lp = leaf.data();
-          int* cbase = ck_lcnt.data();
-          const int sb = s.bin;
-          const bool eq = s.type == 1;
-          per_chunk(nck, n >= 16384, [&](std::size_t k) {
-            const std::size_t lo = k * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
-            int* cnt = cbase + k * stride;
-            if (eq) {
-              for (std::size_t i = lo; i < hi; ++i) {
-                const int l = lp[i] | ((bins[i] == sb) << level);
-                lp[i] = l;
-                cnt[l] += smp[i];
-              }
-            } else {
-              for (std::size_t i = lo; i < hi; ++i) {
-                const int l = lp[i] | ((bins[i] > sb) << level);
-                lp[i] = l;
-                cnt[l] += smp[i];
-              }
-            }
-          });
+          per_row((std::size_t)n, true, [&](std::size_t lo, std::size_t hi) { add_split(s, r, level, lp, lo, hi); });
         }
+        if (level + 1 == P.depth) break;
+        // the sampled rows' new leaves, and the rows in each: counted per
+        // fixed chunk of rows, added up after
+        const std::size_t nl = (std::size_t)2 << level, stride = lcnt_stride(level + 1);
+        const std::size_t m = rows.size(), nck = (m + row_chunk - 1) / row_chunk;
+        ck_lcnt.assign(nck * stride, 0);
+        per_chunk(nck, m >= 16384, [&](std::size_t k) {
+          const std::size_t lo = k * row_chunk, hi = std::min(m, lo + row_chunk);
+          int* cnt = ck_lcnt.data() + k * stride;
+          int* lp = rows.leaf.data();
+          const int* rp = rows.row.data();
+          // two counts per leaf, for the rows in turn: successive rows of one
+          // leaf do not wait for each other
+          auto run = [&](const auto& above) {
+            for (std::size_t j = lo; j < hi; ++j) {
+              const int l = lp[j] | ((int)above(rp[j]) << level);
+              lp[j] = l;
+              cnt[(std::size_t)l + (j & 1) * nl] += 1;
+            }
+          };
+          const int sb = s.bin;
+          if (s.type == 2) {
+            const std::uint32_t* pk = projs[s.idx].ts[r].data();
+            const int sh = 8 * s.kind;
+            run([=](int i) { return (int)((pk[i] >> sh) & 0xFFu) > sb; });
+          } else {
+            const std::uint8_t* bins = s.type == 0 ? V.fbin[s.idx].data() : V.ccode8[s.idx].data();
+            if (s.type == 0) run([=](int i) { return (int)bins[i] > sb; });
+            else run([=](int i) { return (int)bins[i] == sb; });
+          }
+          for (std::size_t l = 0; l < nl; ++l) cnt[l] += cnt[l + nl];
+        });
+        lcnt.assign(nl, 0);
         for (std::size_t k = 0; k < nck; ++k)
           for (std::size_t l = 0; l < nl; ++l) lcnt[l] += ck_lcnt[k * stride + l];
       }
@@ -1860,13 +1846,15 @@ struct Fitter {
       // Every permutation's model takes the tree with its own leaves (the
       // rows placed by its own statistics) and its own leaf values, one
       // Newton step per leaf on all rows. Permutation 0's are the tree's.
-      bool has_ts = false;
-      std::vector<int> chosen;
+      std::vector<int> chosen, counted;   // the combinations split on; those by their counter
+      auto note = [](std::vector<int>& v, int k) { if (std::find(v.begin(), v.end(), k) == v.end()) v.push_back(k); };
       for (const Split& s : tree.splits) {
         if (s.type != 2) continue;
-        if (s.kind != 3) has_ts = true;
-        if (std::find(chosen.begin(), chosen.end(), s.idx) == chosen.end()) chosen.push_back(s.idx);
+        note(chosen, s.idx);
+        if (s.kind == 3) note(counted, s.idx);
       }
+      auto by_counter = [&](int pi) { return std::find(counted.begin(), counted.end(), pi) != counted.end(); };
+      for (int q = 0; q < np; ++q) if (q != r) set_fsbits(chosen, q);
       const int nl = 1 << d;
       // one permutation's update; the permutations do not touch each other.
       // The chosen combinations are live (built at this tree's levels, and
@@ -1877,29 +1865,11 @@ struct Fitter {
         std::vector<double>& gq = q == r && !ord ? g : gbuf[q];
         std::vector<double>& hq = q == r && !ord ? h : hbuf[q];
         const std::vector<int>* lp = &leaf;
-        if (q != r && has_ts) {
-          for (int pi : chosen) build_ts(projs[pi], q);
+        if (q != r) {
+          for (int pi : chosen) build(projs[pi], q, by_counter(pi));
           std::vector<int>& lq = lbuf[q];
           lq.assign(n, 0);
-          int* lw = lq.data();
-          // split by split: each split's column resolved once, one pass over the rows
-          for (int k = 0; k < d; ++k) {
-            const Split& s = tree.splits[k];
-            const int sb = s.bin;
-            if (s.type == 1) {
-              const int* cc = tr.ccode[s.idx].data();
-              for (int i = 0; i < n; ++i) lw[i] |= (cc[i] == sb) << k;
-            } else {
-              const std::uint8_t* bs;
-              if (s.type == 0) {
-                bs = tr.fbin[s.idx].data();
-              } else {
-                const Proj& p = projs[s.idx];
-                bs = s.kind == 3 ? p.counter.data() : p.ts[(std::size_t)q * 3 + s.kind].data();
-              }
-              for (int i = 0; i < n; ++i) lw[i] |= (bs[i] > sb) << k;
-            }
-          }
+          for (int k = 0; k < d; ++k) add_split(tree.splits[k], q, k, lq.data(), 0, (std::size_t)n);
           lp = &lq;
         }
         const int* lf = lp->data();
@@ -1907,34 +1877,33 @@ struct Fitter {
         if (ord && q >= ofirst) {
           // each segment's model: one Newton step per leaf on its body rows,
           // added to all its rows
-          const int* oq = perm[q].data();
           double* A = oA[q].data();
-          const double* yp = y.data();
-          const double* wp = w.data();
+          const double* yp = view[q].y.data();
+          const double* wp = view[q].w.data();
           for (int j = 0; j < nseg; ++j) {
             double* Aj = A + oaoff[j];
             std::fill(sg.begin(), sg.end(), 0.0);
             std::fill(sh.begin(), sh.end(), 0.0);
             for (int p = 0; p < oblen[j]; ++p) {
-              const int i = oq[p];
               double gi, hi;
               if (loss == 0) {
-                gi = yp[i] - Aj[p];
+                gi = yp[p] - Aj[p];
                 hi = 1.0;
               } else {
                 const double pr = 1.0 / (1.0 + std::exp(-Aj[p]));
-                gi = yp[i] - pr;
+                gi = yp[p] - pr;
                 hi = pr * (1.0 - pr);
               }
-              sg[lf[i]] += wp[i] * gi;
-              sh[lf[i]] += wp[i] * hi;
+              sg[lf[p]] += wp[p] * gi;
+              sh[lf[p]] += wp[p] * hi;
             }
             for (int l = 0; l < nl; ++l) lv[l] = P.lr * sg[l] / (sh[l] + lambda);
-            for (int p = 0; p < otlen[j]; ++p) Aj[p] += lv[lf[oq[p]]];
+            for (int p = 0; p < otlen[j]; ++p) Aj[p] += lv[lf[p]];
           }
         }
         if (ord && q != 0) return;
-        if (ord || q != r) gradients(Fp[q], y, gq, hq);
+        if (ord || q != r) gradients(Fp[q], view[q].y, gq, hq);
+        const std::vector<double>& w = view[q].w;
         std::fill(sg.begin(), sg.end(), 0.0);
         std::fill(sh.begin(), sh.end(), 0.0);
         for (int i = 0; i < n; ++i) {
@@ -1957,53 +1926,45 @@ struct Fitter {
           for (int q = np - 1; q >= 0; --q) update(q);
         }
       } else {
-        // Plain boosting: the same update in at most three passes, each over
-        // many tasks; every sum over a permutation's rows is one partial sum
-        // per fixed chunk of rows, the chunks added in chunk order between
-        // the passes.
-        //  1. the other permutations' statistics of the chosen combinations
-        //     and their gradients, and permutation r's sums (its leaves and
-        //     gradients are ready); without statistics among the splits the
-        //     other permutations' leaves are r's, and their sums are here too
-        //  2. with statistics among the splits, their leaves and their sums
+        // Plain boosting: the same update in three passes, each over many
+        // tasks; every sum over a permutation's rows is one partial sum per
+        // fixed chunk of rows, the chunks added in chunk order between the
+        // passes.
+        //  1. the other permutations' statistics of the chosen combinations,
+        //     and permutation r's sums (its leaves and gradients are ready)
+        //  2. the other permutations' gradients, leaves and sums
         //  3. every permutation's new values
-        const std::size_t nck = ((std::size_t)n + kRowChunk - 1) / kRowChunk;
+        const std::size_t nck = ((std::size_t)n + row_chunk - 1) / row_chunk;
         std::vector<int> others;
         for (int q = 0; q < np; ++q) if (q != r) others.push_back(q);
         const std::size_t no = others.size();
-        // the statistics still missing: only those split on read them (the
-        // counter is the same for every permutation)
-        std::vector<std::pair<int, int>> bts;   // (combination, permutation)
+        std::vector<std::pair<int, int>> bts;   // statistics still missing: (combination, permutation)
         for (int q : others)
-          for (int pi : chosen) {
-            bool need = false;
-            for (const Split& s : tree.splits) need = need || (s.type == 2 && s.idx == pi && s.kind != 3);
-            if (need && projs[pi].ts[(std::size_t)q * 3].empty()) bts.emplace_back(pi, q);
-          }
+          for (int pi : chosen) if (!built(projs[pi], q, by_counter(pi))) bts.emplace_back(pi, q);
         for (int q : others) {
           gbuf[q].resize(n);
           hbuf[q].resize(n);
-          if (has_ts) lbuf[q].resize(n);
+          lbuf[q].resize(n);
         }
         auto leaves_of = [&](int q) -> const int* {
-          return q != r && has_ts ? lbuf[q].data() : leaf.data();
+          return q != r ? lbuf[q].data() : leaf.data();
         };
         // per permutation and chunk: the sums of w g, w h and (permutation 0
         // under log loss) w per leaf, padded to a cache line. With many
         // leaves (a chunk's three tables above an eighth of its rows: depth 9
         // and up) each permutation's sums are one task over all its rows, in
         // row order, after its leaves and gradients.
-        const bool fine = 3 * (std::size_t)nl <= kRowChunk / 8;
+        const bool fine = 3 * (std::size_t)nl <= row_chunk / 4;
         const std::size_t nsc = fine ? nck : 1;
         const std::size_t pst = (3 * (std::size_t)nl + 7) / 8 * 8;
         upart.resize((std::size_t)np * nsc * pst);
         auto chunk_sums = [&](int q, std::size_t k) {
-          const std::size_t lo = fine ? k * kRowChunk : 0;
-          const std::size_t hi = fine ? std::min((std::size_t)n, lo + kRowChunk) : (std::size_t)n;
+          const std::size_t lo = fine ? k * row_chunk : 0;
+          const std::size_t hi = fine ? std::min((std::size_t)n, lo + row_chunk) : (std::size_t)n;
           const int* lf = leaves_of(q);
           const double* gq = (q == r ? g : gbuf[q]).data();
           const double* hq = (q == r ? h : hbuf[q]).data();
-          const double* wp = w.data();
+          const double* wp = view[q].w.data();
           double* sg = upart.data() + ((std::size_t)q * nsc + k) * pst;
           double* sh = sg + nl;
           double* sw = sh + nl;
@@ -2021,6 +1982,14 @@ struct Fitter {
               sh[lf[i]] += wp[i] * hq[i];
             }
           }
+        };
+        // the leaves of chunk c of the rows
+        auto chunk_leaves = [&](int q, std::size_t c) {
+          if (q == r && all_rows) return;   // they are there
+          const std::size_t lo = c * row_chunk, hi = std::min((std::size_t)n, lo + row_chunk);
+          int* lw = q == r ? leaf.data() : lbuf[q].data();
+          std::fill(lw + lo, lw + hi, 0);
+          for (int j = 0; j < d; ++j) add_split(tree.splits[j], q, j, lw, lo, hi);
         };
         std::vector<std::vector<double>> lvq(np);
         // permutation q's leaf values from its chunks' sums; permutation 0's
@@ -2046,54 +2015,26 @@ struct Fitter {
           }
         };
         auto add = [&](int q, std::size_t k) {
-          const std::size_t lo = k * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
+          const std::size_t lo = k * row_chunk, hi = std::min((std::size_t)n, lo + row_chunk);
           const int* lf = leaves_of(q);
           const double* lv = lvq[q].data();
           double* fq = Fp[q].data();
           for (std::size_t i = lo; i < hi; ++i) fq[i] += lv[lf[i]];
         };
-        const double* yp = y.data();
-        on_pool(bts.size() + (fine ? nck : 0) + no * nck, true, [&](std::size_t k) {
-          if (k < bts.size()) { build_ts(projs[bts[k].first], bts[k].second); return; }
-          k -= bts.size();
-          if (fine) {
-            if (k < nck) { chunk_sums(r, k); return; }
-            k -= nck;
-          }
+        on_pool(bts.size() + (fine ? nck : 0), true, [&](std::size_t k) {
+          if (k < bts.size()) { build(projs[bts[k].first], bts[k].second, by_counter(bts[k].first)); return; }
+          chunk_leaves(r, k - bts.size());
+          chunk_sums(r, k - bts.size());
+        });
+        if (!fine) on_pool(nck, true, [&](std::size_t k) { chunk_leaves(r, k); });
+        on_pool(no * nck, true, [&](std::size_t k) {
           const int q = others[k / nck];
           const std::size_t c = k % nck;
-          const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
-          gradient_rows(Fp[q].data(), yp, gbuf[q].data(), hbuf[q].data(), lo, hi);
-          if (fine && !has_ts) chunk_sums(q, c);
+          const std::size_t lo = c * row_chunk, hi = std::min((std::size_t)n, lo + row_chunk);
+          gradient_rows(Fp[q].data(), view[q].y.data(), gbuf[q].data(), hbuf[q].data(), lo, hi);
+          chunk_leaves(q, c);
+          if (fine) chunk_sums(q, c);
         });
-        if (has_ts) {
-          on_pool(no * nck, true, [&](std::size_t k) {
-            const int q = others[k / nck];
-            const std::size_t c = k % nck;
-            const std::size_t lo = c * kRowChunk, hi = std::min((std::size_t)n, lo + kRowChunk);
-            int* lw = lbuf[q].data();
-            std::fill(lw + lo, lw + hi, 0);
-            // split by split: each split's column resolved once
-            for (int j = 0; j < d; ++j) {
-              const Split& s = tree.splits[j];
-              const int sb = s.bin;
-              if (s.type == 1) {
-                const int* cc = tr.ccode[s.idx].data();
-                for (std::size_t i = lo; i < hi; ++i) lw[i] |= (cc[i] == sb) << j;
-              } else {
-                const std::uint8_t* bs;
-                if (s.type == 0) {
-                  bs = tr.fbin[s.idx].data();
-                } else {
-                  const Proj& p = projs[s.idx];
-                  bs = s.kind == 3 ? p.counter.data() : p.ts[(std::size_t)q * 3 + s.kind].data();
-                }
-                for (std::size_t i = lo; i < hi; ++i) lw[i] |= (bs[i] > sb) << j;
-              }
-            }
-            if (fine) chunk_sums(q, c);
-          });
-        }
         if (!fine) on_pool((std::size_t)np, true, [&](std::size_t q) { chunk_sums((int)q, 0); });
         for (int q = 0; q < np; ++q) finish(q);
         on_pool((std::size_t)np * nck, true, [&](std::size_t k) { add((int)(k / nck), k % nck); });
@@ -2137,54 +2078,56 @@ struct Fitter {
       }
       for (double& v : ofit) v /= (double)(np - ofirst);
     }
+    fsbits.clear();
     if (!has_ev) best_iter = (int)trees.size();
     if (has_ev && P.use_best) {
       for (std::size_t k = (std::size_t)best_iter; k < trees.size(); ++k)
         for (const Split& s : trees[k].splits) if (s.type == 2) projs[s.idx].used -= 1;
       trees.resize(best_iter);
     }
+    // the tables of the projections the model keeps
+    std::vector<int> kept;
+    for (std::size_t k = 0; k < projs.size(); ++k)
+      if (projs[k].used > 0 && projs[k].keys.empty()) kept.push_back((int)k);
+    // some at a time, so that few sets of split outcomes are in memory
+    for (std::size_t lo = 0; lo < kept.size(); lo += 32) {
+      const std::vector<int> part(kept.begin() + lo, kept.begin() + std::min(kept.size(), lo + 32));
+      set_fsbits(part, 0);
+      on_pool(part.size(), true, [&](std::size_t k) { build_tables(projs[part[k]]); });
+      fsbits.clear();
+    }
   }
 };
 
-// Borders (when `make` is set), bins and the rows by bin of each numeric
-// column: one column per task.
+// Borders (when `make` is set) and bins of each numeric column: one column per task.
 struct ColumnWorker : public RcppParallel::Worker {
   const double* x;   // n x pf by columns
   int n, max_borders;
   bool make;
   std::vector<std::vector<double>>& borders;
   std::vector<std::vector<std::uint8_t>>& fbin;
-  std::vector<std::vector<int>>* forder;
   ColumnWorker(const double* x_, int n_, int mb, bool make_, std::vector<std::vector<double>>& b_,
-               std::vector<std::vector<std::uint8_t>>& fb_, std::vector<std::vector<int>>* fo_)
-    : x(x_), n(n_), max_borders(mb), make(make_), borders(b_), fbin(fb_), forder(fo_) {}
+               std::vector<std::vector<std::uint8_t>>& fb_)
+    : x(x_), n(n_), max_borders(mb), make(make_), borders(b_), fbin(fb_) {}
   void operator()(std::size_t begin, std::size_t end) {
     for (std::size_t f = begin; f < end; ++f) {
       const double* col = x + f * (std::size_t)n;
       if (make) borders[f] = make_borders(col, n, max_borders);
       std::uint8_t* b = fbin[f].data();
       for (int i = 0; i < n; ++i) b[i] = (std::uint8_t)bin_of(col[i], borders[f]);
-      if (forder != nullptr) {
-        int start[257] = {0};
-        for (int i = 0; i < n; ++i) start[b[i] + 1] += 1;
-        for (int k = 0; k < 256; ++k) start[k + 1] += start[k];
-        int* o = (*forder)[f].data();
-        for (int i = 0; i < n; ++i) o[start[b[i]]++] = i;
-      }
     }
   }
 };
 
 void bin_data(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc,
               std::vector<std::vector<double>>& borders, Data& d, bool make, int max_borders,
-              std::vector<std::vector<int>>* forder, int nthreads) {
+              int nthreads) {
   d.n = Xf.nrow() > 0 || Xf.ncol() > 0 ? Xf.nrow() : Xc.nrow();
   d.pf = Xf.ncol();
   d.pc = Xc.ncol();
   d.fbin.assign(d.pf, std::vector<std::uint8_t>(d.n));
-  if (forder != nullptr) forder->assign(d.pf, std::vector<int>(d.n));
   if (d.pf > 0) {
-    ColumnWorker cw(&Xf[0], d.n, max_borders, make, borders, d.fbin, forder);
+    ColumnWorker cw(&Xf[0], d.n, max_borders, make, borders, d.fbin);
     if (nthreads > 1 && d.pf > 1) RcppParallel::parallelFor(0, (std::size_t)d.pf, cw, 1, nthreads);
     else cw(0, (std::size_t)d.pf);
   }
@@ -2230,17 +2173,12 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
   Fitter fit(P);
   const int n = y.size(), pf = Xf.ncol(), pc = Xc.ncol();
   fit.borders.resize(pf);
-  bin_data(Xf, Xc, fit.borders, fit.tr, true, P.border_count, &fit.forder, P.nthreads);
+  bin_data(Xf, Xc, fit.borders, fit.tr, true, P.border_count, P.nthreads);
   fit.tr.n = n;
+  if (n < 65536) fit.row_chunk = 2048;
   fit.fhist.resize(pf);
   fit.fhist_level.assign(pf, -1);
   fit.ccard.assign(ccard.begin(), ccard.end());
-  fit.ccode8.resize(pc);
-  for (int c = 0; c < pc; ++c) {
-    if (!fit.is_onehot(c)) continue;
-    fit.ccode8[c].resize(n);
-    for (int i = 0; i < n; ++i) fit.ccode8[c][i] = (std::uint8_t)fit.tr.ccode[c][i];
-  }
   fit.y.assign(y.begin(), y.end());
   fit.w.assign(w.begin(), w.end());
   fit.wsum = std::accumulate(fit.w.begin(), fit.w.end(), 0.0);
@@ -2270,15 +2208,9 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
       std::swap(p[i], p[j]);
     }
   }
-  fit.pcls.assign(P.nperm, std::vector<std::uint8_t>(n));
-  for (int r = 0; r < P.nperm; ++r)
-    for (int t = 0; t < n; ++t) fit.pcls[r][t] = (std::uint8_t)fit.tcls[fit.perm[r][t]];
-  fit.ppos.assign(P.nperm, std::vector<int>(n));
-  for (int r = 0; r < P.nperm; ++r)
-    for (int t = 0; t < n; ++t) fit.ppos[r][fit.perm[r][t]] = t;
   if (y_ev.size() > 0) {
     fit.has_ev = true;
-    bin_data(Xf_ev, Xc_ev, fit.borders, fit.ev, false, 0, nullptr, P.nthreads);
+    bin_data(Xf_ev, Xc_ev, fit.borders, fit.ev, false, 0, P.nthreads);
     fit.ev.n = y_ev.size();
     fit.yev.assign(y_ev.begin(), y_ev.end());
     fit.wev.assign(w_ev.begin(), w_ev.end());
