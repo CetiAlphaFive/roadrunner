@@ -87,3 +87,51 @@ test_that("the elementwise functions and the finite check are right", {
   }
   expect_identical(chk(), with_default_build(chk()))
 })
+
+test_that("boosted_trees() is identical in both builds and for every thread count", {
+  set.seed(4)
+  n <- 6000L
+  d <- data.frame(x1 = rnorm(n), x2 = round(rnorm(n), 1), x3 = runif(n),
+                  f1 = factor(sample(letters[1:12], n, TRUE)),
+                  f2 = factor(sample(300L, n, TRUE)),
+                  f3 = factor(sample(c("a", "b"), n, TRUE)))
+  d$x1[sample(n, 100)] <- NA
+  eta <- ifelse(is.na(d$x1), 0, d$x1) + (as.integer(d$f1) %% 3) * (as.integer(d$f2) %% 2) + d$x3
+  ys <- list(eta + rnorm(n), factor(ifelse(eta + rnorm(n) > 1, "yes", "no")))
+  w <- runif(n, 0.5, 2)
+  for (y in ys) for (depth in c(3L, 8L)) for (bt in c("Bayesian", "MVS")) {
+    f <- function(nt) {
+      m <- boosted_trees(d, y, iterations = 25, depth = depth, bootstrap_type = bt, weights = w,
+                         seed = 9, nthreads = nt)
+      predict(m, d, type = "response", nthreads = 1)
+    }
+    ref <- f(1)
+    expect_identical(ref, f(3))
+    expect_identical(ref, with_default_build(f(1)))
+  }
+})
+
+test_that("enet() least squares paths solve the KKT conditions with few and with many predictors", {
+  # Up to 256 predictors (and no more than rows) the path is solved on the
+  # predictors' cross products, above that on the rows.
+  set.seed(5)
+  n <- 400L
+  for (p in c(1L, 3L, 40L, 256L, 257L, 450L)) for (int in c(TRUE, FALSE)) for (a in c(0.3, 1)) {
+    x <- matrix(rnorm(n * p), n, p)
+    y <- 1 + drop(x[, seq_len(min(p, 5L)), drop = FALSE] %*% rep(0.5, min(p, 5L))) + rnorm(n)
+    w <- runif(n, 0.5, 2)
+    w <- w / sum(w)
+    lam <- 0.1
+    f <- enet(x, y, family = "gaussian", weights = w, alpha = a, lambda = c(0.4, 0.2, lam), standardize = FALSE,
+              intercept = int, foldid = rep_len(1:5, n), thresh = 1e-14, nthreads = 1)
+    b <- f$beta[, 3]
+    r <- y - f$a0[[3]] - drop(x %*% b)
+    # as in glmnet, the ridge part is relative to the standard deviation of y
+    sy <- sqrt(sum(w * (y - int * sum(w * y))^2))
+    g <- drop(crossprod(x, w * r)) - (1 - a) * lam / sy * b
+    expect_true(any(b != 0))
+    expect_lt(max(abs(g[b != 0] - a * lam * sign(b[b != 0]))), 1e-6)
+    expect_true(all(abs(g[b == 0]) <= a * lam + 1e-6))
+    if (int) expect_lt(abs(sum(w * r)), 1e-7)
+  }
+})

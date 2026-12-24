@@ -1,3 +1,28 @@
+# roadrunner 0.0.0.9097
+
+## Faster `boosted_trees()` and least-squares `enet()`
+
+Seconds per fit from `dev/bench/readme_bench.R` (20,000 rows, 4-core cloud machine; medians of 3):
+
+| Fit | Threads | 0.0.0.9096 | 0.0.0.9097 | compared with |
+|---|---|---|---|---|
+| `enet()`, least squares, 5-fold CV | 1 | 0.222 | 0.033 | glmnet 0.321 |
+| | 4 | 0.120 | 0.019 | glmnet 0.233 |
+| `boosted_trees()`, numeric | 1 | 3.15 | 2.09 | LightGBM 2.55 |
+| | 4 | 1.28 | 0.92 | LightGBM 1.04 |
+| `boosted_trees()`, 4 factors | 1 | 8.19 | 4.16 | LightGBM 2.56 |
+| | 4 | 2.71 | 1.81 | LightGBM 1.72 |
+| `boosted_trees()`, 4 factors, binary | 1 | 8.40 | 4.73 | LightGBM 2.77, XGBoost 8.04 |
+| | 4 | 2.67 | 1.90 | LightGBM 1.65, XGBoost 3.12 |
+
+- `boosted_trees()` keeps the rows in the order of each permutation, gets the tables of the larger child of every leaf by
+  subtraction for the factors' statistics too, and uses AVX2 where the processor has it. The two builds give the same
+  bits, and a fit is still the same for every thread count. Test error on the benchmark data is unchanged.
+- With factors, LightGBM is still faster. By default `boosted_trees()` also tries combinations of factors, which LightGBM
+  does not, and has the lower test error there (MSE 1.50 against 1.87).
+- `enet(family = "gaussian")` with up to 256 predictors, and no more predictors than rows, solves the whole path on the
+  predictors' cross products. On the benchmark data the coefficients moved by less than 1e-14.
+
 # roadrunner 0.0.0.9096
 
 ## `krls()` is no longer slower with a tuned math library
