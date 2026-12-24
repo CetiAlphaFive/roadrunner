@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9095</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9096</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,45 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9096" id="roadrunner-0009096">roadrunner 0.0.0.9096<a class="anchor" aria-label="anchor" href="#roadrunner-0009096"></a></h2>
+<div class="section level3">
+<h3 id="krls-is-no-longer-slower-with-a-tuned-math-library-0-0-0-9096">
+<code>krls()</code> is no longer slower with a tuned math library<a class="anchor" aria-label="anchor" href="#krls-is-no-longer-slower-with-a-tuned-math-library-0-0-0-9096"></a></h3>
+<p>Version 0.0.0.9081 moved the exact and logistic fits from LAPACK to the package’s own threaded code. That was much faster with R’s reference BLAS and slower with MKL. The package’s code now holds its own against MKL, so there is no switch between the two and the results still do not depend on the library’s threading.</p>
+<table class="table"><colgroup><col width="25%"><col width="25%"><col width="25%"><col width="25%"></colgroup><thead><tr><th>4 cores, 10 predictors</th>
+<th>0.0.0.9080</th>
+<th>0.0.0.9094</th>
+<th>0.0.0.9096</th>
+</tr></thead><tbody><tr><td>MKL: <code><a href="../reference/krls.html">krls()</a></code>, 2,000 rows</td>
+<td>1.0 s</td>
+<td>2.3 s</td>
+<td>1.1 s</td>
+</tr><tr><td>MKL: <code><a href="../reference/krls.html">krls()</a></code>, 5,000 rows</td>
+<td>14.4 s</td>
+<td>29.4 s</td>
+<td>12.8 s</td>
+</tr><tr><td>MKL: <code>krls(loss = "logistic")</code>, 2,000 rows</td>
+<td>11.4 s</td>
+<td>18.1 s</td>
+<td>5.4 s</td>
+</tr><tr><td>reference BLAS: <code><a href="../reference/krls.html">krls()</a></code>, 2,000 rows</td>
+<td></td>
+<td>2.2 s</td>
+<td>1.2 s</td>
+</tr><tr><td>reference BLAS: <code><a href="../reference/krls.html">krls()</a></code>, 5,000 rows</td>
+<td></td>
+<td>30.6 s</td>
+<td>14.7 s</td>
+</tr><tr><td>reference BLAS: <code>krls(loss = "logistic")</code>, 2,000 rows</td>
+<td></td>
+<td>82 s</td>
+<td>68 s</td>
+</tr></tbody></table><ul><li>The matrix products, the Cholesky factor, the leverages of a logistic fit and the back-transformation of the eigenvectors work on blocks that fit in the cache, and use AVX2 or AVX-512 where the processor has them (chosen at run time; not on Windows, where the compiler does not support it safely).</li>
+<li>The eigenvectors of the tridiagonal matrix, the last step of the decomposition that ran on one thread, are computed on threads from 1,000 rows on.</li>
+<li>A fit is the same for every thread count, as before, and the package’s own kernels give the same bits for every instruction set. Compared with 0.0.0.9094 a fit can differ in the last digits (under 1e-12 relative in the fits compared).</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9095" id="roadrunner-0009095">roadrunner 0.0.0.9095<a class="anchor" aria-label="anchor" href="#roadrunner-0009095"></a></h2>
 <div class="section level3">
