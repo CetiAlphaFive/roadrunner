@@ -3,26 +3,42 @@
 ##
 ## Run from the package source directory:  Rscript dev/bench/readme_bench.R
 ## Needs the reference packages (earth, KRLS, penalizedLDA, mboost, dbarts, ranger, grf, rFerns,
-## glmnet, rpart, MASS, survival, catboost); a task whose reference is not installed is skipped.
-## Writes dev/bench/readme_bench.csv (one row per task, package and thread count);
-## dev/bench/readme_table.R turns it into the README table and figure.
+## glmnet, rpart, MASS, survival, catboost, xgboost, lightgbm, SuperLearner); a task whose
+## reference is not installed is skipped and named at the end. RhpcBLASctl is needed to set
+## the thread count of a threaded BLAS.
+## Writes dev/bench/readme_bench.csv (one row per task, package and thread count) and
+## dev/bench/readme_bench_session.txt (hardware, BLAS, compiler, package versions);
+## dev/bench/readme_table.R turns the CSV into the README table and figure.
 ##
 ## Simulated data, one seed. Each fit, and each prediction on the test rows, is timed
 ## REPS times (default 3) at each thread count; the CSV holds the median elapsed seconds.
 ## Calls that take less than half a second are repeated inside each timing and the
-## time per call is reported. A package without a thread argument is timed once and
-## its row is marked threads = 1.
-## Environment: REPS, THREADS (e.g. "1,8"), SCALE (multiplies the row counts; use a
+## time per call is reported. A threaded BLAS (OpenBLAS, MKL) is held to the same thread
+## count as the column being timed, for both sides. A package without a thread argument
+## is marked threaded = FALSE; it is timed at one thread, and at the higher counts too when
+## the BLAS is threaded, since its matrix work can then use the extra threads.
+## A run can be extended: with APPEND=1 the tasks named in TASKS replace their rows in OUT.
+## Environment: REPS, THREADS (e.g. "1,4"), APPEND, SCALE (multiplies the row counts; use a
 ## small value for a quick trial), TASKS (comma-separated task names), OUT.
 suppressPackageStartupMessages(library(roadrunner))
 
 reps    <- as.integer(Sys.getenv("REPS", "3"))
-threads <- as.integer(strsplit(Sys.getenv("THREADS", "1,8"), ",")[[1]])
+threads <- as.integer(strsplit(Sys.getenv("THREADS", "1,4"), ",")[[1]])
 scale   <- as.numeric(Sys.getenv("SCALE", "1"))
 out_csv <- Sys.getenv("OUT", "dev/bench/readme_bench.csv")
 nn <- function(n) max(200L, as.integer(round(n * scale)))
+session_txt <- sub("\\.csv$", "_session.txt", out_csv)
 have <- function(pkg) requireNamespace(pkg, quietly = TRUE)
 ver <- function(pkg) if (pkg == "stats") as.character(getRversion()) else as.character(utils::packageVersion(pkg))
+## BLAS threads: set to the column's thread count before each timing. blas_threads is
+## FALSE for a BLAS that runs on one thread whatever it is told (R's reference BLAS).
+set_blas <- function(th) if (have("RhpcBLASctl")) RhpcBLASctl::blas_set_num_threads(th)
+blas_threads <- have("RhpcBLASctl") && {
+  set_blas(max(threads))
+  isTRUE(RhpcBLASctl::blas_get_num_procs() == max(threads)) && max(threads) > 1L
+}
+if (!have("RhpcBLASctl"))
+  message("RhpcBLASctl is not installed: a threaded BLAS would run at its own default thread count.")
 cat(R.version.string, "| roadrunner", ver("roadrunner"), "| reps", reps, "| threads",
     paste(threads, collapse = ","), "| scale", scale, "\n")
 
@@ -110,6 +126,53 @@ cb_fit <- function(d, y, loss, th) {
                                          logging_level = "Silent", allow_writing_files = FALSE))
 }
 
+## The comparisons below were added later; their data are drawn last so that the data of
+## every earlier task stay the same.
+## elastic net, continuous outcome: the 50 predictors and folds of the logistic task
+yc50 <- reg_of(x50); yc50_t <- reg_of(x50t)
+## XGBoost and LightGBM: the same number of trees, learning rate and depth as boosted_trees()
+## (1,000 trees, its automatic rate, depth 6). Their own defaults are 100 trees, which is a
+## different amount of work. Factors go in natively; the data set is built inside the timed call.
+rate_num <- rate_cat <- rate_bin <- NULL
+delayedAssign("rate_num", boosted_trees(x, yreg, seed = 1)$learning_rate)
+delayedAssign("rate_cat", boosted_trees(dbt, ybt, seed = 1)$learning_rate)
+delayedAssign("rate_bin", boosted_trees(dbt, factor(ybtb), seed = 1)$learning_rate)
+xgb_fit <- function(d, y, objective, rate, th) {
+  xgboost::xgb.train(params = xgboost::xgb.params(objective = objective, learning_rate = rate, max_depth = 6,
+                                                  tree_method = "hist", nthread = th, seed = 1),
+                     data = xgboost::xgb.DMatrix(d, label = y, nthread = th), nrounds = 1000L, verbose = 0)
+}
+xgb_pred <- function(m, d, th) predict(m, xgboost::xgb.DMatrix(d, nthread = th))
+## LightGBM takes a numeric matrix: factor codes from 0, named as categorical.
+lgb_x <- function(d) if (is.matrix(d)) d else {
+  vapply(d, function(v) if (is.factor(v)) as.integer(v) - 1 else as.numeric(v), numeric(nrow(d)))
+}
+lgb_fit <- function(d, y, objective, rate, th) {
+  cats <- if (is.data.frame(d)) names(d)[vapply(d, is.factor, NA)]
+  pars <- list(objective = objective, learning_rate = rate, max_depth = 6L, num_leaves = 64L,
+               num_threads = th, seed = 1L, verbosity = -1L)
+  lightgbm::lgb.train(params = pars, nrounds = 1000L, verbose = -1L,
+                      data = lightgbm::lgb.Dataset(lgb_x(d), label = y, categorical_feature = cats, params = pars))
+}
+lgb_pred <- function(m, d, th) predict(m, lgb_x(d), params = list(num_threads = th))
+## meep() against SuperLearner: the same five folds and the same four learners at matching
+## settings (MARS, least squares, lasso, forest), stacked by non-negative least squares.
+n_sl <- nn(5000L); xsl <- x[seq_len(n_sl), , drop = FALSE]; ysl <- yreg[seq_len(n_sl)]
+dsl <- data.frame(xsl); dsl_t <- data.frame(xt)
+fold_sl <- sample(rep(1:5, length.out = n_sl))
+nk_sl <- 41L                                      # both MARS fits: at most 41 terms going forward
+sl_env <- function(th) {
+  e <- new.env(parent = if (have("SuperLearner")) asNamespace("SuperLearner") else globalenv())
+  e$SL.lasso5 <- function(...) SuperLearner::SL.glmnet(..., alpha = 1, nfolds = 5)
+  e$SL.earth41 <- function(...) SuperLearner::SL.earth(..., nk = nk_sl)
+  e$SL.forest <- function(Y, X, newX, ...) {
+    fit <- ranger::ranger(x = X, y = Y, num.trees = ntree, mtry = 4L, min.node.size = 5L, num.threads = th, seed = 1)
+    list(pred = predict(fit, newX, num.threads = th)$predictions,
+         fit = structure(list(object = fit, verbose = FALSE), class = "SL.ranger"))
+  }
+  e
+}
+
 ## ---- accuracy ----------------------------------------------------------------
 err_of <- function(truth) function(pred) mean(as.character(pred) != as.character(truth))
 mse_of <- function(truth) function(pred) mean((as.numeric(pred) - truth)^2)
@@ -120,6 +183,10 @@ brier <- function(prob) {
 logloss <- function(p) {
   p <- pmin(pmax(as.numeric(p), 1e-12), 1 - 1e-12)
   -mean(ybin_t * log(p) + (1 - ybin_t) * log(1 - p))
+}
+logloss_bt <- function(p) {
+  p <- pmin(pmax(as.numeric(p), 1e-12), 1 - 1e-12)
+  -mean(ybtb_t * log(p) + (1 - ybtb_t) * log(1 - p))
 }
 pinball <- function(q) mean(sapply(seq_along(qs), function(j) {
   u <- yreg_t - q[, j]
@@ -147,6 +214,15 @@ task <- function(fitter, ref, what, n, p, metric, ours, theirs, acc,
   list(fitter = fitter, ref = ref, what = what, n = n, p = p, metric = metric, ours = ours,
        theirs = theirs, acc = acc, ours_threaded = ours_threaded, ref_threaded = ref_threaded)
 }
+## The boosted_trees() side of the CatBoost, XGBoost and LightGBM rows: timed once per data
+## set (same key), then paired with each reference.
+bt_side <- function(key, d, y, dt) list(
+  key = key,
+  fit = function(th) boosted_trees(d, y, seed = 1, nthreads = th),
+  pred = function(m, th) predict(m, dt, nthreads = th))
+bt_num <- bt_side("num", x, yreg, xt)
+bt_cat <- bt_side("cat", dbt, ybt, dbt_t)
+bt_bin <- bt_side("bin", dbt, factor(ybtb), dbt_t)
 tasks <- list(
   ares = task("ares()", "earth", "MARS regression, degree 2", n_mars, 10L, "MSE",
     list(fit = function(th) ares(xm, ym, degree = 2, nthreads = th),
@@ -259,23 +335,42 @@ tasks <- list(
          }),
     cindex, ref_threaded = TRUE),
   boosted = task("boosted_trees()", "catboost", "boosted trees, 4 factors", n_bt, 14L, "MSE",
-    list(fit = function(th) boosted_trees(dbt, ybt, seed = 1, nthreads = th),
-         pred = function(m, th) predict(m, dbt_t, nthreads = th)),
+    bt_cat,
     list(fit = function(th) cb_fit(dbt, ybt, "RMSE", th),
          pred = function(m, th) catboost::catboost.predict(m, catboost::catboost.load_pool(dbt_t),
                                                            thread_count = th)),
     mse_of(ybt_t), ref_threaded = TRUE),
   boosted_bin = task("boosted_trees()", "catboost", "boosted trees, 4 factors, binary", n_bt, 14L, "log loss",
-    list(fit = function(th) boosted_trees(dbt, factor(ybtb), seed = 1, nthreads = th),
-         pred = function(m, th) predict(m, dbt_t, nthreads = th)),
+    bt_bin,
     list(fit = function(th) cb_fit(dbt, ybtb, "Logloss", th),
          pred = function(m, th) catboost::catboost.predict(m, catboost::catboost.load_pool(dbt_t),
                                                            prediction_type = "Probability",
                                                            thread_count = th)),
-    function(p) {
-      p <- pmin(pmax(as.numeric(p), 1e-12), 1 - 1e-12)
-      -mean(ybtb_t * log(p) + (1 - ybtb_t) * log(1 - p))
-    }, ref_threaded = TRUE),
+    logloss_bt, ref_threaded = TRUE),
+  boosted_num_xgb = task("boosted_trees()", "xgboost", "boosted trees, numeric", n_big, 20L, "MSE",
+    bt_num, list(fit = function(th) xgb_fit(x, yreg, "reg:squarederror", rate_num, th),
+                 pred = function(m, th) xgb_pred(m, xt, th)),
+    mse_of(yreg_t), ref_threaded = TRUE),
+  boosted_num_lgb = task("boosted_trees()", "lightgbm", "boosted trees, numeric", n_big, 20L, "MSE",
+    bt_num, list(fit = function(th) lgb_fit(x, yreg, "regression", rate_num, th),
+                 pred = function(m, th) lgb_pred(m, xt, th)),
+    mse_of(yreg_t), ref_threaded = TRUE),
+  boosted_xgb = task("boosted_trees()", "xgboost", "boosted trees, 4 factors", n_bt, 14L, "MSE",
+    bt_cat, list(fit = function(th) xgb_fit(dbt, ybt, "reg:squarederror", rate_cat, th),
+                 pred = function(m, th) xgb_pred(m, dbt_t, th)),
+    mse_of(ybt_t), ref_threaded = TRUE),
+  boosted_lgb = task("boosted_trees()", "lightgbm", "boosted trees, 4 factors", n_bt, 14L, "MSE",
+    bt_cat, list(fit = function(th) lgb_fit(dbt, ybt, "regression", rate_cat, th),
+                 pred = function(m, th) lgb_pred(m, dbt_t, th)),
+    mse_of(ybt_t), ref_threaded = TRUE),
+  boosted_bin_xgb = task("boosted_trees()", "xgboost", "boosted trees, 4 factors, binary", n_bt, 14L, "log loss",
+    bt_bin, list(fit = function(th) xgb_fit(dbt, ybtb, "binary:logistic", rate_bin, th),
+                 pred = function(m, th) xgb_pred(m, dbt_t, th)),
+    logloss_bt, ref_threaded = TRUE),
+  boosted_bin_lgb = task("boosted_trees()", "lightgbm", "boosted trees, 4 factors, binary", n_bt, 14L, "log loss",
+    bt_bin, list(fit = function(th) lgb_fit(dbt, ybtb, "binary", rate_bin, th),
+                 pred = function(m, th) lgb_pred(m, dbt_t, th)),
+    logloss_bt, ref_threaded = TRUE),
   ferns = task("ferns()", "rFerns", "random ferns, 500 of depth 5", n_big, 20L, "misclassification",
     list(fit = function(th) ferns(x = dcls[-1], y = ycls, ferns = 500L, depth = 5L, seed = 1L, nthreads = th),
          pred = function(m, th) predict(m, dcls_t)),
@@ -291,6 +386,12 @@ tasks <- list(
     list(fit = function(th) glmnet::cv.glmnet(x50, ybin, family = "binomial", alpha = 0.5, foldid = foldid),
          pred = function(m, th) predict(m, x50t, s = "lambda.min", type = "response")),
     logloss),
+  enet_gaussian = task("enet()", "glmnet", "elastic-net least squares, 5-fold CV", n_big, 50L, "MSE",
+    list(fit = function(th) enet(x50, yc50, family = "gaussian", alpha = 0.5, foldid = foldid, nthreads = th),
+         pred = function(m, th) predict(m, x50t, s = "lambda.min", type = "response")),
+    list(fit = function(th) glmnet::cv.glmnet(x50, yc50, family = "gaussian", alpha = 0.5, foldid = foldid),
+         pred = function(m, th) predict(m, x50t, s = "lambda.min", type = "response")),
+    mse_of(yc50_t)),
   cart = task("cart()", "rpart", "classification tree", n_big, 20L, "misclassification",
     list(fit = function(th) cart(y ~ ., dcls, nthreads = th),
          pred = function(m, th) predict(m, dcls_t, type = "class")),
@@ -309,10 +410,29 @@ tasks <- list(
          pred = function(m, th) top_class(predict(m, x50t))),
     list(fit = function(th) MASS::qda(x50, y50),
          pred = function(m, th) predict(m, x50t)$class),
-    err_of(y50_t))
+    err_of(y50_t)),
+  meep = task("meep()", "SuperLearner", "stack of 4 learners, 5 folds", n_sl, 20L, "MSE",
+    list(fit = function(th) meep(xsl, ysl, folds = fold_sl, learners = c("ares", "ols", "lasso", "frf"),
+                                 tune = "none", final_fit = "eager", seed = 1, nthreads = th,
+                                 ares_args = list(degree = 2, penalty = 3, nk = nk_sl),
+                                 frf_args = list(num.trees = ntree, mtry = 4L, min.node.size = 5, num.threads = th)),
+         pred = function(m, th) predict(m, xt)),
+    list(fit = function(th) {
+           set.seed(1)
+           SuperLearner::SuperLearner(ysl, dsl, SL.library = c("SL.earth41", "SL.lm", "SL.lasso5", "SL.forest"),
+                                      cvControl = list(V = 5L, validRows = unname(split(seq_len(n_sl), fold_sl))),
+                                      env = sl_env(th))
+         },
+         pred = function(m, th) predict(m, dsl_t, onlySL = TRUE, num.threads = th)$pred),
+    mse_of(yreg_t), ref_threaded = TRUE)
 )
 only <- Sys.getenv("TASKS")
-if (nzchar(only)) tasks <- tasks[strsplit(only, ",")[[1]]]
+if (nzchar(only)) {
+  only <- strsplit(only, ",")[[1]]
+  if (length(bad <- setdiff(only, names(tasks)))) stop("unknown task(s): ", paste(bad, collapse = ", "))
+  all_tasks <- names(tasks)
+  tasks <- tasks[only]
+} else all_tasks <- names(tasks)
 
 ## ---- timing ------------------------------------------------------------------
 ## Elapsed seconds per call; a call under half a second is repeated to fill about one.
@@ -345,19 +465,26 @@ time_one <- function(impl, th) {
   list(fit = stats::median(fit_s), pred = stats::median(pred_s), pr = first)
 }
 
-rows <- list()
+rows <- list(); done <- list(); skipped <- character()
 for (tn in names(tasks)) {
   tk <- tasks[[tn]]
   if (!have(tk$ref)) {
     cat(sprintf("%-22s skipped: package %s is not installed\n", tn, tk$ref))
+    skipped <- c(skipped, sprintf("%s (%s)", tn, tk$ref))
     next
   }
   ours_pr <- list()
   for (who in c("ours", "theirs")) {
     threaded <- if (who == "ours") tk$ours_threaded else tk$ref_threaded
     pkg <- if (who == "ours") "roadrunner" else tk$ref
-    for (th in if (threaded) threads else 1L) {
-      res <- suppressWarnings(time_one(tk[[who]], th))
+    for (th in if (threaded || blas_threads) threads else 1L) {
+      key <- if (!is.null(tk[[who]]$key)) paste(tk[[who]]$key, th)
+      res <- if (!is.null(key)) done[[key]]
+      if (is.null(res)) {
+        set_blas(th)
+        res <- suppressWarnings(time_one(tk[[who]], th))
+        if (!is.null(key)) done[[key]] <- res
+      }
       acc <- tk$acc(res$pr)
       if (who == "ours") ours_pr[[as.character(th)]] <- res$pr
       rows[[length(rows) + 1L]] <- data.frame(
@@ -374,5 +501,39 @@ for (tn in names(tasks)) {
                 all(vapply(ours_pr[-1], identical, NA, ours_pr[[1]]))))
 }
 res <- do.call(rbind, rows)
+if (Sys.getenv("APPEND") == "1" && file.exists(out_csv)) {
+  old <- utils::read.csv(out_csv, stringsAsFactors = FALSE)
+  res <- rbind(old[!old$task %in% res$task, ], res)
+  res <- res[order(match(res$task, all_tasks)), ]
+}
 utils::write.csv(res, out_csv, row.names = FALSE)
 cat("wrote", out_csv, "\n")
+
+## ---- hardware and versions -----------------------------------------------------
+proc_field <- function(file, field) {
+  l <- if (file.exists(file)) grep(paste0("^", field), readLines(file, warn = FALSE), value = TRUE) else character()
+  if (length(l)) trimws(sub("^[^:]*:", "", l[1])) else "unknown"
+}
+r_config <- function(v) paste(system2(file.path(R.home("bin"), "R"), c("CMD", "config", v), stdout = TRUE), collapse = " ")
+cxx <- r_config("CXX17")
+pkgs <- c("roadrunner", "Rcpp", "RcppArmadillo", "RcppParallel", "RhpcBLASctl",
+          setdiff(unique(res$package), c("roadrunner", "stats")), "survival")
+pkgs <- unique(pkgs[vapply(pkgs, have, NA)])
+s_info <- utils::sessionInfo()
+writeLines(c(
+  paste("date:", format(Sys.Date())),
+  paste("cpu:", proc_field("/proc/cpuinfo", "model name")),
+  paste("logical cpus:", parallel::detectCores()),
+  paste("memory:", proc_field("/proc/meminfo", "MemTotal")),
+  paste("platform:", R.version$platform), paste("os:", s_info$running),
+  paste("r:", R.version.string), paste("blas:", basename(s_info$BLAS)), paste("lapack:", basename(s_info$LAPACK)),
+  paste("lapack version:", La_version()),
+  paste("blas threads follow the thread column:", blas_threads),
+  paste("compiler:", tryCatch(system(paste(cxx, "--version"), intern = TRUE)[1], error = function(e) cxx)),
+  paste("c++ flags:", gsub("-f(debug|macro)-prefix-map=\\S+|-isystem \\S+", "", r_config("CXX17FLAGS"))),
+  paste("thread counts:", paste(threads, collapse = ", ")), paste("repetitions:", reps),
+  "packages:", paste0("  ", pkgs, " ", vapply(pkgs, ver, "")),
+  paste("skipped, reference package not installed:", if (length(skipped)) paste(skipped, collapse = ", ") else "none")
+), session_txt)
+cat("wrote", session_txt, "\n")
+if (length(skipped)) cat("skipped, reference package not installed:", paste(skipped, collapse = ", "), "\n")

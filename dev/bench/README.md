@@ -4,16 +4,19 @@ Timing and agreement scripts. None of them is part of the test suite.
 
 | File | What it does |
 |:---|:---|
-| `readme_bench.R` | Times and scores every fitter against its reference package; writes `readme_bench.csv`. |
+| `readme_bench.R` | Times and scores every fitter against its reference package; writes `readme_bench.csv` and `readme_bench_session.txt` (hardware, math library, compiler, package versions). |
+| `readme_bench_arm_9083.csv` | The earlier run on an Arm machine, kept for comparison (see below). |
 | `readme_table.R` | Draws the README table and `man/figures/README-speed.png` from that CSV. |
+| `boosting_defaults.R` | XGBoost and LightGBM at their own defaults on the same data. |
 | `cart.R`, `enet.R`, `ferns.R`, `lda.R` | Closer studies of one fitter against rpart, glmnet, rFerns and MASS. |
 
 ## How the README comparison was run
 
 Times are the median elapsed seconds of three runs, at `nthreads = 1` and
-`nthreads = 8`. A call under half a second is repeated and the
-time per call reported. Where a reference package has no thread argument, its
-one-thread time is used in the 8-thread column (marked †).
+`nthreads = 4`. A call under half a second is repeated and the
+time per call reported. The math library (BLAS) is held to the thread count of the
+column for both packages. A reference package with no thread argument is marked †; in the
+4-thread column only its matrix work can use the extra threads.
 
 The data are simulated at the sizes shown in the table, with Gaussian predictors
 (uniform for the MARS, boosting and BART rows, which use Friedman's first benchmark
@@ -29,7 +32,7 @@ exceptions, made so that both sides do the same work:
 - `rpart()` runs with `xval = 0, maxsurrogate = 0, maxcompete = 0`. By default it
   also cross-validates the tree ten times and searches for surrogate and competing
   splits, none of which `cart()` computes. With rpart's defaults the same fit took
-  835 ms.
+  835 ms on the Arm machine.
 - `plda()` and `PenalizedLDA()` use `lambda = 0.1` and `K = 2` with no tuning.
 - `bgam()` and `gamboost()` take 200 steps with `nu = 0.1` and matching P-spline
   settings (20 knots, cubic, second-order difference penalty), with no tuning.
@@ -37,11 +40,25 @@ exceptions, made so that both sides do the same work:
   sweeps, with `seed = 1` and everything else at its default. Both keep their trees,
   and the predictions come from `predict()`. With four chains the 8-thread column
   uses four of the threads.
-- `enet()` and `cv.glmnet()` use `alpha = 0.5` and the same five folds.
+- `enet()` and `cv.glmnet()`, for both outcomes, use `alpha = 0.5` and the same five folds.
 - `boosted_trees()` and `catboost.train()` both run at their defaults (1,000 trees of
   depth 6) with seed 1, on 10 Gaussian predictors and 4 factors with 8, 40, 200 and
   1,000 levels; CatBoost's data set is built inside the timed call, as `boosted_trees()`
   encodes its own.
+- XGBoost and LightGBM run with 1,000 trees, depth 6 (LightGBM: at most 64 leaves) and the
+  learning rate that `boosted_trees()` picks for the data, with everything else at its
+  default and no early stopping. Factors go in as native categorical predictors, and the data set is built
+  inside the timed call. The numeric rows use the 20 Gaussian predictors of the forest
+  rows, the others the CatBoost data. The `boosted_trees()` fit is timed once per data
+  set and shown beside each reference.
+- `meep()` is compared with `SuperLearner()`: the same 5,000 rows and five folds, a
+  continuous outcome and no treatment, and four learners at matching settings: MARS (degree 2, penalty 3, at most 41
+  forward terms), least squares, lasso with 5-fold CV, and a forest (500 trees, 4
+  variables per split, node size 5), using earth, `lm()`, glmnet and ranger on the
+  SuperLearner side. Both stack by non-negative least squares and refit on all rows for
+  prediction (`final_fit = "eager"`), but `meep()` refits only the learners with positive
+  weight and `SuperLearner()` all four. Only ranger uses threads there. This is a comparison of whole
+  stacks, so the faster learners explain much of the gap.
 - Both ferns models have 500 ferns of depth 5.
 - Forests have 500 trees and `seed = 1`. Against ranger both sides run at their
   defaults, which differ in places (in regression `frf()` tries 6 variables per
@@ -63,16 +80,82 @@ splits, and `enet()` picks the same `lambda.min` as `cv.glmnet()` on the same fo
 The forests and ferns use their own random streams, so they match ranger, grf and
 rFerns in distribution, not draw for draw.
 
+Predictions were identical at 1 and 4 threads for every fitter except `krls()`, which
+moved by about 2e-14. That comes from the threaded math library: with OpenBLAS held to one
+thread, `krls()` returns identical results for `nthreads = 1` and `nthreads = 4`.
+
+## Speed-up on each machine
+
+Fit time of the reference divided by roadrunner's; below 1 means roadrunner is slower.
+The machines differ in processor, math library, thread count and package versions, so a
+difference between them has no single cause.
+
+| Fitter | Reference | Task | Intel, 1 thread | Intel, 4 threads | Arm, 1 thread | Arm, 8 threads |
+|:---|:---|:---|---:|---:|---:|---:|
+| `ares()` | earth | MARS regression, degree 2 | 6.7× | 11× | 4.9× | 11× |
+| `krls()` | KRLS | kernel regularised least squares, exact | 3.0× | 5.9× | 30× | 81× |
+| `plda()` | penalizedLDA | penalised LDA, L1, K = 2 | 27× | 38× | 7.8× | 8.3× |
+| `ols()` | stats | least squares, formula | 3.3× | 4.3× | 0.79× | 1.0× |
+| `logreg()` | stats | logistic regression, formula | 5.7× | 7.9× | 2.8× | 5.2× |
+| `bgam()` | mboost | P-spline boosting, 200 steps | 21× | 26× | 28× | 28× |
+| `bart()` | dbarts | BART, 4 chains of 250 draws | 1.9× | 2.0× | 2.0× | 2.8× |
+| `frf()` | ranger | forest, classification | 6.6× | 8.1× | 7.3× | 7.7× |
+| `frf()` | ranger | forest, regression | 5.0× | 6.8× | 5.3× | 5.5× |
+| `frf()` | ranger | forest, class probabilities | 8.2× | 7.7× | 7.2× | 8.1× |
+| `frf()` | ranger | forest, survival | 13× | 10× | 12× | 14× |
+| `frf()` | grf | honest forest, regression | 6.2× | 6.7× | 5.8× | 6.0× |
+| `quantile_frf()` | grf | forest, quantiles | 1.1× | 1.3× | 1.3× | 1.4× |
+| `probability_frf()` | grf | honest forest, class probabilities | 4.5× | 5.6× | 4.6× | 5.1× |
+| `survival_frf()` | grf | honest forest, survival | 0.93× | 0.89× | 1.1× | 1.1× |
+| `boosted_trees()` | catboost | boosted trees, 4 factors | 1.7× | 2.5× | 2.0× | 2.4× |
+| `boosted_trees()` | catboost | boosted trees, 4 factors, binary | 2.6× | 3.3× | 3.1× | 4.1× |
+| `boosted_trees()` | xgboost | boosted trees, numeric | 1.5× | 1.9× | not run | not run |
+| `boosted_trees()` | lightgbm | boosted trees, numeric | 0.73× | 1.2× | not run | not run |
+| `boosted_trees()` | xgboost | boosted trees, 4 factors | 1.4× | 1.8× | not run | not run |
+| `boosted_trees()` | lightgbm | boosted trees, 4 factors | 0.39× | 0.73× | not run | not run |
+| `boosted_trees()` | xgboost | boosted trees, 4 factors, binary | 1.3× | 1.2× | not run | not run |
+| `boosted_trees()` | lightgbm | boosted trees, 4 factors, binary | 0.39× | 0.58× | not run | not run |
+| `ferns()` | rFerns | random ferns, 500 of depth 5 | 3.6× | 1.7× | 1.7× | 9.1× |
+| `enet()` | glmnet | elastic-net logistic, 5-fold CV | 1.4× | 4.9× | 0.85× | 4.4× |
+| `enet()` | glmnet | elastic-net least squares, 5-fold CV | 0.56× | 1.2× | not run | not run |
+| `cart()` | rpart | classification tree | 2.6× | 5.0× | 3.7× | 7.1× |
+| `lda()` | MASS | linear discriminant analysis | 7.6× | 8.1× | 102× | 101× |
+| `qda()` | MASS | quadratic discriminant analysis | 3.3× | 5.0× | 6.8× | 13× |
+| `meep()` | SuperLearner | stack of 4 learners, 5 folds | 5.3× | 5.8× | not run | not run |
+
+The Intel run is the one in the README. The Arm run was not repeated: that machine was
+not available, so the rows added since are marked "not run".
+
+## XGBoost and LightGBM at their own defaults
+
+100 trees, learning rate 0.3 (XGBoost) or 0.1 (LightGBM); same machine and data as the
+Intel run (`boosting_defaults.R`). Fit seconds at 1 and 4 threads, then held-out error;
+`boosted_trees()` at its defaults (1,000 trees) for reference.
+
+| Data | `boosted_trees()` | XGBoost | LightGBM |
+|:---|:---|:---|:---|
+| numeric (MSE) | 4.0 / 1.5 s, 1.06 | 0.61 / 0.34 s, 1.22 | 0.41 / 0.23 s, 1.14 |
+| 4 factors (MSE) | 10 / 3.4 s, 1.50 | 1.1 / 0.57 s, 3.30 | 0.45 / 0.36 s, 2.50 |
+| 4 factors, binary (log loss) | 10 / 4.4 s, 0.567 | 1.0 / 0.51 s, 0.945 | 0.47 / 0.39 s, 0.633 |
+
 ## Machine and versions
 
-An NVIDIA GB10 (Arm), the job pinned to 10 of its Cortex-X925 cores (`taskset`) with
+**Intel (README table).** A cloud virtual machine with 4 cores of an Intel Xeon at 2.1 GHz
+(AVX-512) and 16 GB of memory; Ubuntu 24.04, R 4.5.3, OpenBLAS 0.3.34 (pthreads) for BLAS and
+LAPACK. roadrunner 0.0.0.9094, KRLS, penalizedLDA were built from source with GCC 16.2; the
+other packages are conda-forge binaries. All use conda-forge's compiler flags, whose
+baseline (`-march=nocona -O2`) does not assume AVX. Exact versions are in
+`readme_bench_session.txt`. On a shared cloud machine whole-fit times
+can drift by 10 to 30% between runs, so ratios between about 0.8 and 1.3 are not a clear win for either side.
+
+**Arm (`readme_bench_arm_9083.csv`).** An NVIDIA GB10 (Arm), the job pinned to 10 of its Cortex-X925 cores (`taskset`) with
 another user's light desktop session running; R 4.6.2 with R's reference BLAS and LAPACK
-3.12; GCC 13.3. roadrunner 0.0.0.9083 was built from source with `-O2`. Reference
+3.12; GCC 13.3. roadrunner 0.0.0.9083 (0.0.0.9084 for the `boosted_trees()` rows) was built from source with `-O2`. Reference
 packages: earth 5.3.6, KRLS 1.7-1, penalizedLDA 1.1, mboost 2.9-15, dbarts 0.9-34, ranger
 0.18.0, grf 2.6.1, rFerns 6.0.0, glmnet 5.2, rpart 4.1.27, MASS 7.3-66, survival 3.8-12
 and catboost 1.2.10. earth, mboost, dbarts and grf are the CRAN binaries for Ubuntu
 24.04 on Arm (Posit Package Manager), since that machine has no Fortran compiler;
 penalizedLDA, archived on CRAN, came from the CRAN archive; catboost is the official
 release build for Linux on Arm; the rest were built from source with `-O2`. KRLS spends
-its time in LAPACK's eigendecomposition, so its time here, with the reference LAPACK,
+its time in LAPACK's eigendecomposition, so its time there, with the reference LAPACK,
 is several times what it is with a tuned BLAS.
