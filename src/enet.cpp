@@ -26,7 +26,11 @@
 // one coordinate-descent solve per lambda replaces the Newton loop. The
 // full-data path is fitted first; the K training-fold paths then run on that
 // path's lambdas (as cv.glmnet(lambda = fit$lambda)), so the CV curve needs no
-// interpolation. Every gaussian branch sits behind `fam == kGaussian`.
+// interpolation. The weights never change, so with up to kCovMax predictors
+// (and no fewer rows) the predictors' cross products are formed once and the
+// whole path is solved on them, without going back to the rows (the
+// "covariance updates" of section 2.2 of the paper). Every gaussian branch
+// sits behind `fam == kGaussian`.
 //
 // Cross-validation: the full-data path and the K training-fold paths are
 // independent tasks run over RcppParallel. Each training fold uses its own
@@ -61,6 +65,7 @@ const int kMnlam = 5;            // stopping rules apply from this many lambdas 
 const double kAlphaFloor = 1e-3; // alpha used for lambda_max when alpha is smaller
 const int kBinomial = 0;         // family codes
 const int kGaussian = 1;
+const int kCovMax = 256;         // gaussian: most predictors solved on their cross products
 const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Every working array is 64-byte aligned. Vectorised loops then take the
@@ -153,9 +158,11 @@ class PathFitter {
   dvec beta_, bold_, v_, g_;
   dvec eta_, w_, q_;
   std::vector<char> inE_, strong_;
-  std::vector<int> E_;
+  std::vector<int> E_, active_;
   double v0_ = 0.0;
   dvec pr_;                          // fitted probabilities
+  bool cov_ = false;                 // gaussian: solve on the cross products
+  dvec gram_, xy_;                   // pc x pc and pc: weighted cross products, with y - b0
   std::vector<double> C_;            // 16 per block of E_: cross products
   std::vector<int> csize_;           // columns of the block when C_ was formed
   std::vector<unsigned char> mask_;  // per block of E_: members being cycled
@@ -265,7 +272,25 @@ class PathFitter {
     std::vector<int> all(pc_);
     for (int jj = 0; jj < pc_; ++jj) all[jj] = jj;
     correlate(all);
+    cov_ = gauss_ && pc_ <= kCovMax && n_ >= pc_;
+    if (cov_) form_gram();
     return true;
+  }
+
+  // The weighted cross products of the standardised columns, and theirs with
+  // the null model's residual (the gradient at the null model).
+  void form_gram() {
+    const std::size_t pc = pc_;
+    gram_.assign(pc * pc, 0.0);
+    xy_ = g_;
+    const int tile = 512;
+    dvec t(3 * tile);
+    for (int off = 0; off < n_; off += tile)
+      kn_.gram(xs_.get() + off, n_, pc_, wn_.data() + off, nullptr, std::min(tile, n_ - off), t.data(),
+               gram_.data(), nullptr);
+    for (std::size_t j = 0; j < pc; ++j)
+      for (std::size_t k = j + 1; k < pc; ++k) gram_[k * pc + j] = gram_[j * pc + k];
+    for (std::size_t j = 0; j < pc; ++j) v_[j] = gram_[j * pc + j];
   }
 
   const double* col_ptr(int jj) const {
@@ -485,6 +510,79 @@ class PathFitter {
     }
   }
 
+  // One cycle of coordinate descent on the cross products over the members
+  // of E_, keeping the gradient g_ of every predictor up to date. The columns
+  // are centred when there is an intercept, so it stays at the mean of y.
+  double cycle_cov(double l1, double l2) {
+    double dlx = 0.0;
+    double* g = g_.data();
+    for (int jj : E_) {
+      const double bj = beta_[jj];
+      const double vj = v_[jj], u = g[jj] + vj * bj;
+      const double au = std::fabs(u) - l1;
+      const double bnew = au > 0.0 ? std::copysign(au, u) / (vj + l2) : 0.0;
+      if (bnew == bj) continue;
+      const double d = bnew - bj;
+      beta_[jj] = bnew;
+      dlx = std::max(dlx, vj * d * d);
+      const double* c = gram_.data() + static_cast<std::size_t>(jj) * pc_;
+      for (int k = 0; k < pc_; ++k) g[k] -= d * c[k];
+    }
+    return dlx;
+  }
+
+  // cd() on the cross products.
+  bool cd_cov(double l1, double l2) {
+    for (;;) {
+      const double dlx = cycle_cov(l1, l2);
+      npasses_ += 1.0;
+      if (npasses_ > s_.maxit) return false;
+      if (dlx < thr_) return true;
+      // the members that are nonzero now; one that reaches zero stays in
+      // until these cycles have settled, as in cd()
+      active_.clear();
+      for (int jj : E_) if (beta_[jj] != 0.0) active_.push_back(jj);
+      E_.swap(active_);
+      bool ok = true;
+      for (;;) {
+        const double dlx2 = cycle_cov(l1, l2);
+        npasses_ += 1.0;
+        if (npasses_ > s_.maxit) { ok = false; break; }
+        if (dlx2 < thr_) break;
+      }
+      E_.swap(active_);
+      if (!ok) return false;
+    }
+  }
+
+  // The gradient recomputed from the coefficients, free of the rounding
+  // errors the updates leave; returns the weighted mean squared error.
+  double refresh_cov() {
+    double* g = g_.data();
+    for (int k = 0; k < pc_; ++k) g[k] = xy_[k];
+    for (int jj : E_) {
+      const double b = beta_[jj];
+      if (b == 0.0) continue;
+      const double* c = gram_.data() + static_cast<std::size_t>(jj) * pc_;
+      for (int k = 0; k < pc_; ++k) g[k] -= b * c[k];
+    }
+    double fit = 0.0;
+    for (int jj : E_) fit += beta_[jj] * (xy_[jj] + g[jj]);
+    return std::max(0.0, nulldev_ - fit);
+  }
+
+  // kkt_violated() on the gradient that is already there: every violator
+  // joins E at once.
+  bool kkt_violated_cov(double l1) {
+    bool viol = false;
+    for (int jj = 0; jj < pc_; ++jj) {
+      if (inE_[jj] || !(std::fabs(g_[jj]) > l1)) continue;
+      add_to_E(jj);
+      viol = true;
+    }
+    return viol;
+  }
+
   // Squared-error residual wn * (y - eta) into q_, recomputed exactly from the
   // coefficients; returns the weighted mean squared error.
   double residual_gauss() {
@@ -504,6 +602,13 @@ class PathFitter {
     // l1 penalty is alpha * lambda and the ridge penalty (1 - alpha) * lambda
     // / s_y, with s_y = sqrt(nulldev_) the weighted standard deviation of y.
     const double l1 = s_.alpha * lam, l2 = (1.0 - s_.alpha) * lam / std::sqrt(nulldev_);
+    if (cov_) {
+      for (;;) {
+        if (!cd_cov(l1, l2)) return false;
+        mse = refresh_cov();
+        if (!kkt_violated_cov(l1)) return true;
+      }
+    }
     const double cut = s_.alpha * (2.0 * lam - lam_prev);
     for (int jj = 0; jj < pc_; ++jj)
       strong_[jj] = inE_[jj] || std::fabs(g_[jj]) >= cut;
@@ -741,6 +846,7 @@ struct FoldScore : public RcppParallel::Worker {
 // (the last solution is carried over if the pass budget cut the path short).
 struct FoldScoreGauss : public RcppParallel::Worker {
   rr::FpEnv fp;
+  const rr_simd::Kernels& kn = rr_simd::kernels();
   const double* x; int ldx, p;
   const double* y; const double* w;
   const std::vector<std::vector<int>>& test;
@@ -787,7 +893,13 @@ struct FoldScoreGauss : public RcppParallel::Worker {
       double* dst = xt.data() + static_cast<std::size_t>(u) * nt;
       for (int i = 0; i < nt; ++i) dst[i] = xc[te[i]];
     }
-    dvec eta(nt);
+    dvec eta(nt), yt(nt), wt(nt);
+    for (int i = 0; i < nt; ++i) {
+      yt[i] = y[te[i]];
+      wt[i] = w[te[i]];
+    }
+    std::vector<const double*> xu;
+    std::vector<double> bu;
     for (int l = 0; l < L; ++l) {
       double a0;
       const double* b = nullptr;
@@ -798,19 +910,18 @@ struct FoldScoreGauss : public RcppParallel::Worker {
         a0 = f.a0[lo];
         b = f.beta.data() + static_cast<std::size_t>(lo) * p;
       }
-      for (int i = 0; i < nt; ++i) eta[i] = a0;
-      if (b != nullptr) {
-        for (int u = 0; u < nu; ++u) {
-          const double bc = b[used[u]];
-          if (bc == 0.0) continue;
-          const double* xc = xt.data() + static_cast<std::size_t>(u) * nt;
-          for (int i = 0; i < nt; ++i) eta[i] += bc * xc[i];
-        }
+      xu.clear();
+      bu.clear();
+      for (int u = 0; u < nu; ++u) {
+        if (b == nullptr || b[used[u]] == 0.0) continue;
+        xu.push_back(xt.data() + static_cast<std::size_t>(u) * nt);
+        bu.push_back(b[used[u]]);
       }
+      kn.lincomb_ptr(xu.data(), bu.data(), static_cast<int>(xu.size()), a0, nt, eta.data());
       double d = 0.0;
       for (int i = 0; i < nt; ++i) {
-        const double r = y[te[i]] - eta[i];
-        d += w[te[i]] * r * r;
+        const double r = yt[i] - eta[i];
+        d += wt[i] * r * r;
       }
       out[l] = d;
     }
