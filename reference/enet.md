@@ -242,8 +242,9 @@ without an intercept). With `intercept = FALSE` and `standardize = TRUE`
 the scale is still the centred standard deviation, as in glmnet. Given
 the same `foldid` and a tight `thresh`, coefficients along the path and
 the CV choice agree with
-[`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
-[`glmnet::cv.glmnet()`](https://rdrr.io/pkg/glmnet/man/cv.glmnet.html)
+[`glmnet::glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html)
+and
+[`glmnet::cv.glmnet()`](https://glmnet.stanford.edu/reference/cv.glmnet.html)
 (`family = "gaussian"`).
 
 Missing predictor values follow `na.action`; a missing response is an

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9096</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9097</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,68 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9097" id="roadrunner-0009097">roadrunner 0.0.0.9097<a class="anchor" aria-label="anchor" href="#roadrunner-0009097"></a></h2>
+<div class="section level3">
+<h3 id="faster-boosted_trees-and-least-squares-enet-0-0-0-9097">Faster <code>boosted_trees()</code> and least-squares <code>enet()</code>
+<a class="anchor" aria-label="anchor" href="#faster-boosted_trees-and-least-squares-enet-0-0-0-9097"></a></h3>
+<p>Seconds per fit from <code>dev/bench/readme_bench.R</code> (20,000 rows, 4-core cloud machine; medians of 3):</p>
+<table class="table"><colgroup><col width="20%"><col width="20%"><col width="20%"><col width="20%"><col width="20%"></colgroup><thead><tr><th>Fit</th>
+<th>Threads</th>
+<th>0.0.0.9096</th>
+<th>0.0.0.9097</th>
+<th>compared with</th>
+</tr></thead><tbody><tr><td>
+<code><a href="../reference/enet.html">enet()</a></code>, least squares, 5-fold CV</td>
+<td>1</td>
+<td>0.222</td>
+<td>0.033</td>
+<td>glmnet 0.321</td>
+</tr><tr><td></td>
+<td>4</td>
+<td>0.120</td>
+<td>0.019</td>
+<td>glmnet 0.233</td>
+</tr><tr><td>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code>, numeric</td>
+<td>1</td>
+<td>3.15</td>
+<td>2.09</td>
+<td>LightGBM 2.55</td>
+</tr><tr><td></td>
+<td>4</td>
+<td>1.28</td>
+<td>0.92</td>
+<td>LightGBM 1.04</td>
+</tr><tr><td>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code>, 4 factors</td>
+<td>1</td>
+<td>8.19</td>
+<td>4.16</td>
+<td>LightGBM 2.56</td>
+</tr><tr><td></td>
+<td>4</td>
+<td>2.71</td>
+<td>1.81</td>
+<td>LightGBM 1.72</td>
+</tr><tr><td>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code>, 4 factors, binary</td>
+<td>1</td>
+<td>8.40</td>
+<td>4.73</td>
+<td>LightGBM 2.77, XGBoost 8.04</td>
+</tr><tr><td></td>
+<td>4</td>
+<td>2.67</td>
+<td>1.90</td>
+<td>LightGBM 1.65, XGBoost 3.12</td>
+</tr></tbody></table><ul><li>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code> keeps the rows in the order of each permutation, gets the tables of the larger child of every leaf by subtraction for the factors’ statistics too, and uses AVX2 where the processor has it. The two builds give the same bits, and a fit is still the same for every thread count. Test error on the benchmark data is unchanged.</li>
+<li>With factors, LightGBM is still faster. By default <code><a href="../reference/boosted_trees.html">boosted_trees()</a></code> also tries combinations of factors, which LightGBM does not, and has the lower test error there (MSE 1.50 against 1.87).</li>
+<li>
+<code>enet(family = "gaussian")</code> with up to 256 predictors, and no more predictors than rows, solves the whole path on the predictors’ cross products. On the benchmark data the coefficients moved by less than 1e-14.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9096" id="roadrunner-0009096">roadrunner 0.0.0.9096<a class="anchor" aria-label="anchor" href="#roadrunner-0009096"></a></h2>
 <div class="section level3">
@@ -87,7 +149,7 @@
 <div class="section level3">
 <h3 id="new-0-0-0-9094">New<a class="anchor" aria-label="anchor" href="#new-0-0-0-9094"></a></h3>
 <ul><li>
-<code>enet(family = "gaussian")</code> fits the elastic net for a continuous outcome, in C++ like the binomial path, with glmnet’s gaussian conventions: weights rescaled to sum one, standardised predictors, an unpenalised intercept, <code>lambda_max</code> from the gradient at the weighted mean, a log-linear sequence of 100 values to <code>lambda_max</code> times 1e-4 (1e-2 with more columns than rows) with warm starts and the strong rule, and the path stopped once the gain in R^2 is below 1e-5 of R^2 (after five values) or R^2 passes 0.999. Cross-validation follows <code>cv.glmnet(lambda = fit$lambda)</code>: the full-data path first, then the training folds on exactly those lambdas, scored by the weighted squared error (<code>cvm</code>, <code>cvsd</code>, <code>lambda.min</code>, <code>lambda.1se</code>). On the scale of <code>y</code> the penalty is <code>lambda * (alpha * |b|_1 + (1 - alpha) / (2 sd(y)) * |b|_2^2)</code>, which is what glmnet minimises after it scales <code>y</code>. At <code>alpha = 0</code> the first lambda is solved exactly, not recorded as the null model; glmnet’s own first ridge solution is essentially null (its coefficients are near 1e-36 against about 2e-3 here), so path comparisons with glmnet skip index 1 at <code>alpha = 0</code>. <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> returns the linear predictor for <code>type = "response"</code> and <code>"link"</code>; <code>print</code>, <code>summary</code>, <code>dev.ratio</code> (R^2) and <code>nulldev</code> follow the gaussian wording. With the same <code>foldid</code> and <code>thresh = 1e-14</code> it matches <code><a href="https://rdrr.io/pkg/glmnet/man/glmnet.html" class="external-link">glmnet::glmnet()</a></code> and <code>cv.glmnet()</code> to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients (path lengths and lambdas agree exactly) for <code>alpha</code> in 0, 0.5, 1, with and without weights, without an intercept and without standardising. Results are identical for any <code>nthreads</code>. Binomial results are unchanged (identical to 0.0.0.9093 on the fits compared, with <code>MKL_CBWR=COMPATIBLE</code>); the fit gains a <code>family</code> element, and an object fitted before this version is treated as binomial. A numeric <code>y</code> that is not 0/1 now gets a message pointing to <code>family = "gaussian"</code>.</li>
+<code>enet(family = "gaussian")</code> fits the elastic net for a continuous outcome, in C++ like the binomial path, with glmnet’s gaussian conventions: weights rescaled to sum one, standardised predictors, an unpenalised intercept, <code>lambda_max</code> from the gradient at the weighted mean, a log-linear sequence of 100 values to <code>lambda_max</code> times 1e-4 (1e-2 with more columns than rows) with warm starts and the strong rule, and the path stopped once the gain in R^2 is below 1e-5 of R^2 (after five values) or R^2 passes 0.999. Cross-validation follows <code>cv.glmnet(lambda = fit$lambda)</code>: the full-data path first, then the training folds on exactly those lambdas, scored by the weighted squared error (<code>cvm</code>, <code>cvsd</code>, <code>lambda.min</code>, <code>lambda.1se</code>). On the scale of <code>y</code> the penalty is <code>lambda * (alpha * |b|_1 + (1 - alpha) / (2 sd(y)) * |b|_2^2)</code>, which is what glmnet minimises after it scales <code>y</code>. At <code>alpha = 0</code> the first lambda is solved exactly, not recorded as the null model; glmnet’s own first ridge solution is essentially null (its coefficients are near 1e-36 against about 2e-3 here), so path comparisons with glmnet skip index 1 at <code>alpha = 0</code>. <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> returns the linear predictor for <code>type = "response"</code> and <code>"link"</code>; <code>print</code>, <code>summary</code>, <code>dev.ratio</code> (R^2) and <code>nulldev</code> follow the gaussian wording. With the same <code>foldid</code> and <code>thresh = 1e-14</code> it matches <code><a href="https://glmnet.stanford.edu/reference/glmnet.html" class="external-link">glmnet::glmnet()</a></code> and <code>cv.glmnet()</code> to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients (path lengths and lambdas agree exactly) for <code>alpha</code> in 0, 0.5, 1, with and without weights, without an intercept and without standardising. Results are identical for any <code>nthreads</code>. Binomial results are unchanged (identical to 0.0.0.9093 on the fits compared, with <code>MKL_CBWR=COMPATIBLE</code>); the fit gains a <code>family</code> element, and an object fitted before this version is treated as binomial. A numeric <code>y</code> that is not 0/1 now gets a message pointing to <code>family = "gaussian"</code>.</li>
 <li>
 <code><a href="../reference/meep.html">meep()</a></code> learner names <code>"lasso"</code> and <code>"ridge"</code> are <code>enet</code> with <code>alpha</code> fixed at 1 and 0, so one stack can hold a lasso and a ridge (a stack column is keyed by learner name, so one <code>enet</code> could not appear twice); <code>"enet"</code> stays (alpha 0.5 or <code>enet_args$alpha</code>). All three serve gaussian and binary nuisances, take weights, share <code>enet_args</code> (<code>alpha</code> is owned by the name for lasso and ridge) and are listed by <code><a href="../reference/meep_learners.html">meep_learners()</a></code> (15 rows now). They pass through <code>UtopiaPlanitia::dr_learner(learners = ...)</code> unchanged. <code>enet</code> used to be binomial-only, so a gaussian nuisance skipped it at weight 0.</li>
 <li>
