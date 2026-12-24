@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "rr_fpenv.h"
+#include "rr_simd.h"
 
 namespace rr_rows {
 
@@ -80,21 +81,12 @@ inline void rr_for_chunks(const RowData& d, int nthreads, F f) {
 // [r0, r1). `v` weights the rows in place of w when given.
 inline void rr_gram_rows(const RowData& d, const double* v, int r0, int r1,
                    double* G, double* c) {
-  const int p = d.p;
-  std::vector<double> t(d.block);
+  const rr_simd::Kernels& kn = rr_simd::kernels();
+  std::vector<double> t((std::size_t)d.block * 3);
   for (int b0 = r0; b0 < r1; b0 += d.block) {
     const int m = std::min(d.block, r1 - b0);
-    for (int j = 0; j < p; ++j) {
-      const double* xj = d.col(j) + b0;
-      const double* tj = xj;
-      if (v) {
-        for (int i = 0; i < m; ++i) t[i] = v[b0 + i] * xj[i];
-        tj = t.data();
-      }
-      double* Gj = G + (std::size_t)j * p;
-      for (int k = j; k < p; ++k) Gj[k] += rr_dot(tj, d.col(k) + b0, m);
-      if (c) c[j] += rr_dot(tj, d.y + b0, m);
-    }
+    kn.gram(d.X + b0, (std::size_t)d.n, d.p, v ? v + b0 : nullptr, d.y + b0, m,
+            t.data(), G, c);
   }
 }
 

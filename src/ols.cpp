@@ -147,6 +147,7 @@ static bool ols_coef_chol(const RowData& d, int nthreads,
                           std::vector<double>& L, std::vector<double>& beta) {
   const int P = d.p;
   const std::size_t PP = (std::size_t)P * P;
+  const rr_simd::Kernels& kn = rr_simd::kernels();
 
   // ---- Pass 1: G = X'WX, c = X'Wy -------------------------------------
   std::vector<double> Gc((std::size_t)d.nchunk * PP, 0.0);
@@ -213,18 +214,12 @@ static bool ols_coef_chol(const RowData& d, int nthreads,
       const int r1 = d.chunk_begin(c + 1);
       for (int b0 = d.chunk_begin(c); b0 < r1; b0 += d.block) {
         const int m = std::min(d.block, r1 - b0);
-        std::fill(f.begin(), f.begin() + m, 0.0);
-        for (int j = 0; j < P; ++j) {
-          const double bj = beta[j];
-          const double* xj = d.col(j) + b0;
-          for (int i = 0; i < m; ++i) f[i] += bj * xj[i];
-        }
+        kn.lincomb(d.X + b0, (std::size_t)d.n, P, beta.data(), m, f.data());
         for (int i = 0; i < m; ++i) {
           const double ri = d.y[b0 + i] - f[i];
           r[i] = d.w ? d.w[b0 + i] * ri : ri;
         }
-        for (int j = 0; j < P; ++j)
-          g[j] += rr_dot(r.data(), d.col(j) + b0, m);
+        kn.tdots(d.X + b0, (std::size_t)d.n, P, r.data(), m, g);
       }
     });
     for (int c = 0; c < d.nchunk; ++c)
@@ -272,8 +267,6 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
   const std::size_t PP = (std::size_t)P * P;
   std::vector<double> L, beta;
   const bool ok = ols_coef_chol(d, nthreads, L, beta);
-  arma::vec fitted(n), resid(n), hatdiag(n);
-
   if (!ok) {
     arma::vec wv = w;
     if (wv.n_elem == 0) wv.ones(n);
@@ -281,43 +274,30 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
   }
 
   // ---- Pass 3: fitted values, residuals, hat diagonal --------------------
+  // Written straight into the vectors that are returned. Nothing here is
+  // summed over a block, so the block is chosen for the first cache alone.
+  Rcpp::NumericVector fitted_r(Rcpp::no_init(n)), resid_r(Rcpp::no_init(n));
+  Rcpp::NumericVector hat_r(Rcpp::no_init(n));
+  double* fitted = fitted_r.begin();
+  double* resid = resid_r.begin();
+  double* hatdiag = hat_r.begin();
+  const rr_simd::Kernels& kn = rr_simd::kernels();
+  const int block = std::max(32, std::min(256, 3000 / P));
   std::vector<double> rssc(d.nchunk, 0.0);
   rr_for_chunks(d, nthreads, [&](int c) {
-    std::vector<double> f(d.block), h(d.block);
-    std::vector<double> Z((std::size_t)d.block * P);
+    std::vector<double> Z((std::size_t)block * P);
     const int r1 = d.chunk_begin(c + 1);
     double rss = 0.0;
-    for (int b0 = d.chunk_begin(c); b0 < r1; b0 += d.block) {
-      const int m = std::min(d.block, r1 - b0);
-      std::fill(f.begin(), f.begin() + m, 0.0);
-      std::fill(h.begin(), h.begin() + m, 0.0);
-      // Column j of Z = L^-1 x (forward substitution, a column at a time).
-      for (int j = 0; j < P; ++j) {
-        const double bj = beta[j];
-        const double* xj = d.col(j) + b0;
-        double* zj = Z.data() + (std::size_t)j * d.block;
-        const double* Lj = L.data() + (std::size_t)j * P;
-        for (int i = 0; i < m; ++i) {
-          f[i] += bj * xj[i];
-          zj[i] = xj[i];
-        }
-        for (int k = 0; k < j; ++k) {
-          const double ljk = Lj[k];
-          const double* zk = Z.data() + (std::size_t)k * d.block;
-          for (int i = 0; i < m; ++i) zj[i] -= ljk * zk[i];
-        }
-        const double ljj = Lj[j];
-        for (int i = 0; i < m; ++i) {
-          zj[i] /= ljj;
-          h[i] += zj[i] * zj[i];
-        }
-      }
-      for (int i = 0; i < m; ++i) {
-        const double wi = d.w ? d.w[b0 + i] : 1.0;
-        const double ri = d.y[b0 + i] - f[i];
-        fitted[b0 + i]  = f[i];
-        resid[b0 + i]   = ri;
-        hatdiag[b0 + i] = wi * h[i];
+    for (int b0 = d.chunk_begin(c); b0 < r1; b0 += block) {
+      const int m = std::min(block, r1 - b0);
+      kn.lincomb(d.X + b0, (std::size_t)d.n, P, beta.data(), m, fitted + b0);
+      kn.hat(d.X + b0, (std::size_t)d.n, P, L.data(), m, Z.data(),
+             (std::size_t)block, hatdiag + b0);
+      for (int i = b0; i < b0 + m; ++i) {
+        const double wi = d.w ? d.w[i] : 1.0;
+        const double ri = d.y[i] - fitted[i];
+        resid[i] = ri;
+        if (d.w) hatdiag[i] = wi * hatdiag[i];
         rss += wi * ri * ri;
       }
     }
@@ -352,13 +332,13 @@ Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y,
 
   return Rcpp::List::create(
     Rcpp::Named("coefficients") = arma::vec(beta),
-    Rcpp::Named("fitted")       = fitted,
-    Rcpp::Named("residuals")    = resid,
+    Rcpp::Named("fitted")       = fitted_r,
+    Rcpp::Named("residuals")    = resid_r,
     Rcpp::Named("sigma2")       = sigma2,
     Rcpp::Named("rss")          = rss,
     Rcpp::Named("df")           = static_cast<int>(df),
     Rcpp::Named("XtXinv")       = XtXinv,
-    Rcpp::Named("hatdiag")      = hatdiag,
+    Rcpp::Named("hatdiag")      = hat_r,
     Rcpp::Named("rank")         = static_cast<int>(p));
 }
 

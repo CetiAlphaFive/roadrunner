@@ -37,15 +37,17 @@
 // a parallel region; inputs are read to raw pointers first and every failure
 // is returned as a status code for the R side to report.
 
+#include "fpcontract.h"  // first: see the header
 #include <Rcpp.h>
 #include <RcppParallel.h>
 #include "rr_fpenv.h"
+#include "rr_simd.h"
 // [[Rcpp::depends(RcppParallel)]]
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
+#include <memory>
 #include <new>
 #include <vector>
 
@@ -83,204 +85,20 @@ template <class T, class U>
 bool operator!=(const Aligned64<T>&, const Aligned64<U>&) { return false; }
 typedef std::vector<double, Aligned64<double>> dvec;
 
+// An aligned array that is not filled at first (a dvec writes zeros).
+struct FreeBuffer {
+  void operator()(double* p) const { ::operator delete(p, std::align_val_t(64)); }
+};
+inline double* new_buffer(std::size_t n) {
+  return static_cast<double*>(::operator new(n * sizeof(double), std::align_val_t(64)));
+}
+
 // Status codes returned per path.
 const int kOk = 0;
 const int kMaxit = 1;      // pass budget exhausted; path truncated
 const int kOneClass = 2;   // the rows hold a single class
 const int kNoColumn = 3;   // every column is constant on the rows
 const int kFailed = 9;     // unexpected failure (allocation)
-
-// Reductions with sixteen partial sums in vector registers, combined in a
-// fixed order: the result depends only on the data, never on the thread that
-// computes it, and the loops run at vector speed. GCC and Clang lower the
-// vector type to whatever the target offers; vectors never cross a function
-// boundary, so the build is the same with or without AVX.
-#if defined(__GNUC__)
-typedef double v4d __attribute__((vector_size(32)));
-#define ENET_LD4(v, ptr) std::memcpy(&(v), (ptr), sizeof(v4d))
-
-inline double dot(const double* a, const double* b, int n) {
-  v4d s0 = {0.0, 0.0, 0.0, 0.0}, s1 = s0, s2 = s0, s3 = s0;
-  v4d a0, a1, a2, a3, b0, b1, b2, b3;
-  int i = 0;
-  for (; i + 15 < n; i += 16) {
-    ENET_LD4(a0, a + i); ENET_LD4(a1, a + i + 4); ENET_LD4(a2, a + i + 8); ENET_LD4(a3, a + i + 12);
-    ENET_LD4(b0, b + i); ENET_LD4(b1, b + i + 4); ENET_LD4(b2, b + i + 8); ENET_LD4(b3, b + i + 12);
-    s0 += a0 * b0;
-    s1 += a1 * b1;
-    s2 += a2 * b2;
-    s3 += a3 * b3;
-  }
-  const v4d s = (s0 + s1) + (s2 + s3);
-  double t = (s[0] + s[1]) + (s[2] + s[3]);
-  for (; i < n; ++i) t += a[i] * b[i];
-  return t;
-}
-
-// sum_i x_i * q_i, and sum_i w_i * x_i^2 into vx, in one sweep.
-inline double dot_wsq(const double* x, const double* q, const double* w, int n,
-                      double& vx) {
-  v4d g0 = {0.0, 0.0, 0.0, 0.0}, g1 = g0, v0 = g0, v1 = g0;
-  v4d x0, x1, q0, q1, w0, w1;
-  int i = 0;
-  for (; i + 7 < n; i += 8) {
-    ENET_LD4(x0, x + i); ENET_LD4(x1, x + i + 4);
-    ENET_LD4(q0, q + i); ENET_LD4(q1, q + i + 4);
-    ENET_LD4(w0, w + i); ENET_LD4(w1, w + i + 4);
-    g0 += x0 * q0;
-    g1 += x1 * q1;
-    v0 += w0 * x0 * x0;
-    v1 += w1 * x1 * x1;
-  }
-  const v4d gs = g0 + g1, vs = v0 + v1;
-  double g = (gs[0] + gs[1]) + (gs[2] + gs[3]);
-  double v = (vs[0] + vs[1]) + (vs[2] + vs[3]);
-  for (; i < n; ++i) {
-    g += x[i] * q[i];
-    v += w[i] * x[i] * x[i];
-  }
-  vx = v;
-  return g;
-}
-
-inline double sum(const double* a, int n) {
-  v4d s0 = {0.0, 0.0, 0.0, 0.0}, s1 = s0, s2 = s0, s3 = s0;
-  v4d a0, a1, a2, a3;
-  int i = 0;
-  for (; i + 15 < n; i += 16) {
-    ENET_LD4(a0, a + i); ENET_LD4(a1, a + i + 4); ENET_LD4(a2, a + i + 8); ENET_LD4(a3, a + i + 12);
-    s0 += a0;
-    s1 += a1;
-    s2 += a2;
-    s3 += a3;
-  }
-  const v4d s = (s0 + s1) + (s2 + s3);
-  double t = (s[0] + s[1]) + (s[2] + s[3]);
-  for (; i < n; ++i) t += a[i];
-  return t;
-}
-
-// Coordinate update q -= d * w * x fused with the sweep the next coordinate
-// needs on the updated q: dot(xn, q), dot_wsq(xn, q, w) or sum(q). Each
-// computes exactly what the update loop followed by the plain reduction
-// computes (same per-element arithmetic, same partial sums, same order); it
-// only saves a second pass over q.
-inline double upd_dot(double* q, const double* w, const double* x, double d,
-                      const double* xn, int n) {
-  const v4d dv = {d, d, d, d};
-  v4d s0 = {0.0, 0.0, 0.0, 0.0}, s1 = s0, s2 = s0, s3 = s0;
-  v4d qa, wa, xa, na;
-  int i = 0;
-  for (; i + 15 < n; i += 16) {
-    ENET_LD4(qa, q + i); ENET_LD4(wa, w + i); ENET_LD4(xa, x + i); ENET_LD4(na, xn + i);
-    qa = qa - dv * wa * xa; std::memcpy(q + i, &qa, sizeof qa); s0 += na * qa;
-    ENET_LD4(qa, q + i + 4); ENET_LD4(wa, w + i + 4); ENET_LD4(xa, x + i + 4); ENET_LD4(na, xn + i + 4);
-    qa = qa - dv * wa * xa; std::memcpy(q + i + 4, &qa, sizeof qa); s1 += na * qa;
-    ENET_LD4(qa, q + i + 8); ENET_LD4(wa, w + i + 8); ENET_LD4(xa, x + i + 8); ENET_LD4(na, xn + i + 8);
-    qa = qa - dv * wa * xa; std::memcpy(q + i + 8, &qa, sizeof qa); s2 += na * qa;
-    ENET_LD4(qa, q + i + 12); ENET_LD4(wa, w + i + 12); ENET_LD4(xa, x + i + 12); ENET_LD4(na, xn + i + 12);
-    qa = qa - dv * wa * xa; std::memcpy(q + i + 12, &qa, sizeof qa); s3 += na * qa;
-  }
-  const int tail = i;
-  for (; i < n; ++i) q[i] -= d * w[i] * x[i];
-  const v4d s = (s0 + s1) + (s2 + s3);
-  double t = (s[0] + s[1]) + (s[2] + s[3]);
-  for (i = tail; i < n; ++i) t += xn[i] * q[i];
-  return t;
-}
-
-inline double upd_dot_wsq(double* q, const double* w, const double* x, double d,
-                          const double* xn, int n, double& vx) {
-  const v4d dv = {d, d, d, d};
-  v4d g0 = {0.0, 0.0, 0.0, 0.0}, g1 = g0, v0 = g0, v1 = g0;
-  v4d qa, wa, xa, na;
-  int i = 0;
-  for (; i + 7 < n; i += 8) {
-    ENET_LD4(qa, q + i); ENET_LD4(wa, w + i); ENET_LD4(xa, x + i); ENET_LD4(na, xn + i);
-    qa = qa - dv * wa * xa; std::memcpy(q + i, &qa, sizeof qa);
-    g0 += na * qa;
-    v0 += wa * na * na;
-    ENET_LD4(qa, q + i + 4); ENET_LD4(wa, w + i + 4); ENET_LD4(xa, x + i + 4); ENET_LD4(na, xn + i + 4);
-    qa = qa - dv * wa * xa; std::memcpy(q + i + 4, &qa, sizeof qa);
-    g1 += na * qa;
-    v1 += wa * na * na;
-  }
-  const int tail = i;
-  for (; i < n; ++i) q[i] -= d * w[i] * x[i];
-  const v4d gs = g0 + g1, vs = v0 + v1;
-  double g = (gs[0] + gs[1]) + (gs[2] + gs[3]);
-  double v = (vs[0] + vs[1]) + (vs[2] + vs[3]);
-  for (i = tail; i < n; ++i) {
-    g += xn[i] * q[i];
-    v += w[i] * xn[i] * xn[i];
-  }
-  vx = v;
-  return g;
-}
-
-inline double upd_sum(double* q, const double* w, const double* x, double d, int n) {
-  const v4d dv = {d, d, d, d};
-  v4d s0 = {0.0, 0.0, 0.0, 0.0}, s1 = s0, s2 = s0, s3 = s0;
-  v4d qa, wa, xa;
-  int i = 0;
-  for (; i + 15 < n; i += 16) {
-    ENET_LD4(qa, q + i); ENET_LD4(wa, w + i); ENET_LD4(xa, x + i);
-    qa = qa - dv * wa * xa; std::memcpy(q + i, &qa, sizeof qa); s0 += qa;
-    ENET_LD4(qa, q + i + 4); ENET_LD4(wa, w + i + 4); ENET_LD4(xa, x + i + 4);
-    qa = qa - dv * wa * xa; std::memcpy(q + i + 4, &qa, sizeof qa); s1 += qa;
-    ENET_LD4(qa, q + i + 8); ENET_LD4(wa, w + i + 8); ENET_LD4(xa, x + i + 8);
-    qa = qa - dv * wa * xa; std::memcpy(q + i + 8, &qa, sizeof qa); s2 += qa;
-    ENET_LD4(qa, q + i + 12); ENET_LD4(wa, w + i + 12); ENET_LD4(xa, x + i + 12);
-    qa = qa - dv * wa * xa; std::memcpy(q + i + 12, &qa, sizeof qa); s3 += qa;
-  }
-  const int tail = i;
-  for (; i < n; ++i) q[i] -= d * w[i] * x[i];
-  const v4d s = (s0 + s1) + (s2 + s3);
-  double t = (s[0] + s[1]) + (s[2] + s[3]);
-  for (i = tail; i < n; ++i) t += q[i];
-  return t;
-}
-#undef ENET_LD4
-#else
-inline double dot(const double* a, const double* b, int n) {
-  double s[4] = {0.0, 0.0, 0.0, 0.0};
-  int i = 0;
-  for (; i + 3 < n; i += 4)
-    for (int k = 0; k < 4; ++k) s[k] += a[i + k] * b[i + k];
-  double t = (s[0] + s[1]) + (s[2] + s[3]);
-  for (; i < n; ++i) t += a[i] * b[i];
-  return t;
-}
-inline double dot_wsq(const double* x, const double* q, const double* w, int n,
-                      double& vx) {
-  double g = 0.0, v = 0.0;
-  for (int i = 0; i < n; ++i) {
-    g += x[i] * q[i];
-    v += w[i] * x[i] * x[i];
-  }
-  vx = v;
-  return g;
-}
-inline double sum(const double* a, int n) {
-  double t = 0.0;
-  for (int i = 0; i < n; ++i) t += a[i];
-  return t;
-}
-inline double upd_dot(double* q, const double* w, const double* x, double d,
-                      const double* xn, int n) {
-  for (int i = 0; i < n; ++i) q[i] -= d * w[i] * x[i];
-  return dot(xn, q, n);
-}
-inline double upd_dot_wsq(double* q, const double* w, const double* x, double d,
-                          const double* xn, int n, double& vx) {
-  for (int i = 0; i < n; ++i) q[i] -= d * w[i] * x[i];
-  return dot_wsq(xn, q, w, n, vx);
-}
-inline double upd_sum(double* q, const double* w, const double* x, double d, int n) {
-  for (int i = 0; i < n; ++i) q[i] -= d * w[i] * x[i];
-  return sum(q, n);
-}
-#endif
 
 // What one path fit needs: a row subset of the full design.
 struct PathSpec {
@@ -323,9 +141,10 @@ class PathFitter {
  private:
   const PathSpec& s_;
   const bool gauss_;
+  const rr_simd::Kernels& kn_ = rr_simd::kernels();
   int n_ = 0, pc_ = 0;
   std::vector<int> cols_;            // compact column -> original column
-  dvec xs_;                          // n x pc standardised design
+  std::unique_ptr<double, FreeBuffer> xs_;  // n x pc standardised design
   dvec center_, scale_;
   dvec y_, wn_;                      // response, weights summing to one
   double nulldev_ = 0.0;             // null deviance, weighted mean scale
@@ -334,11 +153,14 @@ class PathFitter {
   dvec beta_, bold_, v_, g_;
   dvec eta_, w_, q_;
   std::vector<char> inE_, strong_;
-  std::vector<int> E_, nz_;
+  std::vector<int> E_;
   double v0_ = 0.0;
-  dvec ps_, wt_, pc_raw_;            // guarded probabilities, Newton weights,
-                                     // probabilities clamped for the deviance
-  bool probs_ok_ = false;            // ps_ / wt_ belong to the current eta
+  dvec pr_;                          // fitted probabilities
+  std::vector<double> C_;            // 16 per block of E_: cross products
+  std::vector<int> csize_;           // columns of the block when C_ was formed
+  std::vector<unsigned char> mask_;  // per block of E_: members being cycled
+  std::vector<int> viol_;
+  bool newton_ok_ = false;           // w_ and q_ belong to the current eta
   double npasses_ = 0.0;
 
   bool setup(PathOut& o) {
@@ -393,12 +215,11 @@ class PathFitter {
 
     // Standardise. A column whose values on these rows are all equal gets a
     // zero coefficient throughout (it is left out of the fit).
-    dvec col(n_);
     cols_.clear();
-    xs_.clear();
-    xs_.reserve(static_cast<std::size_t>(n_) * p);
+    xs_.reset(new_buffer(static_cast<std::size_t>(n_) * p));
     for (int j = 0; j < p; ++j) {
       const double* xj = s_.x + static_cast<std::size_t>(j) * s_.ldx;
+      double* col = xs_.get() + cols_.size() * static_cast<std::size_t>(n_);
       bool constant = true;
       const double first = xj[rows[0]];
       for (int i = 0; i < n_; ++i) {
@@ -406,21 +227,13 @@ class PathFitter {
         if (col[i] != first) constant = false;
       }
       if (constant) continue;
-      double m = 0.0;
-      for (int i = 0; i < n_; ++i) m += wn_[i] * col[i];
-      double var = 0.0;
-      for (int i = 0; i < n_; ++i) {
-        const double d = col[i] - m;
-        var += wn_[i] * d * d;
-      }
+      double m, var;
+      kn_.moments(col, wn_.data(), n_, m, var);
       const double sd = std::sqrt(var);
       if (!(sd > 0.0)) continue;
       const double c = s_.intercept ? m : 0.0;
       const double sc = s_.standardize ? sd : 1.0;
-      const std::size_t off = xs_.size();
-      xs_.resize(off + n_);
-      double* dst = xs_.data() + off;
-      for (int i = 0; i < n_; ++i) dst[i] = (col[i] - c) / sc;
+      kn_.center_scale(col, n_, c, sc);
       cols_.push_back(j);
       center_.push_back(c);
       scale_.push_back(sc);
@@ -440,9 +253,7 @@ class PathFitter {
     eta_.assign(n_, b0_);
     w_.assign(n_, 0.0);
     q_.assign(n_, 0.0);
-    ps_.assign(n_, 0.0);
-    wt_.assign(n_, 0.0);
-    pc_raw_.assign(n_, 0.0);
+    pr_.assign(n_, 0.0);
     // Gradient at the null model.
     if (gauss_) {
       for (int i = 0; i < n_; ++i) q_[i] = wn_[i] * (y_[i] - b0_);
@@ -451,101 +262,136 @@ class PathFitter {
     } else {
       for (int i = 0; i < n_; ++i) q_[i] = wn_[i] * (y_[i] - p0);
     }
-    for (int jj = 0; jj < pc_; ++jj) g_[jj] = dot(col_ptr(jj), q_.data(), n_);
+    std::vector<int> all(pc_);
+    for (int jj = 0; jj < pc_; ++jj) all[jj] = jj;
+    correlate(all);
     return true;
   }
 
   const double* col_ptr(int jj) const {
-    return xs_.data() + static_cast<std::size_t>(jj) * n_;
+    return xs_.get() + static_cast<std::size_t>(jj) * n_;
   }
-
-  // Fitted probability with the guard of the paper: within kPmin of 0 or 1
-  // it is set to 0 or 1 and its Newton weight to kPmin.
-  static inline double prob(double eta, double& wt) {
-    const double pr = 1.0 / (1.0 + std::exp(-eta));
-    if (pr < kPmin) { wt = kPmin; return 0.0; }
-    if (pr > 1.0 - kPmin) { wt = kPmin; return 1.0; }
-    wt = pr * (1.0 - pr);
-    return pr;
-  }
-
 
   void add_to_E(int jj) {
     inE_[jj] = 1;
     E_.push_back(jj);
   }
 
-  // One cycle of coordinate descent over `list`, then the intercept. Each
-  // coordinate's gradient sweep on q is fused with the previous coordinate's
-  // q-update (and the intercept's sum with the last one); the arithmetic is
-  // that of separate update and gradient loops. With `fresh`, v_j (the
-  // weighted sum of squares under the current Newton weights) is computed in
-  // the same sweep as the gradient.
-  void cycle(const std::vector<int>& list, double l1, double l2, double& dlx,
-             bool fresh) {
+  // g_[jj] = x_jj . q for the columns in `list`, four at a time.
+  void correlate(const std::vector<int>& list) {
+    const int m = static_cast<int>(list.size());
+    for (int k = 0; k < m; k += 4) {
+      const int nd = std::min(4, m - k);
+      const double* xn[4];
+      double g[4];
+      for (int t = 0; t < nd; ++t) xn[t] = col_ptr(list[k + t]);
+      kn_.cd_sweep(q_.data(), w_.data(), 0, nullptr, nullptr, 0.0, nd, xn, n_, g,
+                   nullptr, false);
+      for (int t = 0; t < nd; ++t) g_[list[k + t]] = g[t];
+    }
+  }
+
+  // Changes of q that have been decided but not yet applied: q still has to
+  // lose w * (d0 + sum_k d[k] x[k]).
+  struct Pending {
+    int nu = 0;
+    const double* x[4];
+    double d[4];
+    double d0 = 0.0;
+  };
+
+  // One cycle of coordinate descent over the members of E_ marked in mask_,
+  // then the intercept. E_ is worked through in blocks of four consecutive
+  // columns. One pass over the rows applies the changes of the block before
+  // to q and correlates the columns of this block with the result; the
+  // coordinates of the block are then updated one after the other, each
+  // gradient corrected for the changes made earlier in the block through the
+  // weighted cross products C_ of its columns. These are the iterates of
+  // one-at-a-time coordinate descent, with a quarter of the passes over q.
+  // The cross products (and v_, their diagonal) are formed the first time a
+  // block is visited after the weights or the block have changed. Changes
+  // still outstanding at the end of the cycle stay in `pend`.
+  void cycle(double l1, double l2, double& dlx, Pending& pend) {
     double* q = q_.data();
     const double* w = w_.data();
-    const int m = static_cast<int>(list.size());
-    double g = 0.0;
-    if (m > 0) {
-      const int j0 = list[0];
-      g = fresh ? dot_wsq(col_ptr(j0), q, w, n_, v_[j0]) : dot(col_ptr(j0), q, n_);
-    }
-    bool have_sum = false;
-    double qsum = 0.0;
-    for (int k = 0; k < m; ++k) {
-      const int jj = list[k];
-      const double* xj = col_ptr(jj);
-      const double vj = v_[jj];
-      const double bj = beta_[jj];
-      const double u = g + vj * bj;
-      const double au = std::fabs(u) - l1;
-      const double bnew = au > 0.0 ? std::copysign(au, u) / (vj + l2) : 0.0;
-      const bool last = k + 1 == m;
-      const int jn = last ? -1 : list[k + 1];
-      if (bnew == bj) {
-        if (!last)
-          g = fresh ? dot_wsq(col_ptr(jn), q, w, n_, v_[jn]) : dot(col_ptr(jn), q, n_);
-        continue;
+    const int nb = static_cast<int>(mask_.size());
+    const int m = static_cast<int>(E_.size());
+    for (int b = 0; b < nb; ++b) {
+      if (!mask_[b]) continue;
+      const int size = std::min(4, m - 4 * b);
+      const bool fresh = csize_[b] != size;
+      int at[4], id[4], nd = 0;
+      const double* xn[4];
+      for (int t = 0; t < size; ++t) {
+        if (!fresh && !(mask_[b] >> t & 1)) continue;
+        at[nd] = t;
+        id[nd] = E_[4 * b + t];
+        xn[nd] = col_ptr(id[nd]);
+        ++nd;
       }
-      const double d = bnew - bj;
-      beta_[jj] = bnew;
-      dlx = std::max(dlx, vj * d * d);
-      if (!last) {
-        g = fresh ? upd_dot_wsq(q, w, xj, d, col_ptr(jn), n_, v_[jn])
-                  : upd_dot(q, w, xj, d, col_ptr(jn), n_);
-      } else if (s_.intercept) {
-        qsum = upd_sum(q, w, xj, d, n_);
-        have_sum = true;
-      } else {
-        for (int i = 0; i < n_; ++i) q[i] -= d * w[i] * xj[i];
+      double* C = C_.data() + static_cast<std::size_t>(b) * 16;
+      double g[4];
+      kn_.cd_sweep(q, w, pend.nu, pend.x, pend.d, pend.d0, nd, xn, n_, g,
+                   fresh ? C : nullptr, false);
+      pend.nu = 0;
+      pend.d0 = 0.0;
+      if (fresh) {
+        csize_[b] = size;
+        for (int t = 0; t < size; ++t) v_[id[t]] = C[5 * t];
+      }
+      for (int k = 0; k < nd; ++k) {
+        if (!(mask_[b] >> at[k] & 1)) continue;
+        const int jj = id[k];
+        const double vj = v_[jj], bj = beta_[jj];
+        const double u = g[k] + vj * bj;
+        const double au = std::fabs(u) - l1;
+        const double bnew = au > 0.0 ? std::copysign(au, u) / (vj + l2) : 0.0;
+        if (bnew == bj) continue;
+        const double d = bnew - bj;
+        beta_[jj] = bnew;
+        dlx = std::max(dlx, vj * d * d);
+        for (int h = k + 1; h < nd; ++h) g[h] -= d * C[4 * at[k] + at[h]];
+        pend.x[pend.nu] = xn[k];
+        pend.d[pend.nu] = d;
+        ++pend.nu;
       }
     }
     if (!s_.intercept) return;
-    const double d0 = (have_sum ? qsum : sum(q, n_)) / v0_;
-    if (d0 == 0.0) return;
-    b0_ += d0;
-    for (int i = 0; i < n_; ++i) q[i] -= d0 * w[i];
-    dlx = std::max(dlx, v0_ * d0 * d0);
+    const double s = kn_.cd_sweep(q, w, pend.nu, pend.x, pend.d, pend.d0, 0,
+                                  nullptr, n_, nullptr, nullptr, true);
+    pend.nu = 0;
+    pend.d0 = s / v0_;
+    dlx = std::max(dlx, v0_ * pend.d0 * pend.d0);
+    b0_ += pend.d0;
   }
 
   // Coordinate descent on E for the current quadratic approximation: a full
   // cycle over E, then cycles over the nonzero coefficients until they
-  // settle, then another full cycle, until a full cycle changes nothing.
+  // settle, then another full cycle, until a full cycle changes nothing. The
+  // caller recomputes q afterwards, so changes still pending are dropped.
   bool cd(double l1, double l2) {
-    bool fresh = true;  // first cycle of a Newton step: compute v_j as we go
+    const int m = static_cast<int>(E_.size());
+    const int nb = (m + 3) / 4;
+    C_.resize(static_cast<std::size_t>(nb) * 16);
+    csize_.resize(nb, 0);
+    // The weights of the squared-error loss never change; the Newton weights
+    // are new at every call.
+    if (!gauss_) std::fill(csize_.begin(), csize_.end(), 0);
+    Pending pend;
     for (;;) {
+      mask_.assign(nb, 0);
+      for (int k = 0; k < m; ++k) mask_[k / 4] |= 1 << (k % 4);
       double dlx = 0.0;
-      cycle(E_, l1, l2, dlx, fresh);
-      fresh = false;
+      cycle(l1, l2, dlx, pend);
       npasses_ += 1.0;
       if (npasses_ > s_.maxit) return false;
       if (dlx < thr_) return true;
-      nz_.clear();
-      for (int jj : E_) if (beta_[jj] != 0.0) nz_.push_back(jj);
+      mask_.assign(nb, 0);
+      for (int k = 0; k < m; ++k)
+        if (beta_[E_[k]] != 0.0) mask_[k / 4] |= 1 << (k % 4);
       for (;;) {
         double dlx2 = 0.0;
-        cycle(nz_, l1, l2, dlx2, false);
+        cycle(l1, l2, dlx2, pend);
         npasses_ += 1.0;
         if (npasses_ > s_.maxit) return false;
         if (dlx2 < thr_) break;
@@ -553,60 +399,32 @@ class PathFitter {
     }
   }
 
-  // eta = b0 + X b over the nonzero coefficients, four columns per sweep.
+  // eta = b0 + X b over the nonzero coefficients.
   void recompute_eta() {
-    double* eta = eta_.data();
-    nz_.clear();
-    for (int jj : E_) if (beta_[jj] != 0.0) nz_.push_back(jj);
-    const int m = static_cast<int>(nz_.size());
-    int k = 0;
-    for (; k + 3 < m; k += 4) {
-      const double* x0 = col_ptr(nz_[k]);
-      const double* x1 = col_ptr(nz_[k + 1]);
-      const double* x2 = col_ptr(nz_[k + 2]);
-      const double* x3 = col_ptr(nz_[k + 3]);
-      const double b0 = beta_[nz_[k]], b1 = beta_[nz_[k + 1]];
-      const double b2 = beta_[nz_[k + 2]], b3 = beta_[nz_[k + 3]];
-      if (k == 0) {
-        for (int i = 0; i < n_; ++i)
-          eta[i] = b0_ + ((b0 * x0[i] + b1 * x1[i]) + (b2 * x2[i] + b3 * x3[i]));
-      } else {
-        for (int i = 0; i < n_; ++i)
-          eta[i] += (b0 * x0[i] + b1 * x1[i]) + (b2 * x2[i] + b3 * x3[i]);
-      }
+    std::vector<const double*> x;
+    std::vector<double> b;
+    for (int jj : E_) {
+      if (beta_[jj] == 0.0) continue;
+      x.push_back(col_ptr(jj));
+      b.push_back(beta_[jj]);
     }
-    if (k == 0) for (int i = 0; i < n_; ++i) eta[i] = b0_;
-    for (; k < m; ++k) {
-      const double* xj = col_ptr(nz_[k]);
-      const double b = beta_[nz_[k]];
-      for (int i = 0; i < n_; ++i) eta[i] += b * xj[i];
-    }
+    kn_.lincomb_ptr(x.data(), b.data(), static_cast<int>(x.size()), b0_, n_,
+                    eta_.data());
   }
 
   // Newton (IRLS) loop on E. Converged when the Newton step moves no
   // coefficient by more than the threshold, measured as v_j * change^2.
   bool irls(double l1, double l2) {
     for (;;) {
-      if (probs_ok_) {
-        // probabilities at this eta were computed by residual(): reuse them
-        for (int i = 0; i < n_; ++i) {
-          w_[i] = wn_[i] * wt_[i];
-          q_[i] = wn_[i] * (y_[i] - ps_[i]);
-        }
-      } else {
-        for (int i = 0; i < n_; ++i) {
-          double wt;
-          const double pr = prob(eta_[i], wt);
-          w_[i] = wn_[i] * wt;
-          q_[i] = wn_[i] * (y_[i] - pr);
-        }
-      }
-      v0_ = sum(w_.data(), n_);
+      // (w_ and q_ at this eta may be there already, from the KKT check of
+      // the lambda before)
+      if (!newton_ok_) residual();
+      newton_ok_ = false;  // cd() changes q_
+      v0_ = kn_.sum(w_.data(), n_);
       const double b0old = b0_;
       for (int jj : E_) bold_[jj] = beta_[jj];
       if (!cd(l1, l2)) return false;
       recompute_eta();
-      probs_ok_ = false;
       double dlx = s_.intercept ? v0_ * (b0_ - b0old) * (b0_ - b0old) : 0.0;
       for (int jj : E_) {
         const double d = beta_[jj] - bold_[jj];
@@ -616,33 +434,40 @@ class PathFitter {
     }
   }
 
-  // Residual wn * (y - p) at the current fit, into q_. The guarded
-  // probabilities and Newton weights are kept for the next Newton step at
-  // this eta, and the clamped probabilities for the deviance.
+  // Fitted probabilities at the current eta, the residual wn * (y - p) into
+  // q_ and the Newton weights wn * p * (1 - p) into w_, guarded as in the
+  // paper: within kPmin of 0 or 1 a probability counts as 0 or 1 and its
+  // weight as kPmin.
   void residual() {
-    for (int i = 0; i < n_; ++i) {
-      const double pr = 1.0 / (1.0 + std::exp(-eta_[i]));
-      double ps, wt;
-      if (pr < kPmin) { ps = 0.0; wt = kPmin; }
-      else if (pr > 1.0 - kPmin) { ps = 1.0; wt = kPmin; }
-      else { ps = pr; wt = pr * (1.0 - pr); }
-      ps_[i] = ps;
-      wt_[i] = wt;
-      pc_raw_[i] = std::min(std::max(pr, kPmin), 1.0 - kPmin);
-      q_[i] = wn_[i] * (y_[i] - ps);
-    }
-    probs_ok_ = true;
+    kn_.sigmoid(eta_.data(), n_, pr_.data());
+    kn_.newton(y_.data(), pr_.data(), wn_.data(), n_, kPmin, w_.data(), q_.data());
+    newton_ok_ = true;
   }
 
   // Weighted mean binomial deviance at the eta of the last residual()
   // (probabilities clamped to [kPmin, 1 - kPmin]).
   double deviance() const {
-    double d = 0.0;
-    for (int i = 0; i < n_; ++i) {
-      const double pc = pc_raw_[i];
-      d += wn_[i] * (y_[i] > 0.5 ? std::log(pc) : std::log(1.0 - pc));
+    return -2.0 * kn_.loglik(y_.data(), pr_.data(), wn_.data(), n_, kPmin);
+  }
+
+  // The KKT conditions at the current q, on the strong set first, then on
+  // every other predictor. Violators join E; true when there are any.
+  bool kkt_violated(double l1) {
+    for (int pass = 0; pass < 2; ++pass) {
+      viol_.clear();
+      for (int jj = 0; jj < pc_; ++jj)
+        if (!inE_[jj] && (strong_[jj] != 0) == (pass == 0)) viol_.push_back(jj);
+      correlate(viol_);
+      bool viol = false;
+      for (int jj : viol_) {
+        if (!(std::fabs(g_[jj]) > l1)) continue;
+        add_to_E(jj);
+        strong_[jj] = 1;
+        viol = true;
+      }
+      if (viol) return true;
     }
-    return -2.0 * d;
+    return false;
   }
 
   // Solve at one lambda: Tibshirani et al. (2012) combined strategy. Solve
@@ -656,19 +481,7 @@ class PathFitter {
     for (;;) {
       if (!irls(l1, l2)) return false;
       residual();
-      bool viol = false;
-      for (int jj = 0; jj < pc_; ++jj) {
-        if (inE_[jj] || !strong_[jj]) continue;
-        g_[jj] = dot(col_ptr(jj), q_.data(), n_);
-        if (std::fabs(g_[jj]) > l1) { add_to_E(jj); viol = true; }
-      }
-      if (viol) continue;
-      for (int jj = 0; jj < pc_; ++jj) {
-        if (inE_[jj] || strong_[jj]) continue;
-        g_[jj] = dot(col_ptr(jj), q_.data(), n_);
-        if (std::fabs(g_[jj]) > l1) { add_to_E(jj); strong_[jj] = 1; viol = true; }
-      }
-      if (!viol) return true;
+      if (!kkt_violated(l1)) return true;
     }
   }
 
@@ -698,19 +511,7 @@ class PathFitter {
       if (!cd(l1, l2)) return false;
       recompute_eta();
       mse = residual_gauss();
-      bool viol = false;
-      for (int jj = 0; jj < pc_; ++jj) {
-        if (inE_[jj] || !strong_[jj]) continue;
-        g_[jj] = dot(col_ptr(jj), q_.data(), n_);
-        if (std::fabs(g_[jj]) > l1) { add_to_E(jj); viol = true; }
-      }
-      if (viol) continue;
-      for (int jj = 0; jj < pc_; ++jj) {
-        if (inE_[jj] || strong_[jj]) continue;
-        g_[jj] = dot(col_ptr(jj), q_.data(), n_);
-        if (std::fabs(g_[jj]) > l1) { add_to_E(jj); strong_[jj] = 1; viol = true; }
-      }
-      if (!viol) return true;
+      if (!kkt_violated(l1)) return true;
     }
   }
 
@@ -835,6 +636,7 @@ struct PathWorker : public RcppParallel::Worker {
 // predict does for a lambda between two fitted values.
 struct FoldScore : public RcppParallel::Worker {
   rr::FpEnv fp;  // the calling thread's floating-point settings
+  const rr_simd::Kernels& kn = rr_simd::kernels();
   const double* x; int ldx, p;
   const double* y; const double* w;
   const std::vector<std::vector<int>>& test;
@@ -883,7 +685,13 @@ struct FoldScore : public RcppParallel::Worker {
       double* dst = xt.data() + static_cast<std::size_t>(u) * nt;
       for (int i = 0; i < nt; ++i) dst[i] = xc[te[i]];
     }
-    dvec b(p), eta(nt);
+    dvec b(p), eta(nt), pr(nt), yt(nt), wt(nt);
+    for (int i = 0; i < nt; ++i) {
+      yt[i] = y[te[i]];
+      wt[i] = w[te[i]];
+    }
+    std::vector<const double*> xu;
+    std::vector<double> bu;
     int j = 0;  // fold path index: lam_f[j] >= s > lam_f[j + 1]
     for (int l = 0; l < L; ++l) {
       double a0;
@@ -913,21 +721,17 @@ struct FoldScore : public RcppParallel::Worker {
           for (int c = 0; c < p; ++c) b[c] = (1.0 - fr) * b1[c] + fr * b2[c];
         }
       }
-      for (int i = 0; i < nt; ++i) eta[i] = a0;
+      xu.clear();
+      bu.clear();
       for (int u = 0; u < nu; ++u) {
-        const double bc = b[used[u]];
-        if (bc == 0.0) continue;
-        const double* xc = xt.data() + static_cast<std::size_t>(u) * nt;
-        for (int i = 0; i < nt; ++i) eta[i] += bc * xc[i];
+        if (b[used[u]] == 0.0) continue;
+        xu.push_back(xt.data() + static_cast<std::size_t>(u) * nt);
+        bu.push_back(b[used[u]]);
       }
-      double d = 0.0;
-      for (int i = 0; i < nt; ++i) {
-        double pr = 1.0 / (1.0 + std::exp(-eta[i]));
-        pr = std::min(std::max(pr, kCvPmin), 1.0 - kCvPmin);
-        const int r = te[i];
-        d += w[r] * (y[r] > 0.5 ? std::log(pr) : std::log(1.0 - pr));
-      }
-      out[l] = -2.0 * d;
+      kn.lincomb_ptr(xu.data(), bu.data(), static_cast<int>(xu.size()), a0, nt,
+                     eta.data());
+      kn.sigmoid(eta.data(), nt, pr.data());
+      out[l] = -2.0 * kn.loglik(yt.data(), pr.data(), wt.data(), nt, kCvPmin);
     }
   }
 };
