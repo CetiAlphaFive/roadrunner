@@ -2,12 +2,19 @@
 // otherwise run on one thread inside the linear algebra library.
 //
 // Every entry of a result is computed by one thread with a fixed sequence of
-// operations, so a result does not depend on the thread count. Nothing here
-// calls R, the BLAS or LAPACK.
+// operations, so a result does not depend on the thread count, nor on the
+// vector instructions of the processor. Nothing here calls R, the BLAS or
+// LAPACK.
 #ifndef ROADRUNNER_DENSE_H
 #define ROADRUNNER_DENSE_H
 
 namespace rr {
+
+// Sets the vector instructions the kernels use: 0 those every processor has,
+// 1 AVX2, 2 AVX-512, at most what the processor offers; negative for the
+// best it offers, which is also the default. Returns the level now in use.
+// The results are the same for every level: this is for the tests.
+int simd_level(int level);
 
 // C = V diag(w) V' for V (n x r, by columns) and w (r). C is n x n by
 // columns; both triangles are written.
@@ -18,10 +25,11 @@ void vdvt(const double* V, int n, int r, const double* w, double* C,
 // the orthogonal matrix of a tridiagonal reduction A = Q T Q' stored as
 // LAPACK's dsytrd("L") leaves it: H(i) = I - tau[i] v v' with v zero above
 // row i+1, one in row i+1 and A[i+2.., i] below (A is n x n by columns).
+// The upper triangle and the subdiagonal of A are overwritten.
 // The result goes to out (n x nz): column j of Q Z into column j, or into
 // column nz-1-j when reverse is set. out may be Z itself unless reverse is
 // set.
-void apply_q(const double* A, int n, const double* tau, const double* Z,
+void apply_q(double* A, int n, const double* tau, const double* Z,
              int nz, double* out, bool reverse, int nthreads);
 
 // Reduces the symmetric A (n x n, by columns; the lower triangle is read)
@@ -51,19 +59,21 @@ bool chol_lower(double* A, int n);
 // y = A x for a square A (n x n); every entry of y takes its terms in
 // column order.
 void matvec_cols(const double* A, int n, const double* x, double* y);
-// L x = b in place, L the lower triangle of an n x n matrix; the entries of
-// b before `from` are zero and stay so.
-void lower_solve(const double* L, int n, double* x, int from);
+// L x = b in place, L the lower triangle of an n x n matrix.
+void lower_solve(const double* L, int n, double* x);
 // L' x = b in place.
 void lower_t_solve(const double* L, int n, double* x);
 // The lower triangle of S G S + lambda I into A, S = diag(s).
 void scaled_shifted(const double* G, int n, const double* s, double lambda,
                     double* A);
-// Column i of L^{-1} into x (n) and the sum of its squares, which is entry
-// (i, i) of (L L')^{-1}.
-double lower_inv_col_sumsq(const double* L, int n, int i, double* x);
-// The sum of x[k] * y[k] over k = from, ..., n - 1, in that order.
-double dot_from(const double* x, const double* y, int from, int n);
+// The leverages of a penalised weighted fit. With M = S G S, S = diag(s), and
+// L the Cholesky factor of B = M + lambda I (lower triangle; the upper one is
+// overwritten), h[i] = [M B^{-1}]_ii = 1 - lambda [B^{-1}]_ii, where
+// [B^{-1}]_ii is the sum of squares of column i of L^{-1}. Where the
+// subtraction would lose digits (a leverage under 1e-4) the entry is computed
+// as (L^{-1} m_i)'(L^{-1} e_i) instead, m_i being column i of M.
+void leverages(double* L, int n, const double* G, const double* s, double lambda,
+               double* h);
 
 }  // namespace rr
 

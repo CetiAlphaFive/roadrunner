@@ -11,7 +11,7 @@
 //                             returned in DESCENDING order to match
 //                             base::eigen() conventions used by KRLS.
 //   krls_solve_cpp         -- closed-form coefs / LOOe / diag(G^-1)
-//                             from precomputed (V, Vsq, V'y, d).
+//                             from precomputed (V, V'y, d).
 //   krls_loo_loss_cpp      -- LOOe only (fast inner objective for the
 //                             golden-section lambda search).
 //   krls_deriv_cpp         -- vectorised pointwise marginal effects.
@@ -363,7 +363,7 @@ List krls_eig_cpp(const arma::mat& K, int nthreads = 0) {
   if (K.n_cols != K.n_rows) Rcpp::stop("krls_eig_cpp: K must be square");
   // Descending order, to match KRLS (base::eigen returns descending
   // eigenvalues). The results are written straight into R's memory.
-  Rcpp::NumericMatrix vals_r(n, 1), vecs_r(n, n);
+  Rcpp::NumericMatrix vals_r(n, 1), vecs_r = Rcpp::no_init_matrix(n, n);
   bool ok = false;
   {
     arma::mat A = K;  // overwritten by the reduction
@@ -402,13 +402,18 @@ Rcpp::NumericVector krls_eigvals_cpp(const arma::mat& K, int nthreads = 0) {
   return vals;
 }
 
+// The vector instructions of the package's own dense kernels, for the tests:
+// results must not depend on them (see rr::simd_level).
+// [[Rcpp::export]]
+int krls_simd_level_cpp(int level = -1) { return rr::simd_level(level); }
+
 // V diag(w) V' on threads, for the two n x n variance matrices of a fit.
 // [[Rcpp::export]]
-arma::mat krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads = 0) {
+Rcpp::NumericMatrix krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads = 0) {
   if (w.n_elem != V.n_cols) Rcpp::stop("krls_vdvt_cpp: w must have one entry per column of V");
   const int n = (int)V.n_rows;
-  arma::mat C(n, n);
-  rr::vdvt(V.memptr(), n, (int)V.n_cols, w.memptr(), C.memptr(),
+  Rcpp::NumericMatrix C = Rcpp::no_init_matrix(n, n);  // written in place
+  rr::vdvt(V.memptr(), n, (int)V.n_cols, w.memptr(), REAL(C),
            nthreads <= 0 ? -1 : nthreads);
   return C;
 }
@@ -419,7 +424,6 @@ arma::mat krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads = 0
 // Inputs (all already in standardised space):
 //   d    : eigenvalues, length n.
 //   V    : eigenvectors, n x n  (col i = eigenvector for d_i).
-//   Vsq  : V .* V (n x n) -- precompute once outside the lambda loop.
 //   Vty  : V' y, length n.
 //   y2   : ||y||^2 (only used when caller wants it; unused here).
 //   lambda : ridge penalty.
@@ -433,12 +437,11 @@ arma::mat krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads = 0
 // -------------------------------------------------------------------
 // [[Rcpp::export]]
 List krls_solve_cpp(const arma::vec& d, const arma::mat& V,
-                    const arma::mat& Vsq, const arma::vec& Vty,
-                    double lambda) {
+                    const arma::vec& Vty, double lambda) {
   arma::vec inv = 1.0 / (d + lambda);
   arma::vec a   = Vty % inv;
   arma::vec c(V.n_rows), g(V.n_rows);
-  // V a and (V o V) inv in one threaded pass over V (Vsq is not read)
+  // V a and (V o V) inv in one threaded pass over V
   rr::matvec_sq(V.memptr(), (int)V.n_rows, (int)V.n_cols, a.memptr(),
                 inv.memptr(), c.memptr(), g.memptr(), -1);
   arma::vec r   = c / g;
@@ -450,8 +453,7 @@ List krls_solve_cpp(const arma::vec& d, const arma::mat& V,
 // LOO loss only (avoids list allocation on the hot path).
 // [[Rcpp::export]]
 double krls_loo_loss_cpp(const arma::vec& d, const arma::mat& V,
-                         const arma::mat& Vsq, const arma::vec& Vty,
-                         double lambda) {
+                         const arma::vec& Vty, double lambda) {
   arma::vec inv = 1.0 / (d + lambda);
   arma::vec a   = Vty % inv;
   arma::vec c(V.n_rows), g(V.n_rows);
@@ -625,15 +627,6 @@ arma::vec krls_avg_deriv_var_cpp(const arma::mat& X, const arma::mat& K,
                       static_cast<double>(n) /
                       static_cast<double>(n);
   return scale_k % out;
-}
-
-// -------------------------------------------------------------------
-// Convenience: V .* V (used to compute diag(G^{-1}) at each lambda).
-// Exposed so R-side can precompute once outside the lambda search loop.
-// -------------------------------------------------------------------
-// [[Rcpp::export]]
-arma::mat krls_vsq_cpp(const arma::mat& V) {
-  return V % V;
 }
 
 // -------------------------------------------------------------------
@@ -1483,7 +1476,7 @@ static void krls_irls_core(const arma::mat& K, const arma::mat& G,
     // falls back on an approximate solution) on the main thread.
     if (factor(W)) {
       v = s % z;
-      rr::lower_solve(A.memptr(), ni, v.memptr(), 0);
+      rr::lower_solve(A.memptr(), ni, v.memptr());
       rr::lower_t_solve(A.memptr(), ni, v.memptr());
     } else {
       if (quiet) {
@@ -1607,28 +1600,13 @@ static void krls_irls_core(const arma::mat& K, const arma::mat& G,
   W_final.transform([](double v) { return v < 1e-8 ? 1e-8 : v; });
 
   // H_diag = diag( K (K W K + lambda I)^{-1} K ), the leverages divided by
-  // W. With M = S G S and B = M + lambda I = L L', the leverage of row i is
-  //   [M B^{-1}]_ii = 1 - lambda [B^{-1}]_ii,
-  // and [B^{-1}]_ii is the sum of squares of column i of L^{-1}. Where the
-  // subtraction would lose digits (a leverage under 1e-4) the entry is
-  // computed as (L^{-1} m_i)'(L^{-1} e_i) instead, m_i being column i of M.
+  // W, from the same factor as a step (see rr::leverages).
   // A matrix that is not safely positive definite is handled as in the
   // loop above.
   arma::vec H_diag(n, arma::fill::zeros);
   if (factor(W_final)) {
-    arma::vec x(n), mi(n);
-    const double* Lm = A.memptr();
-    for (int i = 0; i < ni; ++i) {
-      const double a = rr::lower_inv_col_sumsq(Lm, ni, i, x.memptr());
-      double h = 1.0 - lambda * a;
-      if (!(h >= 1e-4)) {
-        const double* g = G.colptr(i);
-        for (int k = 0; k < ni; ++k) mi[k] = (s[k] * s[i]) * g[k];
-        rr::lower_solve(Lm, ni, mi.memptr(), 0);
-        h = rr::dot_from(mi.memptr(), x.memptr(), i, ni);
-      }
-      H_diag[i] = h / W_final[i];
-    }
+    rr::leverages(A.memptr(), ni, G.memptr(), s.memptr(), lambda, H_diag.memptr());
+    for (arma::uword i = 0; i < n; ++i) H_diag[i] /= W_final[i];
   } else if (quiet) {
     out.redo = true;
     return;

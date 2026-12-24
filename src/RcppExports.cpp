@@ -1088,8 +1088,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// krls_simd_level_cpp
+int krls_simd_level_cpp(int level);
+RcppExport SEXP _roadrunner_krls_simd_level_cpp(SEXP levelSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type level(levelSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_simd_level_cpp(level));
+    return rcpp_result_gen;
+END_RCPP
+}
 // krls_vdvt_cpp
-arma::mat krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads);
+Rcpp::NumericMatrix krls_vdvt_cpp(const arma::mat& V, const arma::vec& w, int nthreads);
 RcppExport SEXP _roadrunner_krls_vdvt_cpp(SEXP VSEXP, SEXP wSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -1102,32 +1113,30 @@ BEGIN_RCPP
 END_RCPP
 }
 // krls_solve_cpp
-List krls_solve_cpp(const arma::vec& d, const arma::mat& V, const arma::mat& Vsq, const arma::vec& Vty, double lambda);
-RcppExport SEXP _roadrunner_krls_solve_cpp(SEXP dSEXP, SEXP VSEXP, SEXP VsqSEXP, SEXP VtySEXP, SEXP lambdaSEXP) {
+List krls_solve_cpp(const arma::vec& d, const arma::mat& V, const arma::vec& Vty, double lambda);
+RcppExport SEXP _roadrunner_krls_solve_cpp(SEXP dSEXP, SEXP VSEXP, SEXP VtySEXP, SEXP lambdaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< const arma::vec& >::type d(dSEXP);
     Rcpp::traits::input_parameter< const arma::mat& >::type V(VSEXP);
-    Rcpp::traits::input_parameter< const arma::mat& >::type Vsq(VsqSEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type Vty(VtySEXP);
     Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
-    rcpp_result_gen = Rcpp::wrap(krls_solve_cpp(d, V, Vsq, Vty, lambda));
+    rcpp_result_gen = Rcpp::wrap(krls_solve_cpp(d, V, Vty, lambda));
     return rcpp_result_gen;
 END_RCPP
 }
 // krls_loo_loss_cpp
-double krls_loo_loss_cpp(const arma::vec& d, const arma::mat& V, const arma::mat& Vsq, const arma::vec& Vty, double lambda);
-RcppExport SEXP _roadrunner_krls_loo_loss_cpp(SEXP dSEXP, SEXP VSEXP, SEXP VsqSEXP, SEXP VtySEXP, SEXP lambdaSEXP) {
+double krls_loo_loss_cpp(const arma::vec& d, const arma::mat& V, const arma::vec& Vty, double lambda);
+RcppExport SEXP _roadrunner_krls_loo_loss_cpp(SEXP dSEXP, SEXP VSEXP, SEXP VtySEXP, SEXP lambdaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< const arma::vec& >::type d(dSEXP);
     Rcpp::traits::input_parameter< const arma::mat& >::type V(VSEXP);
-    Rcpp::traits::input_parameter< const arma::mat& >::type Vsq(VsqSEXP);
     Rcpp::traits::input_parameter< const arma::vec& >::type Vty(VtySEXP);
     Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
-    rcpp_result_gen = Rcpp::wrap(krls_loo_loss_cpp(d, V, Vsq, Vty, lambda));
+    rcpp_result_gen = Rcpp::wrap(krls_loo_loss_cpp(d, V, Vty, lambda));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1178,17 +1187,6 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type kernel_type(kernel_typeSEXP);
     Rcpp::traits::input_parameter< double >::type kernel_c(kernel_cSEXP);
     rcpp_result_gen = Rcpp::wrap(krls_avg_deriv_var_cpp(X, K, V, d, sigma_vec, lambda, sigma2, kernel_type, kernel_c));
-    return rcpp_result_gen;
-END_RCPP
-}
-// krls_vsq_cpp
-arma::mat krls_vsq_cpp(const arma::mat& V);
-RcppExport SEXP _roadrunner_krls_vsq_cpp(SEXP VSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const arma::mat& >::type V(VSEXP);
-    rcpp_result_gen = Rcpp::wrap(krls_vsq_cpp(V));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1773,13 +1771,13 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_krls_kernel_pred_cpp", (DL_FUNC) &_roadrunner_krls_kernel_pred_cpp, 5},
     {"_roadrunner_krls_eig_cpp", (DL_FUNC) &_roadrunner_krls_eig_cpp, 2},
     {"_roadrunner_krls_eigvals_cpp", (DL_FUNC) &_roadrunner_krls_eigvals_cpp, 2},
+    {"_roadrunner_krls_simd_level_cpp", (DL_FUNC) &_roadrunner_krls_simd_level_cpp, 1},
     {"_roadrunner_krls_vdvt_cpp", (DL_FUNC) &_roadrunner_krls_vdvt_cpp, 3},
-    {"_roadrunner_krls_solve_cpp", (DL_FUNC) &_roadrunner_krls_solve_cpp, 5},
-    {"_roadrunner_krls_loo_loss_cpp", (DL_FUNC) &_roadrunner_krls_loo_loss_cpp, 5},
+    {"_roadrunner_krls_solve_cpp", (DL_FUNC) &_roadrunner_krls_solve_cpp, 4},
+    {"_roadrunner_krls_loo_loss_cpp", (DL_FUNC) &_roadrunner_krls_loo_loss_cpp, 4},
     {"_roadrunner_krls_gcv_loss_cpp", (DL_FUNC) &_roadrunner_krls_gcv_loss_cpp, 5},
     {"_roadrunner_krls_deriv_cpp", (DL_FUNC) &_roadrunner_krls_deriv_cpp, 6},
     {"_roadrunner_krls_avg_deriv_var_cpp", (DL_FUNC) &_roadrunner_krls_avg_deriv_var_cpp, 9},
-    {"_roadrunner_krls_vsq_cpp", (DL_FUNC) &_roadrunner_krls_vsq_cpp, 1},
     {"_roadrunner_krls_posterior_var_cpp", (DL_FUNC) &_roadrunner_krls_posterior_var_cpp, 8},
     {"_roadrunner_krls_pairwise_sqdist_cpp", (DL_FUNC) &_roadrunner_krls_pairwise_sqdist_cpp, 2},
     {"_roadrunner_krls_autotune_inner_cpp", (DL_FUNC) &_roadrunner_krls_autotune_inner_cpp, 7},

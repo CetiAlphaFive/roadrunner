@@ -1533,7 +1533,6 @@ krls.default <- function(X, y,
     eo <- krls_eig_cpp(K_w)
     dvals <- as.numeric(eo$values)
     V     <- eo$vectors
-    Vsq   <- krls_vsq_cpp(V)
     ys_w  <- sqw * ys
     Vty   <- as.numeric(crossprod(V, ys_w))
     yty   <- sum(ys_w^2)
@@ -1541,7 +1540,6 @@ krls.default <- function(X, y,
     eo <- krls_eig_cpp(K)
     dvals <- as.numeric(eo$values)
     V     <- eo$vectors
-    Vsq   <- krls_vsq_cpp(V)
     Vty   <- as.numeric(crossprod(V, ys))
     yty   <- sum(ys^2)
   }
@@ -1553,7 +1551,6 @@ krls.default <- function(X, y,
     if (lastkeeper < length(dvals)) {
       dvals <- dvals[seq_len(lastkeeper)]
       V     <- V[, seq_len(lastkeeper), drop = FALSE]
-      Vsq   <- Vsq[, seq_len(lastkeeper), drop = FALSE]
       Vty   <- Vty[seq_len(lastkeeper)]
     }
   }
@@ -1568,7 +1565,7 @@ krls.default <- function(X, y,
   cv_diag <- NULL
   if (is.null(lambda)) {
     if (lambda.method %in% c("loo", "gcv", "mll")) {
-      lambda <- .krls_lambdasearch(dvals = dvals, V = V, Vsq = Vsq,
+      lambda <- .krls_lambdasearch(dvals = dvals, V = V,
                                    Vty = Vty, n_y = nrow(y),
                                    yty = yty,
                                    L = L, U = U, tol = tol,
@@ -1690,11 +1687,10 @@ krls.default <- function(X, y,
           eo_k <- krls_eig_cpp(K_tr_use)
           dvals_k <- as.numeric(eo_k$values)
           V_k     <- eo_k$vectors
-          Vsq_k   <- krls_vsq_cpp(V_k)
           Vty_k   <- as.numeric(crossprod(V_k, ys_tr_use))
           for (li in seq_along(lambda.grid)) {
             lam_l <- lambda.grid[li]
-            sol_k <- krls_solve_cpp(dvals_k, V_k, Vsq_k, Vty_k, lam_l)
+            sol_k <- krls_solve_cpp(dvals_k, V_k, Vty_k, lam_l)
             c_solve <- as.numeric(sol_k$coeffs)
             c_fold  <- if (!is.null(sqw_tr)) sqw_tr * c_solve else c_solve
             yhat_te <- as.numeric(K_te %*% c_fold)
@@ -1749,7 +1745,7 @@ krls.default <- function(X, y,
   }
 
   ## --- solve for c, LOOe, diag(G^{-1}) -----------------------------
-  sol     <- krls_solve_cpp(dvals, V, Vsq, Vty, lambda)
+  sol     <- krls_solve_cpp(dvals, V, Vty, lambda)
   coeffs_solve <- as.numeric(sol$coeffs)
   Le      <- sol$Le
   if (!is.null(sqw)) {
@@ -2635,7 +2631,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   L
 }
 
-.krls_lambdasearch <- function(dvals, V, Vsq, Vty, n_y,
+.krls_lambdasearch <- function(dvals, V, Vty, n_y,
                                L = NULL, U = NULL, tol = NULL,
                                method = "loo", yty = NULL,
                                noisy = FALSE) {
@@ -2645,7 +2641,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   }
   n <- n_y
   loss_fn <- switch(method,
-    loo = function(lam) krls_loo_loss_cpp(dvals, V, Vsq, Vty, lam),
+    loo = function(lam) krls_loo_loss_cpp(dvals, V, Vty, lam),
     gcv = function(lam) krls_gcv_loss_cpp(dvals, Vty, yty, n, lam),
     mll = function(lam) .krls_mll_loss(dvals, Vty, lam, n))
   if (is.null(tol)) {
@@ -3388,13 +3384,12 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   eo    <- krls_eig_cpp(K_use)
   d     <- as.numeric(eo$values)
   V     <- eo$vectors
-  Vsq   <- krls_vsq_cpp(V)
   Vty   <- as.numeric(crossprod(V, ys_use))
-  lam   <- .krls_lambdasearch(d, V, Vsq, Vty,
+  lam   <- .krls_lambdasearch(d, V, Vty,
                               n_y = length(ys),
                               L = NULL, U = NULL, tol = NULL,
                               noisy = FALSE)
-  sol   <- krls_solve_cpp(d, V, Vsq, Vty, lam)
+  sol   <- krls_solve_cpp(d, V, Vty, lam)
   c_solve <- as.numeric(sol$coeffs)
   c_final <- if (!is.null(sqw_tr)) sqw_tr * c_solve else c_solve
 
@@ -3620,15 +3615,14 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
             eo_k    <- krls_eig_cpp(K_tr_use)
             dvals_k <- as.numeric(eo_k$values)
             V_k     <- eo_k$vectors
-            Vsq_k   <- krls_vsq_cpp(V_k)
             Vty_k   <- as.numeric(crossprod(V_k, ys_tr_use))
             lam_k <- tryCatch(
-              .krls_lambdasearch(dvals_k, V_k, Vsq_k, Vty_k,
+              .krls_lambdasearch(dvals_k, V_k, Vty_k,
                                  n_y = length(train_i),
                                  L = L, U = U, tol = tol, noisy = FALSE),
               error = function(e) NA_real_)
             if (is.na(lam_k)) next
-            sol_k   <- krls_solve_cpp(dvals_k, V_k, Vsq_k, Vty_k, lam_k)
+            sol_k   <- krls_solve_cpp(dvals_k, V_k, Vty_k, lam_k)
             c_solve <- as.numeric(sol_k$coeffs)
             c_fold  <- if (!is.null(sqw_tr)) sqw_tr * c_solve else c_solve
             yhat_te <- as.numeric(K_te %*% c_fold)
@@ -4271,7 +4265,7 @@ plot.krls_rr <- function(x,
 ##   keep_predict = TRUE  (default): keeps everything predict()
 ##     needs (coeffs, sigma, lambda, X, scaling stats, factor
 ##     bookkeeping, Nystrom landmarks). Drops only the O(n^2)
-##     and O(n*m) intermediates (K, V, Vsq, Vty, vcov.c).
+##     and O(n*m) intermediates (K, V, Vty, vcov.c).
 ##   keep_predict = FALSE: keeps only inspection-grade summary
 ##     fields (coeffs, R2, Looe, avgderivatives,
 ##     var.avgderivatives, sigma, sigma_vec, lambda,

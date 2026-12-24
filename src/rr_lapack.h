@@ -21,8 +21,8 @@ bool spd_factor(double* A, int n, double& rcond);
 // eigenvalues or, with descending set, in descending order. The reduction
 // to tridiagonal form and the transformation of the eigenvectors back are
 // the package's own threaded kernels (rr_dense.h); the tridiagonal problem
-// in between is LAPACK's (dstevr, or dstedc for small problems and as the
-// fallback), on arrays of a fixed alignment so that the result does not
+// in between is LAPACK's (see rr_mrrr.h, or dstedc for small problems and as
+// the fallback), on arrays of a fixed alignment so that the result does not
 // change from call to call. Returns false if LAPACK reports a failure. Call
 // from the main thread.
 bool sym_eig(double* A, int n, double* vals, double* V, bool descending,
