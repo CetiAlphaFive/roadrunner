@@ -1,4 +1,4 @@
-# roadrunner 0.0.0.9095
+# roadrunner 0.0.0.9096
 
 ## `krls()` is no longer slower with a tuned math library
 
@@ -6,7 +6,7 @@ Version 0.0.0.9081 moved the exact and logistic fits from LAPACK to the package'
 faster with R's reference BLAS and slower with MKL. The package's code now holds its own against MKL, so there is no
 switch between the two and the results still do not depend on the library's threading.
 
-| 4 cores, 10 predictors | 0.0.0.9080 | 0.0.0.9094 | 0.0.0.9095 |
+| 4 cores, 10 predictors | 0.0.0.9080 | 0.0.0.9094 | 0.0.0.9096 |
 |---|---|---|---|
 | MKL: `krls()`, 2,000 rows | 1.0 s | 2.3 s | 1.1 s |
 | MKL: `krls()`, 5,000 rows | 14.4 s | 29.4 s | 12.8 s |
@@ -22,6 +22,24 @@ switch between the two and the results still do not depend on the library's thre
   threads from 1,000 rows on.
 - A fit is the same for every thread count, as before, and the package's own kernels give the same bits for every
   instruction set. Compared with 0.0.0.9094 a fit can differ in the last digits (under 1e-12 relative in the fits compared).
+
+# roadrunner 0.0.0.9095
+
+## Speed
+
+- `ols()` takes about half the time (200,000 rows, 20 predictors, formula interface, one thread: 85 ms to 41 ms, with
+  `lm()` at 226 ms on the same machine). The passes over the rows use vector kernels that handle several columns at
+  once, the check for non-finite predictors is one fast pass, and the design matrix is no longer copied on the way to
+  the engine. Every number returned was `identical()` to 0.0.0.9094 on the fits compared (weighted, bagged, without an
+  intercept, one and four threads). `logreg()` shares the cross-product kernel and is unchanged in the same sense.
+- `enet()` takes about half the time on one thread (20,000 rows, 50 predictors, 5-fold cross-validation: 938 ms to
+  508 ms, with `cv.glmnet()` 5.2 at 1,097 ms). Coordinate descent updates four coefficients per pass over the rows
+  instead of one, through the cross products of the four columns; the iterates are those of one-at-a-time descent, so
+  the number of passes is the same. The logistic function and the logarithm of the deviance are now vectorised. In a
+  build with `-O3 -march=native` the gain is smaller (667 ms to 459 ms). Coefficients and the CV curve moved by less
+  than 1e-14 on the benchmark data.
+- The kernels come in a default and an AVX2 build, chosen when the package is loaded. Both give the same bits, as does
+  every thread count. The AVX2 build is not used on Windows (a GCC stack-alignment bug), so the gain is smaller there.
 
 # roadrunner 0.0.0.9094
 

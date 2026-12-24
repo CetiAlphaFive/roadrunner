@@ -389,3 +389,15 @@ forest_many_cpp <- function(x, y, K, mtry, min_node_size, min_node_class, min_bu
     .Call(`_roadrunner_forest_many_cpp`, x, y, K, mtry, min_node_size, min_node_class, min_bucket, max_depth, replace, n_sample, num_trees, seeds, split_path, max_bins, num_threads, fac_k, extratrees, num_random_splits, probability)
 }
 
+rr_simd_use_cpp <- function(on) {
+    .Call(`_roadrunner_rr_simd_use_cpp`, on)
+}
+
+rr_all_finite_cpp <- function(x) {
+    .Call(`_roadrunner_rr_all_finite_cpp`, x)
+}
+
+rr_simd_math_cpp <- function(x, p) {
+    .Call(`_roadrunner_rr_simd_math_cpp`, x, p)
+}
+

@@ -1,0 +1,62 @@
+// roadrunner -- src/rr_simd.h
+//
+// Vector kernels of the least-squares, logistic and elastic-net engines, in
+// two builds: one for the compiler's default target and one for AVX2, picked
+// at run time. The kernel source (rr_simd_kernels.h) is included once per
+// build, in a namespace of its own.
+//
+// Both builds return the same bits. The kernels are written with four-lane
+// vectors and a fixed order of operations, and no multiply-add is fused
+// (AVX2 is enabled without FMA, and fpcontract.h switches contraction off),
+// so the instruction set decides only how many lanes one instruction does.
+//
+// The AVX2 build is left out on Windows, where GCC does not keep the stack
+// aligned for 32-byte spills (GCC bug 54412), and on other processors.
+// rr_simd_use_cpp(FALSE) selects the default build (for tests).
+//
+// Include "fpcontract.h" before this header (it must come before every other
+// include of the translation unit).
+#ifndef ROADRUNNER_SIMD_H
+#define ROADRUNNER_SIMD_H
+
+// Everything the kernel source needs is included here, outside the target
+// region: an inline library function compiled for AVX2 could otherwise be
+// the copy the linker keeps for the whole package.
+#include <cstddef>
+#include <cstring>
+
+namespace rr_simd {
+
+struct Kernels {
+  void (*gram)(const double* X, std::size_t ld, int p, const double* v,
+               const double* y, int m, double* T, double* G, double* c);
+  void (*lincomb)(const double* X, std::size_t ld, int p, const double* b,
+                  int m, double* f);
+  void (*tdots)(const double* X, std::size_t ld, int p, const double* r,
+                int m, double* g);
+  void (*hat)(const double* X, std::size_t ld, int p, const double* L, int m,
+              double* Z, std::size_t ldz, double* h);
+  bool (*all_finite)(const double* x, std::size_t n);
+  double (*cd_sweep)(double* q, const double* w, int nu,
+                     const double* const* xu, const double* du, double d0,
+                     int nd, const double* const* xn, int n, double* g,
+                     double* C, bool want_sum);
+  void (*lincomb_ptr)(const double* const* x, const double* b, int k,
+                      double a0, int n, double* f);
+  double (*sum)(const double* a, int n);
+  void (*moments)(const double* x, const double* w, int n, double& mean,
+                  double& var);
+  void (*center_scale)(double* x, int n, double c, double s);
+  void (*sigmoid)(const double* eta, int n, double* pr);
+  void (*newton)(const double* y, const double* pr, const double* w, int n,
+                 double lo, double* v, double* q);
+  double (*loglik)(const double* y, const double* pr, const double* w, int n,
+                   double lo);
+};
+
+const Kernels& kernels();       // the build for this processor
+void use_vector_build(bool on); // false: the default build
+
+}  // namespace rr_simd
+
+#endif

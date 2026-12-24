@@ -1678,6 +1678,37 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// rr_simd_use_cpp
+bool rr_simd_use_cpp(bool on);
+RcppExport SEXP _roadrunner_rr_simd_use_cpp(SEXP onSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< bool >::type on(onSEXP);
+    rcpp_result_gen = Rcpp::wrap(rr_simd_use_cpp(on));
+    return rcpp_result_gen;
+END_RCPP
+}
+// rr_all_finite_cpp
+bool rr_all_finite_cpp(Rcpp::NumericVector x);
+RcppExport SEXP _roadrunner_rr_all_finite_cpp(SEXP xSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type x(xSEXP);
+    rcpp_result_gen = Rcpp::wrap(rr_all_finite_cpp(x));
+    return rcpp_result_gen;
+END_RCPP
+}
+// rr_simd_math_cpp
+Rcpp::List rr_simd_math_cpp(Rcpp::NumericVector x, Rcpp::NumericVector p);
+RcppExport SEXP _roadrunner_rr_simd_math_cpp(SEXP xSEXP, SEXP pSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type p(pSEXP);
+    rcpp_result_gen = Rcpp::wrap(rr_simd_math_cpp(x, p));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_mars_fit_cpp", (DL_FUNC) &_roadrunner_mars_fit_cpp, 20},
@@ -1777,6 +1808,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_plda_project_cpp", (DL_FUNC) &_roadrunner_plda_project_cpp, 4},
     {"_roadrunner_plda_cv_inner_cpp", (DL_FUNC) &_roadrunner_plda_cv_inner_cpp, 12},
     {"_roadrunner_forest_many_cpp", (DL_FUNC) &_roadrunner_forest_many_cpp, 19},
+    {"_roadrunner_rr_simd_use_cpp", (DL_FUNC) &_roadrunner_rr_simd_use_cpp, 1},
+    {"_roadrunner_rr_all_finite_cpp", (DL_FUNC) &_roadrunner_rr_all_finite_cpp, 1},
+    {"_roadrunner_rr_simd_math_cpp", (DL_FUNC) &_roadrunner_rr_simd_math_cpp, 2},
     {NULL, NULL, 0}
 };
 

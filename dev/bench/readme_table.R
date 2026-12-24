@@ -15,7 +15,7 @@ secs <- function(s) {
       ifelse(s >= 0.01, sprintf("%.0f ms", s * 1e3),
         ifelse(s >= 0.001, sprintf("%.1f ms", s * 1e3), sprintf("%.2f ms", s * 1e3)))))
 }
-times <- function(x) ifelse(x >= 10, sprintf("%.0f×", x), sprintf("%.1f×", x))
+times <- function(x) ifelse(x >= 9.95, sprintf("%.0f×", x), ifelse(x < 0.995, sprintf("%.2f×", x), sprintf("%.1f×", x)))
 pair <- function(ours, ref) sprintf("%s / %s (%s)", secs(ours), secs(ref), times(ref / ours))
 
 tasks <- unique(d$task)
@@ -27,7 +27,8 @@ get <- function(tn, pkg_is_ours, th, col) {
 rows <- lapply(tasks, function(tn) {
   o <- d[d$task == tn & d$package == "roadrunner", ][1, ]
   r <- d[d$task == tn & d$package != "roadrunner", ][1, ]
-  ref_hi <- if (r$threaded) hi else 1L
+  ## a reference without a thread option was also timed at the high count if the BLAS is threaded
+  ref_hi <- max(d$threads[d$task == tn & d$package != "roadrunner"])
   fit_hi <- if (o$threaded) {
     paste0(pair(get(tn, TRUE, hi, "fit_s"), get(tn, FALSE, ref_hi, "fit_s")), if (!r$threaded) " †" else "")
   } else {
@@ -63,10 +64,12 @@ cols <- rev(rep(pal, length.out = n))
 lab <- sprintf("%s vs %s", tb$fitter, gsub("`", "", tb$ref))
 dup <- tb$fitter %in% tb$fitter[duplicated(tb$fitter)]
 lab[dup] <- sprintf("%s, %s", lab[dup],
-                    sub("^boosted trees, (4 factors, )?", "", sub("^(honest )?forest, ", "\\1", tb$what[dup])))
+                    sub("^elastic-net (.*), 5-fold CV$", "\\1", sub("^boosted trees, (4 factors, )?", "",
+                      sub("^(honest )?forest, ", "\\1", tb$what[dup]))))
 top <- max(c(tb$speedup, tb$speedup_hi), na.rm = TRUE)
-ticks <- 2^(-1:ceiling(log2(top)))
-xlim <- log2(c(0.4, 2.6 * top))
+low <- min(c(0.5, tb$speedup, tb$speedup_hi), na.rm = TRUE)
+ticks <- 2^(floor(log2(low)):ceiling(log2(top)))
+xlim <- log2(c(0.8 * low, 2.6 * top))
 panel <- function(x, main, labels, star, note) {
   graphics::plot(NA, xlim = xlim, ylim = c(0.4, n + 0.6), axes = FALSE, xlab = "", ylab = "",
                  xaxs = "i", yaxs = "i", main = main)
@@ -76,11 +79,11 @@ panel <- function(x, main, labels, star, note) {
   graphics::text(pmax(log2(x[ok]), 0), which(ok), paste0(" ", times(x[ok]), ifelse(star[ok], "\u2020", "")),
                  adj = c(0, 0.5), cex = 0.85)
   if (any(!ok)) graphics::text(0, which(!ok), paste0(" ", note), adj = c(0, 0.5), cex = 0.85, col = "gray40")
-  graphics::axis(1, at = log2(ticks), labels = ticks)
+  graphics::axis(1, at = log2(ticks), labels = ifelse(ticks < 1, paste0("1/", 1 / ticks), ticks))
   graphics::axis(2, at = seq_len(n), labels = if (labels) lab else FALSE, las = 1, cex.axis = 0.85)
   graphics::box()
 }
-grDevices::png(png_file, width = 1200, height = 820, res = 120, type = "cairo")
+grDevices::png(png_file, width = 1200, height = 240 + 27 * n, res = 120, type = "cairo")
 ## margins are in lines of 24 px: the widths give both panels the same plotting width
 graphics::layout(matrix(1:2, nrow = 1), widths = c(762, 438))
 graphics::par(oma = c(2.6, 0, 0, 0))
@@ -90,7 +93,7 @@ graphics::par(mar = c(3, 0.6, 2.6, 1))
 panel(tb$speedup_hi, sprintf("%d threads", hi), FALSE, tb$ref_serial, "no thread option")
 graphics::mtext("Fit time of the reference package / fit time of roadrunner (log scale)", side = 1,
                 outer = TRUE, line = 0.2, cex = 0.9)
-graphics::mtext("\u2020 the reference package has no thread option and runs on one thread", side = 1, outer = TRUE,
+graphics::mtext("\u2020 the reference package has no thread option; only the math library (BLAS) can use the extra threads", side = 1, outer = TRUE,
                 line = 1.5, cex = 0.8, col = "gray40")
 invisible(grDevices::dev.off())
 cat("wrote", png_file, "\n", file = stderr())
