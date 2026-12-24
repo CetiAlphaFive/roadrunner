@@ -71,6 +71,8 @@ const Kernels& kernels() { return *current; }
 
 void use_vector_build(bool on) { current = on ? best() : &base::table; }
 
+bool vector_build() { return current != &base::table; }
+
 }  // namespace rr_simd
 
 // Selects the default build of the kernels (on = FALSE) or the one for this

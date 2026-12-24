@@ -56,6 +56,7 @@ struct Kernels {
 
 const Kernels& kernels();       // the build for this processor
 void use_vector_build(bool on); // false: the default build
+bool vector_build();            // whether kernels() is the AVX2 build
 
 }  // namespace rr_simd
 
