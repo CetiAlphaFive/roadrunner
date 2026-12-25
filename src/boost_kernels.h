@@ -29,9 +29,11 @@ BK_INLINE v4 operator/(const v4& x, const v4& y) { return {x.a / y.a, x.b / y.b}
 #if BK_WIDE   // lanes 1, 1, 3, 3
 #if defined(__clang__)
 #define BK_ODD4(x) __builtin_shufflevector(x, x, 1, 1, 3, 3)
+#define BK_MIX4(x, y, i, j, k, l) __builtin_shufflevector(x, y, i, j, k, l)
 #else
 typedef long long shuffle4 __attribute__((vector_size(32)));
 #define BK_ODD4(x) __builtin_shuffle(x, shuffle4{1, 1, 3, 3})
+#define BK_MIX4(x, y, i, j, k, l) __builtin_shuffle(x, y, shuffle4{i, j, k, l})
 #endif
 #endif
 BK_INLINE v4 all4(double c) { return make4(c, c, c, c); }
@@ -39,6 +41,50 @@ BK_INLINE v4 load4(const double* p) {
   v4 x;
   std::memcpy(&x, p, sizeof(v4));
   return x;
+}
+
+#if BK_WIDE
+// Bins k and k + 1 of four leaves' tables, a 4 x 4 transpose: s0 and s1 = the
+// first number of each leaf's cell, w0 and w1 = the second.
+BK_INLINE void cells2(const double* const* h, int k, v4* s0, v4* w0, v4* s1, v4* w1) {
+  const v4 a = load4(h[0] + 2 * k), b = load4(h[1] + 2 * k), c = load4(h[2] + 2 * k), d = load4(h[3] + 2 * k);
+  const v4 sab = BK_MIX4(a, b, 0, 4, 2, 6), wab = BK_MIX4(a, b, 1, 5, 3, 7);
+  const v4 scd = BK_MIX4(c, d, 0, 4, 2, 6), wcd = BK_MIX4(c, d, 1, 5, 3, 7);
+  *s0 = BK_MIX4(sab, scd, 0, 1, 4, 5);
+  *w0 = BK_MIX4(wab, wcd, 0, 1, 4, 5);
+  *s1 = BK_MIX4(sab, scd, 2, 3, 6, 7);
+  *w1 = BK_MIX4(wab, wcd, 2, 3, 6, 7);
+}
+#endif
+
+// hsum() of four vectors at once, with the same additions: pair2() adds
+// lanes 0 and 1, and lanes 2 and 3, of two vectors, and join2() adds those
+// two sums for two pairs.
+#if BK_WIDE
+BK_INLINE v4 pair2(const v4& x, const v4& y) { return BK_MIX4(x, y, 0, 4, 2, 6) + BK_MIX4(x, y, 1, 5, 3, 7); }
+BK_INLINE v4 join2(const v4& p, const v4& q) { return BK_MIX4(p, q, 0, 1, 4, 5) + BK_MIX4(p, q, 2, 3, 6, 7); }
+#else
+BK_INLINE v4 pair2(const v4& x, const v4& y) {
+  return {v2{x.a[0], y.a[0]} + v2{x.a[1], y.a[1]}, v2{x.b[0], y.b[0]} + v2{x.b[1], y.b[1]}};
+}
+BK_INLINE v4 join2(const v4& p, const v4& q) { return {p.a + p.b, q.a + q.b}; }
+#endif
+BK_INLINE void add4(double* p, const v4& x) {
+  const v4 r = load4(p) + x;
+  std::memcpy(p, &r, sizeof(r));
+}
+
+// The terms of one border in four leaves, from the sums below it (s0, w0)
+// and of all bins (ts, tw).
+BK_INLINE void border4(const v4& s0, const v4& w0, const v4& ts, const v4& tw, const v4& l4, const v4& one,
+                       bool cosine, v4* n, v4* d, v4* v) {
+  const v4 s1 = ts - s0, w1 = tw - w0;
+  // both steps from one division, the slowest operation here
+  const v4 d0 = w0 + l4, d1 = w1 + l4, q = one / (d0 * d1);
+  const v4 a0 = s0 * (d1 * q), a1 = s1 * (d0 * q);
+  *n = s0 * a0 + s1 * a1;
+  if (cosine) *d = w0 * a0 * a0 + w1 * a1 * a1;
+  *v = w0 * w1;
 }
 
 // Adds the terms of four leaves to the two sums of each border's score, and
@@ -50,11 +96,22 @@ static void score4(const double* const* h, int nb, int ncut, bool one_level, boo
   v4 cs[256], cw[256];
   const double *h0 = h[0], *h1 = h[1], *h2 = h[2], *h3 = h[3];
   v4 ts = all4(0.0), tw = ts;
-  for (int k = 0; k < nb; ++k) {
-    ts = ts + make4(h0[2 * k], h1[2 * k], h2[2 * k], h3[2 * k]);
-    tw = tw + make4(h0[2 * k + 1], h1[2 * k + 1], h2[2 * k + 1], h3[2 * k + 1]);
-    cs[k] = ts;
-    cw[k] = tw;
+  int b = 0;
+#if BK_WIDE
+  for (; b + 2 <= nb; b += 2) {
+    v4 s0, w0, s1, w1;
+    cells2(h, b, &s0, &w0, &s1, &w1);
+    cs[b] = ts = ts + s0;
+    cw[b] = tw = tw + w0;
+    cs[b + 1] = ts = ts + s1;
+    cw[b + 1] = tw = tw + w1;
+  }
+#endif
+  for (; b < nb; ++b) {
+    ts = ts + make4(h0[2 * b], h1[2 * b], h2[2 * b], h3[2 * b]);
+    tw = tw + make4(h0[2 * b + 1], h1[2 * b + 1], h2[2 * b + 1], h3[2 * b + 1]);
+    cs[b] = ts;
+    cw[b] = tw;
   }
   if (one_level) {   // one level against the rest
     for (int k = 0; k < ncut; ++k) {
@@ -63,14 +120,24 @@ static void score4(const double* const* h, int nb, int ncut, bool one_level, boo
     }
   }
   const v4 l4 = all4(lam), one = all4(1.0);
-  for (int k = 0; k < ncut; ++k) {
-    const v4 s0 = cs[k], w0 = cw[k], s1 = ts - s0, w1 = tw - w0;
-    // both steps from one division, the slowest operation here
-    const v4 d0 = w0 + l4, d1 = w1 + l4, q = one / (d0 * d1);
-    const v4 a0 = s0 * (d1 * q), a1 = s1 * (d0 * q);
-    num[k] += hsum(s0 * a0 + s1 * a1);
-    if (cosine) den[k] += hsum(w0 * a0 * a0 + w1 * a1 * a1);
-    div[k] += hsum(w0 * w1);
+  int k = 0;
+  for (; k + 4 <= ncut; k += 4) {
+    v4 n0, n1, n2, n3, d0 = l4, d1 = l4, d2 = l4, d3 = l4, v0, v1, v2, v3;
+    border4(cs[k], cw[k], ts, tw, l4, one, cosine, &n0, &d0, &v0);
+    border4(cs[k + 1], cw[k + 1], ts, tw, l4, one, cosine, &n1, &d1, &v1);
+    const v4 n01 = pair2(n0, n1), d01 = pair2(d0, d1), v01 = pair2(v0, v1);
+    border4(cs[k + 2], cw[k + 2], ts, tw, l4, one, cosine, &n2, &d2, &v2);
+    border4(cs[k + 3], cw[k + 3], ts, tw, l4, one, cosine, &n3, &d3, &v3);
+    add4(num + k, join2(n01, pair2(n2, n3)));
+    if (cosine) add4(den + k, join2(d01, pair2(d2, d3)));
+    add4(div + k, join2(v01, pair2(v2, v3)));
+  }
+  for (; k < ncut; ++k) {
+    v4 n, d = l4, v;
+    border4(cs[k], cw[k], ts, tw, l4, one, cosine, &n, &d, &v);
+    num[k] += hsum(n);
+    if (cosine) den[k] += hsum(d);
+    div[k] += hsum(v);
   }
 }
 
@@ -223,5 +290,6 @@ static const Kernels table = {score4, subtract, code_first, code_next, ts_bins, 
 
 #undef BK_INLINE
 #undef BK_ODD4
+#undef BK_MIX4
 
 }  // namespace BK_NS
