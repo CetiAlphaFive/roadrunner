@@ -30,9 +30,12 @@ with thin, base-R-style interfaces. For the moment, thirteen algorithms:
   regression, probability, quantile, survival).
 - **[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)**
   – Random ferns.
-- **[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)**
-  – Elastic-net regression (binomial or gaussian) with a cross-validated
-  penalty.
+- **[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)**,
+  **[`ridge()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)**,
+  **[`lasso()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)**
+  – Penalised regression with a cross-validated penalty, for continuous,
+  binary, count, multi-class, survival and multi-response outcomes and
+  any [`glm()`](https://rdrr.io/r/stats/glm.html) family.
 - **[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)**
   – A single classification tree (CART).
 - **[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)**
@@ -305,8 +308,8 @@ dim(p)                                                       # rows x classes x 
 
 Small, fast classifiers
 ([`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
-also fits a continuous outcome with `family = "gaussian"`) for work that
-refits many times (permutation tests, cross-fitting).
+also does regression, see the next section) for work that refits many
+times (permutation tests, cross-fitting).
 
 ``` r
 
@@ -322,6 +325,33 @@ predict(tr, iris[c(1, 51, 101), ], type = "prob")
 
 ld <- lda(Species ~ ., data = iris)
 predict(ld, iris[c(1, 51, 101), ])                    # posterior probabilities
+```
+
+### Ridge, lasso and elastic net: `ridge()`, `lasso()`, `enet()`
+
+These cover the model types and options of `glmnet` and `cv.glmnet`,
+with the penalty cross-validated in the same call. The outcome type
+follows from `y`, or is set with `family`: continuous, binary, counts,
+several classes, survival times, several responses, or any
+[`glm()`](https://rdrr.io/r/stats/glm.html) family. `x` can be a sparse
+matrix.
+
+``` r
+
+la <- lasso(mpg ~ ., data = mtcars, seed = 1)
+coef(la, s = "lambda.1se")
+plot(la)
+
+# always keep weight in the model, and allow no positive coefficients
+lasso(mpg ~ ., data = mtcars, penalty.factor = c(wt = 0), upper.limits = 0, seed = 1)
+
+# choose alpha as well as lambda; refit the chosen variables without penalty
+enet(mpg ~ ., data = mtcars, alpha = c(0, 0.5, 1), relax = TRUE, seed = 1)
+
+# three classes; survival times
+lasso(Species ~ ., data = iris, seed = 1)
+cx <- ridge(survival::Surv(time, status == 2) ~ age + sex + ph.ecog, data = survival::lung, seed = 1)
+predict(cx, survival::lung[1:3, ], type = "survival", times = c(180, 365))
 ```
 
 ### Bayesian additive regression trees via `bart()`

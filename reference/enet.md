@@ -1,15 +1,21 @@
 # Elastic-net regression with a cross-validated lambda
 
-Fits the elastic-net penalised logistic regression path of Friedman,
-Hastie and Tibshirani (2010) and chooses the penalty `lambda` by K-fold
-cross-validation of the binomial deviance (`family = "binomial"`, the
-default) or of the squared error (`family = "gaussian"`, see below). The
-binomial model minimises, over the intercept \\\beta_0\\ and
-coefficients \\\beta\\, \$\$-\frac{1}{\sum_i w_i}\sum_i w_i
-\ell_i(\beta_0, \beta) +
-\lambda\left\[\frac{1-\alpha}{2}\\\beta\\\_2^2 +
-\alpha\\\beta\\\_1\right\],\$\$ where \\\ell_i\\ is the binomial
-log-likelihood of observation \\i\\ and, with `standardize = TRUE`, the
+Fits the elastic-net penalised regression path of Friedman, Hastie and
+Tibshirani (2010) and chooses the penalty `lambda` by K-fold
+cross-validation. The outcome can be continuous, binary, a count, a
+class among several, a survival time, several continuous outcomes at
+once, or anything a [`stats::glm()`](https://rdrr.io/r/stats/glm.html)
+family describes.
+[`ridge()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+and
+[`lasso()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+are the two ends of the elastic net. The model minimises, over the
+intercept \\\beta_0\\ and coefficients \\\beta\\, \$\$-\frac{1}{\sum_i
+w_i}\sum_i w_i \ell_i(\beta_0, \beta) + \lambda\sum_j
+v_j\left\[\frac{1-\alpha}{2}\beta_j^2 + \alpha\|\beta_j\|\right\],\$\$
+where \\\ell_i\\ is the log-likelihood of observation \\i\\ (for a glm
+family, minus half its deviance), \\v_j\\ the penalty factor of
+predictor \\j\\ (1 by default) and, with `standardize = TRUE`, the
 penalty applies to the coefficients of the standardised predictors.
 Coefficients are always reported on the original scale.
 
@@ -40,7 +46,26 @@ enet(
   na.action = c("impute", "omit"),
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
-  family = c("binomial", "gaussian"),
+  family = NULL,
+  offset = NULL,
+  strata = NULL,
+  penalty.factor = NULL,
+  exclude = NULL,
+  lower.limits = -Inf,
+  upper.limits = Inf,
+  lambda.min.ratio = NULL,
+  dfmax = NULL,
+  pmax = NULL,
+  relax = FALSE,
+  gamma = c(0, 0.25, 0.5, 0.75, 1),
+  maxp = NULL,
+  type.measure = c("default", "mse", "deviance", "class", "auc", "mae", "C"),
+  grouped = TRUE,
+  alignment = c("lambda", "fraction"),
+  keep = FALSE,
+  type.multinomial = c("ungrouped", "grouped"),
+  standardize.response = FALSE,
+  cox.ties = c("efron", "breslow"),
   ...
 )
 ```
@@ -49,13 +74,15 @@ enet(
 
 - x:
 
-  A numeric matrix or data frame of predictors, or a model formula for
-  the formula method.
+  A numeric matrix, a sparse matrix (Matrix package) or a data frame of
+  predictors, or a model formula for the formula method. A formula may
+  hold [`offset()`](https://rdrr.io/r/stats/offset.html) and, for a Cox
+  model, `strata()` terms.
 
 - ...:
 
-  Arguments passed to `enet.default()` (formula method); ignored
-  otherwise.
+  Arguments passed to `enet.default()` (formula method); otherwise an
+  unknown argument gives a warning.
 
 - data:
 
@@ -63,21 +90,20 @@ enet(
 
 - y:
 
-  For `family = "binomial"`, a binary response of length `nrow(x)`: a
-  0/1 numeric vector, a logical vector, or a factor with two levels (the
-  second level is the modelled class); each class needs at least two
-  observations. For `family = "gaussian"`, a finite numeric vector (or a
-  logical, taken as 0/1) with at least two distinct values.
+  The response: see the families above. For two classes, a 0/1 numeric
+  vector, a logical vector or a factor (the second level is the modelled
+  class).
 
 - alpha:
 
   The elastic-net mixing parameter in \[0, 1\]: 1 is the lasso, 0 is
-  ridge regression. Default `0.5`.
+  ridge regression. Default `0.5`. With several values the best is
+  chosen by cross-validation.
 
 - nfolds:
 
-  Number of cross-validation folds, at least 3. Ignored when `foldid` is
-  given.
+  Number of cross-validation folds, at least 3, or 0 to fit the path
+  without cross-validation. Ignored when `foldid` is given.
 
 - foldid:
 
@@ -160,19 +186,153 @@ enet(
 
 - family:
 
-  `"binomial"` (default; logistic regression for a binary response) or
-  `"gaussian"` (linear regression for a continuous response).
+  The outcome type, a name or a family object; see above. The default
+  `NULL` chooses from `y`: `"cox"` for a `Surv` object, `"binomial"` for
+  a 0/1 or logical vector or a factor with two levels, `"multinomial"`
+  for more levels, `"mgaussian"` for a matrix and `"gaussian"` for any
+  other numeric vector. (Counts are not told from other numbers: ask for
+  `"poisson"`.)
+
+- offset:
+
+  Optional numbers added to the linear predictor, one per row (a matrix
+  with a column per class or response for `"multinomial"` and
+  `"mgaussian"`).
+
+- strata:
+
+  Optional strata of a Cox model, one value per row.
+
+- penalty.factor:
+
+  Penalty factors: one number, one per column, a vector named by columns
+  (or by the factor they come from; the others get 1), the word
+  `"adaptive"`, or a function of any of `x`, `y` and `weights` that
+  returns them. A function is called again on the rows of each training
+  fold. See above.
+
+- exclude:
+
+  Columns to leave out, by number or name, or a function returning them,
+  called like `penalty.factor`.
+
+- lower.limits, upper.limits:
+
+  Bounds on the coefficients (on the scale of `x`): one number, one per
+  column, or a named vector. Lower limits must be at most 0 and upper
+  limits at least 0.
+
+- lambda.min.ratio:
+
+  Smallest generated `lambda` as a fraction of the largest; the default
+  is given above.
+
+- dfmax, pmax:
+
+  Optional limits: a generated path ends once a solution has more than
+  `dfmax` nonzero coefficients, or before more than `pmax` predictors
+  have ever been nonzero.
+
+- relax:
+
+  Logical; also refit without penalty, see above. Default `FALSE`.
+
+- gamma:
+
+  For `relax = TRUE`, the shares of the penalised fit to cross-validate,
+  in \[0, 1\].
+
+- maxp:
+
+  Largest active set to refit; default the number of rows minus 3. Later
+  points of the path keep the last refit.
+
+- type.measure:
+
+  What to cross-validate: `"deviance"`, `"mse"`, `"mae"` (mean absolute
+  error), `"class"` (misclassification; binomial and multinomial),
+  `"auc"` (binomial) or `"C"` (Harrell's concordance; cox). The default
+  is the mean squared error for the gaussian families and the deviance
+  otherwise.
+
+- grouped:
+
+  Logical; compute the measure and its standard error from one value per
+  fold (default), or from one value per observation. For a Cox deviance,
+  `FALSE` uses the partial likelihood within each held-out fold.
+
+- alignment:
+
+  How folds are matched to the full-data path: at the same `"lambda"`
+  (default) or at the same `"fraction"` of progress along their own
+  sequences.
+
+- keep:
+
+  Logical; also return `fit.preval`, the linear predictor of every
+  observation from the fold that held it out.
+
+- type.multinomial:
+
+  `"ungrouped"` (default) or `"grouped"`; see above.
+
+- standardize.response:
+
+  Logical; for `"mgaussian"`, scale each response to unit variance for
+  the fit. Coefficients are on the original scale.
+
+- cox.ties:
+
+  `"efron"` (default, as in
+  [`survival::coxph()`](https://rdrr.io/pkg/survival/man/coxph.html)) or
+  `"breslow"` (the default of glmnet 5.2).
 
 ## Value
 
 An object of class `"enet"`: a list with the path (`lambda`, intercepts
-`a0`, coefficient matrix `beta` with one column per `lambda`, number of
+`a0`, coefficients `beta` with one column per `lambda`, number of
 nonzero coefficients `df`, fraction of null deviance explained
-`dev.ratio` (\\R^2\\ for the gaussian family), and `nulldev`), the CV
-curve (`cvm`, `cvsd`, `cvup`, `cvlo`), `lambda.min`, `lambda.1se`, their
-positions `index`, the `foldid` used, and the settings of the fit.
+`dev.ratio`, and `nulldev`), the CV curve (`cvm`, `cvsd`, `cvup`,
+`cvlo`), `lambda.min`, `lambda.1se`, their positions `index`, the
+`foldid` used, and the settings of the fit. For several classes or
+responses `beta` is a list with one matrix for each and `a0` a matrix;
+for a sparse `x` the matrices are sparse. A relaxed fit has `gamma.min`,
+`gamma.1se` and `relaxed`, with the refitted coefficients and the CV
+curves by `gamma`.
 
 ## Details
+
+**Families.** `family` is chosen from `y` when it is not given.
+
+- `"gaussian"`: least squares for a numeric `y`; see below.
+
+- `"binomial"`: logistic regression for two classes, or a two-column
+  matrix of counts or proportions (the second column is modelled).
+
+- `"poisson"`: log-linear regression for counts.
+
+- `"multinomial"`: the symmetric multinomial model for a factor, or a
+  matrix with a column of counts or proportions per class. Each class
+  has its own coefficients. `type.multinomial = "grouped"` lets a
+  predictor enter for all classes or none, by the penalty
+  \\\\\beta_j\\\_2\\ on its coefficients in place of \\\|\beta_j\|\\.
+
+- `"mgaussian"`: least squares for the columns of a numeric matrix
+  together, with the grouped penalty.
+
+- `"cox"`: the Cox proportional hazards model for a
+  [`survival::Surv()`](https://rdrr.io/pkg/survival/man/Surv.html)
+  response, right censored or with start and stop times, optionally
+  stratified. Tied event times are handled as `cox.ties` says.
+
+- A family object such as `Gamma(link = "log")`,
+  `binomial(link = "probit")` or `MASS::negative.binomial(2)`. Common
+  links and variances run in compiled code; any other family is
+  evaluated through its own R functions, on one thread.
+  [`gaussian()`](https://rdrr.io/r/stats/family.html),
+  [`binomial()`](https://rdrr.io/r/stats/family.html) and
+  [`poisson()`](https://rdrr.io/r/stats/family.html) with their default
+  links are the same as the names in quotes.
 
 **Algorithm.** Predictors are centred by their weighted mean (when there
 is an intercept) and scaled by their weighted standard deviation
@@ -189,13 +349,36 @@ least-squares problem, cycling over the nonzero coefficients between
 full cycles. The sequential strong rule of Tibshirani et al. (2012) with
 checks of the Karush-Kuhn-Tucker conditions restricts each solve to the
 predictors that can be active. A fitted probability within \\10^{-9}\\
-of 0 or 1 is set to 0 or 1 in the Newton step. With a generated sequence
-the path stops early, after at least five values, once the fraction of
-null deviance explained changes by less than \\10^{-5}\\ between
-successive values or exceeds 0.999 (as it will under perfect
-separation); a supplied `lambda` is fitted in full. A column that is
-constant gets a zero coefficient for every `lambda`; a column constant
-on the training rows of one fold is left out of that fold's fit only.
+of 0 or 1 is set to 0 or 1 in the Newton step. For families other than
+plain logistic regression a Newton step that raises the objective is
+halved until it does not. With a generated sequence the path stops
+early, after at least five values, once the fraction of null deviance
+explained changes by less than \\10^{-5}\\ between successive values or
+exceeds 0.999 (as it will under perfect separation); a supplied `lambda`
+is fitted in full. A column that is constant gets a zero coefficient for
+every `lambda`; a column constant on the training rows of one fold is
+left out of that fold's fit only.
+
+**Controlling the penalty.** `penalty.factor` multiplies `lambda` for
+each predictor. A factor of 0 leaves the predictor unpenalised, so that
+it is always in the model, and `Inf` (or `exclude`) keeps it out. As in
+glmnet the factors are rescaled to sum to the number of columns.
+`penalty.factor = "adaptive"` gives the adaptive lasso of Zou (2006):
+the factors are the reciprocals of the absolute coefficients of a ridge
+regression, computed afresh within every training fold so that the
+cross-validation stays honest. `lower.limits` and `upper.limits` bound
+the coefficients; `lower.limits = 0` makes them all nonnegative.
+
+**Relaxed fits.** With `relax = TRUE` every active set on the path is
+refitted without penalty, and the cross-validation chooses `lambda`
+together with the share `gamma` of the penalised fit in a mix of the two
+linear predictors. The refits are solved directly rather than by
+coordinate descent (unless coefficients have limits), so they are exact
+also for strongly correlated predictors.
+
+**Choosing alpha.** With several values of `alpha` each is
+cross-validated on the same folds and the fit with the best value of the
+measure is returned; `alpha.cv` holds the comparison.
 
 **Cross-validation.** Each training fold is fitted with its own `lambda`
 sequence (or the supplied `lambda`); its coefficients are interpolated
@@ -207,8 +390,13 @@ over the folds. `lambda.min` is the `lambda` with the smallest `cvm` and
 `lambda.1se` the largest `lambda` whose `cvm` is within one `cvsd` of
 that minimum. These rules are those of
 `glmnet::cv.glmnet(family = "binomial")`, whose results `enet()`
-reproduces given the same `foldid`. The full-data path and the folds are
-fitted in parallel over `nthreads`.
+reproduces given the same `foldid`; the same holds for the other
+families and measures. For `"auc"` and `"C"` larger is better and the
+rules are turned round. The deviance of a Cox model in a fold is that of
+all rows minus that of the training rows (`grouped = TRUE`), per unit of
+event weight. Random folds are balanced on the classes of a multinomial
+outcome and on the events of a Cox model. The full-data path and the
+folds are fitted in parallel over `nthreads`.
 
 **Gaussian family.** With `family = "gaussian"` the response is
 continuous and the model minimises, in glmnet's scaling,
@@ -262,10 +450,23 @@ J. and Tibshirani, R. J. (2012). Strong rules for discarding predictors
 in lasso-type problems. *Journal of the Royal Statistical Society B*
 74(2), 245-266.
 
+Simon, N., Friedman, J., Hastie, T. and Tibshirani, R. (2011).
+Regularization paths for Cox's proportional hazards model via coordinate
+descent. *Journal of Statistical Software* 39(5), 1-13.
+[doi:10.18637/jss.v039.i05](https://doi.org/10.18637/jss.v039.i05)
+
+Zou, H. (2006). The adaptive lasso and its oracle properties. *Journal
+of the American Statistical Association* 101(476), 1418-1429.
+[doi:10.1198/016214506000000735](https://doi.org/10.1198/016214506000000735)
+
 ## See also
 
+[`ridge()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md),
+[`lasso()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md),
 [`predict.enet()`](https://cetialphafive.github.io/roadrunner/reference/predict.enet.md),
-[`coef.enet()`](https://cetialphafive.github.io/roadrunner/reference/coef.enet.md)
+[`coef.enet()`](https://cetialphafive.github.io/roadrunner/reference/coef.enet.md),
+[`plot.enet()`](https://cetialphafive.github.io/roadrunner/reference/plot.enet.md),
+[`enet_assess()`](https://cetialphafive.github.io/roadrunner/reference/enet_assess.md)
 
 ## Examples
 
@@ -304,4 +505,23 @@ coef(fit3, s = "lambda.1se")
 #>  0.01528504  0.71106264 -0.28977459  0.00000000  0.00000000  0.00000000 
 #>          V6          V7          V8          V9         V10 
 #>  0.00000000  0.00000000  0.00000000  0.00000000  0.00000000 
+
+# counts, with one predictor left unpenalised and no negative coefficients
+yp <- rpois(200, exp(0.5 * x[, 1]))
+fit4 <- enet(x, yp, family = "poisson", penalty.factor = c(0, rep(1, 9)),
+             lower.limits = 0, seed = 1, nthreads = 1)
+coef(fit4)
+#> (Intercept)          V1          V2          V3          V4          V5 
+#>  0.07349868  0.43563309  0.00000000  0.00000000  0.03090325  0.00000000 
+#>          V6          V7          V8          V9         V10 
+#>  0.00000000  0.05716571  0.00000000  0.00000000  0.00000000 
+
+# three classes, alpha chosen by cross-validation
+fit5 <- enet(as.matrix(iris[1:4]), iris$Species, alpha = c(0, 0.5, 1),
+             seed = 1, nthreads = 1)
+fit5$alpha.cv
+#>   alpha   lambda.min       cvm       cvsd
+#> 1   0.0 0.0434995774 0.5741003 0.02913530
+#> 2   0.5 0.0005592369 0.1582381 0.02915511
+#> 3   1.0 0.0017974079 0.1618300 0.02962181
 ```

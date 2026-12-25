@@ -29,7 +29,8 @@ print(x, ...)
 ## Value
 
 An object of class `"summary.enet"` holding the coefficients at
-`lambda.min` and `lambda.1se` and the cross-validation summary.
+`lambda.min` and `lambda.1se` (for several classes or responses, a list
+with one matrix for each) and the cross-validation summary.
 
 ## Examples
 

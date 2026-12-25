@@ -1,5 +1,94 @@
 # Changelog
 
+## roadrunner 0.0.0.9099
+
+### `ridge()`, `lasso()` and a much broader `enet()`
+
+[`ridge()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+and
+[`lasso()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+are
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+with `alpha` fixed at 0 and 1. All three now cover the model types and
+options of `glmnet()` and `cv.glmnet()` (5.2), with two exceptions:
+observation weights of zero are refused (leave those rows out), and
+there is no `survfit()` method (use `predict(type = "survival")`). With
+the same folds, penalties and tight convergence, coefficients and
+cross-validation curves agree with glmnet. New:
+
+- **Outcomes**: counts (`"poisson"`), three or more classes
+  (`"multinomial"`, ungrouped or grouped), survival times (`"cox"`:
+  right censored or start-stop, strata, Efron or Breslow ties), several
+  responses (`"mgaussian"`), counts of two classes, and any
+  [`glm()`](https://rdrr.io/r/stats/glm.html) family object.
+- **Penalties**: `penalty.factor` (0 leaves a predictor unpenalised),
+  `exclude`, `lower.limits`, `upper.limits`, `dfmax`, `pmax`,
+  `lambda.min.ratio`. Penalties can be named by variable; the name of a
+  factor covers all its columns.
+- **Fits**: `offset`, sparse matrices, `relax = TRUE`, and `nfolds = 0`
+  for a path without cross-validation.
+- **Cross-validation**: `type.measure` (`"mse"`, `"mae"`, `"deviance"`,
+  `"class"`, `"auc"`, `"C"`), `keep`, `grouped`, `alignment`.
+- **After the fit**:
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html);
+  [`predict()`](https://rdrr.io/r/stats/predict.html) types
+  `"coefficients"` and `"nonzero"` and `exact = TRUE`;
+  [`enet_assess()`](https://cetialphafive.github.io/roadrunner/reference/enet_assess.md),
+  [`enet_confusion()`](https://cetialphafive.github.io/roadrunner/reference/enet_assess.md)
+  and
+  [`enet_roc()`](https://cetialphafive.github.io/roadrunner/reference/enet_assess.md).
+
+Beyond glmnet:
+
+- Several `alpha` values are compared on the same folds and the best is
+  kept.
+- `penalty.factor = "adaptive"` fits the adaptive lasso, with the
+  weights worked out afresh in each training fold.
+- `predict(type = "survival")` gives survival probabilities.
+- Folds and the common [`glm()`](https://rdrr.io/r/stats/glm.html)
+  families run in parallel, and results do not depend on the number of
+  threads.
+- Newton steps that overshoot are halved, and relaxed fits are solved
+  directly instead of by coordinate descent.
+- Folds are balanced on the classes or events; formulas, factors and
+  missing values are handled as before.
+
+Seconds for one 5-fold cross-validated lasso (4-core cloud machine;
+medians of 3), against `cv.glmnet()`:
+
+| Rows x columns | Outcome                | glmnet | 1 thread      | 4 threads      |
+|----------------|------------------------|--------|---------------|----------------|
+| 10000 x 50     | least squares          | 0.198  | 0.009 (22.0x) | 0.007 (28.3x)  |
+| 10000 x 50     | logistic               | 0.564  | 0.222 (2.5x)  | 0.095 (5.9x)   |
+| 10000 x 50     | counts                 | 0.427  | 0.256 (1.7x)  | 0.092 (4.6x)   |
+| 10000 x 50     | three classes          | 8.300  | 4.030 (2.1x)  | 0.874 (9.5x)   |
+| 10000 x 50     | three classes, grouped | 4.941  | 1.272 (3.9x)  | 0.444 (11.1x)  |
+| 10000 x 50     | three responses        | 2.678  | 0.071 (37.7x) | 0.021 (127.5x) |
+| 10000 x 50     | survival               | 1.862  | 0.517 (3.6x)  | 0.212 (8.8x)   |
+| 300 x 2000     | least squares          | 0.434  | 0.258 (1.7x)  | 0.114 (3.8x)   |
+| 300 x 2000     | logistic               | 0.415  | 0.224 (1.9x)  | 0.090 (4.6x)   |
+| 300 x 2000     | counts                 | 0.459  | 0.247 (1.9x)  | 0.103 (4.5x)   |
+| 300 x 2000     | three classes          | 2.253  | 0.966 (2.3x)  | 0.307 (7.3x)   |
+| 300 x 2000     | three classes, grouped | 5.815  | 1.641 (3.5x)  | 0.346 (16.8x)  |
+| 300 x 2000     | three responses        | 2.585  | 1.645 (1.6x)  | 0.374 (6.9x)   |
+| 300 x 2000     | survival               | 102.0  | 2.654 (38.4x) | 1.151 (88.6x)  |
+
+On a sparse 10,000 x 1,000 matrix
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+was also faster for every outcome, except logistic on one thread (0.934
+against 0.838 seconds). Survival ties default to Efron’s method;
+glmnet’s default is Breslow’s.
+
+Changes to existing behaviour:
+
+- `family` is chosen from `y` when it is not given. It used to be
+  `"binomial"`, so a numeric `y` with other values than 0 and 1 was an
+  error and is now least squares; a factor with three or more levels is
+  now multinomial.
+- An unknown argument gives a warning instead of being ignored.
+- Existing binomial and gaussian fits are bit-for-bit those of
+  0.0.0.9098.
+
 ## roadrunner 0.0.0.9098
 
 ### Faster least-squares `enet()` and `boosted_trees()`

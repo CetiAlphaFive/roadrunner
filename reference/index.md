@@ -289,7 +289,7 @@ out-of-bag scores computed during the fit.
   [`print(`*`<summary.ferns>`*`)`](https://cetialphafive.github.io/roadrunner/reference/summary.ferns.md)
   : Summarise a random ferns fit
 
-## Elastic-net regression (binomial or gaussian): enet()
+## Ridge, lasso and elastic net: ridge(), lasso(), enet()
 
 Elastic-net penalised logistic regression with a cross-validated lambda
 (Friedman, Hastie & Tibshirani 2010); folds fitted in parallel,
@@ -297,6 +297,10 @@ identical for any number of threads.
 
 - [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
   : Elastic-net regression with a cross-validated lambda
+
+- [`lasso()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+  [`ridge()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+  : Ridge and lasso regression
 
 - [`predict(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.enet.md)
   :
@@ -318,6 +322,18 @@ identical for any number of threads.
   :
 
   Summarise an `enet` fit
+
+- [`plot(`*`<enet>`*`)`](https://cetialphafive.github.io/roadrunner/reference/plot.enet.md)
+  :
+
+  Plot an `enet` fit
+
+- [`enet_assess()`](https://cetialphafive.github.io/roadrunner/reference/enet_assess.md)
+  [`enet_confusion()`](https://cetialphafive.github.io/roadrunner/reference/enet_assess.md)
+  [`enet_roc()`](https://cetialphafive.github.io/roadrunner/reference/enet_assess.md)
+  :
+
+  Assess an `enet` fit on new data
 
 ## Classification tree: cart()
 
