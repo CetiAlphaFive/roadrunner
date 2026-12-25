@@ -1187,13 +1187,19 @@ struct Fitter {
 
   // Drops the arrays of the combinations that have not been listed for the
   // longest, beyond `keep` of them; the model's tables stay, and a dropped
-  // projection is rebuilt when it is listed again.
+  // projection is rebuilt when it is listed again. Those of categorical
+  // predictors only come back in tree after tree, while most with numeric
+  // splits never do: up to kKeepCat of them stay beside the `keep`, and
+  // when there are more they take their turn with the rest.
+  static constexpr std::size_t kKeepCat = 16;   // four predictors have 11
   void evict(int tree, std::size_t keep) {
-    std::vector<std::pair<int, int>> live;   // (stamp, index)
+    std::vector<std::pair<int, int>> live, cats;   // (stamp, index)
     for (std::size_t k = 0; k < projs.size(); ++k) {
       const Proj& p = projs[k];
-      if (p.live && p.cats.size() + p.fs.size() > 1 && p.stamp < tree) live.emplace_back(p.stamp, (int)k);
+      if (p.live && p.cats.size() + p.fs.size() > 1 && p.stamp < tree)
+        (p.fs.empty() ? cats : live).emplace_back(p.stamp, (int)k);
     }
+    if (cats.size() > kKeepCat) live.insert(live.end(), cats.begin(), cats.end());
     if (live.size() <= keep) return;
     std::sort(live.begin(), live.end());
     for (std::size_t k = 0; k + keep < live.size(); ++k) {
