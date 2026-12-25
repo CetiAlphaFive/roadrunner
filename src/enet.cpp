@@ -35,7 +35,9 @@
 // Those cross products are sums over rows, so the K + 1 gaussian paths share
 // them: each fold's are formed once, on data centred near the full-data means,
 // and a path adds up the folds it trains on, then centres and scales the sums
-// (FoldSums). Where that would lose digits the path goes back to its rows.
+// (FoldSums). Where that would lose digits the path goes back to its rows. The
+// held-out squared error of a fold at each lambda is a quadratic form in the
+// coefficients on that fold's own sums, with the same way back to the rows.
 //
 // Cross-validation: the full-data path and the K training-fold paths are
 // independent tasks run over RcppParallel. Each training fold uses its own
@@ -72,6 +74,7 @@ const int kBinomial = 0;         // family codes
 const int kGaussian = 1;
 const int kCovMax = 256;         // gaussian: most predictors solved on their cross products
 const double kCancel = 64.0;     // gaussian: largest mean square / variance taken from the sums
+const double kCancelSse = 1024.0;  // gaussian: largest squared terms / held-out squared error, same
 const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Every working array is 64-byte aligned. Vectorised loops then take the
@@ -1011,15 +1014,16 @@ struct FoldScoreGauss : public RcppParallel::Worker {
   const double* y; const double* w;
   const std::vector<std::vector<int>>& test;
   const std::vector<PathOut>& outs;  // outs[k + 1] is fold k
+  const FoldSums* sums;       // the folds' cross products (nullptr: score by rows)
   int L;
   std::vector<dvec>& dev;     // per fold: sum of w * squared error, per lambda
   dvec& wfold;
   std::vector<int>& failed;
   FoldScoreGauss(const double* x_, int ldx_, int p_, const double* y_, const double* w_,
                  const std::vector<std::vector<int>>& te, const std::vector<PathOut>& o,
-                 int L_, std::vector<dvec>& d, dvec& wf, std::vector<int>& fl)
-    : x(x_), ldx(ldx_), p(p_), y(y_), w(w_), test(te), outs(o), L(L_), dev(d),
-      wfold(wf), failed(fl) {}
+                 const FoldSums* f, int L_, std::vector<dvec>& d, dvec& wf, std::vector<int>& fl)
+    : x(x_), ldx(ldx_), p(p_), y(y_), w(w_), test(te), outs(o), sums(f), L(L_),
+      dev(d), wfold(wf), failed(fl) {}
 
   void operator()(std::size_t begin, std::size_t end) {
     fp.apply();
@@ -1032,6 +1036,42 @@ struct FoldScoreGauss : public RcppParallel::Worker {
     }
   }
 
+  // The held-out squared error of fold k for the coefficients b (nullptr: all
+  // zero) and a0, from the fold's cross products C. On the common centre the
+  // residual is a combination of the columns of C, with coefficients v = (-b,
+  // 1, -d), so the error is v'Cv. Returns a negative value when the rows have
+  // to be used: the terms of the sum are so much larger than the sum that it
+  // would lose digits, or a sum is not finite.
+  double from_sums(std::size_t k, const double* b, double a0, dvec& v, dvec& cv) const {
+    const std::size_t q = sums->q;
+    const double* C = sums->cross[k].data();
+    const dvec& centre = sums->centre;
+    double d = a0 - centre[p];
+    v.assign(q, 0.0);
+    if (b != nullptr) {
+      for (int c = 0; c < p; ++c) {
+        if (b[c] == 0.0) continue;
+        v[c] = -b[c];
+        d += centre[c] * b[c];
+      }
+    }
+    v[p] = 1.0;
+    v[p + 1] = -d;
+    // cv[j] is the sum over i < j of v[i] C[i, j]; only i <= j is stored.
+    cv.assign(q, 0.0);
+    double sse = 0.0, size = 0.0;
+    for (std::size_t j = 0; j < q; ++j) {
+      const double vj = v[j];
+      if (vj == 0.0) continue;
+      const double* cj = C + j * q;
+      sse += vj * (2.0 * cv[j] + vj * cj[j]);
+      size += std::fabs(vj) * std::sqrt(cj[j]);  // bounds every term, by Cauchy-Schwarz
+      for (std::size_t i = j + 1; i < q; ++i) cv[i] += vj * cj[i];
+    }
+    if (!std::isfinite(size * size) || !(sse > 0.0)) return -1.0;
+    return size * size <= kCancelSse * sse ? sse : -1.0;
+  }
+
   void score(std::size_t k) {
     const std::vector<int>& te = test[k];
     const PathOut& f = outs[k + 1];
@@ -1041,6 +1081,20 @@ struct FoldScoreGauss : public RcppParallel::Worker {
     double ws = 0.0;
     for (int i = 0; i < nt; ++i) ws += w[te[i]];
     wfold[k] = ws;
+    std::vector<int> todo;  // the lambdas to score by rows
+    if (sums != nullptr) {
+      dvec v, cv;
+      for (int l = 0; l < L; ++l) {
+        const int lo = std::min(l, f.L - 1);
+        out[l] = f.L == 0 ? from_sums(k, nullptr, f.a0null, v, cv)
+                          : from_sums(k, f.beta.data() + static_cast<std::size_t>(lo) * p,
+                                      f.a0[lo], v, cv);
+        if (!(out[l] >= 0.0)) todo.push_back(l);
+      }
+      if (todo.empty()) return;
+    } else {
+      for (int l = 0; l < L; ++l) todo.push_back(l);
+    }
     std::vector<int> used;
     for (int c = 0; c < p; ++c) {
       for (int l = 0; l < f.L; ++l)
@@ -1060,7 +1114,7 @@ struct FoldScoreGauss : public RcppParallel::Worker {
     }
     std::vector<const double*> xu;
     std::vector<double> bu;
-    for (int l = 0; l < L; ++l) {
+    for (int l : todo) {
       double a0;
       const double* b = nullptr;
       if (f.L == 0) {
@@ -1229,7 +1283,8 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
   std::vector<int> failed(K, 0);
   workers = std::max(1, std::min(nthreads, K));
   if (gauss) {
-    FoldScoreGauss fg(xp, n, p, yp, wp, test, outs, L, dev, wfold, failed);
+    FoldScoreGauss fg(xp, n, p, yp, wp, test, outs, shared ? &sums : nullptr, L, dev,
+                      wfold, failed);
     if (workers == 1) fg(0, K);
     else RcppParallel::parallelFor(0, K, fg, 1, workers);
   } else {
