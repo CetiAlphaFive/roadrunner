@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9097</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9098</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,67 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9098" id="roadrunner-0009098">roadrunner 0.0.0.9098<a class="anchor" aria-label="anchor" href="#roadrunner-0009098"></a></h2>
+<div class="section level3">
+<h3 id="faster-least-squares-enet-and-boosted_trees-0-0-0-9098">Faster least-squares <code>enet()</code> and <code>boosted_trees()</code>
+<a class="anchor" aria-label="anchor" href="#faster-least-squares-enet-and-boosted_trees-0-0-0-9098"></a></h3>
+<p>Seconds per fit from <code>dev/bench/readme_bench.R</code> (20,000 rows, 8-core i7-10700K; medians of 4):</p>
+<table class="table"><colgroup><col width="20%"><col width="20%"><col width="20%"><col width="20%"><col width="20%"></colgroup><thead><tr><th>Fit</th>
+<th>Threads</th>
+<th>0.0.0.9097</th>
+<th>0.0.0.9098</th>
+<th>compared with</th>
+</tr></thead><tbody><tr><td>
+<code><a href="../reference/enet.html">enet()</a></code>, least squares, 5-fold CV</td>
+<td>1</td>
+<td>0.0275</td>
+<td>0.0056</td>
+<td>glmnet 0.150</td>
+</tr><tr><td></td>
+<td>8</td>
+<td>0.0149</td>
+<td>0.0030</td>
+<td>glmnet 0.147</td>
+</tr><tr><td>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code>, numeric</td>
+<td>1</td>
+<td>1.66</td>
+<td>1.55</td>
+<td>LightGBM 1.77</td>
+</tr><tr><td></td>
+<td>8</td>
+<td>0.562</td>
+<td>0.542</td>
+<td>LightGBM 0.575</td>
+</tr><tr><td>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code>, 4 factors</td>
+<td>1</td>
+<td>3.37</td>
+<td>3.23</td>
+<td>LightGBM 1.85</td>
+</tr><tr><td></td>
+<td>8</td>
+<td>1.23</td>
+<td>1.16</td>
+<td>LightGBM 0.910</td>
+</tr><tr><td>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code>, 4 factors, binary</td>
+<td>1</td>
+<td>3.68</td>
+<td>3.55</td>
+<td>LightGBM 2.04</td>
+</tr><tr><td></td>
+<td>8</td>
+<td>1.22</td>
+<td>1.15</td>
+<td>LightGBM 0.930</td>
+</tr></tbody></table><ul><li>
+<code>enet(family = "gaussian")</code> forms the predictors’ cross products once per fold, for the full-data path, the fold paths and the held-out errors. It goes back to the rows where that would lose digits, with more than 256 predictors, and with few rows per fold and predictor. Results can differ from 0.0.0.9097 by rounding only.</li>
+<li>
+<code><a href="../reference/boosted_trees.html">boosted_trees()</a></code> scores four split points at a time and keeps combinations made only of factors in memory between trees (up to 16). Fits are identical to 0.0.0.9097.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9097" id="roadrunner-0009097">roadrunner 0.0.0.9097<a class="anchor" aria-label="anchor" href="#roadrunner-0009097"></a></h2>
 <div class="section level3">
