@@ -6,36 +6,72 @@
 \usage{
 \method{predict}{enet}(
   object,
-  newdata,
-  s = c("lambda.min", "lambda.1se"),
-  type = c("response", "link", "class"),
+  newdata = NULL,
+  s = NULL,
+  type = c("response", "link", "class", "survival", "coefficients", "nonzero"),
+  gamma = NULL,
+  newoffset = NULL,
+  times = NULL,
+  newstrata = NULL,
+  exact = FALSE,
   ...
 )
 }
 \arguments{
 \item{object}{An \code{"enet"} object.}
 
-\item{newdata}{A numeric matrix (columns in the order used for fitting) or a
-data frame (for fits from a data frame or a formula).}
+\item{newdata}{A numeric or sparse matrix (columns in the order used for
+fitting) or a data frame (for fits from a data frame or a formula).}
 
 \item{s}{Where on the path to predict: \code{"lambda.min"} (default; note that
 \code{predict()} for \code{cv.glmnet} defaults to \code{"lambda.1se"}), \code{"lambda.1se"},
 or one or more \code{lambda} values. A value between two path values is
 interpolated linearly in \code{lambda}; beyond the ends of the path the end
-solution is used.}
+solution is used (see \code{exact}). For a fit without cross-validation the
+default is every \code{lambda} of the path.}
 
-\item{type}{\code{"response"} (default) for probabilities of the second class,
-\code{"link"} for log-odds, or \code{"class"} for the predicted class. For a
-gaussian fit \code{"response"} and \code{"link"} both return the linear predictor
-and \code{"class"} is an error.}
+\item{type}{\itemize{
+\item \code{"response"} (default): the mean response. Probabilities of the second
+class (binomial) or of every class (multinomial), expected counts
+(poisson), relative risks (cox), means otherwise;
+\itemize{
+\item \code{"link"}: the linear predictor;
+\item \code{"class"}: the predicted class (binomial and multinomial);
+\item \code{"survival"}: survival probabilities (cox) at \code{times}, from the baseline
+hazard of the training data; for \code{s = "lambda.min"} and \code{"lambda.1se"};
+\item \code{"coefficients"}: as \code{\link[=coef.enet]{coef.enet()}};
+\item \code{"nonzero"}: the names of the predictors with a nonzero coefficient.
+}
 
-\item{...}{Unused.}
+The last two do not need \code{newdata}.
+}}
+
+\item{gamma}{For a fit with \code{relax = TRUE}, how much of the penalised fit to
+mix into the unpenalised refit: 1 is the penalised fit, 0 the refit. The
+default is the cross-validated choice that goes with \code{s}, and 1 for a
+numeric \code{s}.}
+
+\item{newoffset}{Offset for the new rows, needed when the fit had one
+(except by an \code{offset()} term, which is evaluated in \code{newdata}).}
+
+\item{times}{For \code{type = "survival"}, the times; default all event times.}
+
+\item{newstrata}{For \code{type = "survival"} and a stratified fit, the stratum of
+each new row (found in \code{newdata} for a fit with a \code{strata()} term).}
+
+\item{exact}{For a numeric \code{s}: \code{TRUE} refits the model at these \code{lambda}
+values rather than interpolating. The training data must then be passed
+again as \code{x}, \code{y} and, if used, \code{weights}, \code{offset} and \code{strata}.}
+
+\item{...}{The training data for \code{exact = TRUE}; otherwise unused.}
 }
 \value{
 A vector with one element per row of \code{newdata} (a factor for
-\code{type = "class"} when \code{y} was a factor or logical); with several numeric
-\code{s}, a matrix with one column per value. Rows with missing predictors
-that cannot be imputed give \code{NA}.
+\code{type = "class"}); with several \code{s}, a matrix with one column per value.
+Fits with several classes or responses give a matrix with one column for
+each, and with several \code{s} an array whose third dimension is \code{s}
+(\code{"class"} as above). Survival probabilities have one column per time.
+Rows with missing predictors that cannot be imputed give \code{NA}.
 }
 \description{
 Predict from an \code{enet} fit
@@ -47,4 +83,5 @@ y <- rbinom(150, 1, plogis(x[, 1]))
 fit <- enet(x, y, seed = 1, nthreads = 1)
 predict(fit, x[1:3, ], type = "link")
 predict(fit, x[1:3, ], s = fit$lambda[c(5, 10)])
+predict(fit, type = "nonzero")
 }

@@ -92,14 +92,17 @@ reference:
   - predict.ferns
   - print.ferns
   - summary.ferns
-- title: "Elastic-net regression (binomial or gaussian): enet()"
+- title: "Ridge, lasso and elastic net: ridge(), lasso(), enet()"
   desc: "Elastic-net penalised logistic regression with a cross-validated lambda (Friedman, Hastie & Tibshirani 2010); folds fitted in parallel, identical for any number of threads."
   contents:
   - enet
+  - lasso
   - predict.enet
   - coef.enet
   - print.enet
   - summary.enet
+  - plot.enet
+  - enet_assess
 - title: "Classification tree: cart()"
   desc: "A single CART classification tree (Gini, pruning at cp) with native factor splits; the same tree as rpart(method = \"class\") on complete data."
   contents:

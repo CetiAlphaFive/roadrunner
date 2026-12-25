@@ -30,8 +30,9 @@ test_that("enet rejects bad input with clear messages", {
   y <- d$y
   expect_error(enet(letters[1:10], 1:10), "numeric matrix")
   expect_error(enet(x, y[-1]), "length\\(y\\)")
-  expect_error(enet(x, rep(1:3, 40)), "binomial")
-  expect_error(enet(x, factor(rep(c("a", "b", "c"), 40))), "3 classes.*binomial")
+  expect_error(enet(x, rep(1:3, 40), family = "binomial"), "binomial")
+  expect_error(enet(x, factor(rep(c("a", "b", "c"), 40)), family = "binomial"),
+               "3 classes.*binomial")
   expect_error(enet(x, replace(y, 3, NA)), "y contains NA")
   expect_error(enet(x, c(1, rep(0, 119))), "at least two observations")
   expect_error(enet(x, y, alpha = 1.5), "alpha")

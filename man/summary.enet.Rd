@@ -18,7 +18,8 @@
 }
 \value{
 An object of class \code{"summary.enet"} holding the coefficients at
-\code{lambda.min} and \code{lambda.1se} and the cross-validation summary.
+\code{lambda.min} and \code{lambda.1se} (for several classes or responses, a list
+with one matrix for each) and the cross-validation summary.
 }
 \description{
 Summarise an \code{enet} fit
