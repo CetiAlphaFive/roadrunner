@@ -32,6 +32,11 @@
 // "covariance updates" of section 2.2 of the paper). Every gaussian branch
 // sits behind `fam == kGaussian`.
 //
+// Those cross products are sums over rows, so the K + 1 gaussian paths share
+// them: each fold's are formed once, on data centred near the full-data means,
+// and a path adds up the folds it trains on, then centres and scales the sums
+// (FoldSums). Where that would lose digits the path goes back to its rows.
+//
 // Cross-validation: the full-data path and the K training-fold paths are
 // independent tasks run over RcppParallel. Each training fold uses its own
 // lambda sequence (or the user's); its coefficients are interpolated linearly
@@ -66,6 +71,7 @@ const double kAlphaFloor = 1e-3; // alpha used for lambda_max when alpha is smal
 const int kBinomial = 0;         // family codes
 const int kGaussian = 1;
 const int kCovMax = 256;         // gaussian: most predictors solved on their cross products
+const double kCancel = 64.0;     // gaussian: largest mean square / variance taken from the sums
 const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Every working array is 64-byte aligned. Vectorised loops then take the
@@ -105,6 +111,18 @@ const int kOneClass = 2;   // the rows hold a single class
 const int kNoColumn = 3;   // every column is constant on the rows
 const int kFailed = 9;     // unexpected failure (allocation)
 
+// Gaussian family: weighted cross products of the rows of each fold. The
+// columns are the p predictors, y and a column of ones, so one matrix holds
+// X'WX, X'Wy, y'Wy, the weighted sums and the sum of the weights.
+struct FoldSums {
+  int n = 0, q = 0;                      // rows of the design, columns (p + 2)
+  const int* foldid = nullptr;           // 1-based
+  dvec centre;                           // subtracted from the predictors and y
+  std::vector<dvec> cross;               // per fold: q x q, entries j <= k by rows
+  std::vector<std::vector<double>> first;  // per fold: the first row's predictors and y
+  std::vector<std::vector<char>> same;   // per fold: every row equals the first
+};
+
 // What one path fit needs: a row subset of the full design.
 struct PathSpec {
   const double* x = nullptr;  // full design, column-major, ldx rows
@@ -120,6 +138,8 @@ struct PathSpec {
   int nulam = 0;
   int nlambda = 100;
   int fam = kBinomial;
+  const FoldSums* sums = nullptr;  // gaussian: shared sums; `rows` is then empty
+  int out = -1;                    // with sums: the fold left out (-1: none)
 };
 
 // One fitted path, coefficients on the original scale.
@@ -138,7 +158,7 @@ class PathFitter {
   explicit PathFitter(const PathSpec& s) : s_(s), gauss_(s.fam == kGaussian) {}
 
   void run(PathOut& o) {
-    if (!setup(o)) return;
+    if (!(s_.sums != nullptr && setup_sums(o)) && !setup(o)) return;
     if (gauss_) path_gauss(o);
     else path(o);
   }
@@ -170,10 +190,95 @@ class PathFitter {
   bool newton_ok_ = false;           // w_ and q_ belong to the current eta
   double npasses_ = 0.0;
 
+  // setup() for the gaussian family from the folds' shared cross products.
+  // Returns false, with nothing set, when the path has to be set up from its
+  // rows: the cross products do not serve it (fewer rows than columns), there
+  // is nothing to fit, or the mean of a column on these rows is so far from
+  // the common centre that its variance would lose digits.
+  bool setup_sums(PathOut& o) {
+    const FoldSums& f = *s_.sums;
+    const int p = s_.p, nf = static_cast<int>(f.cross.size());
+    const std::size_t q = f.q;
+    dvec a(q * q, 0.0);
+    std::vector<char> same(p + 1, 1);
+    int ref = -1;  // the first fold of the training set
+    for (int k = 0; k < nf; ++k) {
+      if (k == s_.out) continue;
+      if (ref < 0) ref = k;
+      const double* c = f.cross[k].data();
+      for (std::size_t i = 0; i < q * q; ++i) a[i] += c[i];
+      for (int j = 0; j <= p; ++j)
+        if (!f.same[k][j] || f.first[k][j] != f.first[ref][j]) same[j] = 0;
+    }
+    int n = f.n;
+    if (s_.out >= 0)
+      for (int i = 0; i < f.n; ++i) n -= f.foldid[i] == s_.out + 1;
+
+    const double wsum = a[q * q - 1];
+    for (double& v : a) v /= wsum;
+    // From here on a holds weighted means of products; the last column, the
+    // means themselves. Without an intercept the centres are zero.
+    dvec mean(p + 1);
+    for (int j = 0; j <= p; ++j) mean[j] = a[j * q + p + 1];
+    const double yy = a[p * q + p];
+    const double nulldev = s_.intercept ? yy - mean[p] * mean[p] : yy;
+    if ((s_.intercept && same[p]) || !(nulldev > 0.0) || !(yy <= kCancel * nulldev))
+      return false;
+    std::vector<int> cols;
+    dvec center, scale;
+    for (int j = 0; j < p; ++j) {
+      if (same[j]) continue;
+      const double xx = a[j * q + j], var = xx - mean[j] * mean[j];
+      if (!(var > 0.0) || !(xx <= kCancel * var)) return false;
+      cols.push_back(j);
+      center.push_back(s_.intercept ? f.centre[j] + mean[j] : 0.0);
+      scale.push_back(s_.standardize ? std::sqrt(var) : 1.0);
+    }
+    const std::size_t pc = cols.size();
+    if (pc == 0 || static_cast<std::size_t>(n) < pc) return false;
+
+    n_ = n;
+    pc_ = static_cast<int>(pc);
+    cols_.swap(cols);
+    center_.swap(center);
+    scale_.swap(scale);
+    b0_ = s_.intercept ? f.centre[p] + mean[p] : 0.0;
+    nulldev_ = nulldev;
+    o.nulldev = nulldev_ * wsum;
+    o.a0null = b0_;
+    thr_ = s_.thresh * nulldev_;
+    beta_.assign(pc, 0.0);
+    inE_.assign(pc, 0);
+    v_.resize(pc);
+    xy_.resize(pc);
+    gram_.resize(pc * pc);
+    for (std::size_t j = 0; j < pc; ++j) {
+      const std::size_t cj = cols_[j];
+      const double mj = s_.intercept ? mean[cj] : 0.0;
+      for (std::size_t k = j; k < pc; ++k) {
+        const std::size_t ck = cols_[k];
+        const double g = (a[cj * q + ck] - mj * mean[ck]) / (scale_[j] * scale_[k]);
+        gram_[j * pc + k] = g;
+        gram_[k * pc + j] = g;
+      }
+      v_[j] = gram_[j * pc + j];
+      xy_[j] = (a[cj * q + p] - mj * mean[p]) / scale_[j];
+    }
+    g_ = xy_;
+    cov_ = true;
+    return true;
+  }
+
   bool setup(PathOut& o) {
-    n_ = static_cast<int>(s_.rows.size());
+    std::vector<int> own;  // with shared sums the rows are not listed in advance
+    if (s_.sums != nullptr) {
+      for (int i = 0; i < s_.sums->n; ++i)
+        if (s_.sums->foldid[i] != s_.out + 1) own.push_back(i);
+    }
+    const std::vector<int>& train = s_.sums != nullptr ? own : s_.rows;
+    n_ = static_cast<int>(train.size());
     const int p = s_.p;
-    const int* rows = s_.rows.data();
+    const int* rows = train.data();
     y_.resize(n_);
     wn_.resize(n_);
     double wsum = 0.0, ones = 0.0;
@@ -718,6 +823,61 @@ class PathFitter {
   }
 };
 
+// Forms the cross products of FoldSums, one fold per task.
+struct FoldSumsWorker : public RcppParallel::Worker {
+  rr::FpEnv fp;
+  const rr_simd::Kernels& kn = rr_simd::kernels();
+  const double* x; const double* y; const double* w;
+  const std::vector<std::vector<int>>& test;  // the rows of each fold
+  FoldSums& f;
+  std::vector<int>& failed;
+  FoldSumsWorker(const double* x_, const double* y_, const double* w_,
+                 const std::vector<std::vector<int>>& te, FoldSums& f_, std::vector<int>& fl)
+    : x(x_), y(y_), w(w_), test(te), f(f_), failed(fl) {}
+
+  void operator()(std::size_t begin, std::size_t end) {
+    fp.apply();
+    for (std::size_t k = begin; k < end; ++k) {
+      try {
+        form(k);
+      } catch (...) {
+        failed[k] = 1;
+      }
+    }
+  }
+
+  void form(std::size_t k) {
+    const std::vector<int>& te = test[k];
+    const int nt = static_cast<int>(te.size()), q = f.q, tile = 512;
+    // Copied tile by tile. The columns of a tile lie a cache line more than
+    // `tile` apart, so that they do not all start in the same cache set.
+    const std::size_t ld = tile + 8;
+    std::unique_ptr<double, FreeBuffer> buf(new_buffer(ld * q));
+    dvec wt(tile), t(3 * tile);
+    dvec& cross = f.cross[k];
+    cross.assign(static_cast<std::size_t>(q) * q, 0.0);
+    std::fill(buf.get() + ld * (q - 1), buf.get() + ld * q, 1.0);
+    for (int off = 0; off < nt; off += tile) {
+      const int m = std::min(tile, nt - off);
+      const int* rows = te.data() + off;
+      for (int j = 0; j < q - 1; ++j) {
+        const double* src = j < q - 2 ? x + static_cast<std::size_t>(j) * f.n : y;
+        double* dst = buf.get() + ld * j;
+        if (off == 0) f.first[k][j] = src[rows[0]];
+        if (f.same[k][j]) {
+          const double first = f.first[k][j];
+          for (int i = 0; i < m; ++i)
+            if (src[rows[i]] != first) { f.same[k][j] = 0; break; }
+        }
+        const double c = f.centre[j];
+        for (int i = 0; i < m; ++i) dst[i] = src[rows[i]] - c;
+      }
+      for (int i = 0; i < m; ++i) wt[i] = w[rows[i]];
+      kn.gram(buf.get(), ld, q, wt.data(), nullptr, m, t.data(), cross.data(), nullptr);
+    }
+  }
+};
+
 struct PathWorker : public RcppParallel::Worker {
   rr::FpEnv fp;  // the calling thread's floating-point settings
   const std::vector<PathSpec>& specs;
@@ -972,12 +1132,32 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
   const bool gauss = fam == kGaussian;
   const int n = x.nrow(), p = x.ncol();
   const double* xp = x.begin();
-  for (R_xlen_t i = 0; i < x.size(); ++i)
-    if (!std::isfinite(xp[i]))
-      Rcpp::stop("enet: x contains NaN or +/-Inf values; aborting fit.");
   const double* yp = y.begin();
   const double* wp = w.begin();
   const int K = nfolds;
+
+  // Gaussian: form each fold's cross products once and share them between the
+  // paths, unless they would take more memory than the design itself.
+  FoldSums sums;
+  bool shared = gauss && p <= kCovMax && static_cast<double>(K) * (p + 2) <= n;
+  if (shared) {
+    // The centres are the unweighted means: any value near a column's mean
+    // serves. A sum that is finite also shows that the column is.
+    const rr_simd::Kernels& kn = rr_simd::kernels();
+    sums.n = n;
+    sums.q = p + 2;
+    sums.foldid = foldid.begin();
+    sums.centre.assign(p + 1, 0.0);
+    for (int j = 0; j <= p; ++j) {
+      const double s = kn.sum(j < p ? xp + static_cast<std::size_t>(j) * n : yp, n);
+      if (!std::isfinite(s)) shared = false;
+      if (intercept) sums.centre[j] = s / n;
+    }
+  }
+  if (!shared)
+    for (R_xlen_t i = 0; i < x.size(); ++i)
+      if (!std::isfinite(xp[i]))
+        Rcpp::stop("enet: x contains NaN or +/-Inf values; aborting fit.");
 
   std::vector<std::vector<int>> test(K);
   std::vector<PathSpec> specs(K + 1);
@@ -987,11 +1167,13 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
     s.alpha = alpha; s.standardize = standardize; s.intercept = intercept;
     s.thresh = thresh; s.maxit = maxit; s.nlambda = nlambda; s.fam = fam;
     if (lambda.size() > 0) { s.ulam = lambda.begin(); s.nulam = lambda.size(); }
+    if (shared) { s.sums = &sums; s.out = t - 1; }
   }
   for (int i = 0; i < n; ++i) {
-    specs[0].rows.push_back(i);
     const int k = foldid[i] - 1;
     test[k].push_back(i);
+    if (shared) continue;
+    specs[0].rows.push_back(i);
     for (int t = 0; t < K; ++t) if (t != k) specs[t + 1].rows.push_back(i);
   }
 
@@ -1000,8 +1182,20 @@ Rcpp::List enet_cv_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y,
   PathWorker pw(specs, outs);
   dvec lamfull;  // gaussian: the full-data lambdas the fold paths run on
   if (gauss) {
+    if (shared) {
+      sums.cross.resize(K);
+      sums.first.assign(K, std::vector<double>(p + 1, 0.0));
+      sums.same.assign(K, std::vector<char>(p + 1, 1));
+      std::vector<int> sfailed(K, 0);
+      FoldSumsWorker sw(xp, yp, wp, test, sums, sfailed);
+      const int sworkers = std::max(1, std::min(nthreads, K));
+      if (sworkers == 1) sw(0, K);
+      else RcppParallel::parallelFor(0, K, sw, 1, sworkers);
+      for (int k = 0; k < K; ++k)
+        if (sfailed[k]) outs[0].status = kFailed;
+    }
     // Stage 1: the full-data path, on the calling thread.
-    pw(0, 1);
+    if (outs[0].status == kOk) pw(0, 1);
     const PathOut& m0 = outs[0];
     if ((m0.status == kOk || m0.status == kMaxit) && m0.L > 0) {
       lamfull = m0.lambda;
