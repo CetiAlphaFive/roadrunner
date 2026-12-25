@@ -39,9 +39,23 @@ kernel void init_slot(global const uint* w, global uint* slot, uint n) {
   slot[e] = w[e] ? e / n : NONE;
 }
 
+// Bin of the code at distance d from the lower end of a node's range of `width` codes, nb bins.
+// Bins are single codes at both ends of the range and widen towards the middle, up to 2^c
+// codes: a signal in the tails needs fine splits there. The host has the same function.
+inline uint half_bin(uint d, uint c, uint lm) {
+  if (d < (2u << lm)) return d;
+  const uint sh = min(31 - clz(d) - lm, c);
+  return (sh << lm) + (d >> sh);
+}
+inline uint bin_of(uint d, uint width, uint nb, uint c) {
+  if (width <= nb) return d;
+  const uint lm = nb >= 512 ? 4 : 3;
+  return d < width / 2 ? half_bin(d, c, lm) : nb - 1 - half_bin(width - 1 - d, c, lm);
+}
+
 // histograms of the slots s0 <= s < s1
 kernel void hist(global const uint* slot, global const uint* w, global const ushort* codes,
-                 global const int* q, global const ushort* feat, global const ushort2* rng,
+                 global const int* q, global const ushort4* var,
                  volatile global long* h, uint n, uint s0, uint s1, uint nb) {
   const uint e = get_global_id(0);
   const uint s = slot[e];
@@ -49,10 +63,8 @@ kernel void hist(global const uint* slot, global const uint* w, global const ush
   const uint r = e % n;
   const long v = (((long)w[e] * q[r]) << CNT_BITS) + w[e];
   for (uint k = 0; k < MTRY; ++k) {
-    const uint c = codes[(size_t)r * P + feat[s * MTRY + k]];
-    const ushort2 b = rng[s * MTRY + k];
-    const uint width = (uint)b.y - b.x + 1;
-    const uint bin = width <= nb ? c - b.x : ((c - b.x) * nb) / width;
+    const ushort4 b = var[s * MTRY + k];  // variable, first and last code, c
+    const uint bin = bin_of(codes[(size_t)r * P + b.x] - b.y, (uint)b.z - b.y + 1, nb, b.w);
     atom_add(&h[((size_t)(s - s0) * MTRY + k) * nb + bin], v);
   }
 }
@@ -85,13 +97,18 @@ kernel void find(global const long* h, global const long* sum, global const uint
 }
 
 typedef struct { uint feat, code, left, right; } Route;  // feat == NONE: leaf
-kernel void route(global uint* slot, global const ushort* codes, global const Route* rt, uint n) {
+// Sends each row to its child, and records the largest code going left and the smallest going
+// right: the split value is the midpoint of these, as in the exact search.
+kernel void route(global uint* slot, global const ushort* codes, global const Route* rt,
+                  volatile global uint* occ, uint n) {
   const uint e = get_global_id(0);
   const uint s = slot[e];
   if (s >= SMALL) return;
   const Route x = rt[s];
-  slot[e] = x.feat == NONE ? NONE
-          : (codes[(size_t)(e % n) * P + x.feat] <= x.code ? x.left : x.right);
+  if (x.feat == NONE) { slot[e] = NONE; return; }
+  const uint c = codes[(size_t)(e % n) * P + x.feat];
+  if (c <= x.code) { slot[e] = x.left; if (occ[2 * s] < c) atomic_max(&occ[2 * s], c); }
+  else { slot[e] = x.right; if (occ[2 * s + 1] > c) atomic_min(&occ[2 * s + 1], c); }
 }
 kernel void scatter(global const uint* slot, global const uint* w, global const uint* off,
                     volatile global uint* cnt, global uint* orow, global uint* ow, uint n) {

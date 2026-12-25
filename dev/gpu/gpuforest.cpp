@@ -32,6 +32,24 @@ uint32_t pick(uint32_t key, uint32_t k, uint32_t P) {
   for (uint32_t i = k; i-- > 0;) if (fy(key, i, P) == x) x = i;
   return x;
 }
+// the bins of a node's code range: as in forest.cl
+uint32_t half_bin(uint32_t d, uint32_t c, uint32_t lm) {
+  if (d < (2u << lm)) return d;
+  const uint32_t sh = std::min<uint32_t>(31 - __builtin_clz(d) - lm, c);
+  return (sh << lm) + (d >> sh);
+}
+uint32_t bin_of(uint32_t d, uint32_t width, uint32_t nb, uint32_t c) {
+  if (width <= nb) return d;
+  const uint32_t lm = nb >= 512 ? 4 : 3;
+  return d < width / 2 ? half_bin(d, c, lm) : nb - 1 - half_bin(width - 1 - d, c, lm);
+}
+// the smallest c for which both halves fit in nb bins
+uint32_t bin_shift(uint32_t width, uint32_t nb) {
+  if (width <= nb) return 0;
+  uint32_t c = 0; const uint32_t lm = nb >= 512 ? 4 : 3;
+  while (half_bin(width - 1 - width / 2, c, lm) >= nb / 2) ++c;
+  return c;
+}
 struct Dev {
   cl_context c = nullptr; cl_command_queue q = nullptr; cl_device_id d = nullptr; std::string name;
   std::map<std::string, cl_program> progs;
@@ -68,7 +86,7 @@ struct Kern {
   template <class... A> Kern& operator()(const A&... a) { cl_uint i = 0; (a1(i++, a), ...); return *this; }
   void run(size_t g, size_t l = 0) {
     if (!g) return;
-    if (!l) { l = 0; }
+  
     ck(clEnqueueNDRangeKernel(dev().q, k, 1, nullptr, &g, l ? &l : nullptr, 0, nullptr, nullptr), nm.c_str());
   }
 };
@@ -88,8 +106,9 @@ struct Act { uint32_t tree, node, key, cnt; int64_t sum; std::vector<uint16_t> b
 struct Sm { uint32_t tree, node, key, off; };
 
 Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, uint32_t mtry, uint32_t min_node,
-             uint64_t seed, uint32_t MINB, uint32_t S, uint32_t L, uint64_t max_entries, uint64_t max_hist, bool prof,
+             uint64_t seed, uint32_t MINB, uint32_t S, uint32_t L, uint64_t max_entries, uint64_t max_hist, bool prof, uint32_t dpb,
              const std::string& file) {
+  if (MINB < 256 || MINB > 8192 || (MINB & (MINB - 1))) throw Err("bins must be a power of two, 256 to 8192");
   std::map<std::string, double> tm; double t0 = now();
   auto tick = [&](const char* w) { if (prof) clFinish(dev().q); double t = now(); tm[w] += t - t0; t0 = t; };
   frf::CodeMatrix cm;
@@ -109,7 +128,7 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
   tick("compile");
   Kern kc32(pr, "clear_u32"), kc64(pr, "clear_u64"), kdraw(pr, "draw"), kinit(pr, "init_slot"), khist(pr, "hist"), kfind(pr, "find"),
       kroute(pr, "route"), kscat(pr, "scatter"), ksmall(pr, "small");
-  Buf bc, bq, bw, bs, bfe, brg, bh, bsum, bcnt, bbest, brt, boff, bsc, bor, bow, bkey, bout, bno;
+  Buf bc, bq, bw, bs, bva, bh, bsum, bcnt, bbest, brt, bocc, boff, bsc, bor, bow, bkey, bout, bno;
   bc.need(n * p * 2); bc.put(rm.data(), n * p * 2); bq.need(n * 4); bq.put(q.data(), n * 4);
   tick("upload");
   const uint32_t TB = (uint32_t)std::max<uint64_t>(1, std::min<uint64_t>(T, max_entries / n));
@@ -129,30 +148,32 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
       for (size_t j = 0; j < p; ++j) { a.b[2 * j] = 0; a.b[2 * j + 1] = (uint16_t)(cm.n_codes[j] - 1); }
     }
     bool root = true; uint32_t level = 0;
-    std::vector<uint16_t> fe, rg; std::vector<int64_t> su; std::vector<uint32_t> cn_; std::vector<Best> be; std::vector<Route> rt;
+    std::vector<uint16_t> va; std::vector<int64_t> su; std::vector<uint32_t> cn_; std::vector<Best> be; std::vector<Route> rt; std::vector<uint32_t> occ;
     if (n <= S) { for (auto& a : act) { sm.push_back({a.tree, 0, a.key, smoff}); smoff += n; }
       std::vector<uint32_t> sl(M), w(M); bw.get(w.data(), M * 4); for (size_t e = 0; e < M; ++e) sl[e] = w[e] ? (0x80000000u | (uint32_t)(e / n)) : 0xFFFFFFFFu; bs.put(sl.data(), M * 4); act.clear(); }
     while (!act.empty()) {
       const size_t A = act.size();
-      fe.resize(A * mtry); rg.resize(A * mtry * 2); su.resize(A); cn_.resize(A); be.resize(A); rt.resize(A);
+      // one bin per dpb draws of a node of average size, within MINB..8192
+      uint32_t BINS = MINB; while (BINS < 8192 && BINS * dpb < (n >> std::min(level, 31u))) BINS *= 2;
+      ++level;
+      va.resize(A * mtry * 4); su.resize(A); cn_.resize(A); be.resize(A); rt.resize(A);
 #pragma omp parallel for schedule(static) if (A > 2000)
       for (size_t s = 0; s < A; ++s) {
         su[s] = act[s].sum; cn_[s] = act[s].cnt;
-        for (uint32_t k = 0; k < mtry; ++k) { const uint32_t f = pick(act[s].key, k, p); fe[s * mtry + k] = f; rg[2 * (s * mtry + k)] = act[s].b[2 * f]; rg[2 * (s * mtry + k) + 1] = act[s].b[2 * f + 1]; }
+        for (uint32_t k = 0; k < mtry; ++k) {
+          const uint32_t f = pick(act[s].key, k, p); uint16_t* v = &va[(s * mtry + k) * 4];
+          v[0] = f; v[1] = act[s].b[2 * f]; v[2] = act[s].b[2 * f + 1]; v[3] = bin_shift((uint32_t)v[2] - v[1] + 1, BINS);
+        }
       }
-      bfe.need(fe.size() * 2); bfe.put(fe.data(), fe.size() * 2); brg.need(rg.size() * 2); brg.put(rg.data(), rg.size() * 2);
+      bva.need(va.size() * 2); bva.put(va.data(), va.size() * 2);
       bsum.need(A * 8); bcnt.need(A * 4); bcnt.put(cn_.data(), A * 4); bbest.need(A * sizeof(Best)); brt.need(A * sizeof(Route));
-      // about one bin per draw of a node of average size, within MINB..8192: coarse bins
-      // cost accuracy when the signal is in the tails (256 bins: about 2% more error)
-      uint32_t BINS = MINB; while (BINS < 8192 && BINS < (n >> std::min(level, 31u))) BINS *= 2;
-      ++level;
       const size_t per = (size_t)mtry * BINS, chunk = std::max<size_t>(1, std::min<size_t>(A, max_hist / (per * 8)));
       bh.need(std::min(A, chunk) * per * 8);
       tick("host");
       for (size_t s0 = 0; s0 < A; s0 += chunk) {
         const size_t s1 = std::min(A, s0 + chunk);
         kc64(bh).run((s1 - s0) * per);
-        khist(bs, bw, bc, bq, bfe, brg, bh, cn, (cl_uint)s0, (cl_uint)s1, (cl_uint)BINS).run(M);
+        khist(bs, bw, bc, bq, bva, bh, cn, (cl_uint)s0, (cl_uint)s1, (cl_uint)BINS).run(M);
         tick("hist");
         if (root) {  // node sums of the roots, from their first variable's bins
           std::vector<int64_t> h((s1 - s0) * per); bh.get(h.data(), h.size() * 8);
@@ -168,25 +189,35 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
       for (size_t s = 0; s < A; ++s) {
         Act& a = act[s]; const Best& b = be[s]; auto& tr = F->t[t00 + a.tree];
         if (b.k >= mtry) { tr[a.node].value = ym + (double)a.sum / a.cnt / sc; rt[s] = Route{0xFFFFFFFFu, 0, 0, 0}; continue; }
-        const uint32_t f = fe[s * mtry + b.k], lo = rg[2 * (s * mtry + b.k)], hi = rg[2 * (s * mtry + b.k) + 1], wd = hi - lo + 1;
-        // codes of bin v: first = ceil(v * wd / BINS) when wd > BINS
-        auto first = [&](uint32_t v) { return wd <= BINS ? v : (uint32_t)(((uint64_t)v * wd + BINS - 1) / BINS); };
-        const uint32_t ca = lo + first(b.a + 1) - 1, cb = lo + first(std::max(b.b, b.a + 1));  // last code of a, first of b
-        const double u = cm.hi[f][ca], v = cm.lo[f][cb]; double mid = u + (v - u) / 2; if (mid >= v) mid = u;
-        const uint32_t cs = (uint32_t)(std::upper_bound(cm.hi[f].begin() + ca, cm.hi[f].begin() + cb, mid) - cm.hi[f].begin() - 1);
-        const uint32_t left = tr.size(); tr[a.node] = Node{left, f, mid}; tr.push_back(Node{0, 0, 0}); tr.push_back(Node{0, 0, 0});
+        const uint16_t* vv = &va[(s * mtry + b.k) * 4];
+        const uint32_t f = vv[0], lo = vv[1], wd = (uint32_t)vv[2] - vv[1] + 1;
+        uint32_t ca = 0, ce = wd - 1;  // the last code of bin a, by bisection
+        while (ca < ce) { const uint32_t z = (ca + ce + 1) / 2; if (bin_of(z, wd, BINS, vv[3]) <= b.a) ca = z; else ce = z - 1; }
+        ca += lo;
+        const uint32_t left = tr.size(); tr[a.node] = Node{left, f, 0};  // value: below, once the rows are sent
+ tr.push_back(Node{0, 0, 0}); tr.push_back(Node{0, 0, 0});
         uint32_t ch[2];
         for (int z = 0; z < 2; ++z) {
           const uint32_t c = z ? a.cnt - b.nl : b.nl; const int64_t ss = z ? a.sum - b.sl : b.sl; const uint32_t key = mix32(a.key ^ (z ? 0x1b873593U : 0x5bd1e995U));
           if (c <= min_node) { tr[left + z].value = ym + (double)ss / c / sc; ch[z] = 0xFFFFFFFFu; }
           else if (c <= S) { ch[z] = 0x80000000u | (uint32_t)sm.size(); sm.push_back({a.tree, left + z, key, smoff}); smoff += c; }
-          else { ch[z] = nxt.size(); nxt.push_back(Act{a.tree, left + z, key, c, ss, a.b}); nxt.back().b[2 * f + (z ? 0 : 1)] = z ? cs + 1 : cs; }
+          else { ch[z] = nxt.size(); nxt.push_back(Act{a.tree, left + z, key, c, ss, a.b}); nxt.back().b[2 * f + (z ? 0 : 1)] = z ? ca + 1 : ca; }
         }
-        rt[s] = Route{f, cs, ch[0], ch[1]};
+        rt[s] = Route{f, ca, ch[0], ch[1]};
       }
       tick("host");
       brt.put(rt.data(), A * sizeof(Route));
-      kroute(bs, bc, brt, cn).run(M);
+      occ.resize(2 * A); for (size_t s = 0; s < A; ++s) { occ[2 * s] = 0; occ[2 * s + 1] = 0xFFFFFFFFu; }
+      bocc.need(A * 8); bocc.put(occ.data(), A * 8);
+      kroute(bs, bc, brt, bocc, cn).run(M);
+      bocc.get(occ.data(), A * 8);
+      for (size_t s = 0; s < A; ++s) if (rt[s].feat != 0xFFFFFFFFu) {
+        const uint32_t f = rt[s].feat, x0 = occ[2 * s], x1 = occ[2 * s + 1];
+        const double u = cm.hi[f][x0], v = cm.lo[f][x1]; double mid = u + (v - u) / 2; if (mid >= v) mid = u;
+        F->t[t00 + act[s].tree][act[s].node].value = mid;
+        if (rt[s].left < 0x80000000u) nxt[rt[s].left].b[2 * f + 1] = x0;
+        if (rt[s].right < 0x80000000u) nxt[rt[s].right].b[2 * f] = x1;
+      }
       tick("route");
       act.swap(nxt);
     }
@@ -226,7 +257,7 @@ void fin(SEXP e) { delete (Forest*)R_ExternalPtrAddr(e); R_ClearExternalPtr(e); 
 }  // namespace
 extern "C" SEXP C_grow(SEXP x, SEXP y, SEXP par, SEXP file) {
   static char msg[4000]; Forest* f = nullptr; const double* a = REAL(par);
-  try { f = grow(REAL(x), REAL(y), Rf_nrows(x), Rf_ncols(x), a[0], a[1], a[2], (uint64_t)a[3], a[4], a[5], a[6], (uint64_t)a[7], (uint64_t)a[8], a[9] != 0, CHAR(STRING_ELT(file, 0))); }
+  try { f = grow(REAL(x), REAL(y), Rf_nrows(x), Rf_ncols(x), a[0], a[1], a[2], (uint64_t)a[3], a[4], a[5], a[6], (uint64_t)a[7], (uint64_t)a[8], a[9] != 0, a[10], CHAR(STRING_ELT(file, 0))); }
   catch (std::exception& e) { std::snprintf(msg, sizeof msg, "%s", e.what()); }
   if (!f) Rf_error("%s", msg);
   SEXP r = PROTECT(R_MakeExternalPtr(f, R_NilValue, R_NilValue)); R_RegisterCFinalizer(r, fin); UNPROTECT(1); return r;
