@@ -126,9 +126,9 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
   std::ostringstream op; op << "-DP=" << p << " -DMTRY=" << mtry << " -DS=" << S << " -DL=" << L;
   cl_program pr = program(file, op.str());
   tick("compile");
-  Kern kc32(pr, "clear_u32"), kc64(pr, "clear_u64"), kdraw(pr, "draw"), kinit(pr, "init_slot"), khist(pr, "hist"), kfind(pr, "find"),
+  Kern kc32(pr, "clear_u32"), kc64(pr, "clear_u64"), kdraw(pr, "draw"), kinit(pr, "init_slot"), khist(pr, "hist"), kfind(pr, "find"), kall(pr, "compact_all"), kcomp(pr, "compact"),
       kroute(pr, "route"), kscat(pr, "scatter"), ksmall(pr, "small");
-  Buf bc, bq, bw, bs, bva, bh, bsum, bcnt, bbest, brt, bocc, boff, bsc, bor, bow, bkey, bout, bno;
+  Buf bc, bq, bw, bs, bva, bh, bsum, bcnt, bbest, brt, bocc, blist, blist2, blen, boff, bsc, bor, bow, bkey, bout, bno;
   bc.need(n * p * 2); bc.put(rm.data(), n * p * 2); bq.need(n * 4); bq.put(q.data(), n * 4);
   tick("upload");
   const uint32_t TB = (uint32_t)std::max<uint64_t>(1, std::min<uint64_t>(T, max_entries / n));
@@ -151,6 +151,11 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
     std::vector<uint16_t> va; std::vector<int64_t> su; std::vector<uint32_t> cn_; std::vector<Best> be; std::vector<Route> rt; std::vector<uint32_t> occ;
     if (n <= S) { for (auto& a : act) { sm.push_back({a.tree, 0, a.key, smoff}); smoff += n; }
       std::vector<uint32_t> sl(M), w(M); bw.get(w.data(), M * 4); for (size_t e = 0; e < M; ++e) sl[e] = w[e] ? (0x80000000u | (uint32_t)(e / n)) : 0xFFFFFFFFu; bs.put(sl.data(), M * 4); act.clear(); }
+    cl_uint len = 0;  // entries in the list
+    if (!act.empty()) {
+      blist.need(M * 4); blist2.need(M * 4); blen.need(4); blen.put(&len, 4);
+      kall(bs, blist, blen).run(M); blen.get(&len, 4);
+    }
     while (!act.empty()) {
       const size_t A = act.size();
       // one bin per dpb draws of a node of average size, within MINB..8192
@@ -173,7 +178,7 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
       for (size_t s0 = 0; s0 < A; s0 += chunk) {
         const size_t s1 = std::min(A, s0 + chunk);
         kc64(bh).run((s1 - s0) * per);
-        khist(bs, bw, bc, bq, bva, bh, cn, (cl_uint)s0, (cl_uint)s1, (cl_uint)BINS).run(M);
+        khist(blist, bs, bw, bc, bq, bva, bh, cn, (cl_uint)s0, (cl_uint)s1, (cl_uint)BINS).run(len);
         tick("hist");
         if (root) {  // node sums of the roots, from their first variable's bins
           std::vector<int64_t> h((s1 - s0) * per); bh.get(h.data(), h.size() * 8);
@@ -209,7 +214,7 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
       brt.put(rt.data(), A * sizeof(Route));
       occ.resize(2 * A); for (size_t s = 0; s < A; ++s) { occ[2 * s] = 0; occ[2 * s + 1] = 0xFFFFFFFFu; }
       bocc.need(A * 8); bocc.put(occ.data(), A * 8);
-      kroute(bs, bc, brt, bocc, cn).run(M);
+      kroute(blist, bs, bc, brt, bocc, cn).run(len);
       bocc.get(occ.data(), A * 8);
       for (size_t s = 0; s < A; ++s) if (rt[s].feat != 0xFFFFFFFFu) {
         const uint32_t f = rt[s].feat, x0 = occ[2 * s], x1 = occ[2 * s + 1];
@@ -220,6 +225,14 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
       }
       tick("route");
       act.swap(nxt);
+      // drop the rows that have left the large nodes: a few long chains of splits must not
+      // cost a pass over every row per level
+      uint64_t left = 0; for (const Act& a : act) left += a.cnt;
+      if (!act.empty() && left < len) {  // draws, so at least 1.5 times the rows left
+        const cl_uint old = len; len = 0; blen.put(&len, 4);
+        kcomp(bs, blist, blist2, blen).run(old); blen.get(&len, 4); std::swap(blist.m, blist2.m); std::swap(blist.cap, blist2.cap);
+      }
+      tm["levels"] += 1; tick("compact");
     }
     const size_t G = sm.size();
     std::vector<uint32_t> off(G), key(G); for (size_t g = 0; g < G; ++g) { off[g] = sm[g].off; key[g] = sm[g].key; }
