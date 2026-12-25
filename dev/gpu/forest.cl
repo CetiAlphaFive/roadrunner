@@ -39,17 +39,6 @@ kernel void init_slot(global const uint* w, global uint* slot, uint n) {
   slot[e] = w[e] ? e / n : NONE;
 }
 
-// list of the entries (tree, row) still in large nodes; the order does not matter
-kernel void compact_all(global const uint* slot, global uint* list, volatile global uint* len) {
-  const uint e = get_global_id(0);
-  if (slot[e] < SMALL) list[atomic_inc(len)] = e;
-}
-kernel void compact(global const uint* slot, global const uint* from, global uint* list,
-                    volatile global uint* len) {
-  const uint e = from[get_global_id(0)];
-  if (slot[e] < SMALL) list[atomic_inc(len)] = e;
-}
-
 // Bin of the code at distance d from the lower end of a node's range of `width` codes, nb bins.
 // Bins are single codes at both ends of the range and widen towards the middle, up to 2^c
 // codes: a signal in the tails needs fine splits there. The host has the same function.
@@ -65,10 +54,10 @@ inline uint bin_of(uint d, uint width, uint nb, uint c) {
 }
 
 // histograms of the slots s0 <= s < s1
-kernel void hist(global const uint* list, global const uint* slot, global const uint* w, global const ushort* codes,
+kernel void hist(global const uint* slot, global const uint* w, global const ushort* codes,
                  global const int* q, global const ushort4* var,
                  volatile global long* h, uint n, uint s0, uint s1, uint nb) {
-  const uint e = list[get_global_id(0)];
+  const uint e = get_global_id(0);
   const uint s = slot[e];
   if (s < s0 || s >= s1) return;  // NONE and SMALL are above s1
   const uint r = e % n;
@@ -87,7 +76,10 @@ kernel void find(global const long* h, global const long* sum, global const uint
   const uint i = get_global_id(0), s = i + s0;
   const long S0 = sum[s];
   const uint N = cnt[s];
+  // the node mean is mu + rem: with mu alone, rounded to an integer, the last splits of a large
+  // and nearly pure node look good, and single rows are peeled off thousands of times
   const long mu = S0 / (long)N;
+  const float rem = (float)(S0 - mu * (long)N) / (float)N;
   Best o; o.gain = 0; o.k = MTRY; o.a = o.b = 0; o.sl = 0; o.nl = 0; o.pad = 0;
   for (uint k = 0; k < MTRY; ++k) {
     global const long* hh = h + ((size_t)i * MTRY + k) * nb;
@@ -99,7 +91,7 @@ kernel void find(global const long* h, global const long* sum, global const uint
       if (open) { o.b = b; open = false; }
       sl += v >> CNT_BITS; nl += c;
       if (nl == N) break;
-      const float d = (float)(sl - mu * nl);
+      const float d = (float)(sl - mu * nl) - rem * (float)nl;
       const float g = d * d / ((float)nl * (float)(N - nl));
       if (g > o.gain) { o.gain = g; o.k = k; o.a = b; o.sl = sl; o.nl = nl; open = true; }
     }
@@ -110,9 +102,9 @@ kernel void find(global const long* h, global const long* sum, global const uint
 typedef struct { uint feat, code, left, right; } Route;  // feat == NONE: leaf
 // Sends each row to its child, and records the largest code going left and the smallest going
 // right: the split value is the midpoint of these, as in the exact search.
-kernel void route(global const uint* list, global uint* slot, global const ushort* codes, global const Route* rt,
+kernel void route(global uint* slot, global const ushort* codes, global const Route* rt,
                   volatile global uint* occ, uint n) {
-  const uint e = list[get_global_id(0)];
+  const uint e = get_global_id(0);
   const uint s = slot[e];
   if (s >= SMALL) return;
   const Route x = rt[s];
