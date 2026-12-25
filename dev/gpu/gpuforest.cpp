@@ -26,12 +26,10 @@ struct Best { cl_float gain; cl_uint k, a, b; cl_long sl; cl_uint nl, pad; };
 struct Route { cl_uint feat, code, left, right; };
 uint64_t mix64(uint64_t z) { z += 0x9E3779B97F4A7C15ULL; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL; z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL; return z ^ (z >> 31); }
 uint32_t mix32(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
-uint32_t permute(uint32_t key, uint32_t k, uint32_t P, uint32_t HB) {
-  uint32_t x = k;
-  do for (uint32_t r = 0; r < 4; ++r) {
-    const uint32_t l = x >> HB, h = x & ((1u << HB) - 1);
-    x = (h << HB) | (l ^ (mix32(h ^ key ^ (r * 0x9E3779B9U)) & ((1u << HB) - 1)));
-  } while (x >= P);
+uint32_t fy(uint32_t key, uint32_t i, uint32_t P) { return i + (uint32_t)(((uint64_t)mix32(key + i * 0x9E3779B9U) * (P - i)) >> 32); }
+uint32_t pick(uint32_t key, uint32_t k, uint32_t P) {
+  uint32_t x = fy(key, k, P);
+  for (uint32_t i = k; i-- > 0;) if (fy(key, i, P) == x) x = i;
   return x;
 }
 struct Dev {
@@ -90,7 +88,7 @@ struct Act { uint32_t tree, node, key, cnt; int64_t sum; std::vector<uint16_t> b
 struct Sm { uint32_t tree, node, key, off; };
 
 Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, uint32_t mtry, uint32_t min_node,
-             uint64_t seed, uint32_t BINS, uint32_t S, uint32_t L, uint64_t max_entries, uint64_t max_hist, bool prof,
+             uint64_t seed, uint32_t MINB, uint32_t S, uint32_t L, uint64_t max_entries, uint64_t max_hist, bool prof,
              const std::string& file) {
   std::map<std::string, double> tm; double t0 = now();
   auto tick = [&](const char* w) { if (prof) clFinish(dev().q); double t = now(); tm[w] += t - t0; t0 = t; };
@@ -105,9 +103,8 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
   const int qb = std::min(26, 40 - (int)std::ceil(std::log2((double)n + 1)));
   const double sc = ya > 0 ? std::ldexp(1.0, qb) / ya : 1;
   std::vector<int32_t> q(n); for (size_t i = 0; i < n; ++i) q[i] = (int32_t)std::lrint((y[i] - ym) * sc);
-  uint32_t HB = 1; while ((1u << (2 * HB)) < p) ++HB;
   tick("codes");
-  std::ostringstream op; op << "-DP=" << p << " -DMTRY=" << mtry << " -DBINS=" << BINS << " -DS=" << S << " -DL=" << L << " -DHB=" << HB;
+  std::ostringstream op; op << "-DP=" << p << " -DMTRY=" << mtry << " -DS=" << S << " -DL=" << L;
   cl_program pr = program(file, op.str());
   tick("compile");
   Kern kc32(pr, "clear_u32"), kc64(pr, "clear_u64"), kdraw(pr, "draw"), kinit(pr, "init_slot"), khist(pr, "hist"), kfind(pr, "find"),
@@ -131,7 +128,7 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
       a.key = (uint32_t)mix64(seed ^ mix64(t + t00 + 1) ^ 0xA0761D6478BD642FULL); a.b.resize(2 * p);
       for (size_t j = 0; j < p; ++j) { a.b[2 * j] = 0; a.b[2 * j + 1] = (uint16_t)(cm.n_codes[j] - 1); }
     }
-    std::vector<uint32_t> w0; bool root = true;
+    bool root = true; uint32_t level = 0;
     std::vector<uint16_t> fe, rg; std::vector<int64_t> su; std::vector<uint32_t> cn_; std::vector<Best> be; std::vector<Route> rt;
     if (n <= S) { for (auto& a : act) { sm.push_back({a.tree, 0, a.key, smoff}); smoff += n; }
       std::vector<uint32_t> sl(M), w(M); bw.get(w.data(), M * 4); for (size_t e = 0; e < M; ++e) sl[e] = w[e] ? (0x80000000u | (uint32_t)(e / n)) : 0xFFFFFFFFu; bs.put(sl.data(), M * 4); act.clear(); }
@@ -141,24 +138,28 @@ Forest* grow(const double* x, const double* y, size_t n, size_t p, uint32_t T, u
 #pragma omp parallel for schedule(static) if (A > 2000)
       for (size_t s = 0; s < A; ++s) {
         su[s] = act[s].sum; cn_[s] = act[s].cnt;
-        for (uint32_t k = 0; k < mtry; ++k) { const uint32_t f = permute(act[s].key, k, p, HB); fe[s * mtry + k] = f; rg[2 * (s * mtry + k)] = act[s].b[2 * f]; rg[2 * (s * mtry + k) + 1] = act[s].b[2 * f + 1]; }
+        for (uint32_t k = 0; k < mtry; ++k) { const uint32_t f = pick(act[s].key, k, p); fe[s * mtry + k] = f; rg[2 * (s * mtry + k)] = act[s].b[2 * f]; rg[2 * (s * mtry + k) + 1] = act[s].b[2 * f + 1]; }
       }
       bfe.need(fe.size() * 2); bfe.put(fe.data(), fe.size() * 2); brg.need(rg.size() * 2); brg.put(rg.data(), rg.size() * 2);
       bsum.need(A * 8); bcnt.need(A * 4); bcnt.put(cn_.data(), A * 4); bbest.need(A * sizeof(Best)); brt.need(A * sizeof(Route));
+      // about one bin per draw of a node of average size, within MINB..8192: coarse bins
+      // cost accuracy when the signal is in the tails (256 bins: about 2% more error)
+      uint32_t BINS = MINB; while (BINS < 8192 && BINS < (n >> std::min(level, 31u))) BINS *= 2;
+      ++level;
       const size_t per = (size_t)mtry * BINS, chunk = std::max<size_t>(1, std::min<size_t>(A, max_hist / (per * 8)));
       bh.need(std::min(A, chunk) * per * 8);
       tick("host");
       for (size_t s0 = 0; s0 < A; s0 += chunk) {
         const size_t s1 = std::min(A, s0 + chunk);
         kc64(bh).run((s1 - s0) * per);
-        khist(bs, bw, bc, bq, bfe, brg, bh, cn, (cl_uint)s0, (cl_uint)s1).run(M);
+        khist(bs, bw, bc, bq, bfe, brg, bh, cn, (cl_uint)s0, (cl_uint)s1, (cl_uint)BINS).run(M);
         tick("hist");
         if (root) {  // node sums of the roots, from their first variable's bins
           std::vector<int64_t> h((s1 - s0) * per); bh.get(h.data(), h.size() * 8);
           for (size_t s = s0; s < s1; ++s) { int64_t z = 0; for (uint32_t b = 0; b < BINS; ++b) z += h[(s - s0) * per + b] >> 22; act[s].sum = su[s] = z; }
         }
         bsum.put(su.data(), A * 8);
-        kfind(bh, bsum, bcnt, bbest, (cl_uint)s0).run(s1 - s0);
+        kfind(bh, bsum, bcnt, bbest, (cl_uint)s0, (cl_uint)BINS).run(s1 - s0);
         tick("find");
       }
       root = false;

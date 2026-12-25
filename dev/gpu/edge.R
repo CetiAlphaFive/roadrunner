@@ -1,3 +1,4 @@
+HERE <- "."; source("gpu.R")
 
 set.seed(1); mk<-function(n,p=20){x<-matrix(runif(n*p),n);list(x=x,y=10*x[,1]*x[,2]+x[,3]+rnorm(n,sd=.3))}
 d<-mk(3000); te<-mk(2000)

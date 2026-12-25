@@ -1,4 +1,4 @@
-// Compile-time: P (features), MTRY, BINS, S (max draws of a small node), L (work-group), LOGL
+// Compile-time: P (features), MTRY, S (max draws of a small node), L (work-group), LOGL
 #pragma OPENCL EXTENSION cl_khr_int64_base_atomics : enable
 #define CNT_BITS 22
 #define CNT_MASK ((1L << CNT_BITS) - 1)
@@ -15,15 +15,12 @@ inline uint mix32(uint x) {
   x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
   return x;
 }
-// k-th element of a keyed pseudo-random permutation of 0..P-1 (cycle-walking Feistel)
-inline uint permute(uint key, uint k) {
-  uint x = k;
-  do {
-    for (uint r = 0; r < 4; ++r) {
-      const uint l = x >> HB, h = x & ((1u << HB) - 1);
-      x = (h << HB) | (l ^ (mix32(h ^ key ^ (r * 0x9E3779B9U)) & ((1u << HB) - 1)));
-    }
-  } while (x >= P);
+// k-th draw without replacement from 0..P-1: Fisher-Yates with keyed swaps, traced back
+// from position k, so no state is kept between draws
+inline uint fy(uint key, uint i) { return i + mul_hi(mix32(key + i * 0x9E3779B9U), (uint)P - i); }
+inline uint pick(uint key, uint k) {
+  uint x = fy(key, k);
+  for (uint i = k; i-- > 0;) if (fy(key, i) == x) x = i;
   return x;
 }
 
@@ -45,7 +42,7 @@ kernel void init_slot(global const uint* w, global uint* slot, uint n) {
 // histograms of the slots s0 <= s < s1
 kernel void hist(global const uint* slot, global const uint* w, global const ushort* codes,
                  global const int* q, global const ushort* feat, global const ushort2* rng,
-                 volatile global long* h, uint n, uint s0, uint s1) {
+                 volatile global long* h, uint n, uint s0, uint s1, uint nb) {
   const uint e = get_global_id(0);
   const uint s = slot[e];
   if (s < s0 || s >= s1) return;  // NONE and SMALL are above s1
@@ -55,24 +52,24 @@ kernel void hist(global const uint* slot, global const uint* w, global const ush
     const uint c = codes[(size_t)r * P + feat[s * MTRY + k]];
     const ushort2 b = rng[s * MTRY + k];
     const uint width = (uint)b.y - b.x + 1;
-    const uint bin = width <= BINS ? c - b.x : ((c - b.x) * BINS) / width;
-    atom_add(&h[((size_t)(s - s0) * MTRY + k) * BINS + bin], v);
+    const uint bin = width <= nb ? c - b.x : ((c - b.x) * nb) / width;
+    atom_add(&h[((size_t)(s - s0) * MTRY + k) * nb + bin], v);
   }
 }
 
 typedef struct { float gain; uint k; uint a, b; long sl; uint nl; uint pad; } Best;
 
 kernel void find(global const long* h, global const long* sum, global const uint* cnt,
-                 global Best* best, uint s0) {
+                 global Best* best, uint s0, uint nb) {
   const uint i = get_global_id(0), s = i + s0;
   const long S0 = sum[s];
   const uint N = cnt[s];
   const long mu = S0 / (long)N;
   Best o; o.gain = 0; o.k = MTRY; o.a = o.b = 0; o.sl = 0; o.nl = 0; o.pad = 0;
   for (uint k = 0; k < MTRY; ++k) {
-    global const long* hh = h + ((size_t)i * MTRY + k) * BINS;
+    global const long* hh = h + ((size_t)i * MTRY + k) * nb;
     long sl = 0; uint nl = 0; bool open = false;
-    for (uint b = 0; b < BINS; ++b) {
+    for (uint b = 0; b < nb; ++b) {
       const long v = hh[b];
       const uint c = (uint)(v & CNT_MASK);
       if (!c) continue;
@@ -133,13 +130,13 @@ void small(global const uint* off, global const uint* cnt, global const uint* ke
            global const uint* orow, global const uint* ow, global const ushort* codes,
            global const int* q, global uint2* out, global uint* nout, uint min_node) {
   const uint lid = get_local_id(0), g = get_group_id(0);
-  const uint m = cnt[g], o = off[g];
+  uint m = cnt[g]; const uint o = off[g];
   local uint key[S], row[S], row2[S], best[S], cand[S], skey[S], skey2[S], gb[S];
   local int qw[S], qw2[S], lo[S], hi[S];
   local ushort w[S], w2[S], feat[S], bf[S], ba[S], bb[S], node[S], node2[S], slen[S], nlu[S];
   local uint sN[S], sN2[S], nlw[S], B[S], tb[L];
   local long sS[S], sS2[S], sl[S], A[S], ta[L];
-  local uchar st[S], st2[S], act[S];
+  local uchar st[S], st2[S], act[S], keep[S];
   local uint flag;
   uint nn = 1;
   uint sz = 1; while (sz < m) sz <<= 1;
@@ -162,13 +159,13 @@ void small(global const uint* off, global const uint* cnt, global const uint* ke
     if (lid == 0) flag = 0;
     BAR;
     EACH if (st[i] == i) {
-      act[i] = node[i] != 0xFFFF && slen[i] > 1 && sN[i] > min_node && lo[i] < hi[i];
+      act[i] = slen[i] > 1 && sN[i] > min_node && lo[i] < hi[i];
       if (act[i]) atomic_or(&flag, 1u);
     }
     BAR;
     const bool any = flag; BAR;
     if (any) for (uint k = 0; k < MTRY; ++k) {
-      EACH if (st[i] == i) { feat[i] = permute(skey[i], k); cand[i] = S; }
+      EACH if (st[i] == i) { feat[i] = pick(skey[i], k); cand[i] = S; }
       BAR;
       EACH {
         const uint s = st[i];
@@ -202,7 +199,6 @@ void small(global const uint* off, global const uint* cnt, global const uint* ke
           // left sum centred by the node mean
           const float d = (float)l - (float)sS[s] * ((float)nl / (float)N);
           gb[i] = as_uint(d * d / ((float)nl * (float)(N - nl))) + 1;
-          atomic_max(&cand[s + 0], S);  // keeps cand live for the compiler
         }
       }
       BAR;
@@ -221,64 +217,58 @@ void small(global const uint* off, global const uint* cnt, global const uint* ke
       }
       BAR;
     }
-    // A: splitting segments (at their starts), B: rows going left
+    // A: splitting segments and the rows of their children that go on (at the starts),
+    // B: rows going left. Finished children become leaves here, and their rows are dropped.
     for (uint i = lid * E; i < (lid + 1) * E; ++i) { A[i] = 0; B[i] = 0; }
     BAR;
-    EACH {
-      const uint s = st[i];
-      if (any && best[s]) {
-        if (s == i) A[i] = 1;
-        B[i] = codes[(size_t)row[i] * P + bf[s]] <= ba[s];
+    if (any) {
+      EACH if (st[i] == i && best[i]) {
+        const uint kl = nlu[i] > 1 && nlw[i] > min_node;
+        const uint kr = slen[i] - nlu[i] > 1 && sN[i] - nlw[i] > min_node;
+        keep[i] = kl | (kr << 1);
+        A[i] = 1 + ((long)((kl ? nlu[i] : 0) + (kr ? slen[i] - nlu[i] : 0)) << 16);
       }
+      EACH { const uint s = st[i]; if (best[s]) B[i] = codes[(size_t)row[i] * P + bf[s]] <= ba[s]; }
     }
     BAR;
     SCAN2(A, B)
-    const uint nsplit = (uint)A[S - 1];
-    EACH if (st[i] == i && node[i] != 0xFFFF) {
-      if (any && best[i]) {
-        const uint left = nn + 2 * ((uint)A[i] - 1);
-        out[2 * o + node[i]] = (uint2)(bf[i] | (left << 16), ba[i] | ((uint)bb[i] << 16));
-      } else {
-        out[2 * o + node[i]] = (uint2)(0, as_uint((float)sS[i] / (float)sN[i]));
-      }
-    }
-    BAR;
+    const uint nsplit = (uint)(A[S - 1] & 0xFFFF), m2 = (uint)(A[S - 1] >> 16);
+    EACH if (st[i] == i && !(any && best[i]))
+      out[2 * o + node[i]] = (uint2)(0, as_uint((float)sS[i] / (float)sN[i]));
     if (!nsplit) break;
     EACH {
       const uint s = st[i];
-      uint d = i, ns = s;
-      if (best[s]) {
-        const uint lb = s ? B[s - 1] : 0, li = B[i] - lb;
-        const bool left = B[i] != (i ? B[i - 1] : 0);
-        d = left ? s + li - 1 : s + nlu[s] + (i - s) - li;
-        ns = left ? s : s + nlu[s];
+      if (!best[s]) continue;
+      const uint kl = keep[s] & 1, kr = keep[s] >> 1;
+      const uint K = s ? (uint)(A[s - 1] >> 16) : 0, R = K + (kl ? nlu[s] : 0);
+      const uint li = B[i] - (s ? B[s - 1] : 0);
+      const bool left = B[i] != (i ? B[i - 1] : 0);
+      if (s == i) {
+        const uint lc = nn + 2 * ((uint)(A[i] & 0xFFFF) - 1);
+        out[2 * o + node[i]] = (uint2)(bf[i] | (lc << 16), ba[i] | ((uint)bb[i] << 16));
+        if (kl) { node2[K] = lc; sS2[K] = sl[i]; sN2[K] = nlw[i]; skey2[K] = mix32(skey[i] ^ 0x5bd1e995U); }
+        else out[2 * o + lc] = (uint2)(0, as_uint((float)sl[i] / (float)nlw[i]));
+        if (kr) { node2[R] = lc + 1; sS2[R] = sS[i] - sl[i]; sN2[R] = sN[i] - nlw[i]; skey2[R] = mix32(skey[i] ^ 0x1b873593U); }
+        else out[2 * o + lc + 1] = (uint2)(0, as_uint((float)(sS[i] - sl[i]) / (float)(sN[i] - nlw[i])));
       }
+      if (left ? !kl : !kr) continue;
+      const uint ns = left ? K : R, d = left ? K + li - 1 : R + (i - s) - li;
       row2[d] = row[i]; qw2[d] = qw[i]; w2[d] = w[i]; st2[d] = ns;
     }
-    EACH if (st[i] == i) {
-      if (best[i]) {
-        const uint left = nn + 2 * ((uint)A[i] - 1), r = i + nlu[i];
-        // r is not a segment start yet, so nobody else writes or reads its *2 entries
-        node2[i] = left; node2[r] = left + 1;
-        sS2[i] = sl[i]; sS2[r] = sS[i] - sl[i];
-        sN2[i] = nlw[i]; sN2[r] = sN[i] - nlw[i];
-        skey2[i] = mix32(skey[i] ^ 0x5bd1e995U); skey2[r] = mix32(skey[i] ^ 0x1b873593U);
-      } else {
-        node2[i] = 0xFFFF; sS2[i] = sS[i]; sN2[i] = sN[i]; skey2[i] = 0;
-      }
-    }
-    BAR;
-    EACH {
-      row[i] = row2[i]; qw[i] = qw2[i]; w[i] = w2[i];
-      const uint s = st2[i];
-      if (s == i) { sS[i] = sS2[i]; sN[i] = sN2[i]; skey[i] = skey2[i]; node[i] = node2[i]; cand[i] = 0; }
-    }
-    BAR;
-    EACH atomic_inc(&cand[st2[i]]);
-    BAR;
-    EACH { st[i] = st2[i]; if (st2[i] == i) slen[i] = cand[i]; }
     BAR;
     nn += 2 * nsplit;
+    m = m2;
+    if (!m) break;
+    while (sz / 2 >= m) sz >>= 1;
+    EACH {
+      row[i] = row2[i]; qw[i] = qw2[i]; w[i] = w2[i]; st[i] = st2[i];
+      if (st2[i] == i) { sS[i] = sS2[i]; sN[i] = sN2[i]; skey[i] = skey2[i]; node[i] = node2[i]; cand[i] = 0; }
+    }
+    BAR;
+    EACH atomic_inc(&cand[st[i]]);
+    BAR;
+    EACH if (st[i] == i) slen[i] = cand[i];
+    BAR;
   }
   if (lid == 0) nout[g] = nn;
 }
