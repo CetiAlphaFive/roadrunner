@@ -1,3 +1,26 @@
+# roadrunner 0.0.0.9098
+
+## Faster least-squares `enet()` and `boosted_trees()`
+
+Seconds per fit from `dev/bench/readme_bench.R` (20,000 rows, 8-core i7-10700K; medians of 4):
+
+| Fit | Threads | 0.0.0.9097 | 0.0.0.9098 | compared with |
+|---|---|---|---|---|
+| `enet()`, least squares, 5-fold CV | 1 | 0.0275 | 0.0056 | glmnet 0.150 |
+| | 8 | 0.0149 | 0.0030 | glmnet 0.147 |
+| `boosted_trees()`, numeric | 1 | 1.66 | 1.55 | LightGBM 1.77 |
+| | 8 | 0.562 | 0.542 | LightGBM 0.575 |
+| `boosted_trees()`, 4 factors | 1 | 3.37 | 3.23 | LightGBM 1.85 |
+| | 8 | 1.23 | 1.16 | LightGBM 0.910 |
+| `boosted_trees()`, 4 factors, binary | 1 | 3.68 | 3.55 | LightGBM 2.04 |
+| | 8 | 1.22 | 1.15 | LightGBM 0.930 |
+
+- `enet(family = "gaussian")` forms the predictors' cross products once per fold, for the full-data path, the fold paths
+  and the held-out errors. It goes back to the rows where that would lose digits, with more than 256 predictors, and with
+  few rows per fold and predictor. Results can differ from 0.0.0.9097 by rounding only.
+- `boosted_trees()` scores four split points at a time and keeps combinations made only of factors in memory between
+  trees (up to 16). Fits are identical to 0.0.0.9097.
+
 # roadrunner 0.0.0.9097
 
 ## Faster `boosted_trees()` and least-squares `enet()`

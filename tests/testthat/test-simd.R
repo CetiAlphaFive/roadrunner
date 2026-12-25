@@ -135,3 +135,31 @@ test_that("enet() least squares paths solve the KKT conditions with few and with
     if (int) expect_lt(abs(sum(w * r)), 1e-7)
   }
 })
+
+test_that("the CV curve of enet() least squares is that of separate fits to the training rows", {
+  # The folds share their cross products; a fold whose training rows have a
+  # column far from its overall mean is fitted from the rows instead.
+  set.seed(6)
+  n <- 600L
+  x <- matrix(rnorm(n * 8), n, 8)
+  y <- 2 + x[, 1] - 0.5 * x[, 2] + 0.3 * x[, 3] + rnorm(n)
+  fid <- rep_len(1:5, n)
+  far <- x
+  far[, 3] <- far[, 3] + 1000 * (fid == 1)
+  lam <- c(0.5, 0.1, 0.01)
+  for (xx in list(x, far)) for (int in c(TRUE, FALSE)) {
+    f <- function(rows, fold, nt = 1) {
+      enet(xx[rows, ], y[rows], family = "gaussian", lambda = lam, intercept = int,
+           foldid = fold, thresh = 1e-14, nthreads = nt)
+    }
+    full <- f(seq_len(n), fid)
+    mse <- sapply(1:5, function(k) {
+      tr <- which(fid != k)
+      m <- f(tr, rep_len(1:5, length(tr)))
+      e <- y[-tr] - sweep(xx[-tr, ] %*% as.matrix(m$beta), 2, m$a0, "+")
+      colMeans(e^2)
+    })
+    expect_equal(as.numeric(full$cvm), as.numeric(rowMeans(mse)), tolerance = 1e-7)
+    expect_identical(strip(full), strip(f(seq_len(n), fid, 3)))
+  }
+})
