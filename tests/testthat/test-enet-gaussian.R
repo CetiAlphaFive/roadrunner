@@ -164,14 +164,15 @@ test_that("gaussian input validation", {
   expect_error(enet(d$x, replace(d$y, 3, NA), family = "gaussian"), "NA")
   expect_error(enet(d$x, replace(d$y, 3, Inf), family = "gaussian"), "non-finite")
   expect_error(enet(d$x[1:2, ], d$y[1:2], family = "gaussian"), "at least three")
-  expect_error(enet(d$x, d$y, family = "poisson"), "should be one of")
+  expect_error(enet(d$x, d$y, family = "tweedie"), "should be one of")
   # a logical y is taken as 0/1
   yl <- d$y > 0
   e <- enet(d$x, yl, family = "gaussian", foldid = d$foldid, nthreads = 1)
   e2 <- enet(d$x, as.numeric(yl), family = "gaussian", foldid = d$foldid, nthreads = 1)
   expect_identical(e$beta, e2$beta)
-  # the binomial error now points at the gaussian family
-  expect_error(enet(d$x, d$y), "family = \"gaussian\"")
+  # the binomial error points at the gaussian family, which is also the default
+  expect_error(enet(d$x, d$y, family = "binomial"), "\"gaussian\"")
+  expect_identical(enet(d$x, d$y, seed = 1)$family, "gaussian")
 })
 
 test_that("gaussian predict, print and summary", {
@@ -181,7 +182,7 @@ test_that("gaussian predict, print and summary", {
   expect_identical(p1, predict(e, d$x[1:6, ], type = "link"))
   expect_equal(unname(p1), unname(e$a0[e$index[["min"]]] +
     drop(d$x[1:6, ] %*% e$beta[, e$index[["min"]]])), tolerance = 1e-12)
-  expect_error(predict(e, d$x, type = "class"), "binomial fit")
+  expect_error(predict(e, d$x, type = "class"), "binomial")
   expect_output(print(e), "Elastic-net linear regression, alpha = 0.5")
   expect_output(print(e), "mean squared error")
   expect_output(print(summary(e)), "CV mean squared error")

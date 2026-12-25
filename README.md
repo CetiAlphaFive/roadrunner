@@ -20,7 +20,7 @@ A project that builds LLM-optimized, low-or-no-dependency versions of classical 
 - **`bgam()`** -- Component-wise P-spline gradient boosting.
 - **`frf()`** -- Random forests in the style of `ranger` and `grf` (classification, regression, probability, quantile, survival).
 - **`ferns()`** -- Random ferns.
-- **`enet()`** -- Elastic-net regression (binomial or gaussian) with a cross-validated penalty.
+- **`enet()`**, **`ridge()`**, **`lasso()`** -- Penalised regression with a cross-validated penalty, for continuous, binary, count, multi-class, survival and multi-response outcomes and any `glm()` family.
 - **`cart()`** -- A single classification tree (CART).
 - **`bart()`** -- Bayesian additive regression trees (BART).
 - **`boosted_trees()`** -- Gradient-boosted symmetric trees with native categorical predictors (in the manner of CatBoost).
@@ -208,7 +208,7 @@ dim(p)                                                       # rows x classes x 
 
 ### Classifiers: `ferns()`, `enet()`, `cart()`, `lda()`, `qda()`
 
-Small, fast classifiers (`enet()` also fits a continuous outcome with `family = "gaussian"`) for work that refits many times (permutation tests, cross-fitting).
+Small, fast classifiers (`enet()` also does regression, see the next section) for work that refits many times (permutation tests, cross-fitting).
 
 ```r
 fe <- ferns(Species ~ ., data = iris, seed = 1)       # out-of-bag scores come with the fit
@@ -223,6 +223,27 @@ predict(tr, iris[c(1, 51, 101), ], type = "prob")
 
 ld <- lda(Species ~ ., data = iris)
 predict(ld, iris[c(1, 51, 101), ])                    # posterior probabilities
+```
+
+### Ridge, lasso and elastic net: `ridge()`, `lasso()`, `enet()`
+
+These cover the model types and options of `glmnet` and `cv.glmnet`, with the penalty cross-validated in the same call. The outcome type follows from `y`, or is set with `family`: continuous, binary, counts, several classes, survival times, several responses, or any `glm()` family. `x` can be a sparse matrix.
+
+```r
+la <- lasso(mpg ~ ., data = mtcars, seed = 1)
+coef(la, s = "lambda.1se")
+plot(la)
+
+# always keep weight in the model, and allow no positive coefficients
+lasso(mpg ~ ., data = mtcars, penalty.factor = c(wt = 0), upper.limits = 0, seed = 1)
+
+# choose alpha as well as lambda; refit the chosen variables without penalty
+enet(mpg ~ ., data = mtcars, alpha = c(0, 0.5, 1), relax = TRUE, seed = 1)
+
+# three classes; survival times
+lasso(Species ~ ., data = iris, seed = 1)
+cx <- ridge(survival::Surv(time, status == 2) ~ age + sex + ph.ecog, data = survival::lung, seed = 1)
+predict(cx, survival::lung[1:3, ], type = "survival", times = c(180, 365))
 ```
 
 ### Bayesian additive regression trees via `bart()`

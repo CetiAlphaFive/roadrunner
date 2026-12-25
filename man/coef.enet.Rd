@@ -4,19 +4,27 @@
 \alias{coef.enet}
 \title{Coefficients of an \code{enet} fit}
 \usage{
-\method{coef}{enet}(object, s = c("lambda.min", "lambda.1se"), ...)
+\method{coef}{enet}(object, s = NULL, gamma = NULL, exact = FALSE, ...)
 }
 \arguments{
 \item{object}{An \code{"enet"} object.}
 
 \item{s}{\code{"lambda.min"} (default), \code{"lambda.1se"}, or one or more \code{lambda}
-values (interpolated linearly between path values).}
+values (interpolated linearly between path values). For a fit without
+cross-validation the default is every \code{lambda} of the path.}
 
-\item{...}{Unused.}
+\item{gamma}{For a fit with \code{relax = TRUE}, the share of the penalised fit
+in the mix with the unpenalised refit; see \code{\link[=predict.enet]{predict.enet()}}.}
+
+\item{exact, ...}{As in \code{\link[=predict.enet]{predict.enet()}}: \code{exact = TRUE} refits at the given
+\code{s}, with the training data passed again.}
 }
 \value{
 A named vector, intercept first, on the original scale of the
-predictors; a matrix with one column per value for several numeric \code{s}.
+predictors; a matrix with one column per value for several \code{s}. A fit with
+several classes or responses gives a matrix with one column for each, and
+for several \code{s} a list of matrices, one per class or response. The
+intercept of a Cox model is zero.
 }
 \description{
 Coefficients of an \code{enet} fit
