@@ -239,6 +239,8 @@ test_that("means encoding takes blank levels, dates and levels with only missing
     f <- suppressWarnings(ares(d, y, encoding = enc, nthreads = 2))
     expect_true(all(is.finite(predict(f, d))))
   }
+  d2 <- transform(d, empty = NA_real_)
+  expect_error(suppressWarnings(ares(d2, y, encoding = "means")), "entirely NA.*empty")
   m <- suppressWarnings(meep(d, y, rbinom(n, 1, 0.5), learners = c("ares", "ols"),
                              folds = 2, nthreads = 2))
   expect_s3_class(m, "meep")

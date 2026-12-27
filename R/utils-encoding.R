@@ -21,7 +21,7 @@
 # payload reapplied at predict time).
 .rr_means_level_table <- function(g, xnum, levels, min_level_n) {
   p <- ncol(xnum)
-  grand <- colMeans(xnum, na.rm = TRUE)
+  grand <- .rr_col_means(xnum, seq_len(nrow(xnum)))
   lt <- matrix(NA_real_, length(levels), p,
                dimnames = list(levels, colnames(xnum)))
   # by position: a level may be the empty string, which is no valid row name
@@ -33,8 +33,9 @@
   list(level_means = lt, grand_means = grand)
 }
 
-# Column means of `rows`; a column with no observed value there takes `grand`.
-.rr_col_means <- function(xnum, rows, grand) {
+# Column means of `rows`; a column with no observed value there takes `grand`,
+# or NA (not NaN), so that the NA handling can name an all-missing column.
+.rr_col_means <- function(xnum, rows, grand = rep(NA_real_, ncol(xnum))) {
   m <- colMeans(xnum[rows, , drop = FALSE], na.rm = TRUE)
   m[is.nan(m)] <- grand[is.nan(m)]
   m
@@ -58,7 +59,7 @@
     for (k in unique(folds)) {
       te <- which(folds == k)
       tr <- which(folds != k)
-      grand_k <- colMeans(xnum[tr, , drop = FALSE], na.rm = TRUE)
+      grand_k <- .rr_col_means(xnum, tr)
       for (lv in levels) {
         rows_te <- te[g[te] == lv & !is.na(g[te])]
         if (!length(rows_te)) next
@@ -75,7 +76,7 @@
   # NA-level rows (missing factor) -> grand means, matching the predict path.
   na_g <- which(is.na(g))
   if (length(na_g)) {
-    grand <- colMeans(xnum, na.rm = TRUE)
+    grand <- .rr_col_means(xnum, seq_len(n))
     out[na_g, ] <- matrix(grand, length(na_g), p, byrow = TRUE)
   }
   out
