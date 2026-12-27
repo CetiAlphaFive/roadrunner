@@ -32,7 +32,8 @@ gaps that held up was traced. These were bugs or poor defaults:
 - **`bgam()` shrank straight lines.** With repeated boundary knots, the difference penalty did not leave linear effects
   alone, so a plain `y = 3 * x` was never fully learned. The penalty now takes the knot distances into account, and the
   knots are evenly spaced over the range of each predictor instead of at its quantiles, which coincide in columns with
-  few distinct values. The cap on `mstop_max` for fewer than 100 rows is gone.
+  few distinct values. Outside the training range a component now continues as a straight line, as in mboost and mgcv,
+  instead of staying flat. The cap on `mstop_max` for fewer than 100 rows is gone.
 - **`bgam(family = "binomial")` aimed at the wrong solution, and slowly.** Each step weighted the residuals by
   `mu * (1 - mu)`, which is not the gradient of the likelihood. It now takes the gradient step with a fixed bound on the
   curvature: the deviance cannot rise, and a step costs less because no matrix is rebuilt.

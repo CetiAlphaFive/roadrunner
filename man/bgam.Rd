@@ -211,7 +211,7 @@ predictor, penalised by a \code{dpen}-th order difference-penalty matrix
 calibrated so the effective degrees of freedom of the base-learner equals
 \code{df_target}.  The penalty leaves straight lines alone (with
 \code{dpen = 2}), so a linear effect is not shrunk.  Outside the training
-range each component stays at its value at the boundary.  Near-constant predictors fall back automatically to
+range each component continues as a straight line.  Near-constant predictors fall back automatically to
 unpenalised linear base-learners (with a warning).
 
 \code{bgam()} complements the rest of the roadrunner lineup: it is more

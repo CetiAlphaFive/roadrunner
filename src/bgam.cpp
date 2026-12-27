@@ -74,10 +74,10 @@ static inline double bgam_sigmoid(double x) {
 //             times), length nknots + 2*(degree+1)
 //   degree -- B-spline degree (1..5)
 //
-// Evaluation points outside [knots.front(), knots.back()] are clamped to the
-// boundary (constant extension): the prediction equals the fit at the nearest
-// boundary and is continuous there. This keeps CV / bagging / meep
-// cross-fitting (which can evaluate out-of-range test points) well-behaved.
+// Outside [knots.front(), knots.back()] every basis function continues along
+// its tangent at the nearest boundary, so a fitted component is continuous
+// and goes on as a straight line there, as in mboost and mgcv. CV, bagging
+// and meep cross-fitting evaluate such points routinely.
 //
 // A point lies in one knot span, and only the degree + 1 basis functions
 // that overlap that span are nonzero there, so the recursion is run on those
@@ -132,13 +132,18 @@ Rcpp::List bgam_bspline_basis_cpp(
   std::vector<double> bval(nk, 0.0);
 
   for (int i = 0; i < n; ++i) {
-    // Constant extension: clamp out-of-range points to the boundary. With a
-    // clamped knot vector (boundaries repeated degree+1 times) the basis is a
-    // partition of unity equal to 1 at knot_lo / knot_hi, so a clamped point
-    // reproduces the nearest-boundary fit -- continuous, non-explosive.
+    // An out-of-range point is evaluated at the boundary; `over`, its signed
+    // distance from there, brings in the slope below. (An infinite value
+    // stays at the boundary.)
     double xi = x[i];
-    if (xi < knot_lo) xi = knot_lo;
-    if (xi > knot_hi) xi = knot_hi;
+    double over = 0.0;
+    if (xi < knot_lo) {
+      if (std::isfinite(xi)) over = xi - knot_lo;
+      xi = knot_lo;
+    } else if (xi > knot_hi) {
+      if (std::isfinite(xi)) over = xi - knot_hi;
+      xi = knot_hi;
+    }
 
     // Span of the (now in-range) point: knots[s] <= xi < knots[s+1]. For a
     // clamped knot vector the trailing spans [knot_hi, knot_hi] are
@@ -176,6 +181,18 @@ Rcpp::List bgam_bspline_basis_cpp(
       // Indices past the end of degree d (possible only for a knot vector
       // that is not clamped) are dropped.
       for (int j = j_hi + 1; j <= s; ++j) bval[j] = 0.0;
+    }
+
+    // With a clamped knot vector only the two outermost basis functions have
+    // a slope at the boundary: +-degree / (their knot distance).
+    if (over < 0.0) {
+      const double span = knots[degree + 1] - knots[1];
+      const double h = degree * over / span;
+      if (span > 0.0) { bval[0] -= h; bval[1] += h; }
+    } else if (over > 0.0) {
+      const double span = knots[nk - 2] - knots[nk - 2 - degree];
+      const double h = degree * over / span;
+      if (span > 0.0) { bval[K - 2] -= h; bval[K - 1] += h; }
     }
 
     const int w_lo = std::max(0, s - degree);
