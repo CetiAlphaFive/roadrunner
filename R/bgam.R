@@ -12,7 +12,7 @@
 #
 # Conventions:
 #   - All internal helpers prefixed with `.bgam_`.
-#   - C++ engines: bgam_bspline_basis_cpp, bgam_diff_penalty_cpp,
+#   - C++ engines: bgam_bspline_basis_cpp, bgam_knot_penalty_cpp,
 #     bgam_gram_cpp, bgam_pencil_cpp, bgam_prefactor_cpp, bgam_boost_cpp,
 #     bgam_cv_cpp, bgam_predict_cpp
 #     (see src/bgam.cpp).
@@ -39,11 +39,13 @@
 #' serves as a natural importance metric.
 #'
 #' Each base-learner is a cubic (or general degree-\code{d}) B-spline with
-#' \code{nknots} interior knots placed at equally-spaced quantiles of the
+#' \code{nknots} interior knots spaced evenly over the range of the
 #' predictor, penalised by a \code{dpen}-th order difference-penalty matrix
 #' \eqn{D^T D}{D'D} scaled by a ridge parameter \eqn{\lambda_j}{lambda_j}
 #' calibrated so the effective degrees of freedom of the base-learner equals
-#' \code{df_target}.  Near-constant predictors fall back automatically to
+#' \code{df_target}.  The penalty leaves straight lines alone (with
+#' \code{dpen = 2}), so a linear effect is not shrunk.  Outside the training
+#' range each component stays at its value at the boundary.  Near-constant predictors fall back automatically to
 #' unpenalised linear base-learners (with a warning).
 #'
 #' `bgam()` complements the rest of the roadrunner lineup: it is more
@@ -112,7 +114,7 @@
 #' @param seed.cv Integer seed for CV fold construction.  Default `NULL`.
 #'   Binomial CV folds are stratified by response class.
 #' @param nknots Number of interior B-spline knots per predictor.  Knots are
-#'   placed at equally-spaced quantiles of the predictor column.  Default
+#'   spaced evenly over the range of the predictor column.  Default
 #'   `20L`, giving `K_j = nknots + degree + 1 = 24` columns per base-learner
 #'   at defaults.
 #' @param degree B-spline polynomial degree (1 to 5).  Default `3L` (cubic
@@ -518,9 +520,9 @@ bgam.default <- function(x, y,
     x_max <- max(xj)
     range_list[[j]] <- c(x_min, x_max)
 
-    # Interior knots at equally-spaced quantiles
-    probs    <- seq(0, 1, length.out = nknots + 2L)[seq(2L, nknots + 1L)]
-    int_knots <- .bgam_quantile7(xj, probs)
+    # Evenly spaced interior knots. Quantile knots coincide on columns with
+    # few distinct values.
+    int_knots <- x_min + (x_max - x_min) * seq_len(nknots) / (nknots + 1)
     # Full knot vector: clamped B-spline repeats each boundary degree+1 times,
     # giving K = nknots + degree + 1 columns and a partition of unity that
     # equals 1 at x_min / x_max (so components are NOT forced to 0 there).
@@ -534,7 +536,7 @@ bgam.default <- function(x, y,
     Kj_vec[j]    <- res$K
 
     # Penalty matrix
-    DtD_list[[j]] <- bgam_diff_penalty_cpp(res$K, dpen)
+    DtD_list[[j]] <- bgam_knot_penalty_cpp(full_knots, degree, dpen)
   }
 
   # ---- Lambda calibration -------------------------------------------------
@@ -834,8 +836,6 @@ bgam.default <- function(x, y,
   p <- length(B_list)
   fam_int <- if (identical(family, "binomial")) 1L else 0L
 
-  # Reduce mstop_max for small samples
-  if (n < 100L) mstop_max <- min(mstop_max, max(50L, 2L * n))
   grid <- seq(10L, mstop_max, by = 10L)
   ng   <- length(grid)
 

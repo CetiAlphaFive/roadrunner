@@ -334,13 +334,21 @@ struct KnotScanner {
     // Auto-minspan via Friedman/earth conventions.
     int minspan = (minspan_user > 0) ? minspan_user : auto_minspan(p_pred, n);
 
-    // Candidate knots.
+    // Candidate knots: positions at least endspan from either end and minspan
+    // apart. Within a run of tied values any position gives the same hinge, so
+    // a value counts once one of its rows is far enough along, not only when
+    // its first row is. Otherwise a 0/1 column with fewer than endspan ones (or
+    // zeros) had no knot at all and could not enter the model, and columns with
+    // few distinct values lost good knots. A knot at the largest value gives a
+    // straight line, as one at the smallest does; it is used only when there is
+    // no other, so that rounding never has to choose between the two.
     std::vector<int>& knot_pos = *scr_knot_pos;
     knot_pos.clear();
     int last_pos = -1;
     for (int k = endspan; k < n_eli - endspan; ++k) {
       if (last_pos >= 0 && (k - last_pos) < minspan) continue;
-      if (k > 0 && xj[idx[k]] == xj[idx[k - 1]]) continue;
+      if (last_pos >= 0 && xj[idx[k]] == xj[idx[last_pos]]) continue;
+      if (!knot_pos.empty() && xj[idx[k]] == xj[idx[n_eli - 1]]) break;
       knot_pos.push_back(k);
       last_pos = k;
     }

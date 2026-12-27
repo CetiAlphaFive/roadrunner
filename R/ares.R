@@ -73,7 +73,7 @@
 #' @param fast.k Size of the Fast-MARS candidate cache (Friedman 1993).
 #'   Larger values rescore more candidates each step (slower, slightly
 #'   more accurate); `0` rescores every candidate every step. Default
-#'   `10`.
+#'   `20`, as in \pkg{earth}.
 #' @param fast.beta Age penalty for stale entries in the Fast-MARS
 #'   cache. Default `1.0`. Only relevant when `fast.k > 0`.
 #' @param nprune Maximum number of terms after backward pruning.
@@ -298,7 +298,7 @@ ares.formula <- function(x, data = NULL, subset = NULL, ..., y = NULL) {
 ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
                          thresh = 0.001, minspan = 0L, endspan = 0L,
                          adjust.endspan = 1L, auto.linpreds = FALSE,
-                         fast.k = 10L, fast.beta = 1.0,
+                         fast.k = 20L, fast.beta = 1.0,
                          nprune = NULL,
                          pmethod = c("backward", "none", "cv"),
                          nfold = 0L, ncross = 1L, stratify = TRUE,

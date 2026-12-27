@@ -29,6 +29,10 @@ bgam_diff_penalty_cpp <- function(K, dpen) {
     .Call(`_roadrunner_bgam_diff_penalty_cpp`, K, dpen)
 }
 
+bgam_knot_penalty_cpp <- function(knots, degree, dpen) {
+    .Call(`_roadrunner_bgam_knot_penalty_cpp`, knots, degree, dpen)
+}
+
 bgam_prefactor_cpp <- function(BtB, DtD, lambda) {
     .Call(`_roadrunner_bgam_prefactor_cpp`, BtB, DtD, lambda)
 }

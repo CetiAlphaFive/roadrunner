@@ -62,9 +62,9 @@ bagged fits).
 \description{
 Returns predictions from a fitted component-wise P-spline boosting model.
 New B-spline bases are constructed for \code{newdata} using the stored knot
-sequences; values outside the training range are extrapolated by the
-natural boundary behaviour of the de Boor recursion (polynomial
-extrapolation).  For bagged fits (\code{n.boot > 0}), the bag mean across all
+sequences; values outside the training range are predicted
+as if they were at the nearest boundary, so each component stays flat
+there.  For bagged fits (\code{n.boot > 0}), the bag mean across all
 surviving replicates is returned.
 }
 \examples{

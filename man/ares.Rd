@@ -21,7 +21,7 @@ ares(x, ...)
   endspan = 0L,
   adjust.endspan = 1L,
   auto.linpreds = FALSE,
-  fast.k = 10L,
+  fast.k = 20L,
   fast.beta = 1,
   nprune = NULL,
   pmethod = c("backward", "none", "cv"),
@@ -93,7 +93,7 @@ Pass an explicit value to override.}
 \item{fast.k}{Size of the Fast-MARS candidate cache (Friedman 1993).
 Larger values rescore more candidates each step (slower, slightly
 more accurate); \code{0} rescores every candidate every step. Default
-\code{10}.}
+\code{20}, as in \pkg{earth}.}
 
 \item{fast.beta}{Age penalty for stale entries in the Fast-MARS
 cache. Default \code{1.0}. Only relevant when \code{fast.k > 0}.}

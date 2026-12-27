@@ -107,7 +107,7 @@ rises more than 2\% of its range above the running best.}
 Binomial CV folds are stratified by response class.}
 
 \item{nknots}{Number of interior B-spline knots per predictor.  Knots are
-placed at equally-spaced quantiles of the predictor column.  Default
+spaced evenly over the range of the predictor column.  Default
 \code{20L}, giving \code{K_j = nknots + degree + 1 = 24} columns per base-learner
 at defaults.}
 
@@ -207,11 +207,13 @@ serves as a natural importance metric.
 }
 \details{
 Each base-learner is a cubic (or general degree-\code{d}) B-spline with
-\code{nknots} interior knots placed at equally-spaced quantiles of the
+\code{nknots} interior knots spaced evenly over the range of the
 predictor, penalised by a \code{dpen}-th order difference-penalty matrix
 \eqn{D^T D}{D'D} scaled by a ridge parameter \eqn{\lambda_j}{lambda_j}
 calibrated so the effective degrees of freedom of the base-learner equals
-\code{df_target}.  Near-constant predictors fall back automatically to
+\code{df_target}.  The penalty leaves straight lines alone (with
+\code{dpen = 2}), so a linear effect is not shrunk.  Outside the training
+range each component stays at its value at the boundary.  Near-constant predictors fall back automatically to
 unpenalised linear base-learners (with a warning).
 
 \code{bgam()} complements the rest of the roadrunner lineup: it is more

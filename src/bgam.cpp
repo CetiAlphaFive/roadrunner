@@ -5,6 +5,7 @@
 // Exports:
 //   bgam_bspline_basis_cpp  -- B-spline design matrix (one predictor).
 //   bgam_diff_penalty_cpp   -- difference penalty matrix P = D'D.
+//   bgam_knot_penalty_cpp   -- the same for clamped or uneven knots.
 //   bgam_gram_cpp           -- B_j'B_j or B_j'WB_j.
 //   bgam_pencil_cpp         -- joint spectrum of B_j'B_j and P_j (calibration
 //                              of lambda_j).
@@ -234,6 +235,50 @@ arma::mat bgam_diff_penalty_cpp(int K, int dpen) {
     D = D1 * D;
   }
 
+  return D.t() * D;
+}
+
+// ============================================================================
+// bgam_knot_penalty_cpp
+//
+// Difference penalty P = D'D for a basis on any knot vector, with each
+// difference divided by the knot distance it spans. The coefficients of the
+// dpen-th derivative of sum(b_i B_i) are then D b, so P leaves polynomials of
+// degree dpen - 1 in x unpenalised. The plain difference penalty above leaves
+// sequences linear in the *index* alone, which is the same thing only when all
+// knots, the boundary ones included, are evenly spaced: with repeated boundary
+// knots it shrinks a straight line.
+//
+// Knots are first rescaled so that the average spacing is 1. For evenly spaced
+// interior knots the inner rows are the plain differences, and the result does
+// not depend on the units of x. Requires 1 <= dpen <= degree.
+// ============================================================================
+
+// [[Rcpp::export]]
+arma::mat bgam_knot_penalty_cpp(const arma::vec& knots, int degree, int dpen) {
+  const int K = (int)knots.n_elem - degree - 1;
+  if (dpen < 1 || dpen > degree)
+    Rcpp::stop("bgam_knot_penalty_cpp: dpen must be between 1 and degree.");
+  if (K <= dpen)
+    Rcpp::stop("bgam_knot_penalty_cpp: not enough knots for dpen.");
+  const double lo = knots.front(), range = knots.back() - lo;
+  if (!(range > 0.0))
+    Rcpp::stop("bgam_knot_penalty_cpp: knots must span a positive range.");
+  const arma::vec t = (knots - lo) / range * double(K - degree);
+
+  arma::mat D = arma::eye<arma::mat>(K, K);
+  for (int l = 1; l <= dpen; ++l) {
+    const int q = degree - l + 1;            // degree before this derivative
+    const int rows = (int)D.n_rows - 1;
+    arma::mat Dn(rows, K);
+    for (int i = 0; i < rows; ++i) {
+      const double span = (t[i + l + q] - t[i + l]) / q;
+      if (!(span > 0.0))
+        Rcpp::stop("bgam_knot_penalty_cpp: too many tied knots.");
+      Dn.row(i) = (D.row(i + 1) - D.row(i)) / span;
+    }
+    D = Dn;
+  }
   return D.t() * D;
 }
 

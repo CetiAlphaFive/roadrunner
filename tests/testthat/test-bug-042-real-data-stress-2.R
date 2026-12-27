@@ -67,7 +67,7 @@ test_that("bgam() does not depend on the overall size of the weights", {
   w <- runif(n, 0.2, 3)
   for (fam in c("gaussian", "binomial")) {
     yy <- if (fam == "gaussian") y else yb
-    p <- function(w) predict(bgam(x, yy, weights = w, family = fam, mstop = 50, nthreads = 1), x)
+    p <- function(w) predict(bgam(x, yy, weights = w, family = fam, mstop = 50, seed.cv = 1, nthreads = 1), x)
     for (k in c(1e-6, 1e4)) expect_equal(p(k * w), p(w), tolerance = 1e-8)
     expect_equal(p(rep(7, n)), p(NULL), tolerance = 1e-8)
   }

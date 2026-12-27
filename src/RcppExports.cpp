@@ -169,6 +169,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bgam_knot_penalty_cpp
+arma::mat bgam_knot_penalty_cpp(const arma::vec& knots, int degree, int dpen);
+RcppExport SEXP _roadrunner_bgam_knot_penalty_cpp(SEXP knotsSEXP, SEXP degreeSEXP, SEXP dpenSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type knots(knotsSEXP);
+    Rcpp::traits::input_parameter< int >::type degree(degreeSEXP);
+    Rcpp::traits::input_parameter< int >::type dpen(dpenSEXP);
+    rcpp_result_gen = Rcpp::wrap(bgam_knot_penalty_cpp(knots, degree, dpen));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bgam_prefactor_cpp
 Rcpp::List bgam_prefactor_cpp(const arma::mat& BtB, const arma::mat& DtD, double lambda);
 RcppExport SEXP _roadrunner_bgam_prefactor_cpp(SEXP BtBSEXP, SEXP DtDSEXP, SEXP lambdaSEXP) {
@@ -1735,6 +1748,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_bart_predict_cpp", (DL_FUNC) &_roadrunner_bart_predict_cpp, 18},
     {"_roadrunner_bgam_bspline_basis_cpp", (DL_FUNC) &_roadrunner_bgam_bspline_basis_cpp, 4},
     {"_roadrunner_bgam_diff_penalty_cpp", (DL_FUNC) &_roadrunner_bgam_diff_penalty_cpp, 2},
+    {"_roadrunner_bgam_knot_penalty_cpp", (DL_FUNC) &_roadrunner_bgam_knot_penalty_cpp, 3},
     {"_roadrunner_bgam_prefactor_cpp", (DL_FUNC) &_roadrunner_bgam_prefactor_cpp, 3},
     {"_roadrunner_bgam_gram_cpp", (DL_FUNC) &_roadrunner_bgam_gram_cpp, 2},
     {"_roadrunner_bgam_pencil_cpp", (DL_FUNC) &_roadrunner_bgam_pencil_cpp, 2},
