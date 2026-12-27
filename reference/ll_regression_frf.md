@@ -126,7 +126,7 @@ print(x, ...)
 
   As in
   [`predict.frf()`](https://cetialphafive.github.io/roadrunner/reference/predict.frf.md);
-  `NULL` variables means all of them.
+  `NULL` variables means all numeric predictors.
 
 - estimate.variance:
 

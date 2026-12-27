@@ -1,5 +1,90 @@
 # Changelog
 
+## roadrunner 0.0.0.9100
+
+### Fixes from a stress test on 56 real datasets
+
+Every fitter was run on real data from 56 fields, as downloaded and
+after light cleaning. Nothing crashed R, and results did not depend on
+the number of threads. The runs found the bugs below; all are fixed.
+
+Predictions that were wrong without a warning:
+
+- [`scale()`](https://rdrr.io/r/base/scale.html),
+  [`poly()`](https://rdrr.io/r/stats/poly.html) and spline terms in a
+  formula were recomputed from the new data in
+  [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md),
+  [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md),
+  [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md),
+  [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md),
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
+  and
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md).
+  They now use the training values, as
+  [`lm()`](https://rdrr.io/r/stats/lm.html) does.
+- New data with the columns in another order was read by position by
+  [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md),
+  [`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md)
+  and
+  [`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md),
+  and as a matrix also by
+  [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md),
+  [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md),
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md),
+  [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+  and
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md).
+  Columns are now matched by name; without names, by position.
+- An ordered factor given as text at
+  [`predict()`](https://rdrr.io/r/stats/predict.html) got the wrong
+  coding in
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md),
+  [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
+  and
+  [`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md).
+- [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  accepted new data that lacked columns, and dropped a failing learner
+  without saying so.
+- [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
+  lost predictors in very small units, or far from zero such as times in
+  seconds since 1970, and gave poor fits to outcomes with a very large
+  mean or scale. The fit no longer depends on the units.
+- [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
+  returned a constant on about 17 rows or fewer, because no knot was
+  eligible.
+
+Fits and predictions that failed:
+
+- Ordered factors in a data frame could be fitted but not predicted
+  ([`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md),
+  [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md),
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)).
+- A factor with a single level, a constant column beside a factor
+  ([`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)),
+  all-logical data, dates, and new data with no rows now work in the
+  fitters that refused them.
+  [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md),
+  [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
+  and the
+  [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+  family still ask for dates to be converted.
+- `encoding = "means"`, which
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  uses for factors with many levels, failed on a blank level, a date
+  column, or a level whose numeric values were all missing.
+- [`ll_regression_frf()`](https://cetialphafive.github.io/roadrunner/reference/ll_regression_frf.md)
+  could not predict by default when it was fitted with factors.
+- [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  takes a two-valued text outcome.
+
+Speed and messages:
+
+- [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
+  is much faster with many yes/no predictors (500 rows, 100 columns: 57
+  seconds before, under one second now), with the same result.
+- Errors about a column now name it, and long lists of names or levels
+  are cut to the first ten.
+
 ## roadrunner 0.0.0.9099
 
 ### `ridge()`, `lasso()` and a much broader `enet()`
@@ -241,10 +326,10 @@ depend on the library’s threading.
   predictor for `type = "response"` and `"link"`; `print`, `summary`,
   `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the
   same `foldid` and `thresh = 1e-14` it matches
-  [`glmnet::glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html)
-  and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in
-  coefficients (path lengths and lambdas agree exactly) for `alpha` in
-  0, 0.5, 1, with and without weights, without an intercept and without
+  [`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
+  `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients
+  (path lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1,
+  with and without weights, without an intercept and without
   standardising. Results are identical for any `nthreads`. Binomial
   results are unchanged (identical to 0.0.0.9093 on the fits compared,
   with `MKL_CBWR=COMPATIBLE`); the fit gains a `family` element, and an

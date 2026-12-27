@@ -28,8 +28,8 @@ predict(
 
 - newdata:
 
-  A numeric or sparse matrix (columns in the order used for fitting) or
-  a data frame (for fits from a data frame or a formula).
+  A numeric or sparse matrix or a data frame. Columns are matched by
+  name, and by position when either side has no names.
 
 - s:
 
