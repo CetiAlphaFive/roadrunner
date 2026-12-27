@@ -53,6 +53,8 @@ was minimised), \code{folds} (how many it was scored on), \code{status} (\code{"
 by racing or Hyperband, or \code{"failed"}) and \code{seconds};}
 \item{errors}{the messages of failed trials;}
 \item{fit}{the final fit, when \code{fit = TRUE};}
+\item{validation}{the row numbers of the validation set, a list with one vector for each
+repeat, when they were held out of \code{x};}
 \item{learner, args, space, method, folds, seed, seconds}{how it was run.}
 \code{predict()} on it predicts from the final fit, and \code{plot()} shows the course of the
 search and the effect of each setting.
@@ -100,6 +102,9 @@ head(predict(tn, x))
 # the same from the fitter; degree stays at 2
 fit <- ares(x, y, degree = 2, tune = rr_tune_control(trials = 10, seed = 1))
 fit$tuning$best
+
+# a validation set in place of cross-validation: a fifth of the rows
+rr_tune("ares", x, y, trials = 15, validation = 0.2, seed = 1)
 
 # a model of your own
 nn <- list(fit = function(x, y, weights, k) list(x = x, y = y, k = k),

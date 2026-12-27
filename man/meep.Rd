@@ -336,6 +336,7 @@ With \code{tune.control} every learner that has settings is tuned by \code{\link
 stay fixed, \code{cluster} and \code{weights} are respected, and the searches are returned in
 \verb{$tuning} (with \code{"once"}). Example:
 \code{meep(X, y, treatment, learners = c("frf", "boosted_trees"), tune.control = rr_tune_control(trials = 30))}.
+\code{rr_tune_control(validation = 0.2)} tunes on a random fifth of the rows in place of cross-validation.
 }
 
 \section{Propensity calibration}{

@@ -162,7 +162,8 @@ side by side (\code{autotune = TRUE}) and, when the data are large enough to
 gain from it, the scan over predictors in each boosting iteration.
 Results are byte-identical across all \code{nthreads} values.}
 
-\item{foldid}{Optional fold numbers, one per row, for the cross-validation of \code{mstop},
+\item{foldid}{Optional fold numbers, one per row, for the cross-validation of \code{mstop}, or a
+logical vector with \code{TRUE} for the rows of one validation set that chooses it,
 in place of \code{nfold} and \code{seed.cv}.}
 
 \item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the

@@ -108,7 +108,9 @@
 #'   categorical.
 #' @param weights Optional non-negative row weights.
 #' @param eval_set Optional `list(x, y)` (and optionally `weights`) on which
-#'   the loss is tracked after every tree.
+#'   the loss is tracked after every tree. With `tune` it takes the place of
+#'   cross-validation: the settings and the number of trees that do best on it
+#'   are chosen, and the fit does not learn from it.
 #' @param early_stopping_rounds With an `eval_set`, stop when the loss on it
 #'   has not improved for this many trees.
 #' @param use_best_model With an `eval_set`, keep the trees up to the best

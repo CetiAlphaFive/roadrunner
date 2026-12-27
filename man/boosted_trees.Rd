@@ -130,7 +130,9 @@ largest such number among the candidates. \code{0} for none.}
 categorical.}
 
 \item{eval_set}{Optional \code{list(x, y)} (and optionally \code{weights}) on which
-the loss is tracked after every tree.}
+the loss is tracked after every tree. With \code{tune} it takes the place of
+cross-validation: the settings and the number of trees that do best on it
+are chosen, and the fit does not learn from it.}
 
 \item{early_stopping_rounds}{With an \code{eval_set}, stop when the loss on it
 has not improved for this many trees.}

@@ -197,6 +197,23 @@ print.rr_param <- function(x, ...) {
 #' The first trial is always the learner's own default settings, so a search can only
 #' replace them with something that did better on the same held-out rows.
 #'
+#' @section Validation set:
+#' With `validation` each setting is fitted once instead of once per fold, which is several times
+#' faster, but the choice rests on fewer rows. It suits large data; on small data
+#' cross-validation is the safer choice. The held-out rows also choose the number of rounds of
+#' `boosted_trees` and `bgam` and the `lambda` of `enet`; `frf`, `ferns` and `krls` are scored
+#' on them in place of their out-of-bag or leave-one-out error.
+#'
+#' * `validation = 0.2` draws the rows at random, with classes and low and high responses in
+#'   proportion and the rows of a `cluster` together. The final fit uses all rows. This is the
+#'   default of CatBoost's `grid_search()`.
+#' * A logical vector chooses the rows, for instance the latest ones of a time series.
+#' * `validation = list(x_valid, y_valid)` is a set of its own, which the final fit does not
+#'   see, unless `refit = TRUE`. `boosted_trees(x, y, eval_set = list(x_valid, y_valid), tune =
+#'   TRUE)` is the same.
+#'
+#' `repeats = 3` with a share draws three validation sets and averages over them.
+#'
 #' @section Racing:
 #' With `race = TRUE` a setting is first scored on two folds. If its loss there is so far
 #' above that of the best setting so far that the remaining folds are unlikely to make up
@@ -210,8 +227,15 @@ print.rr_param <- function(x, ...) {
 #'   Not used by [frf()] and [ferns()], which are scored on their out-of-bag rows, nor by a
 #'   squared-error [krls()], which has a formula for its leave-one-out error (all three use
 #'   folds when `cluster` or a vector of folds is given).
-#' @param repeats Repeat the cross-validation this many times with new folds. Steadier on
-#'   small data, and as many times slower.
+#' @param repeats Repeat the cross-validation this many times with new folds, or draw this many
+#'   validation sets when `validation` is a share. Steadier on small data, and as many times
+#'   slower.
+#' @param validation Score settings on one validation set in place of cross-validation: a
+#'   share of the rows such as `0.2`, drawn at random (`TRUE` for 0.2); a logical vector, `TRUE`
+#'   for the rows to hold out; or a set of its own, `list(x, y)`, optionally with `weights`.
+#'   See *Validation set*.
+#' @param refit After a search with a `validation` set, should the final fit learn from its rows
+#'   too? Default: yes for rows held out of `x`, no for a set given as a list.
 #' @param metric What to minimise. `"auto"` is squared error (reported as `rmse`) for a
 #'   numeric response, and for classes the log loss, or the Brier score for learners whose
 #'   probabilities can be exactly 0 or 1 (`frf`, `cart`), or the error rate (`ferns`).
@@ -256,7 +280,8 @@ print.rr_param <- function(x, ...) {
 #' @export
 rr_tune_control <- function(method = c("auto", "gp", "forest", "tpe", "hyperband", "random",
                                        "sobol", "grid"),
-                            trials = 40L, folds = 5L, repeats = 1L, metric = "auto",
+                            trials = 40L, folds = 5L, repeats = 1L, validation = NULL,
+                            refit = NULL, metric = "auto",
                             space = NULL, race = TRUE, batch = 4L, initial = NULL,
                             grid.levels = 3L, time.limit = Inf, seed = NULL,
                             verbose = FALSE) {
@@ -273,6 +298,16 @@ rr_tune_control <- function(method = c("auto", "gp", "forest", "tpe", "hyperband
     if (!is.logical(v) || length(v) != 1L || is.na(v))
       stop("rr_tune_control: `", nm, "` must be TRUE or FALSE.", call. = FALSE)
     v
+  }
+  validation <- .tune_as_validation(validation)
+  if (!is.null(validation)) {
+    if (!missing(folds) && !is.null(folds))
+      stop("rr_tune_control: give `folds` for cross-validation or `validation` for a validation ",
+           "set, not both.", call. = FALSE)
+    if (!is.numeric(validation) && !identical(as.numeric(repeats), 1))
+      stop("rr_tune_control: `repeats` needs a `validation` share, not a fixed set.", call. = FALSE)
+  } else if (!is.null(refit)) {
+    stop("rr_tune_control: `refit` is for use with `validation`.", call. = FALSE)
   }
   if (length(folds) == 1L) folds <- whole(folds, "folds", 2)
   else if (!is.atomic(folds) || anyNA(folds) || length(unique(folds)) < 2L)
@@ -293,7 +328,10 @@ rr_tune_control <- function(method = c("auto", "gp", "forest", "tpe", "hyperband
                          seed != round(seed) || abs(seed) > .Machine$integer.max))
     stop("rr_tune_control: `seed` must be NULL or a whole number.", call. = FALSE)
   structure(list(method = method[1L], trials = whole(trials, "trials", 1), folds = folds,
-                 repeats = whole(repeats, "repeats", 1), metric = metric,
+                 repeats = whole(repeats, "repeats", 1), validation = validation,
+                 refit = if (!is.null(validation))
+                   (if (is.null(refit)) !is.list(validation) else flag(refit, "refit")),
+                 metric = metric,
                  space = if (!is.null(space)) .tune_as_spaces(space),
                  race = flag(race, "race"), batch = whole(batch, "batch", 1),
                  initial = if (!is.null(initial)) whole(initial, "initial", 1),
@@ -302,10 +340,33 @@ rr_tune_control <- function(method = c("auto", "gp", "forest", "tpe", "hyperband
             class = "rr_tune_control")
 }
 
+# NULL, a share, a logical vector, or list(x, y, weights)
+.tune_as_validation <- function(v) {
+  if (is.null(v) || identical(v, FALSE)) return(NULL)
+  if (identical(v, TRUE)) return(0.2)
+  if (is.numeric(v) && length(v) == 1L && is.finite(v) && v > 0 && v < 1) return(as.numeric(v))
+  if (is.logical(v) && length(v) > 1L && !anyNA(v) && any(v) && !all(v)) return(v)
+  if (is.list(v) && !is.data.frame(v) && length(v) %in% 2:3) {
+    nm <- names(v) %||% rep("", length(v))
+    want <- c("x", "y", "weights")
+    nm[!nzchar(nm)] <- setdiff(want, nm)[seq_len(sum(!nzchar(nm)))]
+    if (setequal(nm, want[seq_along(v)])) return(stats::setNames(v, nm))
+  }
+  stop("rr_tune_control: `validation` must be a share of the rows between 0 and 1, a logical ",
+       "vector with TRUE for the rows to hold out, or list(x, y).", call. = FALSE)
+}
+
 #' @export
 print.rr_tune_control <- function(x, ...) {
   cat("Tuning: method \"", x$method, "\", ", x$trials, " trials, ",
-      if (length(x$folds) == 1L) x$folds else length(unique(x$folds)), " folds",
+      if (is.null(x$validation)) {
+        paste(if (length(x$folds) == 1L) x$folds else length(unique(x$folds)), "folds")
+      } else if (is.numeric(x$validation)) {
+        paste0("validation on ", format(100 * x$validation), "% of the rows")
+      } else {
+        paste("validation on", if (is.list(x$validation)) NROW(x$validation$x) else sum(x$validation),
+              if (is.list(x$validation)) "separate rows" else "of the rows")
+      },
       if (x$repeats > 1L) paste0(" x ", x$repeats), ", metric ",
       if (is.function(x$metric)) "(a function)" else paste0("\"", x$metric, "\""), "\n", sep = "")
   if (isTRUE(attr(x$space, "by_learner"))) {
@@ -415,6 +476,74 @@ print.rr_tune_control <- function(x, ...) {
   })
 }
 
+# TRUE for the rows of a random validation set. Rows are lined up by class, or in blocks of
+# similar response, in random order within each, and taken at even steps.
+.tune_holdout <- function(y, share, cluster, seed, r) {
+  n <- length(y)
+  if (!is.null(cluster)) {
+    g <- as.integer(factor(cluster, levels = unique(cluster)))
+    G <- max(g)
+    if (G < 2L) stop("rr_tune: a validation set needs at least two clusters.", call. = FALSE)
+    o <- order(tune_unif_cpp(G, seed, r))
+    size <- cumsum(tabulate(g, G)[o])
+    k <- min(G - 1L, max(1L, which.min(abs(size - share * n))))
+    return(g %in% o[seq_len(k)])
+  }
+  u <- tune_unif_cpp(n, seed, r)
+  b <- if (is.numeric(y) && length(unique(y)) > 20L) ceiling(rank(y, ties.method = "first") / 10) else y
+  o <- order(b, u)
+  out <- logical(n)
+  out[o] <- diff(floor(seq(0, n) * share + tune_unif_cpp(1L, seed, r + 1000L))) > 0
+  if (!any(out)) out[o[n]] <- TRUE
+  if (all(out)) out[o[1L]] <- FALSE
+  out
+}
+
+# Training rows with a validation set below them.
+.tune_bind_x <- function(x, v) {
+  if (is.null(dim(v)) || length(dim(v)) != 2L)
+    stop("rr_tune: the x of the validation set must be a matrix or data frame.", call. = FALSE)
+  if (nrow(v) < 1L) stop("rr_tune: the validation set has no rows.", call. = FALSE)
+  nm <- colnames(x)
+  if (is.data.frame(x) && !is.data.frame(v)) v <- as.data.frame(v)
+  if (!is.null(nm) && !is.null(colnames(v))) {
+    if (length(miss <- setdiff(nm, colnames(v))))
+      stop("rr_tune: the validation set lacks column(s) ", paste(utils::head(miss, 5L), collapse = ", "),
+           if (length(miss) > 5L) ", ...", ".", call. = FALSE)
+    v <- v[, nm, drop = FALSE]
+  } else if (ncol(v) != ncol(x)) {
+    stop("rr_tune: the validation set has ", ncol(v), " columns, x has ", ncol(x), ".", call. = FALSE)
+  }
+  if (is.data.frame(x)) {
+    names(v) <- names(x)
+    kind <- function(z) if (is.numeric(z) || is.logical(z)) "number" else "category"
+    for (j in seq_along(x)) if (kind(x[[j]]) != kind(v[[j]]))
+      stop("rr_tune: column ", names(x)[j], " is a ", kind(x[[j]]), " in x and a ", kind(v[[j]]),
+           " in the validation set.", call. = FALSE)
+  } else {
+    if (is.data.frame(v)) v <- as.matrix(v)
+    if (is.numeric(x) != is.numeric(v))
+      stop("rr_tune: x and the validation set must both be numeric.", call. = FALSE)
+    colnames(v) <- nm
+  }
+  out <- rbind(x, v)
+  rownames(out) <- NULL
+  out
+}
+.tune_bind_y <- function(y, v, n) {
+  if (is.data.frame(v) && ncol(v) == 1L) v <- v[[1L]]
+  if (is.matrix(v) && ncol(v) == 1L) v <- v[, 1L]
+  if (!is.atomic(v) || length(v) != n || anyNA(v) || (is.numeric(v) && !all(is.finite(v))))
+    stop("rr_tune: the y of the validation set must have one value per row, none missing.", call. = FALSE)
+  if (is.numeric(y) != is.numeric(v))
+    stop("rr_tune: the y of the validation set is of another type than y.", call. = FALSE)
+  if (is.numeric(y)) return(c(y, v))
+  if (length(new <- setdiff(as.character(v), as.character(y))))
+    stop("rr_tune: the validation set has a class that y lacks: ", new[1L], ".", call. = FALSE)
+  factor(c(as.character(y), as.character(v)),
+         levels = if (is.factor(y)) levels(droplevels(y)) else sort(unique(as.vector(y))))
+}
+
 # ---- The search -------------------------------------------------------------
 
 #' Tune the settings of a learner
@@ -470,6 +599,8 @@ print.rr_tune_control <- function(x, ...) {
 #'     by racing or Hyperband, or `"failed"`) and `seconds`;}
 #'   \item{errors}{the messages of failed trials;}
 #'   \item{fit}{the final fit, when `fit = TRUE`;}
+#'   \item{validation}{the row numbers of the validation set, a list with one vector for each
+#'     repeat, when they were held out of `x`;}
 #'   \item{learner, args, space, method, folds, seed, seconds}{how it was run.}
 #' `predict()` on it predicts from the final fit, and `plot()` shows the course of the
 #' search and the effect of each setting.
@@ -486,6 +617,9 @@ print.rr_tune_control <- function(x, ...) {
 #' # the same from the fitter; degree stays at 2
 #' fit <- ares(x, y, degree = 2, tune = rr_tune_control(trials = 10, seed = 1))
 #' fit$tuning$best
+#'
+#' # a validation set in place of cross-validation: a fifth of the rows
+#' rr_tune("ares", x, y, trials = 15, validation = 0.2, seed = 1)
 #'
 #' # a model of your own
 #' nn <- list(fit = function(x, y, weights, k) list(x = x, y = y, k = k),
@@ -588,6 +722,41 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   }
   if (!is.null(cluster) && (length(cluster) != n || anyNA(cluster)))
     stop("rr_tune: `cluster` must have one value per row, none missing.", call. = FALSE)
+  # rows of the final fit; NULL: all of them
+  fit_x <- fit_y <- fit_w <- NULL
+  nfit <- n
+  valid <- control$validation
+  if (is.logical(valid) && length(valid) != n)
+    stop("rr_tune: `validation` must have one value per row (", n, ").", call. = FALSE)
+  if (is.list(valid)) {
+    if (!is.null(valid$weights)) {
+      v <- valid$weights
+      if (!is.numeric(v) || length(v) != NROW(valid$x) || !all(is.finite(v)) || any(v < 0) || sum(v) <= 0)
+        stop("rr_tune: the weights of the validation set must be non-negative numbers, one per row.",
+             call. = FALSE)
+      if (is.null(wn) && isTRUE(control$refit))
+        stop("rr_tune: ", name, "() does not take weights.", call. = FALSE)
+    }
+    x0 <- x
+    y0 <- y
+    x <- .tune_bind_x(x, valid$x)
+    m <- nrow(x) - n
+    y <- .tune_bind_y(y, valid$y, m)
+    eval_w <- c(weights %||% rep(1, n), valid$weights %||% rep(1, m))
+    if (!control$refit) {
+      fit_x <- x0
+      fit_y <- if (is.factor(y)) y[seq_len(n)] else y0
+      fit_w <- weights
+    } else {
+      nfit <- n + m
+    }
+    if (!is.null(weights) || (control$refit && !is.null(valid$weights))) weights <- eval_w
+    if (!is.null(cluster)) cluster <- NULL       # the set is given, nothing to draw
+    valid <- c(logical(n), rep(TRUE, m))
+    n <- n + m
+  } else if (is.logical(valid) && !control$refit) {
+    nfit <- sum(!valid)
+  }
   if (identical(args$autotune, FALSE)) args$autotune <- NULL
   bad <- intersect(names(args), L$refuse)
   if (length(bad))
@@ -619,13 +788,25 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   }
   if (!is.null(L$seed_arg) && is.null(args[[L$seed_arg]])) args[[L$seed_arg]] <- abs(seed)
   ctx <- list(name = name, L = L, x = x, y = y, ys = ys, lev = lev, task = task, args = args,
-              w = weights, ws = if (is.null(weights)) rep(1, n) else weights,
-              cluster = cluster, n = n, seed = seed,
+              w = weights, ws = if (is.list(control$validation)) eval_w else weights %||% rep(1, n),
+              cluster = cluster, n = n, nfit = nfit, seed = seed, holdout = !is.null(valid),
+              rounds_to_best = isTRUE(control$rounds_to_best),
               nthreads = .rr_threads(args[[L$threads_arg %||% "nthreads"]] %||% 0L, "rr_tune"))
   auto <- L$auto_metric
   if (task == "reg" && is.character(args$family) && args$family[1L] %in% c("poisson", "gamma"))
     auto <- args$family[1L]
   ctx$metric <- .tune_metric(control$metric, task, auto)
+  if (!is.null(valid)) {
+    ctx$valid <- if (is.logical(valid)) list(valid)
+                 else lapply(seq_len(control$repeats), function(r) .tune_holdout(ys, valid, cluster, seed, r))
+    if (!control$refit) {
+      # the first set, when there are several
+      tr <- which(!ctx$valid[[1L]])
+      ctx$nfit <- length(tr)
+      ctx$fit <- if (!is.null(fit_x)) list(x = fit_x, y = fit_y, w = fit_w)
+                 else list(x = x[tr, , drop = FALSE], y = y[tr], w = weights[tr])
+    }
+  }
   ctx$control_space <- control$space
   more <- if (!is.null(L$defaults)) L$defaults(ctx)
   for (nm in names(more)) if (is.null(args[[nm]]) && !is.null(more[[nm]])) args[[nm]] <- more[[nm]]
@@ -634,6 +815,8 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   # fold by fold?
   ctx$whole <- !is.null(L$whole) && L$whole(ctx) &&
     (isTRUE(L$own_cv) || (is.null(cluster) && length(control$folds) == 1L))
+  # On a validation set only bgam() scores itself, given one that chooses its rounds.
+  if (ctx$holdout) ctx$whole <- ctx$whole && isTRUE(L$own_split) && length(ctx$valid) == 1L
   if (ctx$whole && isTRUE(L$own_cv) && length(unique(control$folds)) == 1L && control$folds[1L] < 3L)
     ctx$whole <- FALSE
   if (is.null(control$space)) {
@@ -672,8 +855,10 @@ rr_tune_space <- function(learner, x, y, args = list()) {
 
 .tune_final <- function(ctx, best) {
   a <- utils::modifyList(ctx$args, best)
-  if (!is.null(ctx$w)) a[[ctx$L$weights_arg]] <- ctx$w
-  ctx$L$fit(ctx, ctx$x, ctx$y, a)
+  d <- ctx$fit %||% list(x = ctx$x, y = ctx$y, w = ctx$w)
+  if (!is.null(d$w)) a[[ctx$L$weights_arg]] <- d$w
+  ctx$final <- TRUE
+  ctx$L$fit(ctx, d$x, d$y, a)
 }
 
 # Trials live in an environment while the search runs.
@@ -695,13 +880,15 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   if (ctx$whole) {
     folds <- list(NULL)
     fold_id <- NULL
+  } else if (ctx$holdout) {
+    folds <- lapply(ctx$valid, function(v) list(train = which(!v), test = which(v)))
   } else {
     fold_id <- .tune_folds(ctx$ys, control$folds, control$repeats, ctx$cluster, ctx$seed)
     folds <- unlist(lapply(fold_id, function(f)
       lapply(sort(unique(f)), function(k) list(train = which(f != k), test = which(f == k)))),
       recursive = FALSE)
   }
-  ctx$foldid <- if (ctx$whole)
+  ctx$foldid <- if (ctx$whole && ctx$holdout) ctx$valid[[1L]] else if (ctx$whole)
     .tune_folds(ctx$ys, control$folds, 1L, ctx$cluster, ctx$seed)[[1L]]
   K <- length(folds)
   fw <- if (ctx$whole) 1 else vapply(folds, function(f) sum(ctx$ws[f$test]), 1)
@@ -877,9 +1064,17 @@ rr_tune_space <- function(learner, x, y, args = list()) {
                  value = shown[S$best], default_value = if (S$status[first] == "failed") NA_real_ else shown[first],
                  metric = ctx$metric$name, trials = tb, errors = S$errors, args = ctx$args,
                  space = sp, method = method,
-                 folds = if (ctx$whole) ctx$L$whole_label else if (length(fold_id) == 1L) fold_id[[1L]] else fold_id,
+                 folds = if (ctx$holdout) .tune_valid_label(ctx) else if (ctx$whole) ctx$L$whole_label
+                         else if (length(fold_id) == 1L) fold_id[[1L]] else fold_id,
+                 validation = if (ctx$holdout && !is.list(control$validation)) lapply(ctx$valid, which),
                  seed = ctx$seed, seconds = proc.time()[[3L]] - t0),
             class = "rr_tune")
+}
+
+.tune_valid_label <- function(ctx) {
+  m <- vapply(ctx$valid, sum, 1L)
+  if (length(m) == 1L) paste("a validation set of", m, "rows")
+  else paste(length(m), "validation sets of about", round(mean(m)), "rows")
 }
 
 # A trial's cells to one loss per fold, and the settings found on the way. A cell is a list
@@ -929,7 +1124,7 @@ rr_tune_space <- function(learner, x, y, args = list()) {
 # training rows and keeps the best third at three times the share, up to all rows. `N`
 # counts evaluations on all rows. Shares below about 200 training rows are not used.
 .tune_hyperband <- function(ctx, S, N, U0, score, propose, design, late) {
-  n <- ctx$n * 0.8
+  n <- if (ctx$holdout) sum(!ctx$valid[[1L]]) else ctx$n * 0.8
   smax <- max(0L, min(3L, floor(log(n / 200, 3) + 1e-9)))
   score(U0)
   spent <- 1
@@ -977,6 +1172,17 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   given <- given[given %in% fm]
   args <- stats::setNames(lapply(given, get, envir = env, inherits = FALSE), given)
   args <- c(args, dots)
+  if (name == "boosted_trees" && !is.null(args$eval_set)) {
+    if (!is.null(control$validation))
+      stop("boosted_trees: give `eval_set` or a `validation` set in `tune`, not both.", call. = FALSE)
+    if (length(control$folds) > 1L || control$repeats > 1L)
+      stop("boosted_trees: with an `eval_set` tuning uses that set; `folds` and `repeats` are for ",
+           "cross-validation.", call. = FALSE)
+    control$validation <- .tune_as_validation(args$eval_set)
+    control$refit <- FALSE
+    control$rounds_to_best <- !identical(args$use_best_model, FALSE)
+    args[c("eval_set", "use_best_model")] <- NULL
+  }
   # meep() passes the clusters, and stops after the search when it wants the settings only
   ctx <- .tune_context(name, x, y, args, NULL, control$cluster, control)
   if (!length(ctx$space)) {
