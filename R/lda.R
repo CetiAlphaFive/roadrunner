@@ -133,7 +133,7 @@ lda.default <- function(x, y, prior = NULL, tol = 1e-4,
   .da_status(eng, "lda")
   if (eng$status == 2L)
     stop(sprintf("lda: predictor(s) %s constant within classes (within-class sd below tol = %g).",
-                 paste(.da_colnames(d$x, eng$bad), collapse = ", "), tol), call. = FALSE)
+                 .rr_name_list(.da_colnames(d$x, eng$bad)), tol), call. = FALSE)
   if (eng$collinear)
     warning(sprintf("lda: predictors are collinear; %d of %d within-class directions kept.",
                     eng$rank, ncol(d$x)), call. = FALSE)
@@ -272,8 +272,8 @@ qda.formula <- function(formula, data = NULL, ...) {
 #'
 #' @param object An `"lda_rr"` or `"qda_rr"` fit.
 #' @param newdata A numeric matrix or data frame with the predictors used in
-#'   the fit (by name for formula fits and data-frame fits with factor
-#'   columns, otherwise by position). Missing values are filled with the
+#'   the fit, matched by name (by position when the fit or `newdata` has no
+#'   column names). Missing values are filled with the
 #'   values stored at fit time; a fit that stored none returns `NA` for
 #'   incomplete rows. An unseen factor level is an error.
 #' @param type `"posterior"` (default) for the matrix of posterior
@@ -504,7 +504,7 @@ print.summary.qda_rr <- function(x, ...) {
     nm <- names(x)
     xm <- .da_bind(unclass(x), nm, nrow(x))
     if (is.null(xm)) {
-      xm <- as.matrix(x)
+      xm <- .rr_num_matrix(x, prefix)
       colnames(xm) <- nm
     }
     return(list(x = xm, factor_info = NULL, encoding_info = NULL))
@@ -515,7 +515,7 @@ print.summary.qda_rr <- function(x, ...) {
     xlevels <- lapply(x[is_cat], levels)
     ordered <- vapply(x[is_cat], is.ordered, logical(1L))
     mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-    xmm <- stats::model.matrix(stats::terms(mf), mf)
+    xmm <- .rr_model_matrix(stats::terms(mf), mf)
     xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
     attr(xmm, "assign") <- NULL
     attr(xmm, "contrasts") <- NULL
@@ -560,7 +560,7 @@ print.summary.qda_rr <- function(x, ...) {
 
 # Model matrix without the intercept column.
 .da_model_matrix <- function(trms, mf) {
-  x <- stats::model.matrix(trms, mf)
+  x <- .rr_model_matrix(trms, mf)
   x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
   attr(x, "assign") <- NULL
   attr(x, "contrasts") <- NULL
@@ -627,7 +627,7 @@ print.summary.qda_rr <- function(x, ...) {
       trms <- stats::delete.response(object$terms)
       mf <- stats::model.frame(trms, newdata, xlev = object$xlevels,
                                na.action = stats::na.pass)
-      mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
+      mf <- .rr_na_fill_cat_new(.rr_match_classes(mf, trms), object$na.modes)$df
       cl <- attr(trms, "dataClasses")
       if (!is.null(cl)) stats::.checkMFClasses(cl, mf)
       x <- .da_model_matrix(trms, mf)
@@ -650,17 +650,15 @@ print.summary.qda_rr <- function(x, ...) {
       nd[[jn]] <- factor(col_chr, levels = tr_lev, ordered = fi$ordered[[jn]])
     }
     mf <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-    x <- stats::model.matrix(stats::terms(mf), mf)
+    x <- .rr_model_matrix(stats::terms(mf), mf)
     x <- x[, fi$expanded_names, drop = FALSE]
   } else {
-    x <- NULL
-    if (is.matrix(newdata)) {
-      x <- newdata
-    } else if (is.data.frame(newdata)) {
-      x <- .da_bind(unclass(newdata), names(newdata), nrow(newdata))
-    }
-    if (is.null(x)) x <- as.matrix(newdata)
+    x <- newdata
     if (is.null(dim(x))) x <- matrix(x, nrow = 1L)
+    x <- .rr_by_name(x, names(object$xbar) %||% colnames(object$means), prefix)
+    if (is.data.frame(x))
+      x <- .da_bind(unclass(x), names(x), nrow(x)) %||% .rr_num_matrix(x, prefix, "newdata")
+    x <- as.matrix(x)
   }
   if (!is.numeric(x))
     stop(prefix, ": `newdata` must be numeric.", call. = FALSE)

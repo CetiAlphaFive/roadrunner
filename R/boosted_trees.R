@@ -169,7 +169,14 @@ boosted_trees.formula <- function(x, data = NULL, subset = NULL, na.action = NUL
   yy <- stats::model.response(mf)
   ww <- stats::model.weights(mf)
   tt <- attr(mf, "terms")
+  if (any(attr(tt, "order") > 1L))
+    stop("boosted_trees: interaction terms are not supported (the trees find interactions ",
+         "themselves); list the variables with `+`.", call. = FALSE)
   xx <- mf[, attr(tt, "term.labels"), drop = FALSE]
+  is_mat <- vapply(xx, function(v) !is.null(dim(v)), logical(1L))
+  if (any(is_mat))
+    stop("boosted_trees: term ", names(xx)[which(is_mat)[1L]],
+         " is a matrix; give its columns separately.", call. = FALSE)
   keep <- !is.na(yy)
   fit <- boosted_trees.default(xx[keep, , drop = FALSE], yy[keep],
                                weights = if (is.null(ww)) NULL else ww[keep], ...)
@@ -252,6 +259,9 @@ boosted_trees.formula <- function(x, data = NULL, subset = NULL, na.action = NUL
   num <- cols[!info$is_cat]
   for (j in seq_along(num)) {
     v <- num[[j]]
+    if (is.factor(v) || is.character(v))
+      stop("boosted_trees: column ", names(num)[j], " was numeric in training and is ",
+           "categorical in newdata.", call. = FALSE)
     if (!is.double(v) || !is.null(oldClass(v))) num[j] <- list(as.numeric(v))
   }
   cats <- cols[info$is_cat]

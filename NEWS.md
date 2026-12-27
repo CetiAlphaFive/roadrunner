@@ -1,3 +1,39 @@
+# roadrunner 0.0.0.9100
+
+## Fixes from a stress test on 56 real datasets
+
+Every fitter was run on real data from 56 fields, as downloaded and after light cleaning. Nothing crashed R, and
+results did not depend on the number of threads. The runs found the bugs below; all are fixed.
+
+Predictions that were wrong without a warning:
+
+- `scale()`, `poly()` and spline terms in a formula were recomputed from the new data in `ares()`, `krls()`, `ols()`,
+  `logreg()`, `bgam()` and `bart()`. They now use the training values, as `lm()` does.
+- New data with the columns in another order was read by position by `plda()`, `lda()` and `qda()`, and as a matrix also
+  by `ols()`, `logreg()`, `bgam()`, `enet()` and `bart()`. Columns are now matched by name; without names, by position.
+- An ordered factor given as text at `predict()` got the wrong coding in `bgam()`, `plda()` and `lda()`.
+- `meep()` accepted new data that lacked columns, and dropped a failing learner without saying so.
+- `ares()` lost predictors in very small units, or far from zero such as times in seconds since 1970, and gave poor
+  fits to outcomes with a very large mean or scale. The fit no longer depends on the units.
+- `ares()` returned a constant on about 17 rows or fewer, because no knot was eligible.
+
+Fits and predictions that failed:
+
+- Ordered factors in a data frame could be fitted but not predicted (`ares()`, `krls()`, `bgam()`).
+- A factor with a single level, a constant column beside a factor (`ares()`), all-logical data, dates, and new data with
+  no rows now work in the fitters that refused them. `cart()`, `boosted_trees()` and the `frf()` family still ask for
+  dates to be converted.
+- `encoding = "means"`, which `meep()` uses for factors with many levels, failed on a blank level, a date column, or a
+  level whose numeric values were all missing.
+- `ll_regression_frf()` could not predict by default when it was fitted with factors.
+- `meep()` takes a two-valued text outcome.
+
+Speed and messages:
+
+- `krls()` is much faster with many yes/no predictors (500 rows, 100 columns: 57 seconds before, under one second now),
+  with the same result.
+- Errors about a column now name it, and long lists of names or levels are cut to the first ten.
+
 # roadrunner 0.0.0.9099
 
 ## `ridge()`, `lasso()` and a much broader `enet()`

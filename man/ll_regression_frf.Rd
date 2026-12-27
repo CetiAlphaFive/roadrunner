@@ -82,7 +82,7 @@ for all). They must be numeric.}
 \item{newdata}{\code{NULL} for out-of-bag predictions, or new predictors.}
 
 \item{linear.correction.variables, ll.lambda, ll.weight.penalty}{As in
-\code{\link[=predict.frf]{predict.frf()}}; \code{NULL} variables means all of them.}
+\code{\link[=predict.frf]{predict.frf()}}; \code{NULL} variables means all numeric predictors.}
 
 \item{estimate.variance}{Also return variance estimates (needs \code{ci.group.size >= 2}).}
 

@@ -21,18 +21,24 @@
 # payload reapplied at predict time).
 .rr_means_level_table <- function(g, xnum, levels, min_level_n) {
   p <- ncol(xnum)
-  grand <- colMeans(xnum, na.rm = TRUE)
+  grand <- .rr_col_means(xnum, seq_len(nrow(xnum)))
   lt <- matrix(NA_real_, length(levels), p,
                dimnames = list(levels, colnames(xnum)))
-  for (lv in levels) {
-    rows <- which(g == lv)
-    if (length(rows) >= min_level_n) {
-      lt[lv, ] <- colMeans(xnum[rows, , drop = FALSE], na.rm = TRUE)
-    } else {
-      lt[lv, ] <- grand
-    }
+  # by position: a level may be the empty string, which is no valid row name
+  for (l in seq_along(levels)) {
+    rows <- which(g == levels[l])
+    lt[l, ] <- if (length(rows) >= min_level_n)
+      .rr_col_means(xnum, rows, grand) else grand
   }
   list(level_means = lt, grand_means = grand)
+}
+
+# Column means of `rows`; a column with no observed value there takes `grand`,
+# or NA (not NaN), so that the NA handling can name an all-missing column.
+.rr_col_means <- function(xnum, rows, grand = rep(NA_real_, ncol(xnum))) {
+  m <- colMeans(xnum[rows, , drop = FALSE], na.rm = TRUE)
+  m[is.nan(m)] <- grand[is.nan(m)]
+  m
 }
 
 # Training-time means-encoded block. With `folds`, each row's value comes from
@@ -47,18 +53,19 @@
   }
   if (is.null(folds)) {
     lt <- .rr_means_level_table(g, xnum, levels, min_level_n)
-    for (lv in levels) fill(which(g == lv), lt$level_means[lv, ])
+    for (l in seq_along(levels))
+      fill(which(g == levels[l]), lt$level_means[l, ])
   } else {
     for (k in unique(folds)) {
       te <- which(folds == k)
       tr <- which(folds != k)
-      grand_k <- colMeans(xnum[tr, , drop = FALSE], na.rm = TRUE)
+      grand_k <- .rr_col_means(xnum, tr)
       for (lv in levels) {
         rows_te <- te[g[te] == lv & !is.na(g[te])]
         if (!length(rows_te)) next
         rows_tr <- tr[g[tr] == lv & !is.na(g[tr])]
         val <- if (length(rows_tr) >= min_level_n) {
-          colMeans(xnum[rows_tr, , drop = FALSE], na.rm = TRUE)
+          .rr_col_means(xnum, rows_tr, grand_k)
         } else {
           grand_k
         }
@@ -69,7 +76,7 @@
   # NA-level rows (missing factor) -> grand means, matching the predict path.
   na_g <- which(is.na(g))
   if (length(na_g)) {
-    grand <- colMeans(xnum, na.rm = TRUE)
+    grand <- .rr_col_means(xnum, seq_len(n))
     out[na_g, ] <- matrix(grand, length(na_g), p, byrow = TRUE)
   }
   out
@@ -158,7 +165,8 @@ rr_encode_factors <- function(x,
   orig_names <- names(x)
   n <- nrow(x)
 
-  # logical -> numeric; then classify columns.
+  # dates and logical -> numeric; then classify columns.
+  x <- .rr_time_num(x)
   for (j in seq_along(x)) if (is.logical(x[[j]])) x[[j]] <- as.numeric(x[[j]])
   is_num <- vapply(x, is.numeric, logical(1L))
   is_cat <- vapply(x, function(z) is.factor(z) || is.character(z), logical(1L))
@@ -322,7 +330,7 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
     stop(prefix, ": newdata is missing column(s): ",
          paste(setdiff(ei$orig_names, colnames(newdata)), collapse = ", "),
          call. = FALSE)
-  nd <- newdata[, ei$orig_names, drop = FALSE]
+  nd <- .rr_time_num(newdata[, ei$orig_names, drop = FALSE])
   n <- nrow(nd)
   blocks <- vector("list", length(ei$orig_names))
   exp_names <- character(0)

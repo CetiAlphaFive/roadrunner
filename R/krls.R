@@ -450,7 +450,7 @@ krls.formula <- function(X, data = NULL, subset = NULL, ..., y = NULL) {
   nf <- .rr_na_fill_cat(mf, cols = .rr_mf_predictors(mf), na.action = na_act,
                         prefix = "krls")
   mf <- nf$df
-  mm <- stats::model.matrix(formula, mf)
+  mm <- .rr_model_matrix(attr(mf, "terms"), mf)
   has_int <- "(Intercept)" %in% colnames(mm)
   if (has_int) mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
   if (length(nf$na_rows) && ncol(mm)) mm[nf$na_rows, 1L] <- NA_real_
@@ -459,7 +459,7 @@ krls.formula <- function(X, data = NULL, subset = NULL, ..., y = NULL) {
   out <- krls.default(X = mm, y = as.numeric(yv), ...)
   out$na.modes <- nf$modes
   out$call <- cl
-  tt <- stats::terms(formula, data = data)
+  tt <- attr(mf, "terms")   # with "predvars": poly(), scale(), ... keep their basis
   out$terms <- tt
   out$xlevels <- stats::.getXlevels(tt, mf)
   out
@@ -848,7 +848,9 @@ krls.default <- function(X, y,
   X.init     <- X
   X.init.sd  <- apply(X.init, 2L, sd)
   if (any(X.init.sd == 0)) {
-    stop("at least one column in X is a constant, please remove the constant(s)")
+    const <- which(X.init.sd == 0)
+    stop("at least one column in X is a constant, please remove the constant(s): ",
+         .rr_name_list((colnames(X) %||% paste("column", seq_len(ncol(X))))[const]))
   }
   y.init      <- y
   ## Phase Q5: under logistic, y stays on {0, 1}. Set sentinel mean/sd
@@ -2566,9 +2568,9 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       newdata <- .rr_na_fill_cat_new(newdata, object$na.modes,
                                      cols = intersect(names(object$na.modes),
                                                       names(newdata)))$df
-    return(as.matrix(newdata))
+    return(.rr_num_matrix(.rr_by_name(newdata, colnames(object$X), "krls"), "krls", "newdata"))
   }
-  as.matrix(newdata)
+  as.matrix(newdata)   # predict.krls_rr() matches the names of a matrix itself
 }
 
 ## Fix 1: Scale-aware sigma default.
@@ -3157,28 +3159,55 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   out
 }
 
+# First differences of the fitted values for the columns of X with two values:
+# every row predicted at the column's maximum minus at its minimum, the mean of
+# these and its variance. With K1 and K0 the kernels of those two sets of rows,
+# the mean is g'c for g = (K1 - K0)'1 / n, and its variance is g'Vg.
 .krls_fd_binary <- function(object) {
-  d <- ncol(object$X); n <- nrow(object$X)
+  n <- nrow(object$X)
   lu <- function(x) length(unique(x))
   binidx <- which(apply(object$X, 2L, lu) == 2L)
   if (length(binidx) == 0L) return(object)
-  est  <- se <- matrix(NA_real_, nrow = 1L, ncol = length(binidx))
-  diffs_store <- matrix(NA_real_, nrow = n, ncol = length(binidx))
-  for (i in seq_along(binidx)) {
-    X1 <- X0 <- object$X
-    X1[, binidx[i]] <- max(X1[, binidx[i]])
-    X0[, binidx[i]] <- min(X0[, binidx[i]])
-    Xall <- rbind(X1, X0)
-    h <- matrix(rep(c(1 / n, -(1 / n)), each = n), ncol = 1L)
-    pout <- predict.krls_rr(object, newdata = Xall, se.fit = TRUE)
-    est[1L, i] <- as.numeric(t(h) %*% pout$fit)
-    se[1L, i]  <- as.numeric(sqrt(t(h) %*% pout$vcov.fit %*% h)) * sqrt(2)
-    diffs_store[, i] <- pout$fit[1:n] - pout$fit[(n + 1):(2 * n)]
+  X <- object$X[, binidx, drop = FALSE]
+  sd_y <- stats::sd(as.numeric(object$y))
+  hi <- X == rep(apply(X, 2L, max), each = n)          # at the maximum
+  diffs <- g <- matrix(NA_real_, n, length(binidx))
+  # Gaussian kernel: moving row i to the other value multiplies K[i, j] by
+  # exp(-e) where row j keeps the old value and by exp(e) where it has the new
+  # one, so everything follows from two matrix products with K.
+  e <- rep(Inf, length(binidx))
+  if (identical(as.integer(object$kernel_type), 0L)) {
+    z <- apply(X, 2L, function(v) diff(range(v)) / stats::sd(v))
+    e <- z^2 / object$sigma_vec[binidx]
   }
-  object$derivatives[, binidx]        <- diffs_store
-  object$avgderivatives[, binidx]     <- est
-  object$var.avgderivatives[, binidx] <- se^2
-  object$binaryindicator[, binidx]    <- TRUE
+  fast <- which(e < 300)                               # exp(e) stays finite
+  if (length(fast)) {
+    H <- hi[, fast, drop = FALSE] + 0
+    up <- rep(expm1(e[fast]), each = n)                # exp(e) - 1
+    dn <- rep(-expm1(-e[fast]), each = n)              # 1 - exp(-e)
+    cf <- as.numeric(object$coeffs)
+    Kh <- object$K %*% cbind(H * cf, (1 - H) * cf, H, 1 - H)
+    m <- length(fast)
+    blk <- function(k) Kh[, (k - 1L) * m + seq_len(m), drop = FALSE]
+    # K1 - K0 for a row at the maximum is K - K0, for one at the minimum K1 - K
+    diffs[, fast] <- H * (blk(1L) * dn - blk(2L) * up) +
+      (1 - H) * (blk(1L) * up - blk(2L) * dn)
+    g[, fast] <- (H * (blk(3L) * dn + blk(4L) * up) -
+      (1 - H) * (blk(3L) * up + blk(4L) * dn)) / n
+  }
+  for (i in setdiff(seq_along(binidx), fast)) {        # any other kernel
+    X1 <- X0 <- object$X
+    X1[, binidx[i]] <- max(X[, i])
+    X0[, binidx[i]] <- min(X[, i])
+    dK <- predict.krls_rr(object, newdata = X1)$newdataK -
+      predict.krls_rr(object, newdata = X0)$newdataK
+    diffs[, i] <- as.numeric(dK %*% object$coeffs)
+    g[, i] <- colMeans(dK)
+  }
+  object$derivatives[, binidx]    <- diffs * sd_y
+  object$avgderivatives[, binidx] <- colMeans(diffs) * sd_y
+  object$var.avgderivatives[, binidx] <- 2 * colSums(g * (object$vcov.c %*% g))
+  object$binaryindicator[, binidx] <- TRUE
   object
 }
 
