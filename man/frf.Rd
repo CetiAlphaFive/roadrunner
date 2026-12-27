@@ -94,9 +94,9 @@ is one minus Harrell's C. See \code{\link[=timepoints]{timepoints()}}.}
 
 \item{num.trees}{Number of trees.}
 
-\item{mtry}{Variables drawn at each split. Default \code{floor(sqrt(p))} for
-classification, \code{floor(p/3)} for regression, and at least 2 when \code{x} has two
-or more columns.}
+\item{mtry}{Variables drawn at each split. Default \code{floor(sqrt(p))}, and
+at least 2 when \code{x} has two or more columns, for classification; the larger of
+\code{ceiling(sqrt(p))} and \code{floor(p/3)} for regression.}
 
 \item{min.node.size}{Nodes of at most this size (in-bag draws) are not split. Default
 1 for classification, 5 for regression, 10 for a probability forest. For

@@ -36,9 +36,9 @@
 #' predictions hold `chf`, `survival` and `unique.death.times`, and `prediction.error`
 #' is one minus Harrell's C. See [timepoints()].
 #' @param num.trees Number of trees.
-#' @param mtry Variables drawn at each split. Default `floor(sqrt(p))` for
-#' classification, `floor(p/3)` for regression, and at least 2 when `x` has two
-#' or more columns.
+#' @param mtry Variables drawn at each split. Default `floor(sqrt(p))`, and
+#' at least 2 when `x` has two or more columns, for classification; the larger of
+#' `ceiling(sqrt(p))` and `floor(p/3)` for regression.
 #' @param min.node.size Nodes of at most this size (in-bag draws) are not split. Default
 #' 1 for classification, 5 for regression, 10 for a probability forest. For
 #' classification it may be a vector with one value per class (in level order), as in
@@ -553,9 +553,10 @@ frf <- function(formula = NULL, data = NULL, x = NULL, y = NULL,
                                      ms_alpha, minprop = minprop, poisson.tau = poisson.tau))
   num.trees <- check_count(num.trees, "num.trees", min = 1)
   if (is.null(mtry)) {
-    # At least two: with one candidate per split a forest on few columns splits
-    # at random, which on real data with 3 to 5 columns gave far larger errors.
-    mtry <- max(if (classification) floor(sqrt(p)) else floor(p / 3), 2)
+    # Never one when there are more: the splits are then on random columns, with
+    # far larger errors on real data with few columns. For regression p / 3 beats
+    # sqrt(p) on wide data and loses to it on 5 to 15 columns.
+    mtry <- if (classification) max(floor(sqrt(p)), 2) else max(ceiling(sqrt(p)), floor(p / 3))
   }
   mtry <- check_count(mtry, "mtry", min = 0)
   mtry <- as.integer(min(max(mtry, 1L), p))

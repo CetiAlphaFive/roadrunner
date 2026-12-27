@@ -93,8 +93,13 @@ test_that("frf() tries at least two variables per split", {
   expect_equal(fit$mtry, 2)
   expect_equal(frf(x = x[1:3], y = factor(y > 5), num.trees = 5, seed = 1, num.threads = 1)$mtry, 2)
   expect_equal(frf(x = x[1], y = y, num.trees = 5, seed = 1, num.threads = 1)$mtry, 1)
-  nine <- as.data.frame(matrix(runif(n * 9), n))
-  expect_equal(frf(x = nine, y = y, num.trees = 5, seed = 1, num.threads = 1)$mtry, 3)
+  # Regression: the larger of ceiling(sqrt(p)) and floor(p / 3).
+  mtry_of <- function(p, y) {
+    frf(x = matrix(runif(n * p), n), y = y, num.trees = 5, seed = 1, num.threads = 1)$mtry
+  }
+  p <- c(1, 2, 3, 4, 5, 9, 10, 15, 30)
+  expect_equal(vapply(p, mtry_of, 1, y = y), c(1, 2, 2, 2, 3, 3, 4, 5, 10))
+  expect_equal(vapply(p, mtry_of, 1, y = factor(y > 5)), c(1, 2, 2, 2, 2, 3, 3, 3, 5))
   one <- frf(x = x, y = y, num.trees = 100, seed = 1, num.threads = 1, mtry = 1)
   expect_lt(fit$prediction.error, 0.7 * one$prediction.error)
 })

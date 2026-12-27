@@ -14,9 +14,11 @@ not. Nothing crashed R.
   in a column with few values (such as -1, 0, 1) was replaced by a straight line, and the search then ended. The straight
   line is now used only when it fits about as well. On 360 two-class datasets the average test error went from 18.6% to
   18.3% (earth: 18.4%); where the search used to stop, errors of up to 50% went to 0.
-- **`frf()` with 5 or fewer predictors tried one variable per split** for regression, which splits almost at random. The
-  default `mtry` is now at least 2, also for classification with 2 or 3 predictors. With 3 to 5 predictors the
-  out-of-bag squared error of regression forests fell by 25 to 39% on about 300 datasets.
+- **`frf()` tried too few variables per split on data with few predictors.** With 5 or fewer it tried one for regression,
+  which splits almost at random. The default `mtry` for regression is now the larger of `ceiling(sqrt(p))` and
+  `floor(p/3)`; for classification, also in `frf_many()`, it stays `floor(sqrt(p))` but is at least 2. On real datasets
+  with 3 to 5 predictors the out-of-bag squared error of regression forests fell by about a third, with 6 to 8 by 15%,
+  and with 9 to 15 by 4%. With 16 or more nothing changes.
 - **`bgam(weights = )` depended on the overall size of the weights**: weights with a small mean gave a much weaker fit. They
   are now rescaled to mean 1, and boosting starts from the weighted mean.
 - **`plda()` depended on the units of a column that is constant within every class**, and could then misclassify nearly
