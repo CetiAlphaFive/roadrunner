@@ -130,7 +130,7 @@ struct PldaPrep {
   int G = 0;
   arma::uword p = 0;
   std::vector<double> mu;    // p: mean of each predictor
-  std::vector<double> sdw;   // p: within-class sd (1 for a constant predictor)
+  std::vector<double> sdw;   // p: within-class sd (see plda_prep_cols for constants)
   std::vector<double> M;     // G x p by rows: class means of the standardised data
   std::vector<double> B;     // G x p by rows: M with row g times sqrt(n_g / n)
 
@@ -185,7 +185,15 @@ static void plda_prep_cols(const arma::mat& x, const PldaRows& R,
       ss += dv * dv;
     }
     double sd = std::sqrt(ss / (double)nr);
-    if (!(sd > 1e-12)) sd = 1.0;
+    // A predictor that is constant within every class has no within-class sd.
+    // A thirtieth of its overall sd stands in: in proportion to its units (with
+    // a fixed 1 the fit and the penalty grid depended on them), and small, since
+    // it separates classes without error. 1 if it is constant overall.
+    double between = 0.0;
+    for (int g = 0; g < G; ++g) between += R.cnt[g] * (mean[g] - mu) * (mean[g] - mu);
+    const double sd_all = std::sqrt((ss + between) / (double)nr);
+    const double rounding = 1e-15 * (double)nr * std::fabs(mu);
+    if (!(sd > 1e-7 * sd_all + rounding)) sd = (sd_all > rounding) ? sd_all / 30.0 : 1.0;
     out.mu[j] = mu;
     out.sdw[j] = sd;
     for (int g = 0; g < G; ++g) {

@@ -84,8 +84,9 @@ candidate hinge would deepen an existing interaction. Default \code{1}
 for \code{gaussian}, \code{poisson}, \code{gamma}; \code{2} for \code{binomial}. Pass an
 explicit value to override.}
 
-\item{auto.linpreds}{If \code{TRUE}, hinge pairs whose best knot sits at a
-variable's range boundary are replaced by a linear term. Default
+\item{auto.linpreds}{If \code{TRUE}, hinge pairs whose best knot is a
+variable's outermost eligible knot are replaced by a linear term, unless
+the pair fits clearly better. Default
 \code{FALSE} for \code{gaussian}, \code{poisson}, \code{gamma}; \code{TRUE} for \code{binomial}.
 Pass an explicit value to override.}
 

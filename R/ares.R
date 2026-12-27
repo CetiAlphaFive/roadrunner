@@ -65,8 +65,9 @@
 #'   candidate hinge would deepen an existing interaction. Default `1`
 #'   for `gaussian`, `poisson`, `gamma`; `2` for `binomial`. Pass an
 #'   explicit value to override.
-#' @param auto.linpreds If `TRUE`, hinge pairs whose best knot sits at a
-#'   variable's range boundary are replaced by a linear term. Default
+#' @param auto.linpreds If `TRUE`, hinge pairs whose best knot is a
+#'   variable's outermost eligible knot are replaced by a linear term, unless
+#'   the pair fits clearly better. Default
 #'   `FALSE` for `gaussian`, `poisson`, `gamma`; `TRUE` for `binomial`.
 #'   Pass an explicit value to override.
 #' @param fast.k Size of the Fast-MARS candidate cache (Friedman 1993).

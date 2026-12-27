@@ -90,7 +90,8 @@
 #'   `"binomial"`, weights scale the IRLS working weights
 #'   \eqn{w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)}{w_i * mu_i * (1 - mu_i)}.
 #'   With `autotune = TRUE` the cross-validation fits use the weights too,
-#'   and the held-out loss is a weighted mean.  Default `NULL` (unweighted).
+#'   and the held-out loss is a weighted mean.  Only the relative sizes of the
+#'   weights matter: they are rescaled to mean one.  Default `NULL` (unweighted).
 #' @param family Response family: `"gaussian"` (default, squared-error loss)
 #'   or `"binomial"` (logistic / binomial deviance, binary response).
 #' @param nu Boosting shrinkage / learning rate.  Must be in `(0, 1]`.
@@ -424,6 +425,10 @@ bgam.default <- function(x, y,
       stop("bgam: weights must be strictly positive and finite.", call. = FALSE)
     weights <- as.numeric(weights)
   }
+  # The penalty of a base learner is set from its unweighted Gram matrix, so the
+  # fit uses weights with mean one: only their relative sizes matter.
+  weights_in <- weights
+  if (!is.null(weights)) weights <- weights / mean(weights)
 
   # ---- Parameter validation -----------------------------------------------
   nknots    <- as.integer(nknots)
@@ -579,9 +584,9 @@ bgam.default <- function(x, y,
   # ---- F0 initialization --------------------------------------------------
   if (isTRUE(intercept)) {
     if (identical(family, "gaussian")) {
-      F0_scalar <- mean(y)
+      F0_scalar <- if (is.null(weights)) mean(y) else stats::weighted.mean(y, weights)
     } else {
-      my <- mean(y)
+      my <- if (is.null(weights)) mean(y) else stats::weighted.mean(y, weights)
       my <- max(0.001, min(0.999, my))
       F0_scalar <- log(my / (1 - my))
     }
@@ -696,7 +701,7 @@ bgam.default <- function(x, y,
     degree              = degree,
     dpen                = dpen,
     df_target           = df_target,
-    weights             = weights,
+    weights             = weights_in,
     n                   = n,
     p                   = p,
     predictor_names     = pred_names,

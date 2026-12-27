@@ -1,3 +1,27 @@
+# roadrunner 0.0.0.9101
+
+## Fixes from a second stress test, on 1,578 new real datasets
+
+About half of the datasets (from 292 CRAN packages) were used to compare every fitter with its reference package, and
+the other half to check that changes that should not matter, such as the order of the rows or the units of a column, do
+not. Nothing crashed R.
+
+- **`ares()` depended on the order of the rows.** Rounding error decided whether a redundant hinge entered the model, so
+  shuffled data could give clearly different predictions. Redundant terms are now recognised reliably, and the running
+  residual sum of squares no longer loses its digits when predictors are nearly collinear. Fits change slightly. On 549
+  datasets the typical test error and the time are about the same as before.
+- **`ares(family = "binomial")` could stop after one variable.** With `auto.linpreds = TRUE`, the default there, a V shape
+  in a column with few values (such as -1, 0, 1) was replaced by a straight line, and the search then ended. The straight
+  line is now used only when it fits about as well. On 360 two-class datasets the average test error went from 18.6% to
+  18.3% (earth: 18.4%); where the search used to stop, errors of up to 50% went to 0.
+- **`frf()` with 5 or fewer predictors tried one variable per split** for regression, which splits almost at random. The
+  default `mtry` is now at least 2, also for classification with 2 or 3 predictors. With 3 to 5 predictors the
+  out-of-bag squared error of regression forests fell by 25 to 39% on about 300 datasets.
+- **`bgam(weights = )` depended on the overall size of the weights**: weights with a small mean gave a much weaker fit. They
+  are now rescaled to mean 1, and boosting starts from the weighted mean.
+- **`plda()` depended on the units of a column that is constant within every class**, and could then misclassify nearly
+  everything although that column separates the classes.
+
 # roadrunner 0.0.0.9100
 
 ## Fixes from a stress test on 56 real datasets

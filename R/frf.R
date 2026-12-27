@@ -37,7 +37,8 @@
 #' is one minus Harrell's C. See [timepoints()].
 #' @param num.trees Number of trees.
 #' @param mtry Variables drawn at each split. Default `floor(sqrt(p))` for
-#' classification, `max(floor(p/3), 1)` for regression.
+#' classification, `floor(p/3)` for regression, and at least 2 when `x` has two
+#' or more columns.
 #' @param min.node.size Nodes of at most this size (in-bag draws) are not split. Default
 #' 1 for classification, 5 for regression, 10 for a probability forest. For
 #' classification it may be a vector with one value per class (in level order), as in
@@ -552,7 +553,9 @@ frf <- function(formula = NULL, data = NULL, x = NULL, y = NULL,
                                      ms_alpha, minprop = minprop, poisson.tau = poisson.tau))
   num.trees <- check_count(num.trees, "num.trees", min = 1)
   if (is.null(mtry)) {
-    mtry <- if (classification) floor(sqrt(p)) else max(floor(p / 3), 1)
+    # At least two: with one candidate per split a forest on few columns splits
+    # at random, which on real data with 3 to 5 columns gave far larger errors.
+    mtry <- max(if (classification) floor(sqrt(p)) else floor(p / 3), 2)
   }
   mtry <- check_count(mtry, "mtry", min = 0)
   mtry <- as.integer(min(max(mtry, 1L), p))

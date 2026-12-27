@@ -73,7 +73,8 @@ squares used for base-learner selection and the Cholesky prefactor.  For
 \code{"binomial"}, weights scale the IRLS working weights
 \eqn{w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)}{w_i * mu_i * (1 - mu_i)}.
 With \code{autotune = TRUE} the cross-validation fits use the weights too,
-and the held-out loss is a weighted mean.  Default \code{NULL} (unweighted).}
+and the held-out loss is a weighted mean.  Only the relative sizes of the
+weights matter: they are rescaled to mean one.  Default \code{NULL} (unweighted).}
 
 \item{y}{Response vector of length \code{nrow(x)}.  For \code{family = "binomial"},
 must be binary: 0/1 numeric, \code{logical}, or a two-level \code{factor} (second
