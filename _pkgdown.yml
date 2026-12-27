@@ -4,6 +4,14 @@ template:
   bootstrap: 5
 
 reference:
+- title: "Tuning: rr_tune()"
+  desc: "Hyperparameter search for every learner: grid, random, Sobol, TPE, Gaussian process, random forest and Hyperband, with early dropping of poor settings. Also `tune =` in the fitters and `tune.control =` in meep()."
+  contents:
+  - rr_tune
+  - rr_tune_control
+  - rr_tune_space
+  - rr_num
+  - plot.rr_tune
 - title: "MARS: ares()"
   desc: "Fast MARS with GCV / CV pruning, autotune, bagging, weights, families, and prediction intervals."
   contents:

@@ -40,6 +40,7 @@ meep(
   tabpfn_args = list(),
   nuisances = NULL,
   final_fit = c("lazy", "eager"),
+  tune.control = NULL,
   ...
 )
 }
@@ -249,6 +250,10 @@ nuisances}.}
 
 \item{final_fit}{\code{"lazy"} (default) or \code{"eager"}; see \emph{Eager final fit}.}
 
+\item{tune.control}{\code{TRUE}, the name of a search method, or \code{\link[=rr_tune_control]{rr_tune_control()}}, to tune
+\code{ares}, \code{krls}, \code{plda}, \code{bgam}, \code{frf}, \code{bart}, \code{boosted_trees} and \code{enet} with
+\code{\link[=rr_tune]{rr_tune()}} in place of \code{autotune}; see \emph{Tuning}. \code{NULL} (default): no.}
+
 \item{...}{Currently unused; reserved.}
 }
 \value{
@@ -258,7 +263,8 @@ An object of S3 class \code{"meep"}: a list with \code{y_hat_oof},
 \code{learner_cv_perf}, \code{learners}, \code{family}, \code{treatment_family}, \code{tune},
 \code{calibrate}, \code{calibrate_bounds}, \code{calibrators} (a named list of stored
 isotonic calibrators, one per nuisance, \code{NULL} for nuisances that were
-not calibrated), \code{ensemble}, \code{n}, \code{p}, \code{frozen_hyperparams},
+not calibrated), \code{ensemble}, \code{n}, \code{p}, \code{frozen_hyperparams}, \code{tuning} (with
+\code{tune.control}: the \code{\link[=rr_tune]{rr_tune()}} results by family and learner),
 \code{fold_failures}, \code{cluster}, \code{weights}, \code{seed}, and \code{call}, plus
 \code{nuisances} (the fitted nuisance names, in fit order), \code{final_fit} and
 \code{learner_info} (per learner, whether it took missing values and factors
@@ -322,6 +328,14 @@ option; slower.
 default arguments (plus anything passed via \code{ares_args} / \code{krls_args}).
 No autotune is invoked at all.
 }
+
+These use the learners' own \code{autotune}, which \code{ares}, \code{krls}, \code{bgam} and \code{plda} have.
+With \code{tune.control} every learner that has settings is tuned by \code{\link[=rr_tune]{rr_tune()}} instead, also
+\code{frf}, \code{bart}, \code{boosted_trees} and \code{enet}: once per family of nuisance on all rows
+(\code{"once"}), or separately in every fold (\code{"per_fold"}). Arguments in a learner's \verb{*_args}
+stay fixed, \code{cluster} and \code{weights} are respected, and the searches are returned in
+\verb{$tuning} (with \code{"once"}). Example:
+\code{meep(X, y, treatment, learners = c("frf", "boosted_trees"), tune.control = rr_tune_control(trials = 30))}.
 }
 
 \section{Propensity calibration}{

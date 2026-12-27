@@ -58,6 +58,7 @@ krls(X, ...)
   trace = NULL,
   nthreads = 0L,
   print.level = NULL,
+  tune = NULL,
   ...
 )
 
@@ -330,6 +331,10 @@ build / decomposition. \code{0} (default) means use
 \code{RcppParallel::defaultNumThreads()}.}
 
 \item{print.level}{Deprecated alias for \code{trace}. Prefer \code{trace}.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 
 \item{object}{A fitted \code{"krls"} object.}
 

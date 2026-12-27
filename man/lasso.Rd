@@ -23,6 +23,10 @@ is dropped. \code{lasso()} is \code{\link[=enet]{enet()}} with \code{alpha = 1}:
 and many are exactly zero. Everything else, the outcome types, the
 cross-validated penalty and the methods, is as described for \code{\link[=enet]{enet()}}.
 }
+\details{
+The survival package has a function \code{ridge()} too; when it is attached after
+roadrunner, write \code{roadrunner::ridge()}.
+}
 \examples{
 fit <- lasso(mpg ~ ., data = mtcars, seed = 1, nthreads = 1)
 coef(fit, s = "lambda.1se")

@@ -1,3 +1,27 @@
+# roadrunner 0.0.0.9102
+
+## A general tuning interface
+
+- **`rr_tune()`** searches for the settings of any learner that predict held-out rows best. It covers `boosted_trees()`,
+  `frf()`, `bart()`, `ares()`, `krls()`, `bgam()`, `enet()`, `plda()`, `cart()` and `ferns()`, and models of your own
+  given as a pair of functions.
+- **Every one of these fitters has a `tune` argument**: `frf(x, y, tune = TRUE)` returns the tuned fit, with the search in
+  `$tuning`. Arguments you supply keep your value and the others are tuned. The existing `autotune` arguments work as before.
+- **`meep()` has `tune.control`**, which tunes all its learners this way, also `frf`, `bart`, `boosted_trees` and `enet`,
+  which it could not tune until now. `tune = "once"` and `"per_fold"` say when, as before.
+- **Search methods**: grid, random, Sobol' points, the tree-structured Parzen estimator, Bayesian optimisation with a
+  Gaussian process (the default) or a random forest, and Hyperband with model-based proposals. They are written in C++ in
+  the package, without new dependencies.
+- **Savings**: poor settings are dropped after two or three folds; the number of boosting rounds and the penalties of
+  `enet()` and `krls()` are found within each trial; forests are scored on out-of-bag rows; and the fits of
+  `boosted_trees()` and `bart()` run side by side.
+- The first trial is always the default settings. A search gives the same result for the same seed whatever the number of
+  threads, and is repeatable.
+- `rr_num()`, `rr_int()` and `rr_cat()` describe a search space of your own, `rr_tune_space()` shows the default one, and
+  `rr_tune_control()` holds the options (metric, folds, number of trials, time limit and so on).
+@@RESULTS@@
+- `bgam()` has a new argument `foldid` for its cross-validation.
+
 # roadrunner 0.0.0.9101
 
 ## Fixes from a second stress test, on 1,578 new real datasets

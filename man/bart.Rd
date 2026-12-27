@@ -45,6 +45,7 @@ bart(x, ...)
   na.action = c("impute", "omit", "na.learn"),
   encoding = c("onehot", "means", "integer", "auto", "native"),
   encoding_spec = NULL,
+  tune = NULL,
   ...
 )
 }
@@ -141,6 +142,10 @@ declared levels is such an attribute, a two-level factor or a logical
 column is a 0/1 column, an ordered factor a column of level numbers, and a
 character column is first made a factor with \code{factor(as.character(x))}. It cannot be combined with
 \code{encoding_spec}, and a matrix \code{x} ignores \code{encoding}.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 }
 \value{
 An object of class \code{"bart_rr"} (the name avoids a clash with the

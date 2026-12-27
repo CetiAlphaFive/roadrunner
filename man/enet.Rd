@@ -48,6 +48,7 @@ enet(x, ...)
   type.multinomial = c("ungrouped", "grouped"),
   standardize.response = FALSE,
   cox.ties = c("efron", "breslow"),
+  tune = NULL,
   ...
 )
 }
@@ -187,6 +188,10 @@ to unit variance for the fit. Coefficients are on the original scale.}
 
 \item{cox.ties}{\code{"efron"} (default, as in \code{survival::coxph()}) or
 \code{"breslow"} (the default of glmnet 5.2).}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 }
 \value{
 An object of class \code{"enet"}: a list with the path (\code{lambda},
@@ -298,7 +303,7 @@ whose results \code{enet()} reproduces given the same \code{foldid}; the same ho
 for the other families and measures. For \code{"auc"} and \code{"C"} larger is better
 and the rules are turned round. The deviance of a Cox model in a fold is
 that of all rows minus that of the training rows (\code{grouped = TRUE}), per
-unit of event weight. Random folds are balanced on the classes of a multinomial
+unit of weight. Random folds are balanced on the classes of a multinomial
 outcome and on the events of a Cox model. The full-data
 path and the folds are fitted in parallel over \code{nthreads}.
 
