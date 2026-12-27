@@ -641,6 +641,15 @@ static void bgam_chol_solve_inplace(const double* L, int K, const double* b,
 // squares. That sum is u'Wu - (2 beta_j'r_j - beta_j'G_j beta_j) with
 // r_j = B_j'Wu and G_j = B_j'WB_j, so the scan compares the bracketed gain
 // and never forms the fitted values of the base-learners it does not keep.
+// W holds the prior weights alone.
+//
+// For the binomial family u = 4 (y - mu). The second derivative of the
+// log-likelihood, mu (1 - mu), is at most 1/4, so this is a Newton step with
+// that bound in place of the curvature: a step with nu <= 1 cannot increase
+// the deviance, and G_j stays fixed, as in the gaussian case. (mboost fits
+// the same gradient, on half the logit scale.) Weighting the residuals by
+// mu (1 - mu) as well, as the engine once did, solves other equations than
+// maximum likelihood and learns about four times slower.
 //
 // Determinism: the gain of a base-learner is computed the same way on one
 // thread or many, and a tie goes to the lowest predictor index both in the
@@ -678,7 +687,6 @@ struct BgamRun {
   std::vector<double> F;                    // fitted link values
   std::vector<double> loss;                 // training loss per step
   std::vector<double> test_loss;            // held-out loss per grid point
-  std::vector<std::pair<int, int>> singular;   // (predictor, step) skipped
   int fail_step = 0;                        // step at which no fit was possible
   bool prefactor_failed = false;
 };
@@ -687,41 +695,32 @@ struct BgamRun {
 struct BgamScanState {
   const BgamProblem* pb = nullptr;
   const double* g = nullptr;     // W u (weighted pseudo-residuals)
-  const double* w = nullptr;     // working weights (binomial)
-  // Gaussian: fixed per predictor, computed before the first step.
+  // Fixed per predictor, computed before the first step.
   const std::vector<std::vector<double>>* G = nullptr;   // K x W band
   const std::vector<std::vector<double>>* L = nullptr;   // K x K factor
   // Gaussian with cross-product updates: r_j = B_j'Wu, kept up to date by
   // the caller (null when the scan computes r_j from g).
   const std::vector<std::vector<double>>* r = nullptr;
   int Kmax = 1;
-  int Wmax = 1;
 };
 
 struct BgamScan : public RcppParallel::Worker {
   const BgamScanState& st;
-  std::vector<double> G, A, L, r, beta, best_beta;
+  std::vector<double> r, beta, best_beta;
   double best_gain;
   int    best_j;
-  std::vector<int> singular;
 
   void alloc() {
     const std::size_t K = (std::size_t)st.Kmax;
     r.resize(K);
     beta.resize(K);
     best_beta.resize(K);
-    if (st.pb->family != 0) {
-      G.resize(K * (std::size_t)st.Wmax);
-      A.resize(K * K);
-      L.resize(K * K);
-    }
     reset();
   }
 
   void reset() {
     best_gain = -std::numeric_limits<double>::infinity();
     best_j = -1;
-    singular.clear();
   }
 
   explicit BgamScan(const BgamScanState& st_) : st(st_) { alloc(); }
@@ -743,29 +742,15 @@ struct BgamScan : public RcppParallel::Worker {
     for (std::size_t j = begin; j < end; ++j) {
       const BgamBasis& b = (*pb.B)[j];
       const int K = b.K;
-      const double* Gj;
+      const double* Gj = (*st.G)[j].data();
       const double* rj = r.data();
-      if (pb.family == 0) {
-        if (st.r) {
-          rj = (*st.r)[j].data();
-        } else {
-          std::fill(r.begin(), r.begin() + K, 0.0);
-          bgam_btg(b, st.g, r.data());
-        }
-        bgam_chol_solve_inplace((*st.L)[j].data(), K, rj, beta.data());
-        Gj = (*st.G)[j].data();
+      if (st.r) {
+        rj = (*st.r)[j].data();
       } else {
         std::fill(r.begin(), r.begin() + K, 0.0);
-        std::fill(G.begin(), G.begin() + (std::size_t)K * b.W, 0.0);
-        bgam_gram(b, st.w, st.g, G.data(), r.data());
-        bgam_fill_A(G.data(), K, b.W, (*pb.P)[j], pb.lambda[j], A.data());
-        if (!bgam_chol_jitter(A.data(), L.data(), K)) {
-          singular.push_back((int)j);
-          continue;
-        }
-        bgam_chol_solve_inplace(L.data(), K, r.data(), beta.data());
-        Gj = G.data();
+        bgam_btg(b, st.g, r.data());
       }
+      bgam_chol_solve_inplace((*st.L)[j].data(), K, rj, beta.data());
       double br = 0.0;
       for (int k = 0; k < K; ++k) br += beta[k] * rj[k];
       const double gain = 2.0 * br - bgam_quad(Gj, K, b.W, beta.data());
@@ -777,8 +762,6 @@ struct BgamScan : public RcppParallel::Worker {
     if (other.best_j >= 0)
       consider(other.best_gain, other.best_j, other.best_beta.data(),
                (*st.pb->B)[other.best_j].K);
-    singular.insert(singular.end(), other.singular.begin(),
-                    other.singular.end());
   }
 };
 
@@ -880,7 +863,7 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
   for (int j = 0; j < p; ++j) {
     Kmax = std::max(Kmax, B[j].K);
     Wmax = std::max(Wmax, B[j].W);
-    work += (double)n * B[j].W * (pb.family == 0 ? 1.0 : 0.5 * (B[j].W + 3));
+    work += (double)n * B[j].W;
   }
 
   out.sel.assign(pb.mstop, -1);
@@ -895,32 +878,19 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
   std::vector<double> Fte(pb.nte, pb.F0te);
   int next_grid = 0;
 
-  // Pseudo-residuals u, working weights w (binomial) and g = W u.
-  std::vector<double> u(n), w, gbuf;
+  // Pseudo-residuals u and, with prior weights, g = W u.
+  std::vector<double> u(n), gbuf;
   const bool weighted = (pb.wp != nullptr);
-  if (pb.family == 0) {
-    for (int i = 0; i < n; ++i) u[i] = pb.y[i] - F[i];
-    if (weighted) {
-      gbuf.resize(n);
-      for (int i = 0; i < n; ++i) gbuf[i] = pb.wp[i] * u[i];
-    }
-  } else {
-    w.resize(n);
-    gbuf.resize(n);
-    for (int i = 0; i < n; ++i) {
-      double mu_i = bgam_sigmoid(F[i]);
-      mu_i = std::max(1e-6, std::min(1.0 - 1e-6, mu_i));
-      u[i] = pb.y[i] - mu_i;
-      w[i] = (weighted ? pb.wp[i] : 1.0) * mu_i * (1.0 - mu_i);
-      gbuf[i] = w[i] * u[i];
-    }
-  }
+  if (weighted) gbuf.resize(n);
+  for (int i = 0; i < n; ++i)
+    u[i] = pb.family == 0 ? pb.y[i] - F[i]
+                          : 4.0 * (pb.y[i] - bgam_sigmoid(F[i]));
+  if (weighted)
+    for (int i = 0; i < n; ++i) gbuf[i] = pb.wp[i] * u[i];
 
-  // Gaussian: G_j and the factor of G_j + lambda_j P_j do not change.
-  std::vector<std::vector<double>> Gfix, Lfix;
-  if (pb.family == 0) {
-    Gfix.resize(p);
-    Lfix.resize(p);
+  // G_j and the factor of G_j + lambda_j P_j do not change.
+  std::vector<std::vector<double>> Gfix(p), Lfix(p);
+  {
     std::vector<double> A((std::size_t)Kmax * Kmax);
     for (int j = 0; j < p; ++j) {
       const int K = B[j].K;
@@ -953,7 +923,7 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
     const bool fits = 8.0 * sumK * sumK <= BGAM_GRAM_MAX_BYTES;
     use_gram = (pb.gram > 0) || (fits && sumW <= (double)pb.mstop);
   }
-  const double* g0 = (pb.family == 0 && !weighted) ? u.data() : gbuf.data();
+  const double* g0 = weighted ? gbuf.data() : u.data();
   if (use_gram) {
     cross.p = p;
     cross.blk.resize((std::size_t)p * (p + 1) / 2);
@@ -978,12 +948,10 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
   BgamScanState st;
   st.pb = &pb;
   st.r = use_gram ? &rfix : nullptr;
-  st.g = (pb.family == 0 && !weighted) ? u.data() : gbuf.data();
-  st.w = (pb.family == 0) ? nullptr : w.data();
+  st.g = g0;
   st.G = &Gfix;
   st.L = &Lfix;
   st.Kmax = Kmax;
-  st.Wmax = Wmax;
 
   const bool par = (pb.nthreads != 1) && p > 1 && work >= BGAM_PAR_MIN_WORK;
   BgamScan serial(st);
@@ -998,14 +966,11 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
                                    /*grainSize=*/1, pb.nthreads);
       jstar = threaded.best_j;
       bstar = threaded.best_beta;
-      std::sort(threaded.singular.begin(), threaded.singular.end());
-      for (int jf : threaded.singular) out.singular.emplace_back(jf, m + 1);
     } else {
       serial.reset();
       serial(0, (std::size_t)p);
       jstar = serial.best_j;
       bstar = serial.best_beta;
-      for (int jf : serial.singular) out.singular.emplace_back(jf, m + 1);
     }
     const double* beta_star = bstar.data();
 
@@ -1047,12 +1012,9 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
     } else {
       double dev = 0.0;
       for (int i = 0; i < n; ++i) {
-        double mu_i = bgam_sigmoid(F[i]);
-        mu_i = std::max(1e-6, std::min(1.0 - 1e-6, mu_i));
-        u[i] = pb.y[i] - mu_i;
-        // effective weight includes the prior weight
-        w[i] = (weighted ? pb.wp[i] : 1.0) * mu_i * (1.0 - mu_i);
-        gbuf[i] = w[i] * u[i];
+        const double mu_i = bgam_sigmoid(F[i]);
+        u[i] = 4.0 * (pb.y[i] - mu_i);
+        if (weighted) gbuf[i] = pb.wp[i] * u[i];
         const double mu_d = std::max(1e-10, std::min(1.0 - 1e-10, mu_i));
         dev -= 2.0 * (pb.y[i] > 0.5 ? std::log(mu_d) : std::log(1.0 - mu_d));
       }
@@ -1171,11 +1133,8 @@ static void bgam_raise(const BgamRun& run) {
     Rcpp::stop("bgam_prefactor_cpp: Cholesky failed (A_j not positive "
                "definite). Check that lambda > 0 and B_j has full column "
                "rank.");
-  for (const std::pair<int, int>& s : run.singular)
-    Rcpp::warning("bgam: base-learner %d singular at iteration %d; "
-                  "skipping.", s.first, s.second);
   if (run.fail_step > 0)
-    Rcpp::stop("bgam_boost_cpp: all base-learners were singular at "
+    Rcpp::stop("bgam_boost_cpp: no base-learner had a finite fit at "
                "iteration %d; cannot proceed.", run.fail_step);
 }
 

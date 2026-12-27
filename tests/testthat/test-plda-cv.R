@@ -32,10 +32,17 @@ test_that("plda autotune honors an explicit K", {
   expect_equal(fit$K, 1L)
 })
 
-test_that(".plda_lambda_grid spans a real data-driven range", {
-  g <- roadrunner:::.plda_lambda_grid(as.matrix(iris[, 1:4]),
-                                      as.integer(iris$Species), G = 3L)
+test_that("the default lambda grid reaches the all-zero discriminant, and no further", {
+  g <- roadrunner:::.plda_lambda_grid()
   expect_length(g, 12L)
-  expect_gt(max(g), 0.1)          # not the old collapsed 1e-8 grid
   expect_true(all(diff(g) > 0))   # ascending
+  set.seed(1)
+  # One useful column: the leading direction is that column alone, the case
+  # that needs the largest lambda.
+  for (x in list(as.matrix(iris[, 1:4]), cbind(as.integer(iris$Species) + rnorm(150) / 9),
+                 1e6 * matrix(rnorm(600), 150))) {
+    d <- \(l) plda(x, iris$Species, K = 1, lambda = l)$discrim
+    expect_true(all(d(max(g)) == 0))
+    expect_true(any(d(min(g)) != 0))
+  }
 })

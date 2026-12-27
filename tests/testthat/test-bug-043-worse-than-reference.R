@@ -53,3 +53,46 @@ test_that("ares() can put a knot at every value of a column with few values", {
   expect_true(2 %in% fit$cuts[fit$dirs != 0])
   expect_lt(sqrt(mean((y - predict(fit, cbind(x = as.numeric(x))))^2)), 1e-8)
 })
+
+test_that("binomial bgam() heads for the maximum likelihood fit", {
+  # Boosting linear base-learners for long enough gives logistic regression.
+  set.seed(3)
+  n <- 300
+  x <- cbind(a = rep(0:1, n / 2), b = rnorm(n))
+  y <- rbinom(n, 1, plogis(1.5 * x[, 1] - 2 * x[, 2]))
+  X <- x[, 1, drop = FALSE]
+  lin <- list(X - mean(X))
+  w <- runif(n, 0.5, 2)
+  for (wts in list(NULL, w)) {
+    ww <- if (is.null(wts)) rep(1, n) else wts
+    ref <- suppressWarnings(glm(y ~ X, family = binomial, weights = ww))
+    f0 <- unname(coef(ref)[1] + coef(ref)[2] * mean(X))
+    fit <- bgam_boost_cpp(y, rep(f0, n), lin, list(matrix(0, 1, 1)), 0, 0.5, 400L, 1L, 1L,
+                          w_prior = wts)
+    expect_equal(as.numeric(fit$fitted), unname(predict(ref)), tolerance = 1e-6)
+  }
+  # And the deviance never rises, even with nu = 1.
+  fit <- bgam(x, y, family = "binomial", mstop = 100, nu = 1)
+  expect_true(all(diff(fit$loss_path) <= 1e-12))
+})
+
+test_that("a tuning value the user supplies is used", {
+  set.seed(4)
+  x <- matrix(rnorm(400), 100, dimnames = list(NULL, letters[1:4]))
+  y <- x[, 1] + rnorm(100)
+  expect_identical(bgam(x, y, mstop = 37)$mstop, 37L)
+  expect_true(bgam(x, y, mstop = 37, mstop_max = 50, autotune = TRUE)$mstop %in% (1:5 * 10L))
+  cl <- factor(y > 0)
+  fit <- plda(x, cl, lambda = 0.123)
+  expect_identical(fit$lambda, 0.123)
+  expect_null(fit$cv)
+  expect_false(is.null(plda(x, cl, lambda = 0.123, autotune = TRUE)$cv))
+})
+
+test_that("plda() predicts the largest class when no predictor helps", {
+  set.seed(5)
+  x <- matrix(rnorm(150 * 6), 150)
+  y <- factor(rep(c("a", "b"), c(100, 50)))
+  fit <- plda(x, y)
+  expect_lt(mean(predict(fit, matrix(rnorm(6000), 1000), type = "class") == "b"), 0.05)
+})

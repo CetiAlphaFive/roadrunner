@@ -87,10 +87,8 @@
 #' @param encoding_spec Optional pre-built encoding recipe passed to
 #'   `rr_encode_factors()`. Default `NULL`.
 #' @param weights Optional strictly positive numeric weight vector of length
-#'   `nrow(x)`.  For `"gaussian"`, weights scale the pseudo-residual sum of
-#'   squares used for base-learner selection and the Cholesky prefactor.  For
-#'   `"binomial"`, weights scale the IRLS working weights
-#'   \eqn{w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)}{w_i * mu_i * (1 - mu_i)}.
+#'   `nrow(x)`.  Weights scale the pseudo-residual sum of squares used to
+#'   fit and to select base-learners.
 #'   With `autotune = TRUE` the cross-validation fits use the weights too,
 #'   and the held-out loss is a weighted mean.  Only the relative sizes of the
 #'   weights matter: they are rescaled to mean one.  Default `NULL` (unweighted).
@@ -99,17 +97,17 @@
 #' @param nu Boosting shrinkage / learning rate.  Must be in `(0, 1]`.
 #'   Smaller values require more iterations but produce smoother solution
 #'   paths.  Default `0.1`.
-#' @param mstop Number of boosting iterations to run.  If `NULL` and
-#'   `autotune = FALSE`, defaults to `mstop_max`.  If `autotune = TRUE`,
-#'   `mstop` is set to the CV-selected `mstop_opt`.
-#' @param autotune If `TRUE` (default), selects `mstop` by k-fold
+#' @param mstop Number of boosting iterations to run.  If you supply it, it is
+#'   used as given and cross-validation is off, unless you also ask for
+#'   `autotune = TRUE`.  If `NULL`, the CV-selected `mstop_opt`, or `mstop_max`
+#'   with `autotune = FALSE`.
+#' @param autotune If `TRUE` (the default when `mstop` is not supplied), selects `mstop` by k-fold
 #'   cross-validation over the grid `seq(10, mstop_max, by = 10)` using MSE
 #'   (gaussian) or binomial deviance (binomial) as the criterion.  A
 #'   successive-halving early-stop rule terminates the grid scan once CV loss
 #'   rises more than 2% of its range above the running best.
 #' @param mstop_max Maximum iterations for the CV grid (and the default when
-#'   `autotune = FALSE` and `mstop = NULL`).  Reduced automatically to
-#'   `max(50, 2 * n)` when `n < 100`.  Default `300L`.
+#'   `autotune = FALSE` and `mstop = NULL`).  Default `300L`.
 #' @param nfold Number of CV folds.  Default `5L`.
 #' @param seed.cv Integer seed for CV fold construction.  Default `NULL`.
 #'   Binomial CV folds are stratified by response class.
@@ -448,6 +446,7 @@ bgam.default <- function(x, y,
     stop("bgam: dpen must be between 1 and degree.", call. = FALSE)
   if (!is.numeric(nu) || length(nu) != 1L || nu <= 0 || nu > 1)
     stop("bgam: nu must be in (0, 1].", call. = FALSE)
+  if (missing(autotune) && !is.null(mstop)) autotune <- FALSE
   if (!is.null(mstop) && (mstop < 1L))
     stop("bgam: mstop must be >= 1.", call. = FALSE)
   if (!is.numeric(df_target) || length(df_target) != 1L || df_target <= 1)
@@ -569,7 +568,7 @@ bgam.default <- function(x, y,
     }
   }
 
-  # ---- Cholesky prefactors (gaussian path; binomial refactors per step) ---
+  # ---- Cholesky prefactors ---------------------------
   # For weighted gaussian fits, include prior weights in A_j = B_j'WB_j + lambda P_j.
   chol_list <- vector("list", p)
   for (j in seq_len(p)) {

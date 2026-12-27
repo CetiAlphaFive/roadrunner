@@ -19,12 +19,16 @@ plda <- function(x, ...) UseMethod("plda")
 #' @param K Number of discriminant vectors (`<= G-1`). If supplied, `K` is
 #'   fixed; if `NULL` (default), `K` is chosen by cross-validation along with
 #'   `lambda`. When `autotune = FALSE`, `NULL` means `G-1`.
-#' @param lambda Magnitude penalty. Required when `autotune = FALSE`.
+#' @param lambda Magnitude penalty. If you supply it, it is used as given and
+#'   cross-validation is off, unless you also ask for `autotune = TRUE`.
 #' @param penalty `"L1"` (default) or `"fused"`.
 #' @param lambda2 Fused-lasso difference penalty (used when `penalty = "fused"`).
-#' @param autotune If `TRUE` (default), cross-validate `lambda` (and `K`).
+#' @param autotune If `TRUE` (the default when `lambda` is not supplied),
+#'   cross-validate `lambda` (and `K`).
 #' @param nfold CV folds.
-#' @param lambda_grid Optional CV grid.
+#' @param lambda_grid Optional CV grid. The default is 12 values, evenly
+#'   spaced on the log scale, from 0.02 to 2. At 2 every coefficient is zero
+#'   and the largest class is predicted.
 #' @param maxit MM solver maximum iterations.
 #' @param tol MM solver convergence tolerance.
 #' @param na.action How missing predictor values are handled. `"impute"`
@@ -184,6 +188,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # err_slot = 0, biasing the CV error toward 0 and selecting the wrong
   # lambda. Reject upfront with a clear message recommending the
   # largest valid nfold.
+  if (missing(autotune) && !is.null(lambda)) autotune <- FALSE
   if (autotune) {
     min_class <- min(class_counts)
     if (nfold > min_class)
@@ -255,16 +260,12 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 
 #' @keywords internal
 #' @noRd
-# Default data-driven log-spaced lambda grid.
-# `hi` is the largest standardized between-class mean across features.
-.plda_lambda_grid <- function(x, yint, G, n = 12L, nthreads = 1L) {
-  # per-class means of the standardized data (centred by the global mean,
-  # scaled by the within-class sd); rows = classes
-  cm <- plda_prep_cpp(x, as.integer(yint), G, as.integer(nthreads))$cmeans
-  # upper lambda: largest standardized between-class signal across features
-  hi <- max(abs(cm)) + 1e-8
-  exp(seq(log(hi * 1e-3), log(hi), length.out = n))
-}
+# Default lambda grid, evenly spaced on the log scale. The solver multiplies
+# lambda by d, the leading eigenvalue of the between-class covariance, and
+# soft-thresholds d * v at d * lambda / 2, where v is a unit vector. So the
+# useful range is the same for all data, and at lambda = 2 the discriminant is
+# zero: the fit cross-validation should choose when no predictor helps.
+.plda_lambda_grid <- function(n = 12L) exp(seq(log(0.02), log(2), length.out = n))
 
 #' @keywords internal
 #' @noRd
@@ -285,8 +286,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                      lambda_grid, maxit, tol, nthreads = 1L, tune_K = TRUE) {
   # Save and restore the global RNG state so this call does not leak a seed
   # change to the caller — consistent with .ares_autotune and .krls_lambdasearch.
-  # MUST be the very first statements: .plda_lambda_grid calls plda_wcsd_cpp
-  # (an Rcpp export) which creates .Random.seed via RNGScope/GetRNGstate(), so
+  # MUST be the very first statements: an Rcpp export creates .Random.seed via RNGScope/GetRNGstate(), so
   # the existence check must run before any C++ is touched.
   if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
     old_seed <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
@@ -294,7 +294,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   } else {
     on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
   }
-  if (is.null(lambda_grid)) lambda_grid <- .plda_lambda_grid(x, yint, G, nthreads = nthreads)
+  if (is.null(lambda_grid)) lambda_grid <- .plda_lambda_grid()
   n <- nrow(x)
   set.seed(0L)
   # Class-stratified fold assignment: each class is spread evenly across folds

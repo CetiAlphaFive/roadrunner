@@ -22,7 +22,7 @@ test_that(".plda_cv picks the largest lambda among tied-minimum CV errors", {
   yint <- as.integer(rep(c(1L, 2L), each = n_per))
   G <- 2L
 
-  grid <- .plda_lambda_grid(x, yint, G)
+  grid <- .plda_lambda_grid()
   cv <- roadrunner:::.plda_cv(x, yint, G, K = 1L, penalty = "L1",
                               pen_code = 0L, lam2 = 0, nfold = 5L,
                               lambda_grid = grid, maxit = 100L, tol = 1e-6,
