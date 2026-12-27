@@ -201,7 +201,7 @@
 #'   infinite values are an error, and so is a missing response.
 #' @param encoding How factor or character columns of a data-frame `x` are
 #'   converted: `"onehot"` (default, treatment dummies as in
-#'   [.rr_model_matrix()]), `"means"`, `"integer"` or `"auto"`; see
+#'   [stats::model.matrix()]), `"means"`, `"integer"` or `"auto"`; see
 #'   [rr_encode_factors()].
 #' @param encoding_spec Optional per-column encoding recipe passed to
 #'   [rr_encode_factors()].
