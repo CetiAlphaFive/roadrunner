@@ -41,8 +41,8 @@ gaps that held up was traced. These were bugs or poor defaults:
 - **`ares()` defaults now follow earth for every family**: `fast.k = 20` (was 10), `auto.linpreds = TRUE` and
   `adjust.endspan = 2` (until now for binomial only). Pass the old values to get them back.
 - **`bart()` had too few cut points on small data.** A predictor with 21 to 100 distinct values got only the midpoints
-  between them; it now gets the `numcut` evenly spaced cut points that the documentation promised for larger data, as in
-  dbarts. Predictions between training rows change more gradually.
+  between them; it now gets `numcut` evenly spaced cut points, as larger data and dbarts do. Predictions between
+  training rows change more gradually.
 - **`plda(lambda = )` and `bgam(mstop = )` were ignored** unless `autotune = FALSE` was given too. A value you supply is
   now used.
 - **`plda()` searched the wrong range of `lambda`.** The default grid depended on the class means, which have no bearing
