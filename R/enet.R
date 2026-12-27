@@ -253,6 +253,9 @@
 #'   to unit variance for the fit. Coefficients are on the original scale.
 #' @param cox.ties `"efron"` (default, as in `survival::coxph()`) or
 #'   `"breslow"` (the default of glmnet 5.2).
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Arguments passed to `enet.default()` (formula method); otherwise
 #'   an unknown argument gives a warning.
 #' @return An object of class `"enet"`: a list with the path (`lambda`,
@@ -397,7 +400,9 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
                          keep = FALSE,
                          type.multinomial = c("ungrouped", "grouped"),
                          standardize.response = FALSE,
-                         cox.ties = c("efron", "breslow"), ...) {
+                         cox.ties = c("efron", "breslow"), tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("enet", tune, match.call(), environment(), x, y))
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   origin <- attr(x, "rr_origin")
   attr(x, "rr_origin") <- NULL

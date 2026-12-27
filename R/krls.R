@@ -282,6 +282,9 @@
 #'   `approx = "nystrom"`, `lambda.method` in `c("gcv", "mll")`,
 #'   `varmod != "none"`, and `predict(type = "variance")` — all error
 #'   at fit / predict time.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Currently unused (caught for forward compatibility).
 #'
 #' @details
@@ -500,7 +503,9 @@ krls.default <- function(X, y,
                          poly_c = 1.0,
                          loss = c("ls", "logistic"),
                          trace = NULL, nthreads = 0L,
-                         print.level = NULL, ...) {
+                         print.level = NULL, tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("krls", tune, match.call(), environment(), X, y, "X"))
   # Set by krls.formula when a categorical value was imputed in the model
   # frame: the medians of every column are stored as well.
   na_force <- isTRUE(attr(X, "rr_na_force"))

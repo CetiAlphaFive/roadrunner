@@ -8,6 +8,9 @@
 #' @param x Numeric predictor matrix or a data frame (factor / character
 #'   columns are expanded to a numeric model matrix via `model.matrix(~ ., x)`,
 #'   with the intercept column dropped), or a formula for the formula interface.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Passed to methods.
 #' @return An object of S3 class `"plda"`. The sign of a discriminant vector
 #'   (a column of `discrim`) is fixed by its starting direction, whose entry
@@ -62,7 +65,9 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                          na.action = c("impute", "omit"),
                          encoding = c("onehot", "means", "integer", "auto"),
                          encoding_spec = NULL,
-                         nthreads = 0L, ...) {
+                         nthreads = 0L, tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("plda", tune, match.call(), environment(), x, y))
   # Save and restore the global RNG state so plda() does not leave .Random.seed
   # behind when the caller had none — every Rcpp export (plda_wcsd_cpp,
   # plda_fit_cpp, plda_project_cpp) creates .Random.seed via RNGScope.

@@ -17,6 +17,10 @@ bart_fit_cpp <- function(xbin, ncut, y, w, binary, ntree, nburn, nsamp, thin, nc
     .Call(`_roadrunner_bart_fit_cpp`, xbin, ncut, y, w, binary, ntree, nburn, nsamp, thin, nchain, alpha, beta, tau, nu, lambda, sigma, offset, min_leaf, max_depth, p_grow, p_prune, p_cut, scored, seed, nthreads, keep_trees, miss, cat)
 }
 
+bart_many_cpp <- function(args, nthreads) {
+    .Call(`_roadrunner_bart_many_cpp`, args, nthreads)
+}
+
 bart_predict_cpp <- function(code, right, mu, tree_start, ntree, xbin, probs, binary, link, offset, scale, shift, draws, nthreads, mdir = NULL, cix = NULL, catbits = NULL, catw = 0L) {
     .Call(`_roadrunner_bart_predict_cpp`, code, right, mu, tree_start, ntree, xbin, probs, binary, link, offset, scale, shift, draws, nthreads, mdir, cix, catbits, catw)
 }
@@ -59,6 +63,10 @@ bgam_predict_cpp <- function(B_new_list, beta_list, F0_scalar) {
 
 boost_fit_cpp <- function(Xf, Xc, ccard, y, w, par, Xf_ev, Xc_ev, y_ev, w_ev) {
     .Call(`_roadrunner_boost_fit_cpp`, Xf, Xc, ccard, y, w, par, Xf_ev, Xc_ev, y_ev, w_ev)
+}
+
+boost_cv_cpp <- function(Xf, Xc, ccard, y, w, pars, folds, job_par, job_fold, keep, nthreads) {
+    .Call(`_roadrunner_boost_cv_cpp`, Xf, Xc, ccard, y, w, pars, folds, job_par, job_fold, keep, nthreads)
 }
 
 boost_predict_cpp <- function(model, xnum, xcat, cmap, cna, n, ntree, nthreads) {
@@ -411,5 +419,17 @@ rr_all_finite_cpp <- function(x) {
 
 rr_simd_math_cpp <- function(x, p) {
     .Call(`_roadrunner_rr_simd_math_cpp`, x, p)
+}
+
+tune_unif_cpp <- function(n, seed, which) {
+    .Call(`_roadrunner_tune_unif_cpp`, n, seed, which)
+}
+
+tune_design_cpp <- function(n, kind, snap, spread, seed, known) {
+    .Call(`_roadrunner_tune_design_cpp`, n, kind, snap, spread, seed, known)
+}
+
+tune_propose_cpp <- function(U, y, kind, snap, method, q, seed, iter) {
+    .Call(`_roadrunner_tune_propose_cpp`, U, y, kind, snap, method, q, seed, iter)
 }
 

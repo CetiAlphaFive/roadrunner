@@ -140,12 +140,17 @@
 #'   the central-fit values; no re-autotune per replicate.
 #' @param seed Optional integer RNG seed for the bagging loop.  Default
 #'   `NULL`.
+#' @param foldid Optional fold numbers, one per row, for the cross-validation of `mstop`,
+#'   in place of `nfold` and `seed.cv`.
 #' @param nthreads Number of threads.  `0` (the default) uses
 #'   `getOption("roadrunner.nthreads")` when that is set and every available
 #'   thread otherwise; `1` = serial execution.  Threads run the cross-validation folds
 #'   side by side (`autotune = TRUE`) and, when the data are large enough to
 #'   gain from it, the scan over predictors in each boosting iteration.
 #'   Results are byte-identical across all `nthreads` values.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Passed to the default method from the formula method; otherwise
 #'   currently unused.
 #'
@@ -299,7 +304,10 @@ bgam.default <- function(x, y,
                          n.boot        = 0L,
                          seed          = NULL,
                          nthreads      = 0L,
-                         ...) {
+                         foldid        = NULL,
+                         tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("bgam", tune, match.call(), environment(), x, y))
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   # Validate family before match.arg so the error message is user-friendly.
@@ -408,6 +416,14 @@ bgam.default <- function(x, y,
   x <- na_res$x
   y <- na_res$y
   weights <- na_res$weights
+  if (!is.null(foldid)) {
+    if (length(foldid) != length(na_res$keep %||% y) || anyNA(foldid) ||
+        length(unique(foldid)) < 2L)
+      stop("bgam: foldid must have one fold per row, at least two folds and no missing ",
+           "values.", call. = FALSE)
+    if (!is.null(na_res$keep)) foldid <- foldid[na_res$keep]
+    foldid <- match(foldid, sort(unique(foldid)))
+  }
   na_medians <- na_res$na.medians
   na_idx <- if (!is.null(na_res$keep)) which(!na_res$keep) else NULL
 
@@ -604,7 +620,7 @@ bgam.default <- function(x, y,
       nu = nu, mstop_max = mstop_max, nfold = nfold, seed.cv = seed.cv,
       B_list = band_list, DtD_list = DtD_list, lambda_vec = lambda_vec,
       F0_scalar = F0_scalar, nthreads = nthreads, weights = weights,
-      degree = degree
+      degree = degree, foldid = foldid
     )
     mstop_opt <- cv_result$mstop_opt
     mstop_use <- mstop_opt
@@ -830,7 +846,7 @@ bgam.default <- function(x, y,
 .bgam_cv_mstop <- function(x, y, family, nu, mstop_max, nfold, seed.cv,
                             B_list, DtD_list,
                             lambda_vec, F0_scalar, nthreads, weights,
-                            degree) {
+                            degree, foldid = NULL) {
   n <- nrow(x)
   p <- length(B_list)
   fam_int <- if (identical(family, "binomial")) 1L else 0L
@@ -838,10 +854,12 @@ bgam.default <- function(x, y,
   grid <- seq(10L, mstop_max, by = 10L)
   ng   <- length(grid)
 
-  if (!is.null(seed.cv)) set.seed(as.integer(seed.cv))
-
   # Build fold assignments
-  if (identical(family, "binomial")) {
+  if (is.null(foldid) && !is.null(seed.cv)) set.seed(as.integer(seed.cv))
+  if (!is.null(foldid)) {
+    fold_id <- foldid
+    nfold <- max(foldid)
+  } else if (identical(family, "binomial")) {
     # Stratified: assign folds within each class
     idx0 <- which(y == 0)
     idx1 <- which(y == 1)

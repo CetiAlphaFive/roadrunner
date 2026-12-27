@@ -311,6 +311,10 @@ struct Params {
   bool has_time = false;   // the rows' own order instead of random permutations
   double model_size_reg = 0.5;
   bool ordered = false;    // boosting_type = "Ordered"
+  // boost_cv_cpp(): the fits run side by side, so only the calling thread asks R about
+  // an interrupt (without its jump) and all of them watch `stop`.
+  std::atomic<bool>* stop = nullptr;
+  bool asks = false;
 };
 
 // A candidate predictor at one level of a tree. The bins of a statistic are
@@ -901,6 +905,9 @@ struct KeyTable {
   }
 };
 
+void boost_ask(void*) { R_CheckUserInterrupt(); }
+bool boost_interrupted() { return R_ToplevelExec(boost_ask, nullptr) == FALSE; }
+
 struct Fitter {
   const Params& P;
   const boost_simd::Kernels& K = boost_simd::kernels();
@@ -937,6 +944,9 @@ struct Fitter {
   std::vector<double> ofit;   // ordered boosting: each training row's prediction from rows before it
   double bias = 0.0, wsum = 0.0;
   int best_iter = 0;
+  bool keep_best = false;     // keep the evaluation rows' values at the best iteration
+  bool want_model = true;     // build the tables the model needs to predict
+  std::vector<double> Fbest;
 
   explicit Fitter(const Params& p) : P(p) {}
 
@@ -1521,7 +1531,11 @@ struct Fitter {
     };
 
     for (int t = 0; t < P.iterations; ++t) {
-      if (t % 16 == 0) Rcpp::checkUserInterrupt();
+      if (t % 16 == 0) {
+        if (!P.stop) Rcpp::checkUserInterrupt();
+        else if (P.asks && boost_interrupted()) P.stop->store(true);
+      }
+      if (P.stop && P.stop->load(std::memory_order_relaxed)) return;
       // the permutation whose ordered statistics choose this tree
       const int r = np > 1
         ? 1 + (int)(hkey(P.seed, 0x54, (std::uint64_t)t, 0) % (std::uint64_t)nstruct) : 0;
@@ -2065,6 +2079,7 @@ struct Fitter {
         if (m < best_metric) {
           best_metric = m;
           best_iter = t + 1;
+          if (keep_best) Fbest = Fev;
         }
       }
       trees.push_back(std::move(tree));
@@ -2085,6 +2100,7 @@ struct Fitter {
       for (double& v : ofit) v /= (double)(np - ofirst);
     }
     fsbits.clear();
+    if (!want_model) return;
     if (!has_ev) best_iter = (int)trees.size();
     if (has_ev && P.use_best) {
       for (std::size_t k = (std::size_t)best_iter; k < trees.size(); ++k)
@@ -2142,14 +2158,7 @@ void bin_data(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc,
     for (int i = 0; i < d.n; ++i) d.ccode[c][i] = Xc(i, c);
 }
 
-}  // namespace
-
-// [[Rcpp::export]]
-Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc,
-                         const Rcpp::IntegerVector& ccard, const Rcpp::NumericVector& y,
-                         const Rcpp::NumericVector& w, const Rcpp::List& par,
-                         const Rcpp::NumericMatrix& Xf_ev, const Rcpp::IntegerMatrix& Xc_ev,
-                         const Rcpp::NumericVector& y_ev, const Rcpp::NumericVector& w_ev) {
+Params read_params(const Rcpp::List& par) {
   Params P;
   P.loss = Rcpp::as<int>(par["loss"]);
   P.iterations = Rcpp::as<int>(par["iterations"]);
@@ -2175,18 +2184,16 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
   P.model_size_reg = Rcpp::as<double>(par["model_size_reg"]);
   if (par.containsElementNamed("ordered")) P.ordered = Rcpp::as<bool>(par["ordered"]);
   if (P.has_time) P.nperm = 1;
+  return P;
+}
 
-  Fitter fit(P);
-  const int n = y.size(), pf = Xf.ncol(), pc = Xc.ncol();
-  fit.borders.resize(pf);
-  bin_data(Xf, Xc, fit.borders, fit.tr, true, P.border_count, P.nthreads);
-  fit.tr.n = n;
+// What a fit needs besides its bins, categories, response and weights.
+void prepare(Fitter& fit) {
+  const Params& P = fit.P;
+  const int n = fit.tr.n;
   if (n < 65536) fit.row_chunk = 2048;
-  fit.fhist.resize(pf);
-  fit.fhist_level.assign(pf, -1);
-  fit.ccard.assign(ccard.begin(), ccard.end());
-  fit.y.assign(y.begin(), y.end());
-  fit.w.assign(w.begin(), w.end());
+  fit.fhist.resize(fit.tr.pf);
+  fit.fhist_level.assign(fit.tr.pf, -1);
   fit.wsum = std::accumulate(fit.w.begin(), fit.w.end(), 0.0);
   // the upper class of the response, for the target statistics
   fit.tcls.resize(n);
@@ -2214,6 +2221,27 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
       std::swap(p[i], p[j]);
     }
   }
+}
+
+}  // namespace
+
+// [[Rcpp::export]]
+Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc,
+                         const Rcpp::IntegerVector& ccard, const Rcpp::NumericVector& y,
+                         const Rcpp::NumericVector& w, const Rcpp::List& par,
+                         const Rcpp::NumericMatrix& Xf_ev, const Rcpp::IntegerMatrix& Xc_ev,
+                         const Rcpp::NumericVector& y_ev, const Rcpp::NumericVector& w_ev) {
+  const Params P = read_params(par);
+
+  Fitter fit(P);
+  const int n = y.size(), pf = Xf.ncol(), pc = Xc.ncol();
+  fit.borders.resize(pf);
+  bin_data(Xf, Xc, fit.borders, fit.tr, true, P.border_count, P.nthreads);
+  fit.tr.n = n;
+  fit.ccard.assign(ccard.begin(), ccard.end());
+  fit.y.assign(y.begin(), y.end());
+  fit.w.assign(w.begin(), w.end());
+  prepare(fit);
   if (y_ev.size() > 0) {
     fit.has_ev = true;
     bin_data(Xf_ev, Xc_ev, fit.borders, fit.ev, false, 0, P.nthreads);
@@ -2296,6 +2324,151 @@ Rcpp::List boost_fit_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatri
     Rcpp::Named("eval_metric") = Rcpp::NumericVector(fit.evhist.begin(), fit.evhist.end()),
     Rcpp::Named("best_iteration") = fit.best_iter,
     Rcpp::Named("ordered_fitted") = Rcpp::NumericVector(fit.ofit.begin(), fit.ofit.end()));
+}
+
+// Fits boosted trees for several settings on several training sets and scores each on the
+// rows its training set leaves out: the cross-validation behind the tuning of
+// boosted_trees(). The fits run side by side, one thread each when there are at least as
+// many fits as threads, and each is the fit boost_fit_cpp() makes from the same rows, so
+// nothing depends on the thread count. The borders and bins of a training set are found
+// once per border count, and no model is built.
+//
+// Xf, Xc, ccard, y, w: all rows. pars: one parameter list per setting. folds: per
+// training set, list(train, test) of zero-based row numbers. job_par, job_fold: the fits
+// to run, zero-based. keep: also return the held-out rows' values (link scale) at the
+// best iteration.
+// Returns, per fit, the loss after each tree and those values (or NULL).
+// [[Rcpp::export]]
+Rcpp::List boost_cv_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc,
+                        const Rcpp::IntegerVector& ccard, const Rcpp::NumericVector& y,
+                        const Rcpp::NumericVector& w, const Rcpp::List& pars, const Rcpp::List& folds,
+                        const Rcpp::IntegerVector& job_par, const Rcpp::IntegerVector& job_fold,
+                        bool keep, int nthreads) {
+  const int n = y.size(), pf = Xf.ncol(), pc = Xc.ncol(), nj = job_par.size();
+  if ((pf > 0 && Xf.nrow() != n) || (pc > 0 && Xc.nrow() != n) || w.size() != n ||
+      ccard.size() != pc || job_fold.size() != nj)
+    Rcpp::stop("boost_cv_cpp: arguments of inconsistent sizes.");
+  std::vector<Params> par;
+  for (R_xlen_t k = 0; k < pars.size(); ++k) par.push_back(read_params(pars[k]));
+  std::vector<std::vector<int>> tr, te;
+  for (R_xlen_t k = 0; k < folds.size(); ++k) {
+    const Rcpp::List f = folds[k];
+    tr.push_back(Rcpp::as<std::vector<int>>(f[0]));
+    te.push_back(Rcpp::as<std::vector<int>>(f[1]));
+    if (tr.back().empty() || te.back().empty()) Rcpp::stop("boost_cv_cpp: an empty fold.");
+    for (const auto* v : {&tr.back(), &te.back()})
+      for (int i : *v) if (i < 0 || i >= n) Rcpp::stop("boost_cv_cpp: a row number out of range.");
+  }
+  // the distinct (training set, border count) pairs of the jobs
+  struct Binned { int fold, borders; std::vector<std::vector<double>> cuts; Data tr, te; };
+  std::vector<Binned> bins;
+  std::vector<int> job_bin(nj);
+  for (int j = 0; j < nj; ++j) {
+    if (job_par[j] < 0 || job_par[j] >= (int)par.size() || job_fold[j] < 0 || job_fold[j] >= (int)tr.size())
+      Rcpp::stop("boost_cv_cpp: a job out of range.");
+    const int bc = par[job_par[j]].border_count;
+    std::size_t k = 0;
+    while (k < bins.size() && !(bins[k].fold == job_fold[j] && bins[k].borders == bc)) ++k;
+    if (k == bins.size()) {
+      bins.push_back(Binned());
+      bins[k].fold = job_fold[j];
+      bins[k].borders = bc;
+    }
+    job_bin[j] = (int)k;
+  }
+  const double *xf = pf ? &Xf[0] : nullptr, *yp = y.begin(), *wp = w.begin();
+  const int* xc = pc ? &Xc[0] : nullptr;
+  const std::vector<int> card(ccard.begin(), ccard.end());
+  std::vector<std::vector<double>> hist(nj), pred(nj);
+  std::atomic<bool> stop{false};
+  std::mutex mu;
+  std::exception_ptr err;
+  const rr::FpEnv fp;
+  // items 0 .. m - 1 over the threads; body(item, on the calling thread)
+  auto spread = [&](std::size_t m, int width, const std::function<void(std::size_t, bool)>& body) {
+    std::atomic<std::size_t> next{0};
+    auto loop = [&](bool main) {
+      if (!main) fp.apply();
+      for (std::size_t k; !stop.load() && (k = next.fetch_add(1)) < m;) {
+        try { body(k, main); }
+        catch (...) {
+          std::lock_guard<std::mutex> g(mu);
+          if (!err) err = std::current_exception();
+          stop.store(true);
+        }
+      }
+    };
+    std::vector<std::thread> th;
+    for (int t = 1; t < std::min<int>(width, (int)m); ++t) {
+      try { th.emplace_back(loop, false); } catch (...) { break; }
+    }
+    loop(true);
+    for (std::thread& t : th) t.join();
+  };
+  const int threads = std::max(1, nthreads);
+  for (Binned& b : bins) {
+    b.cuts.resize(pf);
+    Data* const ds[2] = {&b.tr, &b.te};
+    for (int s = 0; s < 2; ++s) {
+      ds[s]->n = (int)(s ? te : tr)[b.fold].size();
+      ds[s]->pf = pf;
+      ds[s]->pc = pc;
+      ds[s]->fbin.resize(pf);
+      ds[s]->ccode.resize(pc);
+    }
+  }
+  spread(bins.size() * (std::size_t)(pf + pc), threads, [&](std::size_t k, bool) {
+    Binned& b = bins[k / (std::size_t)(pf + pc)];
+    const int c = (int)(k % (std::size_t)(pf + pc));
+    const std::vector<int>& a = tr[b.fold];
+    const std::vector<int>& e = te[b.fold];
+    if (c < pf) {
+      const double* col = xf + (std::size_t)c * n;
+      std::vector<double> v(a.size());
+      for (std::size_t i = 0; i < a.size(); ++i) v[i] = col[a[i]];
+      b.cuts[c] = make_borders(v.data(), (int)v.size(), b.borders);
+      b.tr.fbin[c].resize(a.size());
+      b.te.fbin[c].resize(e.size());
+      for (std::size_t i = 0; i < a.size(); ++i) b.tr.fbin[c][i] = (std::uint8_t)bin_of(v[i], b.cuts[c]);
+      for (std::size_t i = 0; i < e.size(); ++i) b.te.fbin[c][i] = (std::uint8_t)bin_of(col[e[i]], b.cuts[c]);
+    } else {
+      const int* col = xc + (std::size_t)(c - pf) * n;
+      b.tr.ccode[c - pf].resize(a.size());
+      b.te.ccode[c - pf].resize(e.size());
+      for (std::size_t i = 0; i < a.size(); ++i) b.tr.ccode[c - pf][i] = col[a[i]];
+      for (std::size_t i = 0; i < e.size(); ++i) b.te.ccode[c - pf][i] = col[e[i]];
+    }
+  });
+  const int width = std::min(threads, nj);
+  spread((std::size_t)nj, width, [&](std::size_t j, bool main) {
+    Params P = par[job_par[(R_xlen_t)j]];
+    P.nthreads = std::max(1, threads / width);
+    P.stop = &stop;
+    P.asks = main;
+    const Binned& b = bins[job_bin[j]];
+    Fitter fit(P);
+    fit.borders = b.cuts;
+    fit.tr = b.tr;
+    fit.ev = b.te;
+    fit.has_ev = true;
+    fit.want_model = false;
+    fit.keep_best = keep;
+    fit.ccard = card;
+    for (int i : tr[b.fold]) { fit.y.push_back(yp[i]); fit.w.push_back(wp[i]); }
+    for (int i : te[b.fold]) { fit.yev.push_back(yp[i]); fit.wev.push_back(wp[i]); }
+    prepare(fit);
+    fit.fit();
+    hist[j] = std::move(fit.evhist);
+    pred[j] = std::move(fit.Fbest);
+  });
+  if (err) std::rethrow_exception(err);
+  if (stop.load()) Rcpp::stop("boosted_trees: interrupted by the user");
+  Rcpp::List h(nj), f(nj);
+  for (int j = 0; j < nj; ++j) {
+    h[j] = Rcpp::NumericVector(hist[j].begin(), hist[j].end());
+    if (keep) f[j] = Rcpp::NumericVector(pred[j].begin(), pred[j].end());
+  }
+  return Rcpp::List::create(Rcpp::Named("history") = h, Rcpp::Named("link") = f);
 }
 
 namespace {

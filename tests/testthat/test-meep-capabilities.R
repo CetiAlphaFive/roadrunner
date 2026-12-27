@@ -1,6 +1,6 @@
 # S9: meep_learners()
 cols <- c("learner", "channel", "gaussian", "binomial", "weights_gaussian", "weights_binomial",
-          "na_native", "factor_native", "seed", "thread_invariant", "tuned", "package", "installed", "default")
+          "na_native", "factor_native", "seed", "thread_invariant", "tuned", "tunable", "package", "installed", "default")
 tb <- roadrunner::meep_learners()
 row <- function(nm) tb[tb$learner == nm, , drop = FALSE]
 

@@ -115,6 +115,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_many_cpp
+Rcpp::List bart_many_cpp(const Rcpp::List& args, int nthreads);
+RcppExport SEXP _roadrunner_bart_many_cpp(SEXP argsSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type args(argsSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_many_cpp(args, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_predict_cpp
 Rcpp::List bart_predict_cpp(const Rcpp::IntegerVector& code, const Rcpp::IntegerVector& right, const Rcpp::NumericVector& mu, const Rcpp::IntegerVector& tree_start, int ntree, const Rcpp::IntegerMatrix& xbin, const Rcpp::NumericVector& probs, bool binary, bool link, double offset, double scale, double shift, bool draws, int nthreads, Rcpp::Nullable<Rcpp::IntegerVector> mdir, Rcpp::Nullable<Rcpp::IntegerVector> cix, Rcpp::Nullable<Rcpp::IntegerVector> catbits, int catw);
 RcppExport SEXP _roadrunner_bart_predict_cpp(SEXP codeSEXP, SEXP rightSEXP, SEXP muSEXP, SEXP tree_startSEXP, SEXP ntreeSEXP, SEXP xbinSEXP, SEXP probsSEXP, SEXP binarySEXP, SEXP linkSEXP, SEXP offsetSEXP, SEXP scaleSEXP, SEXP shiftSEXP, SEXP drawsSEXP, SEXP nthreadsSEXP, SEXP mdirSEXP, SEXP cixSEXP, SEXP catbitsSEXP, SEXP catwSEXP) {
@@ -292,6 +304,27 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y_ev(y_evSEXP);
     Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type w_ev(w_evSEXP);
     rcpp_result_gen = Rcpp::wrap(boost_fit_cpp(Xf, Xc, ccard, y, w, par, Xf_ev, Xc_ev, y_ev, w_ev));
+    return rcpp_result_gen;
+END_RCPP
+}
+// boost_cv_cpp
+Rcpp::List boost_cv_cpp(const Rcpp::NumericMatrix& Xf, const Rcpp::IntegerMatrix& Xc, const Rcpp::IntegerVector& ccard, const Rcpp::NumericVector& y, const Rcpp::NumericVector& w, const Rcpp::List& pars, const Rcpp::List& folds, const Rcpp::IntegerVector& job_par, const Rcpp::IntegerVector& job_fold, bool keep, int nthreads);
+RcppExport SEXP _roadrunner_boost_cv_cpp(SEXP XfSEXP, SEXP XcSEXP, SEXP ccardSEXP, SEXP ySEXP, SEXP wSEXP, SEXP parsSEXP, SEXP foldsSEXP, SEXP job_parSEXP, SEXP job_foldSEXP, SEXP keepSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type Xf(XfSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerMatrix& >::type Xc(XcSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type ccard(ccardSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type w(wSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type folds(foldsSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type job_par(job_parSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type job_fold(job_foldSEXP);
+    Rcpp::traits::input_parameter< bool >::type keep(keepSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(boost_cv_cpp(Xf, Xc, ccard, y, w, pars, folds, job_par, job_fold, keep, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1739,12 +1772,57 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// tune_unif_cpp
+Rcpp::NumericVector tune_unif_cpp(int n, double seed, int which);
+RcppExport SEXP _roadrunner_tune_unif_cpp(SEXP nSEXP, SEXP seedSEXP, SEXP whichSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type which(whichSEXP);
+    rcpp_result_gen = Rcpp::wrap(tune_unif_cpp(n, seed, which));
+    return rcpp_result_gen;
+END_RCPP
+}
+// tune_design_cpp
+Rcpp::NumericMatrix tune_design_cpp(int n, const Rcpp::IntegerVector& kind, const Rcpp::List& snap, bool spread, double seed, const Rcpp::NumericMatrix& known);
+RcppExport SEXP _roadrunner_tune_design_cpp(SEXP nSEXP, SEXP kindSEXP, SEXP snapSEXP, SEXP spreadSEXP, SEXP seedSEXP, SEXP knownSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type kind(kindSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type snap(snapSEXP);
+    Rcpp::traits::input_parameter< bool >::type spread(spreadSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type known(knownSEXP);
+    rcpp_result_gen = Rcpp::wrap(tune_design_cpp(n, kind, snap, spread, seed, known));
+    return rcpp_result_gen;
+END_RCPP
+}
+// tune_propose_cpp
+Rcpp::NumericMatrix tune_propose_cpp(const Rcpp::NumericMatrix& U, const Rcpp::NumericVector& y, const Rcpp::IntegerVector& kind, const Rcpp::List& snap, int method, int q, double seed, int iter);
+RcppExport SEXP _roadrunner_tune_propose_cpp(SEXP USEXP, SEXP ySEXP, SEXP kindSEXP, SEXP snapSEXP, SEXP methodSEXP, SEXP qSEXP, SEXP seedSEXP, SEXP iterSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type U(USEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type kind(kindSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type snap(snapSEXP);
+    Rcpp::traits::input_parameter< int >::type method(methodSEXP);
+    Rcpp::traits::input_parameter< int >::type q(qSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type iter(iterSEXP);
+    rcpp_result_gen = Rcpp::wrap(tune_propose_cpp(U, y, kind, snap, method, q, seed, iter));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_mars_fit_cpp", (DL_FUNC) &_roadrunner_mars_fit_cpp, 20},
     {"_roadrunner_mars_basis_cpp", (DL_FUNC) &_roadrunner_mars_basis_cpp, 4},
     {"_roadrunner_mars_backward_only_cpp", (DL_FUNC) &_roadrunner_mars_backward_only_cpp, 12},
     {"_roadrunner_bart_fit_cpp", (DL_FUNC) &_roadrunner_bart_fit_cpp, 28},
+    {"_roadrunner_bart_many_cpp", (DL_FUNC) &_roadrunner_bart_many_cpp, 2},
     {"_roadrunner_bart_predict_cpp", (DL_FUNC) &_roadrunner_bart_predict_cpp, 18},
     {"_roadrunner_bgam_bspline_basis_cpp", (DL_FUNC) &_roadrunner_bgam_bspline_basis_cpp, 4},
     {"_roadrunner_bgam_diff_penalty_cpp", (DL_FUNC) &_roadrunner_bgam_diff_penalty_cpp, 2},
@@ -1756,6 +1834,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_bgam_cv_cpp", (DL_FUNC) &_roadrunner_bgam_cv_cpp, 12},
     {"_roadrunner_bgam_predict_cpp", (DL_FUNC) &_roadrunner_bgam_predict_cpp, 3},
     {"_roadrunner_boost_fit_cpp", (DL_FUNC) &_roadrunner_boost_fit_cpp, 10},
+    {"_roadrunner_boost_cv_cpp", (DL_FUNC) &_roadrunner_boost_cv_cpp, 11},
     {"_roadrunner_boost_predict_cpp", (DL_FUNC) &_roadrunner_boost_predict_cpp, 8},
     {"_roadrunner_cart_fit_cpp", (DL_FUNC) &_roadrunner_cart_fit_cpp, 14},
     {"_roadrunner_cart_predict_cpp", (DL_FUNC) &_roadrunner_cart_predict_cpp, 6},
@@ -1844,6 +1923,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_rr_simd_use_cpp", (DL_FUNC) &_roadrunner_rr_simd_use_cpp, 1},
     {"_roadrunner_rr_all_finite_cpp", (DL_FUNC) &_roadrunner_rr_all_finite_cpp, 1},
     {"_roadrunner_rr_simd_math_cpp", (DL_FUNC) &_roadrunner_rr_simd_math_cpp, 2},
+    {"_roadrunner_tune_unif_cpp", (DL_FUNC) &_roadrunner_tune_unif_cpp, 3},
+    {"_roadrunner_tune_design_cpp", (DL_FUNC) &_roadrunner_tune_design_cpp, 6},
+    {"_roadrunner_tune_propose_cpp", (DL_FUNC) &_roadrunner_tune_propose_cpp, 8},
     {NULL, NULL, 0}
 };
 
