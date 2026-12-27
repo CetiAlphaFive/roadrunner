@@ -1,5 +1,25 @@
 # Package index
 
+## Tuning: rr_tune()
+
+Hyperparameter search for every learner: grid, random, Sobol, TPE,
+Gaussian process, random forest and Hyperband, with early dropping of
+poor settings. Also `tune =` in the fitters and `tune.control =` in
+meep().
+
+- [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  : Tune the settings of a learner
+- [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  : How to tune
+- [`rr_tune_space()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_space.md)
+  : The default search space of a learner
+- [`rr_num()`](https://cetialphafive.github.io/roadrunner/reference/rr_num.md)
+  [`rr_int()`](https://cetialphafive.github.io/roadrunner/reference/rr_num.md)
+  [`rr_cat()`](https://cetialphafive.github.io/roadrunner/reference/rr_num.md)
+  : Search spaces for tuning
+- [`plot(`*`<rr_tune>`*`)`](https://cetialphafive.github.io/roadrunner/reference/plot.rr_tune.md)
+  : Plot a search
+
 ## MARS: ares()
 
 Fast MARS with GCV / CV pruning, autotune, bagging, weights, families,

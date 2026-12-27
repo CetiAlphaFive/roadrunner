@@ -66,6 +66,7 @@ enet(
   type.multinomial = c("ungrouped", "grouped"),
   standardize.response = FALSE,
   cox.ties = c("efron", "breslow"),
+  tune = NULL,
   ...
 )
 ```
@@ -287,6 +288,15 @@ enet(
   [`survival::coxph()`](https://rdrr.io/pkg/survival/man/coxph.html)) or
   `"breslow"` (the default of glmnet 5.2).
 
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  an argument you supply keeps your value. The search is returned in
+  `$tuning`. `NULL` (default): no tuning.
+
 ## Value
 
 An object of class `"enet"`: a list with the path (`lambda`, intercepts
@@ -394,7 +404,7 @@ reproduces given the same `foldid`; the same holds for the other
 families and measures. For `"auc"` and `"C"` larger is better and the
 rules are turned round. The deviance of a Cox model in a fold is that of
 all rows minus that of the training rows (`grouped = TRUE`), per unit of
-event weight. Random folds are balanced on the classes of a multinomial
+weight. Random folds are balanced on the classes of a multinomial
 outcome and on the events of a Cox model. The full-data path and the
 folds are fitted in parallel over `nthreads`.
 

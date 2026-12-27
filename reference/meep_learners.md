@@ -39,8 +39,9 @@ untouched), `seed`
 ([`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)'s
 seed reaches the fit), `thread_invariant` (the same fit for every thread
 count is promised), `tuned` (`tune = "once"` / `"per_fold"` acts on it),
-`package` (required package, `NA` for roadrunner's own), `installed` and
-`default` (in the default `learners`).
+`tunable` (`tune.control` acts on it), `package` (required package, `NA`
+for roadrunner's own), `installed` and `default` (in the default
+`learners`).
 
 ## Details
 
@@ -95,22 +96,22 @@ meep_learners()
 #> 13            FALSE      TRUE          TRUE  TRUE            FALSE FALSE
 #> 14             TRUE      TRUE          TRUE FALSE            FALSE FALSE
 #> 15             TRUE     FALSE         FALSE FALSE            FALSE FALSE
-#>    package installed default
-#> 1     <NA>      TRUE    TRUE
-#> 2     <NA>      TRUE    TRUE
-#> 3     <NA>      TRUE    TRUE
-#> 4     <NA>      TRUE    TRUE
-#> 5     <NA>      TRUE    TRUE
-#> 6     <NA>      TRUE   FALSE
-#> 7     <NA>      TRUE   FALSE
-#> 8     <NA>      TRUE   FALSE
-#> 9     <NA>      TRUE   FALSE
-#> 10    <NA>      TRUE   FALSE
-#> 11    <NA>      TRUE   FALSE
-#> 12    <NA>      TRUE   FALSE
-#> 13  tabpfn      TRUE   FALSE
-#> 14  ranger      TRUE   FALSE
-#> 15  dbarts      TRUE   FALSE
+#>    tunable package installed default
+#> 1     TRUE    <NA>      TRUE    TRUE
+#> 2     TRUE    <NA>      TRUE    TRUE
+#> 3    FALSE    <NA>      TRUE    TRUE
+#> 4    FALSE    <NA>      TRUE    TRUE
+#> 5     TRUE    <NA>      TRUE    TRUE
+#> 6     TRUE    <NA>      TRUE   FALSE
+#> 7     TRUE    <NA>      TRUE   FALSE
+#> 8     TRUE    <NA>      TRUE   FALSE
+#> 9     TRUE    <NA>      TRUE   FALSE
+#> 10    TRUE    <NA>      TRUE   FALSE
+#> 11   FALSE    <NA>      TRUE   FALSE
+#> 12   FALSE    <NA>      TRUE   FALSE
+#> 13   FALSE  tabpfn      TRUE   FALSE
+#> 14   FALSE  ranger      TRUE   FALSE
+#> 15   FALSE  dbarts      TRUE   FALSE
 meep_learners()[, c("learner", "na_native", "factor_native")]
 #>          learner na_native factor_native
 #> 1           ares     FALSE         FALSE

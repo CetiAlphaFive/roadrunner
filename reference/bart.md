@@ -49,6 +49,7 @@ bart(
   na.action = c("impute", "omit", "na.learn"),
   encoding = c("onehot", "means", "integer", "auto", "native"),
   encoding_spec = NULL,
+  tune = NULL,
   ...
 )
 ```
@@ -207,6 +208,15 @@ bart(
   of level numbers, and a character column is first made a factor with
   `factor(as.character(x))`. It cannot be combined with `encoding_spec`,
   and a matrix `x` ignores `encoding`.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  an argument you supply keeps your value. The search is returned in
+  `$tuning`. `NULL` (default): no tuning.
 
 ## Value
 

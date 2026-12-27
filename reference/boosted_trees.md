@@ -52,6 +52,7 @@ boosted_trees(
   use_best_model = TRUE,
   seed = NULL,
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 ```
@@ -202,6 +203,15 @@ boosted_trees(
 
   Number of threads. `0` takes `getOption("roadrunner.nthreads")` when
   that is set and every available thread otherwise.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  an argument you supply keeps your value. The search is returned in
+  `$tuning`. `NULL` (default): no tuning.
 
 ## Value
 

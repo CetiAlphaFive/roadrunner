@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,29 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9102" id="roadrunner-0009102">roadrunner 0.0.0.9102<a class="anchor" aria-label="anchor" href="#roadrunner-0009102"></a></h2>
+<div class="section level3">
+<h3 id="a-general-tuning-interface-0-0-0-9102">A general tuning interface<a class="anchor" aria-label="anchor" href="#a-general-tuning-interface-0-0-0-9102"></a></h3>
+<ul><li>
+<strong><code><a href="../reference/rr_tune.html">rr_tune()</a></code></strong> searches for the settings of any learner that predict held-out rows best. It covers <code><a href="../reference/boosted_trees.html">boosted_trees()</a></code>, <code><a href="../reference/frf.html">frf()</a></code>, <code><a href="../reference/bart.html">bart()</a></code>, <code><a href="../reference/ares.html">ares()</a></code>, <code><a href="../reference/krls.html">krls()</a></code>, <code><a href="../reference/bgam.html">bgam()</a></code>, <code><a href="../reference/enet.html">enet()</a></code>, <code><a href="../reference/plda.html">plda()</a></code>, <code><a href="../reference/cart.html">cart()</a></code> and <code><a href="../reference/ferns.html">ferns()</a></code>, and models of your own given as a pair of functions.</li>
+<li>
+<strong>Every one of these fitters has a <code>tune</code> argument</strong>: <code>frf(x, y, tune = TRUE)</code> returns the tuned fit, with the search in <code>$tuning</code>. Arguments you supply keep your value and the others are tuned. The existing <code>autotune</code> arguments work as before.</li>
+<li>
+<strong><code><a href="../reference/meep.html">meep()</a></code> has <code>tune.control</code></strong>, which tunes all its learners this way, also <code>frf</code>, <code>bart</code>, <code>boosted_trees</code> and <code>enet</code>, which it could not tune until now. <code>tune = "once"</code> and <code>"per_fold"</code> say when, as before.</li>
+<li>
+<strong>Search methods</strong>: grid, random, Sobol’ points, the tree-structured Parzen estimator, Bayesian optimisation with a Gaussian process (the default) or a random forest, and Hyperband with model-based proposals. They are written in C++ in the package, without new dependencies.</li>
+<li>
+<strong>Savings</strong>: poor settings are dropped after two or three folds; the number of boosting rounds and the penalties of <code><a href="../reference/enet.html">enet()</a></code> and <code><a href="../reference/krls.html">krls()</a></code> are found within each trial; forests are scored on out-of-bag rows; and the fits of <code><a href="../reference/boosted_trees.html">boosted_trees()</a></code> and <code><a href="../reference/bart.html">bart()</a></code> run side by side.</li>
+<li>The first trial is always the default settings. A search gives the same result for the same seed whatever the number of threads, and is repeatable.</li>
+<li>
+<code><a href="../reference/rr_num.html">rr_num()</a></code>, <code><a href="../reference/rr_num.html">rr_int()</a></code> and <code><a href="../reference/rr_num.html">rr_cat()</a></code> describe a search space of your own, <code><a href="../reference/rr_tune_space.html">rr_tune_space()</a></code> shows the default one, and <code><a href="../reference/rr_tune_control.html">rr_tune_control()</a></code> holds the options (metric, folds, number of trials, time limit and so on).</li>
+<li>
+<strong>What it gains</strong>: on 60 real datasets kept out of the design work, 329 pairs of learner and dataset, 40 trials with the Gaussian process lowered the test error by more than 5% in 31% of the pairs and raised it by more than 5% in 5%. The typical (median) change is small, about 1%. It found a better cross-validated loss than random search with the same number of trials in 79% of the pairs; the difference in test error is smaller.</li>
+<li>
+<code><a href="../reference/bgam.html">bgam()</a></code> has a new argument <code>foldid</code> for its cross-validation.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9101" id="roadrunner-0009101">roadrunner 0.0.0.9101<a class="anchor" aria-label="anchor" href="#roadrunner-0009101"></a></h2>
 <div class="section level3">

@@ -33,7 +33,7 @@ Coefficients are always reported on the original scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -122,6 +122,7 @@ Coefficients are always reported on the original scale.</p>
 <span>  type.multinomial <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ungrouped"</span>, <span class="st">"grouped"</span><span class="op">)</span>,</span>
 <span>  standardize.response <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  cox.ties <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"efron"</span>, <span class="st">"breslow"</span><span class="op">)</span>,</span>
+<span>  tune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -339,6 +340,12 @@ to unit variance for the fit. Coefficients are on the original scale.</p></dd>
 <dd><p><code>"efron"</code> (default, as in <code><a href="https://rdrr.io/pkg/survival/man/coxph.html" class="external-link">survival::coxph()</a></code>) or
 <code>"breslow"</code> (the default of glmnet 5.2).</p></dd>
 
+
+<dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>
+<dd><p><code>TRUE</code>, the name of a search method or <code><a href="rr_tune_control.html">rr_tune_control()</a></code> to choose the
+settings you leave at their defaults by <code><a href="rr_tune.html">rr_tune()</a></code>; an argument you supply keeps your
+value. The search is returned in <code>$tuning</code>. <code>NULL</code> (default): no tuning.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -425,7 +432,7 @@ whose results <code>enet()</code> reproduces given the same <code>foldid</code>;
 for the other families and measures. For <code>"auc"</code> and <code>"C"</code> larger is better
 and the rules are turned round. The deviance of a Cox model in a fold is
 that of all rows minus that of the training rows (<code>grouped = TRUE</code>), per
-unit of event weight. Random folds are balanced on the classes of a multinomial
+unit of weight. Random folds are balanced on the classes of a multinomial
 outcome and on the events of a Cox model. The full-data
 path and the folds are fitted in parallel over <code>nthreads</code>.</p>
 <p><strong>Gaussian family.</strong> With <code>family = "gaussian"</code> the response is continuous

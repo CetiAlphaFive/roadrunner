@@ -53,6 +53,8 @@ bgam(
   n.boot = 0L,
   seed = NULL,
   nthreads = 0L,
+  foldid = NULL,
+  tune = NULL,
   ...
 )
 ```
@@ -227,6 +229,20 @@ bgam(
   data are large enough to gain from it, the scan over predictors in
   each boosting iteration. Results are byte-identical across all
   `nthreads` values.
+
+- foldid:
+
+  Optional fold numbers, one per row, for the cross-validation of
+  `mstop`, in place of `nfold` and `seed.cv`.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  an argument you supply keeps your value. The search is returned in
+  `$tuning`. `NULL` (default): no tuning.
 
 ## Value
 

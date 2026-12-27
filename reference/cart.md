@@ -30,6 +30,7 @@ cart(
   maxdepth = 30L,
   na.action = c("impute", "omit"),
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 ```
@@ -104,6 +105,15 @@ cart(
   `getOption("roadrunner.nthreads")` when set, else
   [`RcppParallel::defaultNumThreads()`](https://rdrr.io/pkg/RcppParallel/man/setThreadOptions.html).
   The tree is byte-identical for any value.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  an argument you supply keeps your value. The search is returned in
+  `$tuning`. `NULL` (default): no tuning.
 
 ## Value
 

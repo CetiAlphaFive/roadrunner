@@ -426,6 +426,37 @@ predict(fit, data.frame(x = 0, city = "city07", plan = "pro"))
 predict(fit, data.frame(x = 0, city = "a new city", plan = "pro"))   # unseen levels are fine
 ```
 
+### Tuning: `rr_tune()`
+
+Every learner with settings to tune takes `tune =`. Arguments you supply
+stay as given, the others are searched:
+
+``` r
+
+fit <- boosted_trees(x, y, tune = TRUE)               # 40 trials, 5 folds, Gaussian-process search
+fit <- frf(x, y, mtry = 3, tune = "random")           # mtry stays 3
+fit <- ares(x, y, tune = rr_tune_control("tpe", trials = 100, metric = "mae"))
+fit$tuning                                            # what was tried, and what it gained
+plot(fit$tuning)
+```
+
+[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+is the same search on its own, for a space or a model of your choice,
+and
+[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+tunes its whole stack with `tune.control`:
+
+``` r
+
+rr_tune("boosted_trees", x, y, trials = 60,
+        space = list(depth = 2:8, learning_rate = rr_num(0.01, 0.3, log = TRUE)))
+meep(X, Y, treatment = D, learners = c("frf", "boosted_trees"), tune.control = TRUE)
+```
+
+Methods: `"grid"`, `"random"`, `"sobol"`, `"tpe"`, `"gp"` (default),
+`"forest"` and `"hyperband"`, all in C++ without further packages. See
+[`?rr_tune_control`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md).
+
 ### Causal ensembles via `meep()`
 
 [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)

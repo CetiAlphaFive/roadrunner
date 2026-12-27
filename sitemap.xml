@@ -50,6 +50,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/plot.meep.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/plot.ols.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/plot.plda.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/plot.rr_tune.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.ares.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.bart_rr.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.bgam.html</loc></url>
@@ -77,6 +78,10 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/roadrunner-package.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/rr_encode_apply.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/rr_encode_factors.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/rr_num.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/rr_tune.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/rr_tune_space.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/slim_krls.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/split_frequencies.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/summary.ares.html</loc></url>

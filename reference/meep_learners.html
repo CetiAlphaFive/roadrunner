@@ -21,7 +21,7 @@ values with a ranger version that accepts them (checked with ranger 0.18.0)."></
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -82,7 +82,8 @@ Python environment.</p></dd>
 where the family is unsupported), <code>na_native</code> and <code>factor_native</code> (missing
 values / factor columns passed through untouched), <code>seed</code> (<code><a href="meep.html">meep()</a></code>'s seed
 reaches the fit), <code>thread_invariant</code> (the same fit for every thread count
-is promised), <code>tuned</code> (<code>tune = "once"</code> / <code>"per_fold"</code> acts on it),
+is promised), <code>tuned</code> (<code>tune = "once"</code> / <code>"per_fold"</code> acts on it), <code>tunable</code>
+(<code>tune.control</code> acts on it),
 <code>package</code> (required package, <code>NA</code> for <span class="pkg">roadrunner</span>'s own), <code>installed</code>
 and <code>default</code> (in the default <code>learners</code>).</p>
     </div>
@@ -137,22 +138,22 @@ call's <code>learner_info</code> records what actually happened.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 13            FALSE      TRUE          TRUE  TRUE            FALSE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 14             TRUE      TRUE          TRUE FALSE            FALSE FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 15             TRUE     FALSE         FALSE FALSE            FALSE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    package installed default</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1     &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2     &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3     &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4     &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 5     &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 6     &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 7     &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8     &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 9     &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13  tabpfn      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 14  ranger      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 15  dbarts      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    tunable package installed default</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1     TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2     TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3    FALSE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4    FALSE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5     TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 6     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 7     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 9     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 10    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13   FALSE  tabpfn      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14   FALSE  ranger      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15   FALSE  dbarts      TRUE   FALSE</span>
 <span class="r-in"><span><span class="fu">meep_learners</span><span class="op">(</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"learner"</span>, <span class="st">"na_native"</span>, <span class="st">"factor_native"</span><span class="op">)</span><span class="op">]</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>          learner na_native factor_native</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1           ares     FALSE         FALSE</span>

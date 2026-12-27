@@ -13,7 +13,7 @@ minimising the GCV criterion (or a K-fold CV criterion if requested)."></head><b
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -86,6 +86,7 @@ minimising the GCV criterion (or a K-fold CV criterion if requested).</p>
 <span>  varmod <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"none"</span>, <span class="st">"const"</span>, <span class="st">"lm"</span><span class="op">)</span>,</span>
 <span>  trace <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  nthreads <span class="op">=</span> <span class="fl">0L</span>,</span>
+<span>  tune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -325,6 +326,12 @@ forward-pass progress.</p></dd>
 <dd><p>Number of threads. <code>0</code> (default) uses
 <code><a href="https://rdrr.io/pkg/RcppParallel/man/setThreadOptions.html" class="external-link">RcppParallel::defaultNumThreads()</a></code>. Examples and the vignette cap
 this at <code>2</code> for CRAN compliance.</p></dd>
+
+
+<dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>
+<dd><p><code>TRUE</code>, the name of a search method or <code><a href="rr_tune_control.html">rr_tune_control()</a></code> to choose the
+settings you leave at their defaults by <code><a href="rr_tune.html">rr_tune()</a></code>; an argument you supply keeps your
+value. The search is returned in <code>$tuning</code>. <code>NULL</code> (default): no tuning.</p></dd>
 
 </dl></div>
     <div class="section level2">

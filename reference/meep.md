@@ -57,6 +57,7 @@ meep(
   tabpfn_args = list(),
   nuisances = NULL,
   final_fit = c("lazy", "eager"),
+  tune.control = NULL,
   ...
 )
 ```
@@ -350,6 +351,15 @@ meep(
 
   `"lazy"` (default) or `"eager"`; see *Eager final fit*.
 
+- tune.control:
+
+  `TRUE`, the name of a search method, or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md),
+  to tune `ares`, `krls`, `plda`, `bgam`, `frf`, `bart`, `boosted_trees`
+  and `enet` with
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  in place of `autotune`; see *Tuning*. `NULL` (default): no.
+
 - ...:
 
   Currently unused; reserved.
@@ -362,13 +372,15 @@ An object of S3 class `"meep"`: a list with `y_hat_oof`, `d_hat_oof`,
 `learner_cv_perf`, `learners`, `family`, `treatment_family`, `tune`,
 `calibrate`, `calibrate_bounds`, `calibrators` (a named list of stored
 isotonic calibrators, one per nuisance, `NULL` for nuisances that were
-not calibrated), `ensemble`, `n`, `p`, `frozen_hyperparams`,
-`fold_failures`, `cluster`, `weights`, `seed`, and `call`, plus
-`nuisances` (the fitted nuisance names, in fit order), `final_fit` and
-`learner_info` (per learner, whether it took missing values and factors
-natively; for `bart` it records what the call did). `y_hat_oof`,
-`d_hat_oof`, `mu0_hat_oof`, `mu1_hat_oof`, `y_resid` and `d_resid` are
-`NULL` for a nuisance that was not fitted.
+not calibrated), `ensemble`, `n`, `p`, `frozen_hyperparams`, `tuning`
+(with `tune.control`: the
+[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+results by family and learner), `fold_failures`, `cluster`, `weights`,
+`seed`, and `call`, plus `nuisances` (the fitted nuisance names, in fit
+order), `final_fit` and `learner_info` (per learner, whether it took
+missing values and factors natively; for `bart` it records what the call
+did). `y_hat_oof`, `d_hat_oof`, `mu0_hat_oof`, `mu1_hat_oof`, `y_resid`
+and `d_resid` are `NULL` for a nuisance that was not fitted.
 
 ## Details
 
@@ -419,6 +431,17 @@ fold failure.
   [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
   with their own default arguments (plus anything passed via `ares_args`
   / `krls_args`). No autotune is invoked at all.
+
+These use the learners' own `autotune`, which `ares`, `krls`, `bgam` and
+`plda` have. With `tune.control` every learner that has settings is
+tuned by
+[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+instead, also `frf`, `bart`, `boosted_trees` and `enet`: once per family
+of nuisance on all rows (`"once"`), or separately in every fold
+(`"per_fold"`). Arguments in a learner's `*_args` stay fixed, `cluster`
+and `weights` are respected, and the searches are returned in `$tuning`
+(with `"once"`). Example:
+`meep(X, y, treatment, learners = c("frf", "boosted_trees"), tune.control = rr_tune_control(trials = 30))`.
 
 ## Propensity calibration
 

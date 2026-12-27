@@ -20,6 +20,7 @@ ferns(
   ordered = c("subset", "threshold"),
   seed = NULL,
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 
@@ -73,6 +74,15 @@ ferns(formula, data = NULL, ...)
   [`RcppParallel::defaultNumThreads()`](https://rdrr.io/pkg/RcppParallel/man/setThreadOptions.html).
   Ferns are grown in parallel and out-of-bag sums are added in fern
   order, so the fit does not depend on `nthreads`.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  an argument you supply keeps your value. The search is returned in
+  `$tuning`. `NULL` (default): no tuning.
 
 - formula:
 

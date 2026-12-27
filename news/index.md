@@ -1,5 +1,70 @@
 # Changelog
 
+## roadrunner 0.0.0.9102
+
+### A general tuning interface
+
+- **[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)**
+  searches for the settings of any learner that predict held-out rows
+  best. It covers
+  [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md),
+  [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md),
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md),
+  [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md),
+  [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md),
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md),
+  [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),
+  [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md),
+  [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
+  and
+  [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md),
+  and models of your own given as a pair of functions.
+- **Every one of these fitters has a `tune` argument**:
+  `frf(x, y, tune = TRUE)` returns the tuned fit, with the search in
+  `$tuning`. Arguments you supply keep your value and the others are
+  tuned. The existing `autotune` arguments work as before.
+- **[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  has `tune.control`**, which tunes all its learners this way, also
+  `frf`, `bart`, `boosted_trees` and `enet`, which it could not tune
+  until now. `tune = "once"` and `"per_fold"` say when, as before.
+- **Search methods**: grid, random, Sobol’ points, the tree-structured
+  Parzen estimator, Bayesian optimisation with a Gaussian process (the
+  default) or a random forest, and Hyperband with model-based proposals.
+  They are written in C++ in the package, without new dependencies.
+- **Savings**: poor settings are dropped after two or three folds; the
+  number of boosting rounds and the penalties of
+  [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+  and
+  [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
+  are found within each trial; forests are scored on out-of-bag rows;
+  and the fits of
+  [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
+  and
+  [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+  run side by side.
+- The first trial is always the default settings. A search gives the
+  same result for the same seed whatever the number of threads, and is
+  repeatable.
+- [`rr_num()`](https://cetialphafive.github.io/roadrunner/reference/rr_num.md),
+  [`rr_int()`](https://cetialphafive.github.io/roadrunner/reference/rr_num.md)
+  and
+  [`rr_cat()`](https://cetialphafive.github.io/roadrunner/reference/rr_num.md)
+  describe a search space of your own,
+  [`rr_tune_space()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_space.md)
+  shows the default one, and
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  holds the options (metric, folds, number of trials, time limit and so
+  on).
+- **What it gains**: on 60 real datasets kept out of the design work,
+  329 pairs of learner and dataset, 40 trials with the Gaussian process
+  lowered the test error by more than 5% in 31% of the pairs and raised
+  it by more than 5% in 5%. The typical (median) change is small, about
+  1%. It found a better cross-validated loss than random search with the
+  same number of trials in 79% of the pairs; the difference in test
+  error is smaller.
+- [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
+  has a new argument `foldid` for its cross-validation.
+
 ## roadrunner 0.0.0.9101
 
 ### Fixes from a second stress test, on 1,578 new real datasets

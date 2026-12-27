@@ -25,7 +25,7 @@ serves as a natural importance metric."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -105,6 +105,8 @@ serves as a natural importance metric.</p>
 <span>  n.boot <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  nthreads <span class="op">=</span> <span class="fl">0L</span>,</span>
+<span>  foldid <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  tune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -278,6 +280,17 @@ thread otherwise; <code>1</code> = serial execution.  Threads run the cross-vali
 side by side (<code>autotune = TRUE</code>) and, when the data are large enough to
 gain from it, the scan over predictors in each boosting iteration.
 Results are byte-identical across all <code>nthreads</code> values.</p></dd>
+
+
+<dt id="arg-foldid">foldid<a class="anchor" aria-label="anchor" href="#arg-foldid"></a></dt>
+<dd><p>Optional fold numbers, one per row, for the cross-validation of <code>mstop</code>,
+in place of <code>nfold</code> and <code>seed.cv</code>.</p></dd>
+
+
+<dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>
+<dd><p><code>TRUE</code>, the name of a search method or <code><a href="rr_tune_control.html">rr_tune_control()</a></code> to choose the
+settings you leave at their defaults by <code><a href="rr_tune.html">rr_tune()</a></code>; an argument you supply keeps your
+value. The search is returned in <code>$tuning</code>. <code>NULL</code> (default): no tuning.</p></dd>
 
 </dl></div>
     <div class="section level2">

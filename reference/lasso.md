@@ -33,6 +33,11 @@ ridge(x, ...)
 
 An object of class `"enet"`.
 
+## Details
+
+The survival package has a function `ridge()` too; when it is attached
+after roadrunner, write `roadrunner::ridge()`.
+
 ## See also
 
 [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),

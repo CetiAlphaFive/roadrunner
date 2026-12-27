@@ -26,6 +26,7 @@ plda(
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 
@@ -130,6 +131,15 @@ plda(formula, data = NULL, ...)
   The predictors are standardised on the threads and, in
   cross-validation, the penalty values of a fold run side by side. The
   fit is byte-identical for every `nthreads`.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  an argument you supply keeps your value. The search is returned in
+  `$tuning`. `NULL` (default): no tuning.
 
 - formula:
 

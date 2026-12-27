@@ -21,7 +21,7 @@ available as arguments and are off by default."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -120,7 +120,8 @@ available as arguments and are off by default.</p>
 <span>  time.interest <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  local.importance <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  compute.oob.predictions <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  .debug <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  .debug <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  tune <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># S3 method for class 'frf'</span></span>
@@ -505,6 +506,12 @@ divided by <code>num.trees</code> (as ranger). The forest-level values are uncha
 
 <dt id="arg--debug">.debug<a class="anchor" aria-label="anchor" href="#arg--debug"></a></dt>
 <dd><p>For internal use.</p></dd>
+
+
+<dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>
+<dd><p><code>TRUE</code>, the name of a search method or <code><a href="rr_tune_control.html">rr_tune_control()</a></code> to choose the
+settings you leave at their defaults by <code><a href="rr_tune.html">rr_tune()</a></code>; an argument you supply keeps your
+value. The search is returned in <code>$tuning</code>. <code>NULL</code> (default): no tuning.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
