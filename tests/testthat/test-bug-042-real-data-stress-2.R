@@ -99,6 +99,15 @@ test_that("frf() tries at least two variables per split", {
   expect_lt(fit$prediction.error, 0.7 * one$prediction.error)
 })
 
+test_that("frf_many() keeps the default mtry of frf()", {
+  set.seed(8)
+  x <- data.frame(a = runif(200), b = runif(200), c = runif(200))
+  y <- factor(x$a + rnorm(200) / 5 > 0.5)
+  many <- frf_many(x, y, seeds = 1, num.trees = 50, num.threads = 1)
+  one <- frf(x = x, y = y, seed = 1, num.trees = 50, probability = TRUE, num.threads = 1)
+  expect_equal(unname(many[, , 1]), unname(one$probabilities))
+})
+
 test_that("plda() handles a column that is constant within every class in any units", {
   set.seed(7)
   y <- factor(rep(1:5, each = 30))

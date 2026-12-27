@@ -109,7 +109,7 @@ frf_many <- function(x, y, seeds = NULL, num.trees = 500, mtry = NULL,
   if (!is.null(et$code))
     stop("frf_many: 'splitrule' must be NULL, \"gini\" or \"extratrees\"", call. = FALSE)
   num.trees <- check_count(num.trees, "num.trees", min = 1)
-  if (is.null(mtry)) mtry <- floor(sqrt(p))
+  if (is.null(mtry)) mtry <- max(floor(sqrt(p)), 2)
   mtry <- check_count(mtry, "mtry", min = 0)
   mtry <- as.integer(min(max(mtry, 1L), p))
   mns_null <- is.null(min.node.size)
