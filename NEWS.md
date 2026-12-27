@@ -19,7 +19,10 @@
   threads, and is repeatable.
 - `rr_num()`, `rr_int()` and `rr_cat()` describe a search space of your own, `rr_tune_space()` shows the default one, and
   `rr_tune_control()` holds the options (metric, folds, number of trials, time limit and so on).
-@@RESULTS@@
+- **What it gains**: on 60 real datasets kept out of the design work, 329 pairs of learner and dataset, 40 trials with the
+  Gaussian process lowered the test error by more than 5% in 31% of the pairs and raised it by more than 5% in 5%. The
+  typical (median) change is small, about 1%. It found a better cross-validated loss than random search with the same
+  number of trials in 79% of the pairs; the difference in test error is smaller.
 - `bgam()` has a new argument `foldid` for its cross-validation.
 
 # roadrunner 0.0.0.9101
