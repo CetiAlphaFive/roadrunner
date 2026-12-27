@@ -99,10 +99,10 @@ the residual standard deviation of a least-squares fit, or the standard
 deviation of \code{y} when there are too few rows for one.}
 
 \item{numcut}{Largest number of cut points per predictor (at most 255).
-A predictor with no more distinct values than that gets a cut point
-between each pair of neighbouring values. Any other predictor gets
-\code{numcut} cut points, evenly spaced over its range, or at its quantiles
-when \code{usequants = TRUE}. Default \code{100}.}
+A predictor with at most 20 distinct values gets a cut point between
+each pair of neighbouring values. Any other predictor gets \code{numcut} cut
+points, evenly spaced over its range, or at its quantiles when
+\code{usequants = TRUE} (between its values when there are few enough). Default \code{100}.}
 
 \item{usequants}{Place the cut points of a predictor with many distinct
 values at its quantiles (\code{TRUE}) or evenly over its range (\code{FALSE},
@@ -209,8 +209,8 @@ have a counterpart (\code{n.trees} is its \code{ntree}, \code{n.samples} its \co
 \code{n.burn} its \code{nskip}, \code{n.thin} its \code{keepevery}, \code{n.chains} its \code{nchain},
 \code{offset} its \code{binaryOffset}). Two things differ. The trees are kept by
 default (\code{keep.trees}), because \code{predict()} on new data needs them, where
-dbarts takes the test rows at fit time. And a predictor with few distinct
-values gets one cut point between each pair of neighbouring values, not
+dbarts takes the test rows at fit time. And a predictor with at most 20
+distinct values gets one cut point between each pair of neighbouring values, not
 \code{numcut} points of which most coincide, so that the sampler knows when
 such a predictor has no split left to offer.
 Several chains (\code{n.chains = 4}, say) cost little on several threads and

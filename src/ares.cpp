@@ -244,6 +244,10 @@ static double ols_qr(const double* B, int n, int M, const double* y,
   return rss;
 }
 
+// A column counts as in the span of the basis when at most this share of its
+// squared norm is outside it.
+static const double kSpanTol = 1e-10;
+
 // ----- Forward-pass parallel worker ------------------------------------------
 struct Candidate {
   double rss_red = -1.0;        // RSS reduction (larger is better)
@@ -330,13 +334,21 @@ struct KnotScanner {
     // Auto-minspan via Friedman/earth conventions.
     int minspan = (minspan_user > 0) ? minspan_user : auto_minspan(p_pred, n);
 
-    // Candidate knots.
+    // Candidate knots: positions at least endspan from either end and minspan
+    // apart. Within a run of tied values any position gives the same hinge, so
+    // a value counts once one of its rows is far enough along, not only when
+    // its first row is. Otherwise a 0/1 column with fewer than endspan ones (or
+    // zeros) had no knot at all and could not enter the model, and columns with
+    // few distinct values lost good knots. A knot at the largest value gives a
+    // straight line, as one at the smallest does; it is used only when there is
+    // no other, so that rounding never has to choose between the two.
     std::vector<int>& knot_pos = *scr_knot_pos;
     knot_pos.clear();
     int last_pos = -1;
     for (int k = endspan; k < n_eli - endspan; ++k) {
       if (last_pos >= 0 && (k - last_pos) < minspan) continue;
-      if (k > 0 && xj[idx[k]] == xj[idx[k - 1]]) continue;
+      if (last_pos >= 0 && xj[idx[k]] == xj[idx[last_pos]]) continue;
+      if (!knot_pos.empty() && xj[idx[k]] == xj[idx[n_eli - 1]]) break;
       knot_pos.push_back(k);
       last_pos = k;
     }
@@ -346,6 +358,10 @@ struct KnotScanner {
     // Used at end of scan to flag is_boundary for Auto.linpreds.
     double leftmost_t  = xj[idx[knot_pos.front()]];
     double rightmost_t = xj[idx[knot_pos.back()]];
+
+    // The sums below hold x and x^2, so they lose digits when x is far from
+    // zero for its spread (a time stamp, an id): measure x from its median.
+    const double x0 = xj[idx[n_eli / 2]];
 
     // ---- Precompute totals over the eligible (parent_col != 0) rows --------
     double T_pr = 0.0, T_pxr = 0.0;
@@ -357,7 +373,7 @@ struct KnotScanner {
     for (int i = 0; i < n_eli; ++i) {
       int r = idx[i];
       double p  = parent_col[r];
-      double xv = xj[r];
+      double xv = xj[r] - x0;
       double rv = resid[r];
       double pp = p * p;
       T_pr   += p * rv;
@@ -398,7 +414,10 @@ struct KnotScanner {
     S_Qp.assign(Mq, 0.0);
     S_Qpx.assign(Mq, 0.0);
 
-    const double tiny = 1e-12;
+    // Below these a hinge counts as in the span of the basis: what is left of
+    // it is rounding error, of the size of the totals it was subtracted from,
+    // and dividing by it gave a redundant hinge a large RSS reduction.
+    const double tiny = std::max(1e-12, 1e-12 * T_ppxx);
     size_t kp_pos = 0;  // next index into knot_pos to score
 
     for (int k = 0; k < n_eli; ++k) {
@@ -406,7 +425,7 @@ struct KnotScanner {
       if (kp_pos < knot_pos.size() && knot_pos[kp_pos] == k) {
         int rk      = idx[k];
         double pk   = parent_col[rk];
-        double xk   = xj[rk];
+        double xk   = xj[rk] - x0;
         double rk_v = resid[rk];
         double t    = xk;
         double pk2  = pk * pk;
@@ -477,13 +496,15 @@ struct KnotScanner {
 
           // Joint reduction via 2-step Gram-Schmidt (same as before).
           double red_p = 0.0, red_m = 0.0;
-          if (cp_perp_norm2 > tiny) {
+          const double tiny_p = std::max(tiny, kSpanTol * cp_norm2);
+          const double tiny_m = std::max(tiny, kSpanTol * cm_norm2);
+          if (cp_perp_norm2 > tiny_p) {
             red_p = cp_dot_r * cp_dot_r / cp_perp_norm2;
             double alpha = cp_perp_dot_cm_perp / cp_perp_norm2;
             double e2_norm2 = cm_perp_norm2 - alpha * cp_perp_dot_cm_perp;
             double e2_dot_r = cm_dot_r - alpha * cp_dot_r;
-            if (e2_norm2 > tiny) red_m = e2_dot_r * e2_dot_r / e2_norm2;
-          } else if (cm_perp_norm2 > tiny) {
+            if (e2_norm2 > tiny_m) red_m = e2_dot_r * e2_dot_r / e2_norm2;
+          } else if (cm_perp_norm2 > tiny_m) {
             red_m = cm_dot_r * cm_dot_r / cm_perp_norm2;
           }
           double red = red_p + red_m;
@@ -492,11 +513,11 @@ struct KnotScanner {
           // within this scanner so the var clause is dead code; kept for
           // symmetry with `better()` if scanner is ever re-used cross-pair.
           if (red > local_best.rss_red ||
-              (red == local_best.rss_red && t < local_best.cut)) {
+              (red == local_best.rss_red && xj[rk] < local_best.cut)) {
             local_best.rss_red = red;
             local_best.parent  = parent_idx;
             local_best.var     = var_idx;
-            local_best.cut     = t;
+            local_best.cut     = xj[rk];
           }
         }
         ++kp_pos;
@@ -505,7 +526,7 @@ struct KnotScanner {
       // Accumulate row k into low-side prefix sums for the NEXT knot.
       int r    = idx[k];
       double p = parent_col[r];
-      double xv = xj[r];
+      double xv = xj[r] - x0;
       double rv = resid[r];
       double pp = p * p;
       S_pr   += p * rv;
@@ -946,50 +967,74 @@ List mars_fit_cpp(const NumericMatrix& x_in,
   // Keeping rank-deficient columns out of B means the maintained R has no
   // zero diagonals — the Givens downdate path in backward works directly
   // off this R, removing the need for the per-step Householder commit.
-  const double tol_eps = 1e3 * std::numeric_limits<double>::epsilon();
   auto qr_append_col = [&](const double* c) -> bool {
     int M_now = M;
     if (M_now >= nk_cap) return false;
-    std::vector<double> u(M_now, 0.0);
-    for (int q = 0; q < M_now; ++q) {
-      const double* Qcol = Q1.data() + size_t(q) * n;
-      double s = 0.0;
-      for (int i = 0; i < n; ++i) s += Qcol[i] * c[i];
-      u[q] = s;
-    }
     double c_norm2 = 0.0;
     for (int i = 0; i < n; ++i) c_norm2 += c[i] * c[i];
-    double u_norm2 = 0.0;
-    for (int q = 0; q < M_now; ++q) u_norm2 += u[q] * u[q];
-    double d2 = c_norm2 - u_norm2;
-    double col_scale = 0.0;
-    for (int i = 0; i < n; ++i) {
-      double a = std::fabs(c[i]);
-      if (a > col_scale) col_scale = a;
+    // The part of c outside the basis, from the vector itself: the difference
+    // ||c||^2 - ||u||^2 is all rounding error when c is in the span (as the
+    // second hinge of a pair is once its variable has a linear trend in the
+    // basis), so whether c was accepted depended on the order of the rows.
+    // Projecting twice keeps Q orthogonal when c is nearly in the span.
+    double* Qcol_new = Q1.data() + size_t(M_now) * n;
+    std::copy(c, c + n, Qcol_new);
+    std::vector<double> u(M_now, 0.0), du(M_now, 0.0);
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int q = 0; q < M_now; ++q) {
+        const double* Qcol = Q1.data() + size_t(q) * n;
+        double s = 0.0;
+        for (int i = 0; i < n; ++i) s += Qcol[i] * Qcol_new[i];
+        du[q] = s;
+        u[q] += s;
+      }
+      for (int q = 0; q < M_now; ++q) {
+        const double* Qcol = Q1.data() + size_t(q) * n;
+        for (int i = 0; i < n; ++i) Qcol_new[i] -= Qcol[i] * du[q];
+      }
     }
-    if (d2 < tol_eps * tol_eps * (col_scale + 1.0) * (col_scale + 1.0)) {
+    double d2 = 0.0;
+    for (int i = 0; i < n; ++i) d2 += Qcol_new[i] * Qcol_new[i];
+    if (!(d2 > kSpanTol * c_norm2)) {
       return false;  // rank-deficient: reject; caller will skip this slot
     }
     double d = std::sqrt(d2);
     double inv_d = 1.0 / d;
-    double* Qcol_new = Q1.data() + size_t(M_now) * n;
     for (int i = 0; i < n; ++i) {
-      double cp = c[i];
-      for (int q = 0; q < M_now; ++q) cp -= Q1[size_t(q) * n + i] * u[q];
-      Qcol_new[i] = cp * inv_d;
+      Qcol_new[i] *= inv_d;
       QT[size_t(i) * nk_cap + M_now] = Qcol_new[i];
     }
     for (int q = 0; q < M_now; ++q) R[q + size_t(M_now) * nk_cap] = u[q];
     R[M_now + size_t(M_now) * nk_cap] = d;
-    double cy = 0.0;
-    for (int i = 0; i < n; ++i) cy += c[i] * Y[i];
-    double uQ = 0.0;
-    for (int q = 0; q < M_now; ++q) uQ += u[q] * Qty[q];
-    double qty_new = (cy - uQ) * inv_d;
+    // From the residuals, which are orthogonal to the basis already; the
+    // equal c'y - u'Q'y, and subtracting squares from the RSS, lost all their
+    // digits on nearly collinear bases (the RSS went negative).
+    double qty_new = 0.0;
+    for (int i = 0; i < n; ++i) qty_new += Qcol_new[i] * resid[i];
     Qty[M_now] = qty_new;
-    for (int i = 0; i < n; ++i) resid[i] -= Qcol_new[i] * qty_new;
-    rss -= qty_new * qty_new;
+    rss = 0.0;
+    for (int i = 0; i < n; ++i) {
+      resid[i] -= Qcol_new[i] * qty_new;
+      rss += resid[i] * resid[i];
+    }
     return true;
+  };
+
+  // RSS reduction from appending column c alone; 0 when c is in the span of
+  // the basis. The maintained state is only read.
+  auto single_col_gain = [&](const double* c) -> double {
+    std::vector<double> cp(c, c + n);
+    double c_norm2 = 0.0;
+    for (int i = 0; i < n; ++i) c_norm2 += c[i] * c[i];
+    for (int q = 0; q < M; ++q) {
+      const double* Qcol = Q1.data() + size_t(q) * n;
+      double s = 0.0;
+      for (int i = 0; i < n; ++i) s += Qcol[i] * c[i];
+      for (int i = 0; i < n; ++i) cp[i] -= Qcol[i] * s;
+    }
+    double d2 = 0.0, cr = 0.0;
+    for (int i = 0; i < n; ++i) { d2 += cp[i] * cp[i]; cr += cp[i] * resid[i]; }
+    return (d2 > kSpanTol * c_norm2) ? cr * cr / d2 : 0.0;
   };
 
   // Thread count is set from the R-side wrapper via RcppParallel::setThreadOptions.
@@ -1186,9 +1231,14 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     // Emission. Default is the hinge pair (s=+1 then s=-1). When
     // Auto.linpreds is enabled and the best knot was at the variable's
     // boundary (leftmost or rightmost eligible position in the parent's
-    // support), substitute a single linear term (dirs=2) instead — the
-    // hinge would degenerate to a half-line that reproduces a linear
-    // function over the parent's support.
+    // support), a single linear term (dirs=2) replaces the pair unless the pair
+    // fits clearly better: an F statistic above 16 for its extra column (8, 16
+    // and 30 did about equally well on 360 real two-class datasets). The outermost
+    // eligible knot is not always near the end of the data: a variable with
+    // values -1, 0, 1 has 0 as its only knot, where the pair is far from
+    // linear. Substituting regardless lost that shape, and the forward pass
+    // then stopped, because the same knot stayed the best one and its linear
+    // term was already in the basis.
     int parent = best.parent;
     int var = best.var;
     double cut = best.cut;
@@ -1197,21 +1247,27 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     int added = 0;
     int M_before_emit = M;
     double rss_before = rss;
-    if (auto_linpreds && best.is_boundary) {
-      if (M < nk_cap) {
-        double* Bcol = &B[size_t(M) * n];
-        const double* parent_col = &B[size_t(parent) * n];
-        const double* xj = &X[size_t(var) * n];
-        for (int i = 0; i < n; ++i) Bcol[i] = parent_col[i] * xj[i];
-        if (qr_append_col(Bcol)) {
-          int* dr_new = &dirs[size_t(M) * p];
-          double* cr_new = &cuts[size_t(M) * p];
-          for (int j = 0; j < p; ++j) { dr_new[j] = dr_p[j]; cr_new[j] = cr_p[j]; }
-          dr_new[var] = 2;
-          cr_new[var] = 0.0;
-          ++M;
-          ++added;
-        }
+    bool use_linear = false;
+    if (auto_linpreds && best.is_boundary && M < nk_cap) {
+      double* Bcol = &B[size_t(M) * n];
+      const double* parent_col = &B[size_t(parent) * n];
+      const double* xj = &X[size_t(var) * n];
+      for (int i = 0; i < n; ++i) Bcol[i] = parent_col[i] * xj[i];
+      double gain = single_col_gain(Bcol);
+      double extra = best.rss_red - gain;
+      double rss_pair = std::max(rss - best.rss_red, 0.0);
+      use_linear = gain > 0.0 &&
+        (extra <= 1e-9 * rss || extra * (n - M - 2) <= 16.0 * rss_pair);
+    }
+    if (use_linear) {
+      if (qr_append_col(&B[size_t(M) * n])) {
+        int* dr_new = &dirs[size_t(M) * p];
+        double* cr_new = &cuts[size_t(M) * p];
+        for (int j = 0; j < p; ++j) { dr_new[j] = dr_p[j]; cr_new[j] = cr_p[j]; }
+        dr_new[var] = 2;
+        cr_new[var] = 0.0;
+        ++M;
+        ++added;
       }
     } else {
       for (int s : {1, -1}) {

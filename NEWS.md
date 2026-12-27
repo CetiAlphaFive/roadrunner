@@ -1,3 +1,55 @@
+# roadrunner 0.0.0.9101
+
+## Fixes from a second stress test, on 1,578 new real datasets
+
+About half of the datasets (from 292 CRAN packages) were used to compare every fitter with its reference package, and
+the other half to check that changes that should not matter, such as the order of the rows or the units of a column, do
+not. Nothing crashed R.
+
+- **`ares()` depended on the order of the rows.** Rounding error decided whether a redundant hinge entered the model, so
+  shuffled data could give clearly different predictions. Redundant terms are now recognised reliably, and the running
+  residual sum of squares no longer loses its digits when predictors are nearly collinear. Fits change slightly. On 549
+  datasets the typical test error and the time are about the same as before.
+- **`ares(family = "binomial")` could stop after one variable.** With `auto.linpreds = TRUE`, the default there, a V shape
+  in a column with few values (such as -1, 0, 1) was replaced by a straight line, and the search then ended. The straight
+  line is now used only when it fits about as well. On 360 two-class datasets the average test error went from 18.6% to
+  18.3% (earth: 18.4%); where the search used to stop, errors of up to 50% went to 0.
+- **`frf()` tried too few variables per split on data with few predictors.** With 5 or fewer it tried one for regression,
+  which splits almost at random. The default `mtry` for regression is now the larger of `ceiling(sqrt(p))` and
+  `floor(p/3)`; for classification, also in `frf_many()`, it stays `floor(sqrt(p))` but is at least 2. On real datasets
+  with 3 to 5 predictors the out-of-bag squared error of regression forests fell by about a third, with 6 to 8 by 15%,
+  and with 9 to 15 by 4%. With 16 or more nothing changes.
+- **`bgam(weights = )` depended on the overall size of the weights**: weights with a small mean gave a much weaker fit. They
+  are now rescaled to mean 1, and boosting starts from the weighted mean.
+- **`plda()` depended on the units of a column that is constant within every class**, and could then misclassify nearly
+  everything although that column separates the classes.
+
+## Fixes where a fitter was far worse than its reference package
+
+Every dataset where a fitter lost clearly to its reference package was tried on five new splits, and the cause of the
+gaps that held up was traced. These were bugs or poor defaults:
+
+- **`bgam()` shrank straight lines.** With repeated boundary knots, the difference penalty did not leave linear effects
+  alone, so a plain `y = 3 * x` was never fully learned. The penalty now takes the knot distances into account, and the
+  knots are evenly spaced over the range of each predictor instead of at its quantiles, which coincide in columns with
+  few distinct values. Outside the training range a component now continues as a straight line, as in mboost and mgcv,
+  instead of staying flat. The cap on `mstop_max` for fewer than 100 rows is gone.
+- **`bgam(family = "binomial")` aimed at the wrong solution, and slowly.** Each step weighted the residuals by
+  `mu * (1 - mu)`, which is not the gradient of the likelihood. It now takes the gradient step with a fixed bound on the
+  curvature: the deviance cannot rise, and a step costs less because no matrix is rebuilt.
+- **`ares()` could not use some columns.** The rule that keeps knots away from the ends of the data also applied to 0/1
+  columns, so one with few ones (or zeros) could not enter the model, and columns with few distinct values lost knots.
+- **`ares()` defaults now follow earth for every family**: `fast.k = 20` (was 10), `auto.linpreds = TRUE` and
+  `adjust.endspan = 2` (until now for binomial only). Pass the old values to get them back.
+- **`bart()` had too few cut points on small data.** A predictor with 21 to 100 distinct values got only the midpoints
+  between them; it now gets `numcut` evenly spaced cut points, as larger data and dbarts do. Predictions between
+  training rows change more gradually.
+- **`plda(lambda = )` and `bgam(mstop = )` were ignored** unless `autotune = FALSE` was given too. A value you supply is
+  now used.
+- **`plda()` searched the wrong range of `lambda`.** The default grid depended on the class means, which have no bearing
+  on it, and often stopped short of sparse models. It now runs to the value at which every coefficient is zero, so data
+  without signal give the largest class.
+
 # roadrunner 0.0.0.9100
 
 ## Fixes from a stress test on 56 real datasets

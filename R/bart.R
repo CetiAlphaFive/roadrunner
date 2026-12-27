@@ -58,8 +58,8 @@
 #' `n.burn` its `nskip`, `n.thin` its `keepevery`, `n.chains` its `nchain`,
 #' `offset` its `binaryOffset`). Two things differ. The trees are kept by
 #' default (`keep.trees`), because `predict()` on new data needs them, where
-#' dbarts takes the test rows at fit time. And a predictor with few distinct
-#' values gets one cut point between each pair of neighbouring values, not
+#' dbarts takes the test rows at fit time. And a predictor with at most 20
+#' distinct values gets one cut point between each pair of neighbouring values, not
 #' `numcut` points of which most coincide, so that the sampler knows when
 #' such a predictor has no split left to offer.
 #' Several chains (`n.chains = 4`, say) cost little on several threads and
@@ -209,10 +209,10 @@
 #'   the residual standard deviation of a least-squares fit, or the standard
 #'   deviation of `y` when there are too few rows for one.
 #' @param numcut Largest number of cut points per predictor (at most 255).
-#'   A predictor with no more distinct values than that gets a cut point
-#'   between each pair of neighbouring values. Any other predictor gets
-#'   `numcut` cut points, evenly spaced over its range, or at its quantiles
-#'   when `usequants = TRUE`. Default `100`.
+#'   A predictor with at most 20 distinct values gets a cut point between
+#'   each pair of neighbouring values. Any other predictor gets `numcut` cut
+#'   points, evenly spaced over its range, or at its quantiles when
+#'   `usequants = TRUE` (between its values when there are few enough). Default `100`.
 #' @param usequants Place the cut points of a predictor with many distinct
 #'   values at its quantiles (`TRUE`) or evenly over its range (`FALSE`,
 #'   the default).
@@ -749,16 +749,19 @@ bart.default <- function(x, y,
 #  Cut points and bins
 # ============================================================================
 
-# Cut points of one predictor. With no more distinct values than `numcut`
-# allows: the midpoints between neighbouring values, so that every cut
-# separates at least one row from the rest and a two-valued predictor has
-# one cut. Otherwise `numcut` points evenly spaced strictly inside the range
-# of the predictor, or (usequants) its quantiles.
+# Cut points of one predictor. With at most 20 distinct values: the midpoints
+# between neighbouring values, so that every cut separates at least one row
+# from the rest and a two-valued predictor has one cut. Otherwise `numcut`
+# points evenly spaced strictly inside the range of the predictor, or
+# (usequants) its quantiles, or the midpoints if there are no more than
+# `numcut`. Evenly spaced cuts need not separate rows, but several cuts
+# between two neighbouring rows let the averaged trees change gradually there:
+# on small data that predicts new rows better than midpoints alone.
 .bart_cuts <- function(xj, numcut, usequants = FALSE) {
   u <- unique(sort.int(xj, method = "radix"))
   nu <- length(u)
   if (nu < 2L) return(numeric(0))
-  if (nu - 1L <= numcut)
+  if (nu - 1L <= numcut && (usequants || nu <= 20L))
     return((u[-1L] + u[-nu]) / 2)
   if (usequants) {
     q <- unique(.bgam_quantile7(xj, seq_len(numcut) / (numcut + 1)))

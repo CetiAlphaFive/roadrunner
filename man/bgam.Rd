@@ -68,12 +68,11 @@ is given. A fit that imputed stores a fill value for every predictor and
 infinite values are an error, and so is a missing response.}
 
 \item{weights}{Optional strictly positive numeric weight vector of length
-\code{nrow(x)}.  For \code{"gaussian"}, weights scale the pseudo-residual sum of
-squares used for base-learner selection and the Cholesky prefactor.  For
-\code{"binomial"}, weights scale the IRLS working weights
-\eqn{w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)}{w_i * mu_i * (1 - mu_i)}.
+\code{nrow(x)}.  Weights scale the pseudo-residual sum of squares used to
+fit and to select base-learners.
 With \code{autotune = TRUE} the cross-validation fits use the weights too,
-and the held-out loss is a weighted mean.  Default \code{NULL} (unweighted).}
+and the held-out loss is a weighted mean.  Only the relative sizes of the
+weights matter: they are rescaled to mean one.  Default \code{NULL} (unweighted).}
 
 \item{y}{Response vector of length \code{nrow(x)}.  For \code{family = "binomial"},
 must be binary: 0/1 numeric, \code{logical}, or a two-level \code{factor} (second
@@ -86,19 +85,19 @@ or \code{"binomial"} (logistic / binomial deviance, binary response).}
 Smaller values require more iterations but produce smoother solution
 paths.  Default \code{0.1}.}
 
-\item{mstop}{Number of boosting iterations to run.  If \code{NULL} and
-\code{autotune = FALSE}, defaults to \code{mstop_max}.  If \code{autotune = TRUE},
-\code{mstop} is set to the CV-selected \code{mstop_opt}.}
+\item{mstop}{Number of boosting iterations to run.  If you supply it, it is
+used as given and cross-validation is off, unless you also ask for
+\code{autotune = TRUE}.  If \code{NULL}, the CV-selected \code{mstop_opt}, or \code{mstop_max}
+with \code{autotune = FALSE}.}
 
-\item{autotune}{If \code{TRUE} (default), selects \code{mstop} by k-fold
+\item{autotune}{If \code{TRUE} (the default when \code{mstop} is not supplied), selects \code{mstop} by k-fold
 cross-validation over the grid \code{seq(10, mstop_max, by = 10)} using MSE
 (gaussian) or binomial deviance (binomial) as the criterion.  A
 successive-halving early-stop rule terminates the grid scan once CV loss
 rises more than 2\% of its range above the running best.}
 
 \item{mstop_max}{Maximum iterations for the CV grid (and the default when
-\code{autotune = FALSE} and \code{mstop = NULL}).  Reduced automatically to
-\code{max(50, 2 * n)} when \code{n < 100}.  Default \code{300L}.}
+\code{autotune = FALSE} and \code{mstop = NULL}).  Default \code{300L}.}
 
 \item{nfold}{Number of CV folds.  Default \code{5L}.}
 
@@ -106,7 +105,7 @@ rises more than 2\% of its range above the running best.}
 Binomial CV folds are stratified by response class.}
 
 \item{nknots}{Number of interior B-spline knots per predictor.  Knots are
-placed at equally-spaced quantiles of the predictor column.  Default
+spaced evenly over the range of the predictor column.  Default
 \code{20L}, giving \code{K_j = nknots + degree + 1 = 24} columns per base-learner
 at defaults.}
 
@@ -206,11 +205,13 @@ serves as a natural importance metric.
 }
 \details{
 Each base-learner is a cubic (or general degree-\code{d}) B-spline with
-\code{nknots} interior knots placed at equally-spaced quantiles of the
+\code{nknots} interior knots spaced evenly over the range of the
 predictor, penalised by a \code{dpen}-th order difference-penalty matrix
 \eqn{D^T D}{D'D} scaled by a ridge parameter \eqn{\lambda_j}{lambda_j}
 calibrated so the effective degrees of freedom of the base-learner equals
-\code{df_target}.  Near-constant predictors fall back automatically to
+\code{df_target}.  The penalty leaves straight lines alone (with
+\code{dpen = 2}), so a linear effect is not shrunk.  Outside the training
+range each component continues as a straight line.  Near-constant predictors fall back automatically to
 unpenalised linear base-learners (with a warning).
 
 \code{bgam()} complements the rest of the roadrunner lineup: it is more

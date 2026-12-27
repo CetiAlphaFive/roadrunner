@@ -42,17 +42,21 @@ with the intercept column dropped), or a formula for the formula interface.}
 fixed; if \code{NULL} (default), \code{K} is chosen by cross-validation along with
 \code{lambda}. When \code{autotune = FALSE}, \code{NULL} means \code{G-1}.}
 
-\item{lambda}{Magnitude penalty. Required when \code{autotune = FALSE}.}
+\item{lambda}{Magnitude penalty. If you supply it, it is used as given and
+cross-validation is off, unless you also ask for \code{autotune = TRUE}.}
 
 \item{penalty}{\code{"L1"} (default) or \code{"fused"}.}
 
 \item{lambda2}{Fused-lasso difference penalty (used when \code{penalty = "fused"}).}
 
-\item{autotune}{If \code{TRUE} (default), cross-validate \code{lambda} (and \code{K}).}
+\item{autotune}{If \code{TRUE} (the default when \code{lambda} is not supplied),
+cross-validate \code{lambda} (and \code{K}).}
 
 \item{nfold}{CV folds.}
 
-\item{lambda_grid}{Optional CV grid.}
+\item{lambda_grid}{Optional CV grid. The default is 12 values, evenly
+spaced on the log scale, from 0.02 to 2. At 2 every coefficient is zero
+and the largest class is predicted.}
 
 \item{maxit}{MM solver maximum iterations.}
 

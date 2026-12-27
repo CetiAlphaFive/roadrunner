@@ -26,7 +26,14 @@ test_that("T-GAUSS-02: true signal predictors dominate selection_frequency", {
               autotune = FALSE, mstop = 200, nu = 0.1, nthreads = 1)
   expect_gt(fit$selection_frequency[1] + fit$selection_frequency[2], 0.7)
   expect_gt(fit$selection_frequency[1], 0.3)
-  expect_gt(fit$selection_frequency[2], 0.15)
+  # The smooth effect of column 2 needs few steps, so its share is small, but
+  # it is picked more often than any noise column and its shape is recovered.
+  expect_gt(fit$selection_frequency[2], max(fit$selection_frequency[-(1:2)]))
+  g <- seq(-1.5, 1.5, length.out = 50)
+  G <- matrix(0, 50, p)
+  G[, 2] <- g
+  effect <- predict(fit, G)
+  expect_lt(sd(effect - 0.5 * g^2), 0.12)
 })
 
 test_that("T-GAUSS-03: predict(NULL) matches training fitted values", {

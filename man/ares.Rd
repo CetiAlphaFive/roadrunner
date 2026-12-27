@@ -19,9 +19,9 @@ ares(x, ...)
   thresh = 0.001,
   minspan = 0L,
   endspan = 0L,
-  adjust.endspan = 1L,
-  auto.linpreds = FALSE,
-  fast.k = 10L,
+  adjust.endspan = 2L,
+  auto.linpreds = TRUE,
+  fast.k = 20L,
   fast.beta = 1,
   nprune = NULL,
   pmethod = c("backward", "none", "cv"),
@@ -80,19 +80,17 @@ improvement. Default \code{0.001}.}
 forbidden. \code{0} (default) picks an automatic value.}
 
 \item{adjust.endspan}{Multiplier applied to \code{endspan} when the
-candidate hinge would deepen an existing interaction. Default \code{1}
-for \code{gaussian}, \code{poisson}, \code{gamma}; \code{2} for \code{binomial}. Pass an
-explicit value to override.}
+candidate hinge would deepen an existing interaction. Default
+\code{2}, as in \pkg{earth}.}
 
-\item{auto.linpreds}{If \code{TRUE}, hinge pairs whose best knot sits at a
-variable's range boundary are replaced by a linear term. Default
-\code{FALSE} for \code{gaussian}, \code{poisson}, \code{gamma}; \code{TRUE} for \code{binomial}.
-Pass an explicit value to override.}
+\item{auto.linpreds}{If \code{TRUE}, hinge pairs whose best knot is a
+variable's outermost eligible knot are replaced by a linear term, unless
+the pair fits clearly better. Default \code{TRUE}, as in \pkg{earth}.}
 
 \item{fast.k}{Size of the Fast-MARS candidate cache (Friedman 1993).
 Larger values rescore more candidates each step (slower, slightly
 more accurate); \code{0} rescores every candidate every step. Default
-\code{10}.}
+\code{20}, as in \pkg{earth}.}
 
 \item{fast.beta}{Age penalty for stale entries in the Fast-MARS
 cache. Default \code{1.0}. Only relevant when \code{fast.k > 0}.}

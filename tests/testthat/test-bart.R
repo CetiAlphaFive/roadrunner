@@ -352,6 +352,12 @@ test_that("cut points and bins follow their definitions", {
   expect_identical(.bart_cuts(c(0, 1, 1, 0), 100L), 0.5)
   expect_identical(.bart_cuts(c(3, 1, 2, 2), 100L), c(1.5, 2.5))
   expect_identical(.bart_cuts(rep(2, 5), 100L), numeric(0))
+  expect_identical(.bart_cuts(1:20, 100L), 1:19 + 0.5)
+  # More than 20: an even grid even when midpoints would do; with usequants,
+  # the midpoints.
+  expect_equal(.bart_cuts(1:21, 4L), c(5, 9, 13, 17))
+  expect_equal(.bart_cuts(1:41, 100L), 1 + 40 * (1:100) / 101)
+  expect_identical(.bart_cuts(1:41, 100L, usequants = TRUE), 1:40 + 0.5)
   # Many distinct values: an even grid strictly inside the range, or quantiles.
   x <- c(0, 10, stats::runif(500, 0, 10))
   g <- .bart_cuts(x, 4L)

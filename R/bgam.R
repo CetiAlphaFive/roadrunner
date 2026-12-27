@@ -12,7 +12,7 @@
 #
 # Conventions:
 #   - All internal helpers prefixed with `.bgam_`.
-#   - C++ engines: bgam_bspline_basis_cpp, bgam_diff_penalty_cpp,
+#   - C++ engines: bgam_bspline_basis_cpp, bgam_knot_penalty_cpp,
 #     bgam_gram_cpp, bgam_pencil_cpp, bgam_prefactor_cpp, bgam_boost_cpp,
 #     bgam_cv_cpp, bgam_predict_cpp
 #     (see src/bgam.cpp).
@@ -39,11 +39,13 @@
 #' serves as a natural importance metric.
 #'
 #' Each base-learner is a cubic (or general degree-\code{d}) B-spline with
-#' \code{nknots} interior knots placed at equally-spaced quantiles of the
+#' \code{nknots} interior knots spaced evenly over the range of the
 #' predictor, penalised by a \code{dpen}-th order difference-penalty matrix
 #' \eqn{D^T D}{D'D} scaled by a ridge parameter \eqn{\lambda_j}{lambda_j}
 #' calibrated so the effective degrees of freedom of the base-learner equals
-#' \code{df_target}.  Near-constant predictors fall back automatically to
+#' \code{df_target}.  The penalty leaves straight lines alone (with
+#' \code{dpen = 2}), so a linear effect is not shrunk.  Outside the training
+#' range each component continues as a straight line.  Near-constant predictors fall back automatically to
 #' unpenalised linear base-learners (with a warning).
 #'
 #' `bgam()` complements the rest of the roadrunner lineup: it is more
@@ -85,33 +87,32 @@
 #' @param encoding_spec Optional pre-built encoding recipe passed to
 #'   `rr_encode_factors()`. Default `NULL`.
 #' @param weights Optional strictly positive numeric weight vector of length
-#'   `nrow(x)`.  For `"gaussian"`, weights scale the pseudo-residual sum of
-#'   squares used for base-learner selection and the Cholesky prefactor.  For
-#'   `"binomial"`, weights scale the IRLS working weights
-#'   \eqn{w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)}{w_i * mu_i * (1 - mu_i)}.
+#'   `nrow(x)`.  Weights scale the pseudo-residual sum of squares used to
+#'   fit and to select base-learners.
 #'   With `autotune = TRUE` the cross-validation fits use the weights too,
-#'   and the held-out loss is a weighted mean.  Default `NULL` (unweighted).
+#'   and the held-out loss is a weighted mean.  Only the relative sizes of the
+#'   weights matter: they are rescaled to mean one.  Default `NULL` (unweighted).
 #' @param family Response family: `"gaussian"` (default, squared-error loss)
 #'   or `"binomial"` (logistic / binomial deviance, binary response).
 #' @param nu Boosting shrinkage / learning rate.  Must be in `(0, 1]`.
 #'   Smaller values require more iterations but produce smoother solution
 #'   paths.  Default `0.1`.
-#' @param mstop Number of boosting iterations to run.  If `NULL` and
-#'   `autotune = FALSE`, defaults to `mstop_max`.  If `autotune = TRUE`,
-#'   `mstop` is set to the CV-selected `mstop_opt`.
-#' @param autotune If `TRUE` (default), selects `mstop` by k-fold
+#' @param mstop Number of boosting iterations to run.  If you supply it, it is
+#'   used as given and cross-validation is off, unless you also ask for
+#'   `autotune = TRUE`.  If `NULL`, the CV-selected `mstop_opt`, or `mstop_max`
+#'   with `autotune = FALSE`.
+#' @param autotune If `TRUE` (the default when `mstop` is not supplied), selects `mstop` by k-fold
 #'   cross-validation over the grid `seq(10, mstop_max, by = 10)` using MSE
 #'   (gaussian) or binomial deviance (binomial) as the criterion.  A
 #'   successive-halving early-stop rule terminates the grid scan once CV loss
 #'   rises more than 2% of its range above the running best.
 #' @param mstop_max Maximum iterations for the CV grid (and the default when
-#'   `autotune = FALSE` and `mstop = NULL`).  Reduced automatically to
-#'   `max(50, 2 * n)` when `n < 100`.  Default `300L`.
+#'   `autotune = FALSE` and `mstop = NULL`).  Default `300L`.
 #' @param nfold Number of CV folds.  Default `5L`.
 #' @param seed.cv Integer seed for CV fold construction.  Default `NULL`.
 #'   Binomial CV folds are stratified by response class.
 #' @param nknots Number of interior B-spline knots per predictor.  Knots are
-#'   placed at equally-spaced quantiles of the predictor column.  Default
+#'   spaced evenly over the range of the predictor column.  Default
 #'   `20L`, giving `K_j = nknots + degree + 1 = 24` columns per base-learner
 #'   at defaults.
 #' @param degree B-spline polynomial degree (1 to 5).  Default `3L` (cubic
@@ -424,6 +425,10 @@ bgam.default <- function(x, y,
       stop("bgam: weights must be strictly positive and finite.", call. = FALSE)
     weights <- as.numeric(weights)
   }
+  # The penalty of a base learner is set from its unweighted Gram matrix, so the
+  # fit uses weights with mean one: only their relative sizes matter.
+  weights_in <- weights
+  if (!is.null(weights)) weights <- weights / mean(weights)
 
   # ---- Parameter validation -----------------------------------------------
   nknots    <- as.integer(nknots)
@@ -441,6 +446,7 @@ bgam.default <- function(x, y,
     stop("bgam: dpen must be between 1 and degree.", call. = FALSE)
   if (!is.numeric(nu) || length(nu) != 1L || nu <= 0 || nu > 1)
     stop("bgam: nu must be in (0, 1].", call. = FALSE)
+  if (missing(autotune) && !is.null(mstop)) autotune <- FALSE
   if (!is.null(mstop) && (mstop < 1L))
     stop("bgam: mstop must be >= 1.", call. = FALSE)
   if (!is.numeric(df_target) || length(df_target) != 1L || df_target <= 1)
@@ -513,9 +519,9 @@ bgam.default <- function(x, y,
     x_max <- max(xj)
     range_list[[j]] <- c(x_min, x_max)
 
-    # Interior knots at equally-spaced quantiles
-    probs    <- seq(0, 1, length.out = nknots + 2L)[seq(2L, nknots + 1L)]
-    int_knots <- .bgam_quantile7(xj, probs)
+    # Evenly spaced interior knots. Quantile knots coincide on columns with
+    # few distinct values.
+    int_knots <- x_min + (x_max - x_min) * seq_len(nknots) / (nknots + 1)
     # Full knot vector: clamped B-spline repeats each boundary degree+1 times,
     # giving K = nknots + degree + 1 columns and a partition of unity that
     # equals 1 at x_min / x_max (so components are NOT forced to 0 there).
@@ -529,7 +535,7 @@ bgam.default <- function(x, y,
     Kj_vec[j]    <- res$K
 
     # Penalty matrix
-    DtD_list[[j]] <- bgam_diff_penalty_cpp(res$K, dpen)
+    DtD_list[[j]] <- bgam_knot_penalty_cpp(full_knots, degree, dpen)
   }
 
   # ---- Lambda calibration -------------------------------------------------
@@ -562,7 +568,7 @@ bgam.default <- function(x, y,
     }
   }
 
-  # ---- Cholesky prefactors (gaussian path; binomial refactors per step) ---
+  # ---- Cholesky prefactors ---------------------------
   # For weighted gaussian fits, include prior weights in A_j = B_j'WB_j + lambda P_j.
   chol_list <- vector("list", p)
   for (j in seq_len(p)) {
@@ -579,9 +585,9 @@ bgam.default <- function(x, y,
   # ---- F0 initialization --------------------------------------------------
   if (isTRUE(intercept)) {
     if (identical(family, "gaussian")) {
-      F0_scalar <- mean(y)
+      F0_scalar <- if (is.null(weights)) mean(y) else stats::weighted.mean(y, weights)
     } else {
-      my <- mean(y)
+      my <- if (is.null(weights)) mean(y) else stats::weighted.mean(y, weights)
       my <- max(0.001, min(0.999, my))
       F0_scalar <- log(my / (1 - my))
     }
@@ -696,7 +702,7 @@ bgam.default <- function(x, y,
     degree              = degree,
     dpen                = dpen,
     df_target           = df_target,
-    weights             = weights,
+    weights             = weights_in,
     n                   = n,
     p                   = p,
     predictor_names     = pred_names,
@@ -829,8 +835,6 @@ bgam.default <- function(x, y,
   p <- length(B_list)
   fam_int <- if (identical(family, "binomial")) 1L else 0L
 
-  # Reduce mstop_max for small samples
-  if (n < 100L) mstop_max <- min(mstop_max, max(50L, 2L * n))
   grid <- seq(10L, mstop_max, by = 10L)
   ng   <- length(grid)
 

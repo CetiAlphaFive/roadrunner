@@ -62,17 +62,15 @@
 #' @param endspan Distance from the data ends within which knots are
 #'   forbidden. `0` (default) picks an automatic value.
 #' @param adjust.endspan Multiplier applied to `endspan` when the
-#'   candidate hinge would deepen an existing interaction. Default `1`
-#'   for `gaussian`, `poisson`, `gamma`; `2` for `binomial`. Pass an
-#'   explicit value to override.
-#' @param auto.linpreds If `TRUE`, hinge pairs whose best knot sits at a
-#'   variable's range boundary are replaced by a linear term. Default
-#'   `FALSE` for `gaussian`, `poisson`, `gamma`; `TRUE` for `binomial`.
-#'   Pass an explicit value to override.
+#'   candidate hinge would deepen an existing interaction. Default
+#'   `2`, as in \pkg{earth}.
+#' @param auto.linpreds If `TRUE`, hinge pairs whose best knot is a
+#'   variable's outermost eligible knot are replaced by a linear term, unless
+#'   the pair fits clearly better. Default `TRUE`, as in \pkg{earth}.
 #' @param fast.k Size of the Fast-MARS candidate cache (Friedman 1993).
 #'   Larger values rescore more candidates each step (slower, slightly
 #'   more accurate); `0` rescores every candidate every step. Default
-#'   `10`.
+#'   `20`, as in \pkg{earth}.
 #' @param fast.beta Age penalty for stale entries in the Fast-MARS
 #'   cache. Default `1.0`. Only relevant when `fast.k > 0`.
 #' @param nprune Maximum number of terms after backward pruning.
@@ -296,8 +294,8 @@ ares.formula <- function(x, data = NULL, subset = NULL, ..., y = NULL) {
 #' @export
 ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
                          thresh = 0.001, minspan = 0L, endspan = 0L,
-                         adjust.endspan = 1L, auto.linpreds = FALSE,
-                         fast.k = 10L, fast.beta = 1.0,
+                         adjust.endspan = 2L, auto.linpreds = TRUE,
+                         fast.k = 20L, fast.beta = 1.0,
                          nprune = NULL,
                          pmethod = c("backward", "none", "cv"),
                          nfold = 0L, ncross = 1L, stratify = TRUE,
@@ -416,24 +414,6 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
              "); cannot fit a non-trivial model. Drop the offending",
              " column or supply a non-degenerate response.")
       }
-    }
-  }
-
-  # ---- Family-conditional default flip (binomial only) --------------------
-  # For family == "binomial" the empirical sweet spot is the earth-like
-  # configuration auto.linpreds = TRUE, adjust.endspan = 2. The A/B test in
-  # inst/sims/v0.25_ab_binomial.R showed this ties or beats the conservative
-  # defaults on all mlbench binary cells (4 DGPs x 2 sample sizes). Gaussian
-  # remains conservative — the earth-like flip regresses regression cells
-  # in the v0.20-mlbench grid. We only flip arguments the user did not
-  # explicitly pass; users who pin either argument retain their choice.
-  if (family == "binomial") {
-    arg_names <- names(cl)
-    if (!("auto.linpreds" %in% arg_names)) {
-      auto.linpreds <- TRUE
-    }
-    if (!("adjust.endspan" %in% arg_names)) {
-      adjust.endspan <- 2L
     }
   }
 

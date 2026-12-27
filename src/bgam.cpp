@@ -5,6 +5,7 @@
 // Exports:
 //   bgam_bspline_basis_cpp  -- B-spline design matrix (one predictor).
 //   bgam_diff_penalty_cpp   -- difference penalty matrix P = D'D.
+//   bgam_knot_penalty_cpp   -- the same for clamped or uneven knots.
 //   bgam_gram_cpp           -- B_j'B_j or B_j'WB_j.
 //   bgam_pencil_cpp         -- joint spectrum of B_j'B_j and P_j (calibration
 //                              of lambda_j).
@@ -73,10 +74,10 @@ static inline double bgam_sigmoid(double x) {
 //             times), length nknots + 2*(degree+1)
 //   degree -- B-spline degree (1..5)
 //
-// Evaluation points outside [knots.front(), knots.back()] are clamped to the
-// boundary (constant extension): the prediction equals the fit at the nearest
-// boundary and is continuous there. This keeps CV / bagging / meep
-// cross-fitting (which can evaluate out-of-range test points) well-behaved.
+// Outside [knots.front(), knots.back()] every basis function continues along
+// its tangent at the nearest boundary, so a fitted component is continuous
+// and goes on as a straight line there, as in mboost and mgcv. CV, bagging
+// and meep cross-fitting evaluate such points routinely.
 //
 // A point lies in one knot span, and only the degree + 1 basis functions
 // that overlap that span are nonzero there, so the recursion is run on those
@@ -131,13 +132,18 @@ Rcpp::List bgam_bspline_basis_cpp(
   std::vector<double> bval(nk, 0.0);
 
   for (int i = 0; i < n; ++i) {
-    // Constant extension: clamp out-of-range points to the boundary. With a
-    // clamped knot vector (boundaries repeated degree+1 times) the basis is a
-    // partition of unity equal to 1 at knot_lo / knot_hi, so a clamped point
-    // reproduces the nearest-boundary fit -- continuous, non-explosive.
+    // An out-of-range point is evaluated at the boundary; `over`, its signed
+    // distance from there, brings in the slope below. (An infinite value
+    // stays at the boundary.)
     double xi = x[i];
-    if (xi < knot_lo) xi = knot_lo;
-    if (xi > knot_hi) xi = knot_hi;
+    double over = 0.0;
+    if (xi < knot_lo) {
+      if (std::isfinite(xi)) over = xi - knot_lo;
+      xi = knot_lo;
+    } else if (xi > knot_hi) {
+      if (std::isfinite(xi)) over = xi - knot_hi;
+      xi = knot_hi;
+    }
 
     // Span of the (now in-range) point: knots[s] <= xi < knots[s+1]. For a
     // clamped knot vector the trailing spans [knot_hi, knot_hi] are
@@ -175,6 +181,18 @@ Rcpp::List bgam_bspline_basis_cpp(
       // Indices past the end of degree d (possible only for a knot vector
       // that is not clamped) are dropped.
       for (int j = j_hi + 1; j <= s; ++j) bval[j] = 0.0;
+    }
+
+    // With a clamped knot vector only the two outermost basis functions have
+    // a slope at the boundary: +-degree / (their knot distance).
+    if (over < 0.0) {
+      const double span = knots[degree + 1] - knots[1];
+      const double h = degree * over / span;
+      if (span > 0.0) { bval[0] -= h; bval[1] += h; }
+    } else if (over > 0.0) {
+      const double span = knots[nk - 2] - knots[nk - 2 - degree];
+      const double h = degree * over / span;
+      if (span > 0.0) { bval[K - 2] -= h; bval[K - 1] += h; }
     }
 
     const int w_lo = std::max(0, s - degree);
@@ -234,6 +252,50 @@ arma::mat bgam_diff_penalty_cpp(int K, int dpen) {
     D = D1 * D;
   }
 
+  return D.t() * D;
+}
+
+// ============================================================================
+// bgam_knot_penalty_cpp
+//
+// Difference penalty P = D'D for a basis on any knot vector, with each
+// difference divided by the knot distance it spans. The coefficients of the
+// dpen-th derivative of sum(b_i B_i) are then D b, so P leaves polynomials of
+// degree dpen - 1 in x unpenalised. The plain difference penalty above leaves
+// sequences linear in the *index* alone, which is the same thing only when all
+// knots, the boundary ones included, are evenly spaced: with repeated boundary
+// knots it shrinks a straight line.
+//
+// Knots are first rescaled so that the average spacing is 1. For evenly spaced
+// interior knots the inner rows are the plain differences, and the result does
+// not depend on the units of x. Requires 1 <= dpen <= degree.
+// ============================================================================
+
+// [[Rcpp::export]]
+arma::mat bgam_knot_penalty_cpp(const arma::vec& knots, int degree, int dpen) {
+  const int K = (int)knots.n_elem - degree - 1;
+  if (dpen < 1 || dpen > degree)
+    Rcpp::stop("bgam_knot_penalty_cpp: dpen must be between 1 and degree.");
+  if (K <= dpen)
+    Rcpp::stop("bgam_knot_penalty_cpp: not enough knots for dpen.");
+  const double lo = knots.front(), range = knots.back() - lo;
+  if (!(range > 0.0))
+    Rcpp::stop("bgam_knot_penalty_cpp: knots must span a positive range.");
+  const arma::vec t = (knots - lo) / range * double(K - degree);
+
+  arma::mat D = arma::eye<arma::mat>(K, K);
+  for (int l = 1; l <= dpen; ++l) {
+    const int q = degree - l + 1;            // degree before this derivative
+    const int rows = (int)D.n_rows - 1;
+    arma::mat Dn(rows, K);
+    for (int i = 0; i < rows; ++i) {
+      const double span = (t[i + l + q] - t[i + l]) / q;
+      if (!(span > 0.0))
+        Rcpp::stop("bgam_knot_penalty_cpp: too many tied knots.");
+      Dn.row(i) = (D.row(i + 1) - D.row(i)) / span;
+    }
+    D = Dn;
+  }
   return D.t() * D;
 }
 
@@ -596,6 +658,15 @@ static void bgam_chol_solve_inplace(const double* L, int K, const double* b,
 // squares. That sum is u'Wu - (2 beta_j'r_j - beta_j'G_j beta_j) with
 // r_j = B_j'Wu and G_j = B_j'WB_j, so the scan compares the bracketed gain
 // and never forms the fitted values of the base-learners it does not keep.
+// W holds the prior weights alone.
+//
+// For the binomial family u = 4 (y - mu). The second derivative of the
+// log-likelihood, mu (1 - mu), is at most 1/4, so this is a Newton step with
+// that bound in place of the curvature: a step with nu <= 1 cannot increase
+// the deviance, and G_j stays fixed, as in the gaussian case. (mboost fits
+// the same gradient, on half the logit scale.) Weighting the residuals by
+// mu (1 - mu) as well, as the engine once did, solves other equations than
+// maximum likelihood and learns about four times slower.
 //
 // Determinism: the gain of a base-learner is computed the same way on one
 // thread or many, and a tie goes to the lowest predictor index both in the
@@ -633,7 +704,6 @@ struct BgamRun {
   std::vector<double> F;                    // fitted link values
   std::vector<double> loss;                 // training loss per step
   std::vector<double> test_loss;            // held-out loss per grid point
-  std::vector<std::pair<int, int>> singular;   // (predictor, step) skipped
   int fail_step = 0;                        // step at which no fit was possible
   bool prefactor_failed = false;
 };
@@ -642,41 +712,32 @@ struct BgamRun {
 struct BgamScanState {
   const BgamProblem* pb = nullptr;
   const double* g = nullptr;     // W u (weighted pseudo-residuals)
-  const double* w = nullptr;     // working weights (binomial)
-  // Gaussian: fixed per predictor, computed before the first step.
+  // Fixed per predictor, computed before the first step.
   const std::vector<std::vector<double>>* G = nullptr;   // K x W band
   const std::vector<std::vector<double>>* L = nullptr;   // K x K factor
   // Gaussian with cross-product updates: r_j = B_j'Wu, kept up to date by
   // the caller (null when the scan computes r_j from g).
   const std::vector<std::vector<double>>* r = nullptr;
   int Kmax = 1;
-  int Wmax = 1;
 };
 
 struct BgamScan : public RcppParallel::Worker {
   const BgamScanState& st;
-  std::vector<double> G, A, L, r, beta, best_beta;
+  std::vector<double> r, beta, best_beta;
   double best_gain;
   int    best_j;
-  std::vector<int> singular;
 
   void alloc() {
     const std::size_t K = (std::size_t)st.Kmax;
     r.resize(K);
     beta.resize(K);
     best_beta.resize(K);
-    if (st.pb->family != 0) {
-      G.resize(K * (std::size_t)st.Wmax);
-      A.resize(K * K);
-      L.resize(K * K);
-    }
     reset();
   }
 
   void reset() {
     best_gain = -std::numeric_limits<double>::infinity();
     best_j = -1;
-    singular.clear();
   }
 
   explicit BgamScan(const BgamScanState& st_) : st(st_) { alloc(); }
@@ -698,29 +759,15 @@ struct BgamScan : public RcppParallel::Worker {
     for (std::size_t j = begin; j < end; ++j) {
       const BgamBasis& b = (*pb.B)[j];
       const int K = b.K;
-      const double* Gj;
+      const double* Gj = (*st.G)[j].data();
       const double* rj = r.data();
-      if (pb.family == 0) {
-        if (st.r) {
-          rj = (*st.r)[j].data();
-        } else {
-          std::fill(r.begin(), r.begin() + K, 0.0);
-          bgam_btg(b, st.g, r.data());
-        }
-        bgam_chol_solve_inplace((*st.L)[j].data(), K, rj, beta.data());
-        Gj = (*st.G)[j].data();
+      if (st.r) {
+        rj = (*st.r)[j].data();
       } else {
         std::fill(r.begin(), r.begin() + K, 0.0);
-        std::fill(G.begin(), G.begin() + (std::size_t)K * b.W, 0.0);
-        bgam_gram(b, st.w, st.g, G.data(), r.data());
-        bgam_fill_A(G.data(), K, b.W, (*pb.P)[j], pb.lambda[j], A.data());
-        if (!bgam_chol_jitter(A.data(), L.data(), K)) {
-          singular.push_back((int)j);
-          continue;
-        }
-        bgam_chol_solve_inplace(L.data(), K, r.data(), beta.data());
-        Gj = G.data();
+        bgam_btg(b, st.g, r.data());
       }
+      bgam_chol_solve_inplace((*st.L)[j].data(), K, rj, beta.data());
       double br = 0.0;
       for (int k = 0; k < K; ++k) br += beta[k] * rj[k];
       const double gain = 2.0 * br - bgam_quad(Gj, K, b.W, beta.data());
@@ -732,8 +779,6 @@ struct BgamScan : public RcppParallel::Worker {
     if (other.best_j >= 0)
       consider(other.best_gain, other.best_j, other.best_beta.data(),
                (*st.pb->B)[other.best_j].K);
-    singular.insert(singular.end(), other.singular.begin(),
-                    other.singular.end());
   }
 };
 
@@ -835,7 +880,7 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
   for (int j = 0; j < p; ++j) {
     Kmax = std::max(Kmax, B[j].K);
     Wmax = std::max(Wmax, B[j].W);
-    work += (double)n * B[j].W * (pb.family == 0 ? 1.0 : 0.5 * (B[j].W + 3));
+    work += (double)n * B[j].W;
   }
 
   out.sel.assign(pb.mstop, -1);
@@ -850,32 +895,19 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
   std::vector<double> Fte(pb.nte, pb.F0te);
   int next_grid = 0;
 
-  // Pseudo-residuals u, working weights w (binomial) and g = W u.
-  std::vector<double> u(n), w, gbuf;
+  // Pseudo-residuals u and, with prior weights, g = W u.
+  std::vector<double> u(n), gbuf;
   const bool weighted = (pb.wp != nullptr);
-  if (pb.family == 0) {
-    for (int i = 0; i < n; ++i) u[i] = pb.y[i] - F[i];
-    if (weighted) {
-      gbuf.resize(n);
-      for (int i = 0; i < n; ++i) gbuf[i] = pb.wp[i] * u[i];
-    }
-  } else {
-    w.resize(n);
-    gbuf.resize(n);
-    for (int i = 0; i < n; ++i) {
-      double mu_i = bgam_sigmoid(F[i]);
-      mu_i = std::max(1e-6, std::min(1.0 - 1e-6, mu_i));
-      u[i] = pb.y[i] - mu_i;
-      w[i] = (weighted ? pb.wp[i] : 1.0) * mu_i * (1.0 - mu_i);
-      gbuf[i] = w[i] * u[i];
-    }
-  }
+  if (weighted) gbuf.resize(n);
+  for (int i = 0; i < n; ++i)
+    u[i] = pb.family == 0 ? pb.y[i] - F[i]
+                          : 4.0 * (pb.y[i] - bgam_sigmoid(F[i]));
+  if (weighted)
+    for (int i = 0; i < n; ++i) gbuf[i] = pb.wp[i] * u[i];
 
-  // Gaussian: G_j and the factor of G_j + lambda_j P_j do not change.
-  std::vector<std::vector<double>> Gfix, Lfix;
-  if (pb.family == 0) {
-    Gfix.resize(p);
-    Lfix.resize(p);
+  // G_j and the factor of G_j + lambda_j P_j do not change.
+  std::vector<std::vector<double>> Gfix(p), Lfix(p);
+  {
     std::vector<double> A((std::size_t)Kmax * Kmax);
     for (int j = 0; j < p; ++j) {
       const int K = B[j].K;
@@ -908,7 +940,7 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
     const bool fits = 8.0 * sumK * sumK <= BGAM_GRAM_MAX_BYTES;
     use_gram = (pb.gram > 0) || (fits && sumW <= (double)pb.mstop);
   }
-  const double* g0 = (pb.family == 0 && !weighted) ? u.data() : gbuf.data();
+  const double* g0 = weighted ? gbuf.data() : u.data();
   if (use_gram) {
     cross.p = p;
     cross.blk.resize((std::size_t)p * (p + 1) / 2);
@@ -933,12 +965,10 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
   BgamScanState st;
   st.pb = &pb;
   st.r = use_gram ? &rfix : nullptr;
-  st.g = (pb.family == 0 && !weighted) ? u.data() : gbuf.data();
-  st.w = (pb.family == 0) ? nullptr : w.data();
+  st.g = g0;
   st.G = &Gfix;
   st.L = &Lfix;
   st.Kmax = Kmax;
-  st.Wmax = Wmax;
 
   const bool par = (pb.nthreads != 1) && p > 1 && work >= BGAM_PAR_MIN_WORK;
   BgamScan serial(st);
@@ -953,14 +983,11 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
                                    /*grainSize=*/1, pb.nthreads);
       jstar = threaded.best_j;
       bstar = threaded.best_beta;
-      std::sort(threaded.singular.begin(), threaded.singular.end());
-      for (int jf : threaded.singular) out.singular.emplace_back(jf, m + 1);
     } else {
       serial.reset();
       serial(0, (std::size_t)p);
       jstar = serial.best_j;
       bstar = serial.best_beta;
-      for (int jf : serial.singular) out.singular.emplace_back(jf, m + 1);
     }
     const double* beta_star = bstar.data();
 
@@ -1002,12 +1029,9 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
     } else {
       double dev = 0.0;
       for (int i = 0; i < n; ++i) {
-        double mu_i = bgam_sigmoid(F[i]);
-        mu_i = std::max(1e-6, std::min(1.0 - 1e-6, mu_i));
-        u[i] = pb.y[i] - mu_i;
-        // effective weight includes the prior weight
-        w[i] = (weighted ? pb.wp[i] : 1.0) * mu_i * (1.0 - mu_i);
-        gbuf[i] = w[i] * u[i];
+        const double mu_i = bgam_sigmoid(F[i]);
+        u[i] = 4.0 * (pb.y[i] - mu_i);
+        if (weighted) gbuf[i] = pb.wp[i] * u[i];
         const double mu_d = std::max(1e-10, std::min(1.0 - 1e-10, mu_i));
         dev -= 2.0 * (pb.y[i] > 0.5 ? std::log(mu_d) : std::log(1.0 - mu_d));
       }
@@ -1126,11 +1150,8 @@ static void bgam_raise(const BgamRun& run) {
     Rcpp::stop("bgam_prefactor_cpp: Cholesky failed (A_j not positive "
                "definite). Check that lambda > 0 and B_j has full column "
                "rank.");
-  for (const std::pair<int, int>& s : run.singular)
-    Rcpp::warning("bgam: base-learner %d singular at iteration %d; "
-                  "skipping.", s.first, s.second);
   if (run.fail_step > 0)
-    Rcpp::stop("bgam_boost_cpp: all base-learners were singular at "
+    Rcpp::stop("bgam_boost_cpp: no base-learner had a finite fit at "
                "iteration %d; cannot proceed.", run.fail_step);
 }
 
