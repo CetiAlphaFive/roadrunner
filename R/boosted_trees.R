@@ -311,12 +311,14 @@ boosted_trees.formula <- function(x, data = NULL, subset = NULL, na.action = NUL
 .bt_params <- function(a, n, loss_function, od_wait = 0L, nthreads = 1L, eval = FALSE) {
   d <- list(iterations = 1000L, depth = 6L, random_strength = 1, bootstrap_type = "MVS",
             bagging_temperature = 1, rsm = 1, border_count = 254L, one_hot_max_size = 2L,
-            permutation_count = 4L, has_time = FALSE, boosting_type = "Plain",
-            model_size_reg = 0.5, score_function = "Cosine", use_best_model = TRUE)
-  known <- c(names(d), "l2_leaf_reg", "learning_rate", "subsample", "max_ctr_complexity", "seed")
+            permutation_count = 4L, boosting_type = "Plain",
+            model_size_reg = 0.5, score_function = "Cosine")
+  known <- c(names(d), "has_time", "use_best_model", "l2_leaf_reg", "learning_rate", "subsample", "max_ctr_complexity", "seed")
   if (length(bad <- setdiff(names(a), known)))
     stop("boosted_trees: unknown argument(s): ", paste(bad, collapse = ", "), call. = FALSE)
   for (nm in names(d)) assign(nm, a[[nm]] %||% d[[nm]])
+  has_time <- a$has_time %||% FALSE
+  use_best_model <- a$use_best_model %||% TRUE
   learning_rate <- a$learning_rate
   subsample <- a$subsample
   max_ctr_complexity <- a$max_ctr_complexity

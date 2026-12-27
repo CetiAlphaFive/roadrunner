@@ -664,7 +664,7 @@ rr_tune_space <- function(learner, x, y, args = list()) {
 }
 
 .tune_fitter <- function(name) {
-  if (name == "frf") frf else getFromNamespace(paste0(name, ".default"), "roadrunner")
+  if (name == "frf") frf else get(paste0(name, ".default"), envir = topenv(), mode = "function")
 }
 
 .tune_final <- function(ctx, best) {
