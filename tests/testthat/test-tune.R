@@ -471,3 +471,43 @@ test_that("the enet loss on a validation set is that of the returned fit", {
   p <- matrix(predict(r, x[v, ], type = "response"), 75)
   expect_equal(r$value, -mean(log(p[cbind(1:75, as.integer(y3[v]))])), tolerance = 1e-3)
 })
+
+test_that("with refit = TRUE the final fit also learns from a separate set", {
+  v <- vd$v
+  o <- c(which(!v), which(v))
+  w <- rep(c(1, 2), length.out = vd$n)
+  r <- rr_tune("ares", vd$x[!v, ], vd$y[!v], weights = w[!v], trials = 2, seed = 1, refit = TRUE,
+               validation = list(x = vd$x[v, ], y = vd$y[v], weights = w[v]))
+  f <- do.call(ares, c(list(vd$x[o, ], vd$y[o], weights = w[o]), r$best))
+  expect_equal(as.numeric(predict(r, vd$x)), as.numeric(predict(f, vd$x)))
+  expect_error(rr_tune("ares", vd$x[!v, ], vd$y[!v], trials = 2,
+                       validation = list(x = vd$x[v, ], y = vd$y[v], weights = -w[v])), "non-negative")
+})
+
+test_that("a separate set may be a data frame, matched by column name and type", {
+  set.seed(3)
+  d <- data.frame(a = rnorm(120), g = factor(sample(c("u", "v", "w"), 120, TRUE)))
+  y <- d$a + (d$g == "u") + rnorm(120, sd = 0.2)
+  tr <- 1:90
+  tn <- function(v, x = d[tr, ], yv = y[-tr])
+    rr_tune("ares", x, y[tr], trials = 2, seed = 1, validation = list(v, yv))
+  r <- tn(d[-tr, 2:1])
+  expect_equal(r$value, sqrt(mean((predict(r, d[-tr, ]) - y[-tr])^2)))
+  expect_equal(tn(d[-tr, ], yv = data.frame(y = y[-tr]))$value, r$value)
+  expect_equal(tn(d[-tr, ], yv = matrix(y[-tr]))$value, r$value)
+  expect_error(tn(d[-tr, "a", drop = FALSE]), "lacks column")
+  expect_error(tn(transform(d[-tr, ], g = as.integer(g))), "category in x and a number")
+  expect_error(tn(d$a[-tr]), "matrix or data frame")
+  expect_error(tn(d[0, ], yv = numeric()), "no rows")
+  m <- unname(cbind(d$a, rnorm(120)))
+  expect_error(tn(m[-tr, 1, drop = FALSE], x = m[tr, ]), "has 1 columns, x has 2")
+  expect_equal(tn(as.data.frame(m[-tr, ]), x = m[tr, ])$value, tn(m[-tr, ], x = m[tr, ])$value)
+})
+
+test_that("a control says which validation set it uses, and eval_set rules out folds", {
+  expect_output(print(rr_tune_control(validation = vd$v)), "validation on 60 of the rows")
+  expect_output(print(rr_tune_control(validation = list(vd$x, vd$y))), paste("validation on", vd$n, "separate rows"))
+  expect_error(boosted_trees(vd$x, vd$y, eval_set = list(vd$x, vd$y), tune = rr_tune_control(repeats = 2)),
+               "folds")
+  expect_error(rr_tune("cart", vd$x, vd$cl, trials = 2, validation = 0.2, cluster = rep(1, vd$n)), "two clusters")
+})
