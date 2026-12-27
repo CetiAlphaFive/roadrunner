@@ -308,8 +308,11 @@ print.rr_tune_control <- function(x, ...) {
       if (length(x$folds) == 1L) x$folds else length(unique(x$folds)), " folds",
       if (x$repeats > 1L) paste0(" x ", x$repeats), ", metric ",
       if (is.function(x$metric)) "(a function)" else paste0("\"", x$metric, "\""), "\n", sep = "")
-  if (isTRUE(attr(x$space, "by_learner"))) cat("  search spaces for ", paste(names(x$space), collapse = ", "), "\n", sep = "")
-  else for (nm in names(x$space)) cat("  ", nm, ": ", .tune_param_label(x$space[[nm]]), "\n", sep = "")
+  if (isTRUE(attr(x$space, "by_learner"))) {
+    cat("  search spaces for ", paste(names(x$space), collapse = ", "), "\n", sep = "")
+  } else {
+    for (nm in names(x$space)) cat("  ", nm, ": ", .tune_param_label(x$space[[nm]]), "\n", sep = "")
+  }
   invisible(x)
 }
 
