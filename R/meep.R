@@ -1321,9 +1321,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' that is absent from one training fold or treatment arm no longer stops the
 #' learners that expand factors; a value not seen in training stays visible and
 #' the learner reports it: the encoder learners return `NA` for the whole
-#' `predict()` call (with the "prediction failed" warning when the fit is eager
-#' or the learner is one of the by-name learners; the six original learners
-#' return `NA` silently, as before), whereas `frf` and `boosted_trees` return
+#' `predict()` call, with a "prediction failed" warning,
+#' whereas `frf` and `boosted_trees` return
 #' finite values. This applies to the built-in learners,
 #' not to a custom list of adapters, which always receive `X` as given. `tabpfn`
 #' still receives the column as character. The rank-deficiency failure of `ols`
@@ -1727,6 +1726,7 @@ meep <- function(X, y, treatment = NULL,
       stop("meep: outcome `y` has ", nlv,
            " distinct categorical levels. Multi-class outcomes are not ",
            "supported (only binary or continuous).", call. = FALSE)
+    y <- as.factor(y)          # "yes" / "no" have no numeric value of their own
   }
   y <- as.numeric(y)
 
@@ -2705,6 +2705,13 @@ predict.meep <- function(object, newdata,
   }
   if (missing(newdata) || is.null(newdata))
     stop("meep: predict() requires `newdata`.", call. = FALSE)
+  # Every learner gets the training columns, by name and in training order.
+  # Without this a learner that matches by position would use the wrong ones.
+  if (is.null(dim(newdata))) newdata <- as.matrix(newdata)
+  newdata <- .rr_by_name(newdata, colnames(object$.train$X), prefix = "meep")
+  if (ncol(newdata) != object$p)
+    stop("meep: newdata has ", ncol(newdata), " column(s); the fit has ", object$p, ".",
+         call. = FALSE)
   newdata <- .meep_chr_apply(newdata, object$.train$char_levels)
   if (!nuisance %in% names(object$oof_matrix))
     stop("meep: nuisance '", nuisance,
@@ -2766,7 +2773,7 @@ predict.meep <- function(object, newdata,
     if (is.null(fitted_model)) {
       fitted_model <- refit()
       if (inherits(fitted_model, "error")) {
-        if (strict) warn_learner(lname, "refit", fitted_model)
+        warn_learner(lname, "refit", fitted_model)
         next
       }
       assign(key, fitted_model, envir = object$.full_fits)
@@ -2790,7 +2797,7 @@ predict.meep <- function(object, newdata,
                      error = function(e) e)
     }
     if (inherits(pr, "error")) {
-      if (strict) warn_learner(lname, "prediction", pr)
+      warn_learner(lname, "prediction", pr)   # its weight goes to the others
       next
     }
     P[, li] <- as.numeric(pr)

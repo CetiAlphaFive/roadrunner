@@ -97,7 +97,12 @@ static void build_term_column(const double* x, int n, int p,
     if (d == 0) continue;
     double t = cuts_row[j];
     if (d == 2) {
-      for (int i = 0; i < n; ++i) out[i] *= x[i + size_t(j) * n];
+      // `t` is 0 unless the column was centred (see `Units`).
+      if (t == 0.0) {
+        for (int i = 0; i < n; ++i) out[i] *= x[i + size_t(j) * n];
+      } else {
+        for (int i = 0; i < n; ++i) out[i] *= x[i + size_t(j) * n] - t;
+      }
     } else {
       int s = d;
       for (int i = 0; i < n; ++i) {
@@ -107,6 +112,68 @@ static void build_term_column(const double* x, int n, int p,
     }
   }
 }
+
+// ----- Units of the data ------------------------------------------------------
+// The search uses absolute tolerances and running sums of x and x^2, so a
+// column in extreme units (metres as 1e-9, seconds since 1970) used to lose
+// its signal to rounding. Such columns are shifted and rescaled on the way in,
+// and knots, coefficients, RSS and GCV are put back on the way out, so the
+// caller only ever sees the original units. MARS is equivariant to both
+// changes. Columns in ordinary units are left alone (shift 0, scale 1), which
+// keeps their fits bit-identical. Scales are powers of two and shifts are
+// near the data, so a knot maps back to exactly the data value it came from.
+struct Units {
+  std::vector<double> shift, scale;   // per column of x
+  double y_shift = 0.0, y_scale = 1.0;
+  bool any = false;
+
+  static void one(const double* v, int n, double& c, double& s) {
+    c = 0.0; s = 1.0;
+    double m = 0.0;
+    for (int i = 0; i < n; ++i) m += v[i] / n;
+    if (!std::isfinite(m)) return;
+    double d = 0.0;                   // largest distance from the mean
+    for (int i = 0; i < n; ++i) d = std::max(d, std::fabs(v[i] - m));
+    if (!(d > 0.0) || !std::isfinite(d)) return;
+    if (std::fabs(m) > 1e4 * d) c = m;
+    if (d < 1e-3 || d > 1e6) s = std::ldexp(1.0, std::ilogb(d));
+  }
+
+  Units(const NumericMatrix& x, const NumericVector& y)
+    : shift(x.ncol(), 0.0), scale(x.ncol(), 1.0) {
+    int n = x.nrow();
+    for (int j = 0; j < x.ncol(); ++j) {
+      one(&x(0, 0) + size_t(j) * n, n, shift[j], scale[j]);
+      if (shift[j] != 0.0 || scale[j] != 1.0) any = true;
+    }
+    one(&y[0], n, y_shift, y_scale);
+    if (y_shift != 0.0 || y_scale != 1.0) any = true;
+  }
+
+  double x_in(double v, int j) const { return (v - shift[j]) / scale[j]; }
+  double x_out(double v, int j) const { return v * scale[j] + shift[j]; }
+  double y_in(double v) const { return (v - y_shift) / y_scale; }
+  double ss_out(double v) const { return v * y_scale * y_scale; }
+
+  // Factor that takes a basis column back to the original units.
+  double term(const int* dirs_row) const {
+    double f = 1.0;
+    for (size_t j = 0; j < scale.size(); ++j)
+      if (dirs_row[j] != 0) f *= scale[j];
+    return f;
+  }
+
+  // Coefficients of the terms `set` (0-based rows of dirs), in place.
+  void coefs_out(std::vector<double>& beta, const std::vector<int>& set,
+                 const std::vector<int>& dirs) const {
+    if (!any) return;
+    size_t p = scale.size();
+    for (size_t k = 0; k < beta.size(); ++k) {
+      beta[k] = beta[k] * y_scale / term(&dirs[size_t(set[k]) * p]);
+      if (set[k] == 0) beta[k] += y_shift;
+    }
+  }
+};
 
 // OLS least squares via QR (LAPACK dgels-style via Eigen-free hand-rolled QR using
 // Householder reflections). For modest M, plain QR is fine and avoids extra deps.
@@ -789,20 +856,25 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     }
   }
 
+  const Units units(x_in, y_in);
+
   // Flatten to std::vector<double> for thread-safety
   std::vector<double> X(size_t(n) * p);
   for (int j = 0; j < p; ++j)
     for (int i = 0; i < n; ++i)
-      X[i + size_t(j) * n] = x_in(i, j);
+      X[i + size_t(j) * n] = units.x_in(x_in(i, j), j);
   // Y in *transformed* scale: y_tilde = sqw .* y. Identical to y when
   // use_weights == false (sqw is all 1s).
   std::vector<double> Y(n);
-  for (int i = 0; i < n; ++i) Y[i] = sqw[i] * y_in[i];
+  for (int i = 0; i < n; ++i) Y[i] = sqw[i] * units.y_in(y_in[i]);
 
   // ms <= 0 means "auto per parent"; KnotScanner derives auto_minspan from
   // the actual N_m at scan time. ms > 0 forces a fixed user value.
   int ms = (minspan_in > 0) ? minspan_in : 0;
   int es = (endspan_in > 0) ? endspan_in : auto_endspan(p);
+  // With few rows the automatic endspan would leave no eligible knot at all and
+  // the fit would be a constant. Shrink it to keep the middle of the data.
+  if (endspan_in <= 0 && n < 2 * es + 3) es = std::max(1, (n - 3) / 2);
   // For reporting in the returned list, expose the auto-derived value at the
   // top-level n (the value used for full-support parents like the intercept).
   int ms_reported = (minspan_in > 0) ? minspan_in : auto_minspan(p, n);
@@ -1175,16 +1247,18 @@ List mars_fit_cpp(const NumericMatrix& x_in,
       if (trace > 0) {
         Rcpp::Rcout << "forward step: REJECTED ill-conditioned pair "
                     << "(parent=" << parent << ", var=" << var
-                    << ", cut=" << cut << ") — rss=" << rss
+                    << ", cut=" << units.x_out(cut, var)
+                    << ") — rss=" << units.ss_out(rss)
                     << "; stopping forward pass at M=" << M << "\n";
       }
       break;
     }
     double rel_imp = (rss_before - rss) / rss0;
     if (trace > 0) {
-      Rcpp::Rcout << "forward step: M=" << M << " rss=" << rss
+      Rcpp::Rcout << "forward step: M=" << M
+                  << " rss=" << units.ss_out(rss)
                   << " rel_imp=" << rel_imp << " (parent=" << parent
-                  << ", var=" << var << ", cut=" << cut << ")\n";
+                  << ", var=" << var << ", cut=" << units.x_out(cut, var) << ")\n";
     }
     // Update fast-MARS fresh set: parents added this step are fresh next step.
     last_added_global.clear();
@@ -1415,6 +1489,16 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     gcv_per_subset[M - 1] = final_gcv;
   }
 
+  if (units.any) {
+    units.coefs_out(final_beta, selected_idx, dirs);
+    for (size_t k = 0; k < path_betas_outer.size(); ++k)
+      units.coefs_out(path_betas_outer[k], path_subsets_outer[k], dirs);
+    final_rss = units.ss_out(final_rss);
+    final_gcv = units.ss_out(final_gcv);
+    for (double& v : rss_per_subset) v = units.ss_out(v);
+    for (double& v : gcv_per_subset) v = units.ss_out(v);
+  }
+
   // Build outputs.
   //   - bx_internal holds the *transformed* basis (sqw .* B_orig). For the
   //     R side we return the *untransformed* basis so bx %*% coef directly
@@ -1426,11 +1510,13 @@ List mars_fit_cpp(const NumericMatrix& x_in,
   //     sqw): beta = (B_t' B_t)^{-1} B_t' y_t = (B' W B)^{-1} B' W y.
   int L = (int)selected_idx.size();
   NumericMatrix bx(n, L);
-  for (int j = 0; j < L; ++j)
+  for (int j = 0; j < L; ++j) {
+    double f = units.term(&dirs[size_t(selected_idx[j]) * p]);
     for (int i = 0; i < n; ++i) {
-      double v = B[i + size_t(selected_idx[j]) * n];
+      double v = B[i + size_t(selected_idx[j]) * n] * f;
       bx(i, j) = (sqw[i] > 0.0) ? v / sqw[i] : 0.0;
     }
+  }
   NumericVector coefs(final_beta.begin(), final_beta.end());
 
   // dirs and cuts: keep ALL forward-pass rows (size M x p)
@@ -1439,7 +1525,9 @@ List mars_fit_cpp(const NumericMatrix& x_in,
   for (int t = 0; t < M; ++t)
     for (int j = 0; j < p; ++j) {
       dirs_out(t, j) = dirs[size_t(t) * p + j];
-      cuts_out(t, j) = cuts[size_t(t) * p + j];
+      double t_in = cuts[size_t(t) * p + j];
+      cuts_out(t, j) = (dirs[size_t(t) * p + j] != 0) ? units.x_out(t_in, j)
+                                                      : t_in;
     }
 
   IntegerVector sel(L);
@@ -1590,20 +1678,25 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
     }
   }
 
+  // The same data give the same units as in mars_fit_cpp, so a cached R / Qty
+  // from there can be used as is.
+  const Units units(x_in, y_in);
+
   // Flatten inputs.
   std::vector<double> X(size_t(n) * p);
   for (int j = 0; j < p; ++j)
     for (int i = 0; i < n; ++i)
-      X[i + size_t(j) * n] = x_in(i, j);
+      X[i + size_t(j) * n] = units.x_in(x_in(i, j), j);
   // Y in transformed scale.
   std::vector<double> Y(n);
-  for (int i = 0; i < n; ++i) Y[i] = sqw[i] * y_in[i];
+  for (int i = 0; i < n; ++i) Y[i] = sqw[i] * units.y_in(y_in[i]);
   std::vector<int>    dirs(size_t(M) * p);
   std::vector<double> cuts(size_t(M) * p);
   for (int t = 0; t < M; ++t)
     for (int j = 0; j < p; ++j) {
       dirs[size_t(t) * p + j] = dirs_in(t, j);
-      cuts[size_t(t) * p + j] = cuts_in(t, j);
+      cuts[size_t(t) * p + j] =
+        (dirs_in(t, j) != 0) ? units.x_in(cuts_in(t, j), j) : cuts_in(t, j);
     }
 
   // Build B (n x M) from dirs/cuts, then pre-multiply each column by sqw
@@ -1804,15 +1897,27 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
     gcv_per_subset[0] = final_gcv;
   }
 
+  if (units.any) {
+    units.coefs_out(final_beta, selected_idx, dirs);
+    for (size_t k = 0; k < path_betas_outer.size(); ++k)
+      units.coefs_out(path_betas_outer[k], path_subsets_outer[k], dirs);
+    final_rss = units.ss_out(final_rss);
+    final_gcv = units.ss_out(final_gcv);
+    for (double& v : rss_per_subset) v = units.ss_out(v);
+    for (double& v : gcv_per_subset) v = units.ss_out(v);
+  }
+
   // Build outputs. Untransform bx by dividing each column by sqw so the
   // returned basis is on the original scale (consistent with mars_basis_cpp).
   int L = (int)selected_idx.size();
   NumericMatrix bx_out(n, L);
-  for (int j = 0; j < L; ++j)
+  for (int j = 0; j < L; ++j) {
+    double f = units.term(&dirs[size_t(selected_idx[j]) * p]);
     for (int i = 0; i < n; ++i) {
-      double v = B[i + size_t(selected_idx[j]) * n];
+      double v = B[i + size_t(selected_idx[j]) * n] * f;
       bx_out(i, j) = (sqw[i] > 0.0) ? v / sqw[i] : 0.0;
     }
+  }
   NumericVector coefs(final_beta.begin(), final_beta.end());
 
   IntegerVector sel(L);

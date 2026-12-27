@@ -201,7 +201,7 @@
 #'   infinite values are an error, and so is a missing response.
 #' @param encoding How factor or character columns of a data-frame `x` are
 #'   converted: `"onehot"` (default, treatment dummies as in
-#'   [stats::model.matrix()]), `"means"`, `"integer"` or `"auto"`; see
+#'   [.rr_model_matrix()]), `"means"`, `"integer"` or `"auto"`; see
 #'   [rr_encode_factors()].
 #' @param encoding_spec Optional per-column encoding recipe passed to
 #'   [rr_encode_factors()].
@@ -356,7 +356,7 @@ enet.formula <- function(x, data = NULL, ...) {
   act <- if (is.null(dots$na.action)) "impute" else match.arg(dots$na.action, c("impute", "omit"))
   nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = act, prefix = "enet")
   mf <- nf$df
-  xm <- stats::model.matrix(tt, mf)
+  xm <- .rr_model_matrix(tt, mf)
   origin <- gsub("`", "", c("(Intercept)", attr(tt, "term.labels")), fixed = TRUE)[attr(xm, "assign") + 1L]
   icpt <- match("(Intercept)", colnames(xm), nomatch = 0L)
   if (icpt > 0L) {
@@ -1084,15 +1084,15 @@ ridge <- function(x, ...) {
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       xlevels <- lapply(x[is_cat], levels)
       mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-      xm <- stats::model.matrix(stats::terms(mf), mf)
+      xm <- .rr_model_matrix(stats::terms(mf), mf)
       origin <- c("", attr(stats::terms(mf), "term.labels"))[attr(xm, "assign") + 1L]
       origin <- gsub("`", "", origin[colnames(xm) != "(Intercept)"], fixed = TRUE)
       xm <- xm[, colnames(xm) != "(Intercept)", drop = FALSE]
       factor_info <- list(xlevels = xlevels, orig_names = names(x),
-                          is_cat = is_cat, expanded_names = colnames(xm))
+                          is_cat = is_cat, expanded_names = colnames(xm),
+                          ordered = vapply(x[is_cat], is.ordered, logical(1L)))
     } else {
-      xm <- as.matrix(x)
-      if (is.logical(xm)) storage.mode(xm) <- "double"
+      xm <- .rr_num_matrix(x, "enet")
       colnames(xm) <- names(x)
     }
   } else {
@@ -1496,6 +1496,7 @@ ridge <- function(x, ...) {
 .enet_newdata_matrix <- function(object, newdata) {
   cn <- object$xnames
   if (inherits(newdata, "Matrix")) {
+    newdata <- .rr_by_name(newdata, cn, "enet")
     if (ncol(newdata) != length(cn))
       stop("enet: newdata has ", ncol(newdata), " column(s); the fit has ",
            length(cn), ".", call. = FALSE)
@@ -1507,8 +1508,8 @@ ridge <- function(x, ...) {
     tt <- stats::delete.response(object$terms)
     mf <- stats::model.frame(tt, as.data.frame(newdata), xlev = object$xlevels,
                              na.action = stats::na.pass)
-    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
-    x <- stats::model.matrix(tt, mf)
+    mf <- .rr_na_fill_cat_new(.rr_match_classes(mf, tt), object$na.modes)$df
+    x <- .rr_model_matrix(tt, mf)
     miss <- setdiff(cn, colnames(x))
     if (length(miss))
       stop("enet: newdata lacks column(s): ", paste(miss, collapse = ", "),
@@ -1527,19 +1528,20 @@ ridge <- function(x, ...) {
       if (any(!is.na(col) & !(col %in% lev)))
         stop("enet: out-of-vocabulary factor level(s) in newdata column ", jn,
              ".", call. = FALSE)
-      nd[[jn]] <- factor(nd[[jn]], levels = lev)
+      nd[[jn]] <- .rr_relevel(nd[[jn]], lev, fi$ordered[[jn]])
     }
     mf <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-    x <- stats::model.matrix(stats::terms(mf), mf)
+    x <- .rr_model_matrix(stats::terms(mf), mf)
     x <- x[, fi$expanded_names, drop = FALSE]
   } else if (is.data.frame(newdata)) {
     miss <- setdiff(cn, names(newdata))
     if (length(miss))
       stop("enet: newdata lacks column(s): ", paste(miss, collapse = ", "),
            call. = FALSE)
-    x <- as.matrix(.rr_na_fill_cat_new(newdata[, cn, drop = FALSE], object$na.modes)$df)
+    x <- .rr_num_matrix(.rr_na_fill_cat_new(newdata[, cn, drop = FALSE], object$na.modes)$df,
+                        "enet", "newdata")
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
-    x <- if (is.matrix(newdata)) newdata else matrix(newdata, nrow = 1L)
+    x <- if (is.matrix(newdata)) .rr_by_name(newdata, cn, "enet") else matrix(newdata, nrow = 1L)
     if (ncol(x) != length(cn))
       stop("enet: newdata has ", ncol(x), " column(s); the fit has ",
            length(cn), ".", call. = FALSE)
@@ -1555,8 +1557,8 @@ ridge <- function(x, ...) {
 #' Predict from an `enet` fit
 #'
 #' @param object An `"enet"` object.
-#' @param newdata A numeric or sparse matrix (columns in the order used for
-#'   fitting) or a data frame (for fits from a data frame or a formula).
+#' @param newdata A numeric or sparse matrix or a data frame. Columns are
+#'   matched by name, and by position when either side has no names.
 #' @param s Where on the path to predict: `"lambda.min"` (default; note that
 #'   `predict()` for `cv.glmnet` defaults to `"lambda.1se"`), `"lambda.1se"`,
 #'   or one or more `lambda` values. A value between two path values is

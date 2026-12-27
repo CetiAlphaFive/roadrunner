@@ -43,8 +43,9 @@
       names(na_medians) <- colnames(x)
       if (any(!is.finite(na_medians)))
         stop(prefix, ": na.action='impute' but at least one x column is",
-             " entirely NA; cannot compute median. Drop the column or",
-             " pass na.action='omit'.", call. = FALSE)
+             " entirely NA; cannot compute median. Drop the column: ",
+             paste((colnames(x) %||% paste0("V", seq_len(ncol(x))))[!is.finite(na_medians)],
+                   collapse = ", "), ".", call. = FALSE)
       for (j in seq_len(ncol(x))) {
         na_j <- na_x[, j]
         if (any(na_j)) x[na_j, j] <- unname(na_medians[j])
@@ -129,6 +130,10 @@
 .rr_na_fill_cat <- function(df, cols = names(df), na.action = c("impute", "omit"),
                             prefix = "fit") {
   out <- list(df = df, modes = NULL, force = FALSE, na_rows = NULL)
+  if (anyDuplicated(names(df)))
+    stop(prefix, ": x has duplicated column names: ",
+         paste(unique(names(df)[duplicated(names(df))]), collapse = ", "),
+         ". predict() matches columns by name, so they must differ.", call. = FALSE)
   l <- unclass(df)[cols]
   is_cat <- vapply(l, .rr_is_cat, logical(1L), USE.NAMES = FALSE)
   if (!any(is_cat)) return(out)
@@ -219,7 +224,8 @@
       names(na_medians) <- num_names
       if (any(!is.finite(na_medians)))
         stop(prefix, ": na.action='impute' but at least one numeric column is",
-             " entirely NA. Drop the column or pass na.action='omit'.",
+             " entirely NA. Drop the column: ",
+             paste(num_names[!is.finite(na_medians)], collapse = ", "), ".",
              call. = FALSE)
       n_na <- 0L
       for (jn in num_names) {
@@ -269,8 +275,8 @@
     } else {
       na_rows_mask <- rowSums(is.na(xnew)) > 0L
       xnew[is.na(xnew)] <- 0
-      warning("Missing values in newdata but no medians stored (training used",
-              " na.action='omit'); the affected ", nrow_aff,
+      warning("Missing values in newdata but no medians stored (the training data had",
+              " no missing values, or na.action='omit' was used); the affected ", nrow_aff,
               " row(s) will return NA predictions.", call. = FALSE)
     }
   }

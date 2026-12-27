@@ -183,6 +183,13 @@ ll_core <- function(object, newdata, linear.correction.variables, ll.lambda,
   y <- as.double(object$Y.orig)
   p <- ncol(xt)
   C <- ll_vars(linear.correction.variables, p)
+  if (is.null(linear.correction.variables) && !is.null(object$col_types)) {
+    ## all of them, but a factor cannot enter the local regression
+    C <- C[object$col_types[C] == "numeric"]
+    if (!length(C))
+      stop("frf: the local linear correction needs at least one numeric predictor",
+           call. = FALSE)
+  }
   if (!is.null(ll.lambda)) ll.lambda <- ll_lambda(ll.lambda)
   ll_numeric(object$col_types, C, xt, "linear correction variables")
   xq <- NULL
@@ -276,7 +283,7 @@ predict_ll_frf <- function(object, data, type, num.threads, estimate.variance, p
 #' @param object,x An `"ll_regression_frf"` fit.
 #' @param newdata `NULL` for out-of-bag predictions, or new predictors.
 #' @param linear.correction.variables,ll.lambda,ll.weight.penalty As in
-#'   [predict.frf()]; `NULL` variables means all of them.
+#'   [predict.frf()]; `NULL` variables means all numeric predictors.
 #' @param estimate.variance Also return variance estimates (needs `ci.group.size >= 2`).
 #' @param ... Unused (`predict` warns, naming any argument given here).
 #'

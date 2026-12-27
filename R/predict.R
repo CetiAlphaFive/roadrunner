@@ -96,6 +96,8 @@ predict.ares <- function(object, newdata = NULL,
     # (`$na.modes`); rows that cannot be filled come back all NA. The result
     # is in the stored training column order, for `.rr_na_impute_newdata`.
     xnew <- .rr_df_design_new(object, newdata, prefix = "ares")
+    # columns dropped as constant at fit time are not part of the basis
+    if (length(object$dropped)) xnew <- xnew[, object$namesx, drop = FALSE]
   } else if (is.data.frame(newdata)) {
     if (!is.null(object$terms)) {
       # Formula fit: rebuild the design from the stored terms and xlevels so
@@ -114,7 +116,7 @@ predict.ares <- function(object, newdata = NULL,
         newdata <- .rr_na_fill_cat_new(newdata, object$na.modes,
                                        cols = intersect(names(object$na.modes),
                                                         names(newdata)))$df
-      xnew <- as.matrix(newdata[, object$namesx, drop = FALSE])
+      xnew <- .rr_num_matrix(newdata[, object$namesx, drop = FALSE], "ares", "newdata")
     }
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
     xnew <- as.matrix(newdata)
@@ -299,8 +301,8 @@ predict.plda <- function(object, newdata,
     mf <- stats::model.frame(trms, as.data.frame(newdata),
                              xlev = object$xlevels,
                              na.action = stats::na.pass)
-    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
-    x <- stats::model.matrix(trms, mf)
+    mf <- .rr_na_fill_cat_new(.rr_match_classes(mf, trms), object$na.modes)$df
+    x <- .rr_model_matrix(trms, mf)
     icpt <- match("(Intercept)", colnames(x), nomatch = 0L)
     if (icpt > 0L) x <- x[, -icpt, drop = FALSE]
   } else if (is.data.frame(newdata) && !is.null(object$factor_info)) {
@@ -319,18 +321,19 @@ predict.plda <- function(object, newdata,
       if (any(!is.na(col_chr) & !(col_chr %in% tr_lev)))
         stop("plda: out-of-vocabulary factor level(s) in newdata column ",
              jn, ".", call. = FALSE)
-      nd[[jn]] <- factor(col, levels = tr_lev)
+      nd[[jn]] <- .rr_relevel(col, tr_lev, fi$ordered[[jn]])
     }
     # na.pass so rows with NA (numeric or factor) survive into the expanded
     # matrix; the positional `.rr_na_impute_newdata` below then re-imputes them
     # with the stored expanded-column medians (matching the fit-side expansion).
     mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-    x <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
+    x <- .rr_model_matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(x))
       x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
     x <- x[, fi$expanded_names, drop = FALSE]
   } else {
-    x <- as.matrix(newdata)
+    x <- .rr_by_name(newdata, object$xnames, "plda")
+    x <- if (is.data.frame(x)) .rr_num_matrix(x, "plda", "newdata") else as.matrix(x)
     if (ncol(x) != nrow(object$discrim))
       stop(sprintf("plda: newdata has %d column(s); model expects %d.",
                    ncol(x), nrow(object$discrim)), call. = FALSE)
@@ -594,8 +597,8 @@ predict.ols <- function(object, newdata = NULL,
     mf <- stats::model.frame(tt, as.data.frame(newdata),
                              xlev = object$xlevels,
                              na.action = stats::na.pass)
-    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
-    mm <- stats::model.matrix(tt, mf)
+    mf <- .rr_na_fill_cat_new(.rr_match_classes(mf, tt), object$na.modes)$df
+    mm <- .rr_model_matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
       if (length(missing_cols))
@@ -619,11 +622,11 @@ predict.ols <- function(object, newdata = NULL,
       if (any(!is.na(col_chr) & !(col_chr %in% tr_lev)))
         stop("ols: out-of-vocabulary factor level(s) in newdata column ",
              jn, ".", call. = FALSE)
-      nd[[jn]] <- factor(col, levels = tr_lev)
+      nd[[jn]] <- .rr_relevel(col, tr_lev, fi$ordered[[jn]])
     }
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-    xnew <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
+    xnew <- .rr_model_matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(xnew))
       xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
     xnew <- xnew[, fi$expanded_names, drop = FALSE]
@@ -633,9 +636,10 @@ predict.ols <- function(object, newdata = NULL,
       stop("ols: newdata is missing columns: ",
            paste(setdiff(pred_names, colnames(newdata)), collapse = ", "),
            call. = FALSE)
-    xnew <- as.matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df)
+    xnew <- .rr_num_matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df,
+                           "ols", "newdata")
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
-    xnew <- as.matrix(newdata)
+    xnew <- .rr_by_name(as.matrix(newdata), if (has_int) setdiff(cn, "(Intercept)") else cn, "ols")
     n_pred <- if (has_int) length(cn) - 1L else length(cn)
     if (ncol(xnew) != n_pred)
       stop("ols: newdata has ", ncol(xnew),
@@ -875,8 +879,8 @@ predict.logreg <- function(object, newdata = NULL,
     mf <- stats::model.frame(tt, as.data.frame(newdata),
                              xlev = object$xlevels,
                              na.action = stats::na.pass)
-    mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
-    mm <- stats::model.matrix(tt, mf)
+    mf <- .rr_na_fill_cat_new(.rr_match_classes(mf, tt), object$na.modes)$df
+    mm <- .rr_model_matrix(tt, mf)
     if (!identical(colnames(mm), cn)) {
       missing_cols <- setdiff(cn, colnames(mm))
       if (length(missing_cols))
@@ -900,11 +904,11 @@ predict.logreg <- function(object, newdata = NULL,
       if (any(!is.na(col_chr) & !(col_chr %in% tr_lev)))
         stop("logreg: out-of-vocabulary factor level(s) in newdata ",
              "column ", jn, ".", call. = FALSE)
-      nd[[jn]] <- factor(col, levels = tr_lev)
+      nd[[jn]] <- .rr_relevel(col, tr_lev, fi$ordered[[jn]])
     }
     # na.pass so newdata NA rows survive to `.rr_na_impute_newdata` downstream.
     mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-    xnew <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
+    xnew <- .rr_model_matrix(stats::terms(mf_nd), mf_nd)
     if ("(Intercept)" %in% colnames(xnew))
       xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
     xnew <- xnew[, fi$expanded_names, drop = FALSE]
@@ -914,9 +918,10 @@ predict.logreg <- function(object, newdata = NULL,
       stop("logreg: newdata is missing columns: ",
            paste(setdiff(pred_names, colnames(newdata)), collapse = ", "),
            call. = FALSE)
-    xnew <- as.matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df)
+    xnew <- .rr_num_matrix(.rr_na_fill_cat_new(newdata[, pred_names, drop = FALSE], object$na.modes)$df,
+                           "logreg", "newdata")
   } else if (is.matrix(newdata) || is.numeric(newdata)) {
-    xnew <- as.matrix(newdata)
+    xnew <- .rr_by_name(as.matrix(newdata), if (has_int) setdiff(cn, "(Intercept)") else cn, "logreg")
     n_pred <- if (has_int) length(cn) - 1L else length(cn)
     if (ncol(xnew) != n_pred)
       stop("logreg: newdata has ", ncol(xnew),
@@ -1090,7 +1095,7 @@ predict.bgam <- function(object, newdata = NULL,
             bad <- setdiff(nd_lev, c(tr_lev, NA_character_))
             if (length(bad))
               stop("bgam: newdata has factor level(s) not seen in training: ",
-                   paste(bad, collapse = ", "), call. = FALSE)
+                   .rr_name_list(bad), call. = FALSE)
           }
         }
       }
@@ -1098,8 +1103,8 @@ predict.bgam <- function(object, newdata = NULL,
       mf <- stats::model.frame(tt, newdata,
                                 xlev = object$xlevels %||% list(),
                                 na.action = stats::na.pass)
-      mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
-      mm <- stats::model.matrix(tt, mf)
+      mf <- .rr_na_fill_cat_new(.rr_match_classes(mf, tt), object$na.modes)$df
+      mm <- .rr_model_matrix(tt, mf)
       if ("(Intercept)" %in% colnames(mm))
         mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
       newdata <- mm
@@ -1115,11 +1120,11 @@ predict.bgam <- function(object, newdata = NULL,
         bad <- setdiff(unique(col_chr), c(fi$xlevels[[jn]], NA_character_))
         if (length(bad))
           stop("bgam: newdata has factor level(s) not seen in training: ",
-               paste(bad, collapse = ", "), call. = FALSE)
-        nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]])
+               .rr_name_list(bad), call. = FALSE)
+        nd[[jn]] <- .rr_relevel(col_chr, fi$xlevels[[jn]], isTRUE(fi$ordered[[jn]]))
       }
       mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-      mm <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
+      mm <- .rr_model_matrix(stats::terms(mf_nd), mf_nd)
       newdata <- mm[, fi$expanded_names, drop = FALSE]
     } else {
       # Default path: need columns matching predictor_names
@@ -1128,10 +1133,13 @@ predict.bgam <- function(object, newdata = NULL,
         stop("bgam: newdata is missing columns: ",
              paste(setdiff(pn, colnames(newdata)), collapse = ", "),
              call. = FALSE)
-      newdata <- as.matrix(.rr_na_fill_cat_new(newdata[, pn, drop = FALSE], object$na.modes)$df)
+      newdata <- .rr_num_matrix(.rr_na_fill_cat_new(newdata[, pn, drop = FALSE], object$na.modes)$df,
+                                "bgam", "newdata")
     }
   }
-  if (!is.matrix(newdata) || !is.numeric(newdata))
+  if (is.matrix(newdata) && is.numeric(newdata))
+    newdata <- .rr_by_name(newdata, object$predictor_names, "bgam")
+  else
     stop("bgam: newdata must be a numeric matrix or data frame.",
          call. = FALSE)
   storage.mode(newdata) <- "double"

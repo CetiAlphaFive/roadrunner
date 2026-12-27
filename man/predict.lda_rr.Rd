@@ -13,8 +13,8 @@
 \item{object}{An \code{"lda_rr"} or \code{"qda_rr"} fit.}
 
 \item{newdata}{A numeric matrix or data frame with the predictors used in
-the fit (by name for formula fits and data-frame fits with factor
-columns, otherwise by position). Missing values are filled with the
+the fit, matched by name (by position when the fit or \code{newdata} has no
+column names). Missing values are filled with the
 values stored at fit time; a fit that stored none returns \code{NA} for
 incomplete rows. An unseen factor level is an error.}
 

@@ -104,11 +104,12 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       xlevels <- lapply(x[is_cat], levels)
       mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-      xmm <- stats::model.matrix(stats::terms(mf), mf)
+      xmm <- .rr_model_matrix(stats::terms(mf), mf)
       if ("(Intercept)" %in% colnames(xmm))
         xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
       factor_info <- list(xlevels = xlevels, orig_names = names(x),
                           is_cat = is_cat,
+                          ordered = vapply(x[is_cat], is.ordered, logical(1L)),
                           expanded_names = colnames(xmm))
       x <- xmm
     } else if (any(is_cat)) {
@@ -118,7 +119,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
       encoding_info <- enc$encoding_info
     } else {
       nm <- names(x)
-      x <- as.matrix(x)
+      x <- .rr_num_matrix(x, "plda")
       colnames(x) <- nm
     }
   }
@@ -242,7 +243,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # matching penalizedLDA::Classify (BUG-036).
   prior <- class_counts / sum(class_counts)
   names(prior) <- classes
-  structure(list(discrim = eng$discrim, mu = eng$mu, sdw = eng$sdw,
+  structure(list(discrim = eng$discrim, xnames = colnames(x), mu = eng$mu, sdw = eng$sdw,
                  cmeans = eng$cmeans, classes = classes, prior = prior,
                  K = K, lambda = lambda, lambda2 = lam2, penalty = penalty,
                  cv = cv, nthreads_used = nthreads_used,
@@ -349,7 +350,7 @@ plda.formula <- function(formula, data = NULL, ...) {
   act <- if (is.null(act)) "impute" else match.arg(act, c("impute", "omit"))
   nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = act, prefix = "plda")
   mf <- nf$df
-  x <- stats::model.matrix(attr(mf, "terms"), mf)
+  x <- .rr_model_matrix(attr(mf, "terms"), mf)
   icpt <- match("(Intercept)", colnames(x), nomatch = 0L)
   if (icpt > 0L) x <- x[, -icpt, drop = FALSE]
   if (nf$force) attr(x, "rr_na_force") <- TRUE

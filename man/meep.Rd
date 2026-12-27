@@ -511,9 +511,8 @@ are those of the whole \code{X} before any fold or arm is fitted (and, in
 that is absent from one training fold or treatment arm no longer stops the
 learners that expand factors; a value not seen in training stays visible and
 the learner reports it: the encoder learners return \code{NA} for the whole
-\code{predict()} call (with the "prediction failed" warning when the fit is eager
-or the learner is one of the by-name learners; the six original learners
-return \code{NA} silently, as before), whereas \code{frf} and \code{boosted_trees} return
+\code{predict()} call, with a "prediction failed" warning,
+whereas \code{frf} and \code{boosted_trees} return
 finite values. This applies to the built-in learners,
 not to a custom list of adapters, which always receive \code{X} as given. \code{tabpfn}
 still receives the column as character. The rank-deficiency failure of \code{ols}

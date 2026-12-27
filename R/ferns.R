@@ -495,6 +495,8 @@ predict.ferns <- function(object, newdata = NULL, type = c("class", "scores", "p
     lev <- info$levels[[j]]
     nm <- if (is.null(info$names)) j else info$names[j]
     if (is.null(lev)) {
+      # dates and times are numbers to the fit, so they are here too
+      if (inherits(v, c("Date", "POSIXct", "difftime"))) v <- as.numeric(v)
       if (!((is.numeric(v) || is.logical(v)) && !is.factor(v)))
         stop(sprintf("ferns: newdata column '%s' must be numeric.", nm), call. = FALSE)
       out[[j]] <- v

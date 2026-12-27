@@ -250,7 +250,7 @@ ares.formula <- function(x, data = NULL, subset = NULL, ..., y = NULL) {
   nf <- .rr_na_fill_cat(mf, cols = .rr_mf_predictors(mf), na.action = na_act,
                         prefix = "ares")
   mf <- nf$df
-  mm <- stats::model.matrix(formula, mf)
+  mm <- .rr_model_matrix(attr(mf, "terms"), mf)
   # drop intercept column
   has_int <- "(Intercept)" %in% colnames(mm)
   if (has_int) mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
@@ -268,7 +268,9 @@ ares.formula <- function(x, data = NULL, subset = NULL, ..., y = NULL) {
   }
   out$na.modes <- nf$modes
   out$call <- cl
-  tt <- stats::terms(formula, data = data)
+  # The terms of the model frame, not of the formula: they carry "predvars", so
+  # that poly(), scale(), ns(), ... keep their training basis in predict().
+  tt <- attr(mf, "terms")
   out$terms <- tt
   # BUG-012 (v0.0.0.9032): stash xlevels alongside the terms object so
   # predict.ares can rebuild the design matrix via
@@ -539,14 +541,15 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   # ---- Drop constant columns with warning ----
   col_const <- vapply(seq_len(ncol(x)), function(j) {
     z <- x[, j]
-    diff(range(z)) < .Machine$double.eps * 16
+    r <- range(z)
+    diff(r) <= .Machine$double.eps * 16 * max(abs(r))
   }, logical(1))
   dropped_names <- character(0)
   if (any(col_const)) {
     dropped_names <- colnames(x)[col_const]
     if (is.null(dropped_names)) dropped_names <- paste0("V", which(col_const))
     warning("ares: dropped ", sum(col_const), " constant column(s): ",
-            paste(dropped_names, collapse = ", "), call. = FALSE)
+            .rr_name_list(dropped_names), call. = FALSE)
     x <- x[, !col_const, drop = FALSE]
     # the stored medians follow the columns that are kept (predict() fills by position)
     if (!is.null(na_medians)) na_medians <- na_medians[!col_const]
@@ -855,19 +858,19 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
       for (j in which(is_cat))
         if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
       mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-      xm <- stats::model.matrix(stats::terms(mf), mf)
+      xm <- .rr_model_matrix(stats::terms(mf), mf)
       if ("(Intercept)" %in% colnames(xm))
         xm <- xm[, colnames(xm) != "(Intercept)", drop = FALSE]
       factor_info <- list(
         xlevels        = lapply(x[is_cat], levels),
         orig_names     = names(x),
         is_cat         = is_cat,
+        ordered        = vapply(x[is_cat], is.ordered, logical(1L)),
         is_num         = vapply(x, is.numeric, logical(1L)),
         expanded_names = colnames(xm)
       )
     } else {
-      xm <- as.matrix(x)
-      storage.mode(xm) <- "double"
+      xm <- .rr_num_matrix(x, prefix)
       colnames(xm) <- names(x)
     }
   }
@@ -907,7 +910,7 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
           "  column %s: %d row(s) (e.g. row %d) with level(s) not seen at fit time: %s",
           jn, length(bad), bad[1L],
           paste(utils::head(unique(col_chr[bad]), 5L), collapse = ", ")))
-      nd[[jn]] <- factor(col_chr, levels = tr_lev)
+      nd[[jn]] <- .rr_relevel(col_chr, tr_lev, isTRUE(fi$ordered[[jn]]))
     }
     if (length(oov))
       stop(prefix, ": out-of-vocabulary factor level(s) in newdata; ",
@@ -915,7 +918,7 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
            "or refit with the new level(s).\n",
            paste(oov, collapse = "\n"), call. = FALSE)
     mf <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-    xnew <- stats::model.matrix(stats::terms(mf), mf)
+    xnew <- .rr_model_matrix(stats::terms(mf), mf)
     if ("(Intercept)" %in% colnames(xnew))
       xnew <- xnew[, colnames(xnew) != "(Intercept)", drop = FALSE]
     if (!identical(colnames(xnew), fi$expanded_names)) {
@@ -941,8 +944,8 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   xlev <- object$xlevels
   mf <- stats::model.frame(tt, data = newdata, xlev = xlev,
                            na.action = stats::na.pass)
-  fc <- .rr_na_fill_cat_new(mf, object$na.modes)
-  mm <- stats::model.matrix(tt, data = fc$df, xlev = xlev)
+  fc <- .rr_na_fill_cat_new(.rr_match_classes(mf, tt), object$na.modes)
+  mm <- .rr_model_matrix(tt, fc$df, xlev = xlev)
   if ("(Intercept)" %in% colnames(mm))
     mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
   if (!is.null(cols) && !identical(colnames(mm), cols)) {
@@ -1247,8 +1250,9 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
 # $cuts, and as the names() of $coefficients.
 #
 # dirs[t, j] codes: 0 = variable unused, +/-1 = hinge sign, 2 = linear basis
-# (auto.linpreds path). cuts[t, j] holds the knot for hinge terms; ignored
-# when dirs[t, j] == 2.
+# (auto.linpreds path). cuts[t, j] holds the knot for hinge terms; for a
+# linear term it is 0, or the value subtracted from a column that sits far from
+# zero (`Units` in src/ares.cpp).
 #
 # @keywords internal
 .term_labels <- function(dirs, cuts, namesx) {
@@ -1263,7 +1267,9 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
       if (d == 0) next
       cv <- cuts[t, j]
       if (d == 2) {
-        parts <- c(parts, namesx[j])
+        # The cut of a linear term is 0 unless the column was centred.
+        parts <- c(parts, if (cv == 0) namesx[j]
+                          else sprintf("(%s-%g)", namesx[j], cv))
       } else if (d == 1) {
         parts <- c(parts, sprintf("h(%s-%g)", namesx[j], cv))
       } else if (d == -1) {

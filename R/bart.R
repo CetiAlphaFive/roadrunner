@@ -357,7 +357,7 @@ bart.formula <- function(x, data = NULL, subset = NULL,
     xdf <- .bart_formula_native_frame(attr(mf, "terms"), mf)
     out <- bart.default(x = xdf, y = yv, weights = w, na.action = na.action, ...)
     out$call <- cl
-    tt <- stats::terms(formula, data = data)
+    tt <- attr(mf, "terms")
     out$terms <- tt
     out$xlevels <- stats::.getXlevels(tt, mf)
     return(out)
@@ -367,7 +367,7 @@ bart.formula <- function(x, data = NULL, subset = NULL,
   nf <- if (identical(na.action, "na.learn")) list(df = mf, modes = NULL, force = FALSE)
         else .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "bart")
   mf <- nf$df
-  mm <- stats::model.matrix(formula, mf)
+  mm <- .rr_model_matrix(attr(mf, "terms"), mf)
   if ("(Intercept)" %in% colnames(mm))
     mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
   if (nf$force) attr(mm, "rr_na_force") <- TRUE
@@ -375,7 +375,7 @@ bart.formula <- function(x, data = NULL, subset = NULL,
   out <- bart.default(x = mm, y = yv, weights = w, na.action = na.action, ...)
   out$na.modes <- nf$modes
   out$call <- cl
-  tt <- stats::terms(formula, data = data)
+  tt <- attr(mf, "terms")   # with "predvars": poly(), scale(), ... keep their basis
   out$terms <- tt
   out$xlevels <- stats::.getXlevels(tt, mf)
   out$xordered <- vapply(names(out$xlevels), function(v) is.ordered(mf[[v]]), logical(1L))
@@ -460,7 +460,7 @@ bart.default <- function(x, y,
         for (j in which(is_cat))
           if (is.character(x[[j]])) x[[j]] <- factor(x[[j]])
         mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-        xmm <- stats::model.matrix(stats::terms(mf), mf)
+        xmm <- .rr_model_matrix(stats::terms(mf), mf)
         if ("(Intercept)" %in% colnames(xmm))
           xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
         factor_info <- list(xlevels = lapply(x[is_cat], levels), orig_names = nm_orig,
@@ -468,7 +468,7 @@ bart.default <- function(x, y,
                             ordered = vapply(x[is_cat], is.ordered, logical(1L)))
         x <- xmm
       } else {
-        x <- as.matrix(x)
+        x <- .rr_num_matrix(x, "bart")
         colnames(x) <- nm_orig
       }
     } else {
@@ -863,7 +863,7 @@ bart.default <- function(x, y,
       bad <- setdiff(unique(s[!is.na(s)]), lv)
       if (length(bad))
         stop("bart: newdata has factor level(s) not seen in training: ",
-             paste(bad, collapse = ", "), call. = FALSE)
+             .rr_name_list(bad), call. = FALSE)
       out[, j] <- match(s, lv) - if (ty == "ordered") 0 else 1
     }
   }
@@ -930,7 +930,7 @@ bart.default <- function(x, y,
   if (any(!is_nat)) {
     tt_red <- if (any(is_nat)) stats::drop.terms(tt, which(is_nat), keep.response = FALSE)
               else tt
-    mm <- stats::model.matrix(tt_red, mf)
+    mm <- .rr_model_matrix(tt_red, mf)
     asg <- attr(mm, "assign")
     keep <- colnames(mm) != "(Intercept)"
     mm <- mm[, keep, drop = FALSE]
@@ -1083,7 +1083,7 @@ bart.default <- function(x, y,
                          c(object$xlevels[[vn]], NA_character_))
           if (length(bad))
             stop("bart: newdata has factor level(s) not seen in training: ",
-                 paste(bad, collapse = ", "), call. = FALSE)
+                 .rr_name_list(bad), call. = FALSE)
         }
       }
       mf <- stats::model.frame(tt, newdata, xlev = object$xlevels %||% list(),
@@ -1112,7 +1112,7 @@ bart.default <- function(x, y,
                          c(object$xlevels[[vn]], NA_character_))
           if (length(bad))
             stop("bart: newdata has factor level(s) not seen in training: ",
-                 paste(bad, collapse = ", "), call. = FALSE)
+                 .rr_name_list(bad), call. = FALSE)
         }
       }
       mf <- stats::model.frame(tt, newdata, xlev = object$xlevels %||% list(),
@@ -1124,7 +1124,7 @@ bart.default <- function(x, y,
         if (vn %in% names(mf))
           mf[[vn]] <- factor(as.character(mf[[vn]]), levels = object$xlevels[[vn]], ordered = TRUE)
       mf <- .rr_na_fill_cat_new(mf, object$na.modes)$df
-      mm <- stats::model.matrix(tt, mf)
+      mm <- .rr_model_matrix(tt, mf)
       if ("(Intercept)" %in% colnames(mm))
         mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
       newdata <- mm
@@ -1139,24 +1139,27 @@ bart.default <- function(x, y,
         bad <- setdiff(unique(col_chr), c(fi$xlevels[[jn]], NA_character_))
         if (length(bad))
           stop("bart: newdata has factor level(s) not seen in training: ",
-               paste(bad, collapse = ", "), call. = FALSE)
+               .rr_name_list(bad), call. = FALSE)
         # ordered columns keep their polynomial contrasts (fits made before
         # this was recorded have no `ordered` entry and keep the old rebuild)
         nd[[jn]] <- factor(col_chr, levels = fi$xlevels[[jn]],
                            ordered = isTRUE(fi$ordered[[jn]]))
       }
       mf_nd <- stats::model.frame(~ ., data = nd, na.action = stats::na.pass)
-      mm <- stats::model.matrix(stats::terms(mf_nd), mf_nd)
+      mm <- .rr_model_matrix(stats::terms(mf_nd), mf_nd)
       newdata <- mm[, fi$expanded_names, drop = FALSE]
     } else {
       pn <- object$predictor_names
       if (!all(pn %in% colnames(newdata)))
         stop("bart: newdata is missing columns: ",
              paste(setdiff(pn, colnames(newdata)), collapse = ", "), call. = FALSE)
-      newdata <- as.matrix(.rr_na_fill_cat_new(newdata[, pn, drop = FALSE], object$na.modes)$df)
+      newdata <- .rr_num_matrix(.rr_na_fill_cat_new(newdata[, pn, drop = FALSE], object$na.modes)$df,
+                                "bart", "newdata")
     }
   }
-  if (!is.matrix(newdata) || !is.numeric(newdata))
+  if (is.matrix(newdata) && is.numeric(newdata))
+    newdata <- .rr_by_name(newdata, object$predictor_names, "bart")
+  else
     stop("bart: newdata must be a numeric matrix or data frame.", call. = FALSE)
   storage.mode(newdata) <- "double"
   if (!is.null(object$mia)) {

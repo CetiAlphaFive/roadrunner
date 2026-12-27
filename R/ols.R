@@ -159,15 +159,15 @@ ols.formula <- function(x, data = NULL, subset = NULL,
   # Missing factor values are filled here, before the indicator columns exist.
   nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "ols")
   mf <- nf$df
-  mm <- stats::model.matrix(formula, mf)
-  mm <- .rr_drop_empty_level_cols(mm, mf, stats::terms(formula, data = data))
+  mm <- .rr_model_matrix(attr(mf, "terms"), mf)
+  mm <- .rr_drop_empty_level_cols(mm, mf, attr(mf, "terms"))
   if (nf$force) attr(mm, "rr_na_force") <- TRUE
 
   out <- ols.default(x = mm, y = as.numeric(yv), weights = w,
                      intercept = FALSE, na.action = na.action, ...)
   out$na.modes <- nf$modes
   out$call <- cl
-  tt <- stats::terms(formula, data = data)
+  tt <- attr(mf, "terms")   # with "predvars": poly(), scale(), ... keep their basis
   out$terms <- tt
   out$xlevels <- stats::.getXlevels(tt, mf)
   out$empty.levels <- .rr_empty_levels_mf(mf, tt)
@@ -240,7 +240,7 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
       # expanded matrix; the shared `.rr_na_action_x` helper below then
       # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
       mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-      xmm <- stats::model.matrix(stats::terms(mf), mf)
+      xmm <- .rr_model_matrix(stats::terms(mf), mf)
       asg <- attr(xmm, "assign")
       if ("(Intercept)" %in% colnames(xmm))
         xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
@@ -252,12 +252,12 @@ ols.default <- function(x, y, weights = NULL, intercept = TRUE,
         intercept)$x
       factor_info <- list(xlevels = xlevels, orig_names = names(x),
                           is_cat = is_cat,
+                          ordered = vapply(x[is_cat], is.ordered, logical(1L)),
                           expanded_names = colnames(xmm))
       x <- xmm
     } else {
       nm <- names(x)
-      x <- as.matrix(x)
-      storage.mode(x) <- "double"
+      x <- .rr_num_matrix(x, "ols")
       colnames(x) <- nm
     }
   }

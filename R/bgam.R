@@ -251,7 +251,7 @@ bgam.formula <- function(x, data = NULL, subset = NULL,
   # Missing factor values are filled here, before the indicator columns exist.
   nf <- .rr_na_fill_cat(mf, .rr_mf_predictors(mf), na.action = na.action, prefix = "bgam")
   mf <- nf$df
-  mm <- stats::model.matrix(formula, mf)
+  mm <- .rr_model_matrix(attr(mf, "terms"), mf)
 
   # Drop intercept column from mm; bgam.default handles initialization
   if ("(Intercept)" %in% colnames(mm))
@@ -263,7 +263,7 @@ bgam.formula <- function(x, data = NULL, subset = NULL,
                       na.action = na.action, ...)
   out$na.modes <- nf$modes
   out$call <- cl
-  tt <- stats::terms(formula, data = data)
+  tt <- attr(mf, "terms")   # with "predvars": poly(), scale(), ... keep their basis
   out$terms <- tt
   out$xlevels <- stats::.getXlevels(tt, mf)
   out
@@ -333,14 +333,15 @@ bgam.default <- function(x, y,
         # expanded matrix; the shared `.rr_na_action_x` helper below then
         # imputes/omits on the full numeric matrix (keeps nrow(x) == length(y)).
         mf <- stats::model.frame(~ ., data = x, na.action = stats::na.pass)
-        xmm <- stats::model.matrix(stats::terms(mf), mf)
+        xmm <- .rr_model_matrix(stats::terms(mf), mf)
         if ("(Intercept)" %in% colnames(xmm))
           xmm <- xmm[, colnames(xmm) != "(Intercept)", drop = FALSE]
         factor_info <- list(xlevels = lapply(x[is_cat], levels), orig_names = nm_orig,
-                            expanded_names = colnames(xmm))
+                            expanded_names = colnames(xmm),
+                            ordered = vapply(x[is_cat], is.ordered, logical(1L)))
         x <- xmm
       } else {
-        x <- as.matrix(x)
+        x <- .rr_num_matrix(x, "bgam")
         colnames(x) <- nm_orig
       }
       encoding_info <- NULL
