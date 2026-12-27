@@ -117,13 +117,10 @@ test_that("3.4c an unseen level is not silently mapped (bart: NA with a predicti
   }
 })
 
-test_that("3.4e matrix or missing column newdata: same as before (warning, no finite value)", {
-  skip_if_not_installed("dbarts")
+test_that("3.4e newdata without a column of the fit is an error that names it", {
   d <- cl_data("arm", "character"); fit <- cl_meep(d, "frf", FALSE)
-  ws <- character()
-  r <- withCallingHandlers(predict(fit, d$X[1:5, c("x1", "x2")], nuisance = "outcome"),
-                           warning = function(w) { ws <<- c(ws, conditionMessage(w)); invokeRestart("muffleWarning") })
-  expect_true(all(is.na(r))); expect_true(any(grepl("prediction failed", ws)))
+  expect_error(predict(fit, d$X[1:5, c("x1", "x2")], nuisance = "outcome"), "missing columns: g")
+  expect_error(predict(fit, as.matrix(d$X[1:5, c("x1", "x2")]), nuisance = "outcome"), "2 column\\(s\\); the fit has 3")
 })
 
 test_that("3.5 no-op inputs run (matrix, numeric+factor, one-valued character, ordered, logical)", {
