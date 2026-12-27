@@ -959,8 +959,9 @@ predict.logreg <- function(object, newdata = NULL,
 #'
 #' Returns predictions from a fitted component-wise P-spline boosting model.
 #' New B-spline bases are constructed for `newdata` using the stored knot
-#' sequences; outside the training range each component
-#' continues as a straight line, with its slope at the boundary.  For bagged fits (`n.boot > 0`), the bag mean across all
+#' sequences; outside the training range each component continues as a
+#' straight line, with its slope at the boundary.  For bagged fits
+#' (`n.boot > 0`), the bag mean across all
 #' surviving replicates is returned.
 #'
 #' @param object An object of class `"bgam"`, as returned by [bgam()].
