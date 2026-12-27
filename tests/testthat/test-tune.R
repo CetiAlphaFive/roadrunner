@@ -331,3 +331,10 @@ test_that("meep tunes per fold with clusters, and refuses what it cannot do", {
   expect_warning(meep(d$x, d$y, learners = c("ares", "ols"), folds = 2, ares_args = list(autotune = TRUE),
                       tune.control = ct, seed = 1), "autotune")
 })
+
+test_that("print.rr_tune_control() shows the search space, also by learner", {
+  expect_output(print(rr_tune_control(space = list(ares = list(degree = 1:2), frf = list(mtry = 1:3)))),
+                "search spaces for ares, frf")
+  expect_output(print(rr_tune_control(space = list(degree = 1:2, penalty = rr_num(1, 6)))),
+                "degree: one of 1, 2.*penalty: number from 1 to 6")
+})
