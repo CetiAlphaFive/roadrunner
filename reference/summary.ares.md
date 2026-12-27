@@ -41,12 +41,13 @@ summary(fit)
 #> ares.default(x = as.matrix(mtcars[, -1]), y = mtcars$mpg, nthreads = 2)
 #> 
 #> MARS summary:  family = gaussian 
-#>   Selected: 4 of 21 forward-pass terms
-#>   RSS = 148.8319   GCV = 7.620192   degree = 1 
+#>   Selected: 5 of 8 forward-pass terms
+#>   RSS = 126.5849   GCV = 7.657307   degree = 1 
 #> 
-#>          term       coef
-#>   (Intercept) 19.4714309
-#>   h(145-disp)  0.1575507
-#>  h(qsec-18.6)  1.1079608
-#>    h(wt-2.78) -3.1023575
+#>           term        coef
+#>    (Intercept) 52.29058635
+#>    h(145-disp)  0.18181530
+#>      h(hp-123) -0.06033513
+#>           qsec -1.88669046
+#>  h(qsec-18.52)  3.26002947
 ```

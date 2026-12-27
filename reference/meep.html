@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9100</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -759,12 +759,12 @@ losing the learner on that fold); a <code>singular.ok</code> in <code>ols_args</
 <span class="r-out co"><span class="r-pr">#&gt;</span>   ensemble: stack  |  tune: once</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Ensemble weights:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : ares=0.234  krls=0.574  ols=0.192  logreg=0.000  plda=0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: ares=0.398  krls=0.602  ols=0.000  logreg=0.000  plda=0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : ares=0.282  krls=0.530  ols=0.189  logreg=0.000  plda=0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: ares=0.434  krls=0.566  ols=0.000  logreg=0.000  plda=0.000</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> OOF loss (per nuisance, ensemble):</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : mse = 0.3747</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: mse = 0.09462</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : mse = 0.3749</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: mse = 0.09412</span>
 <span class="r-in"><span><span class="co"># Hand the honest OOF nuisances to a causal forest:</span></span></span>
 <span class="r-in"><span><span class="co"># grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)</span></span></span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
@@ -781,14 +781,14 @@ losing the learner on that fold); a <code>singular.ok</code> in <code>ols_args</
 <span class="r-in"><span><span class="va">arms</span><span class="op">$</span><span class="va">nuisances</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "mu0" "mu1"</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">arms</span><span class="op">$</span><span class="va">mu1_hat_oof</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.764036 2.142352 1.847120 1.507117 2.659700 2.578607</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.739631 2.172906 1.852633 1.421719 2.877481 2.670880</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Two learners by name, stacked:</span></span></span>
 <span class="r-in"><span><span class="va">both</span> <span class="op">&lt;-</span> <span class="fu">meep</span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, treatment <span class="op">=</span> <span class="va">D</span>, learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"frf"</span>, <span class="st">"bart"</span><span class="op">)</span>,</span></span>
 <span class="r-in"><span>             folds <span class="op">=</span> <span class="fl">5</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">both</span><span class="op">$</span><span class="va">ensemble_weights</span><span class="op">$</span><span class="va">outcome</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>       frf      bart </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 0.2870009 0.7129991 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 0.1105443 0.8894557 </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>

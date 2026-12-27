@@ -50,18 +50,18 @@ forests. *The Annals of Statistics*, 47(2), 1148–1178.
 f <- frf(mpg ~ ., data = mtcars, num.trees = 50, num.threads = 1, seed = 1)
 split_frequencies(f, 2)
 #>      cyl disp hp drat wt qsec vs am gear carb
-#> [1,]   6   14  8    7  8    0  2  1    1    3
-#> [2,]  12   28 18    7 12    9  1  2    1    6
+#> [1,]   9   14 12    0 13    1  0  0    0    1
+#> [2,]   7   37 17    8 13   10  0  1    1    1
 variable_importance(f)
-#>            [,1]
-#> cyl  0.11023659
-#> disp 0.26912317
-#> hp   0.16649390
-#> drat 0.12645732
-#> wt   0.15868415
-#> qsec 0.03314634
-#> vs   0.03317195
-#> am   0.02049512
-#> gear 0.02195488
-#> carb 0.06023659
+#>             [,1]
+#> cyl  0.144598959
+#> disp 0.285413340
+#> hp   0.224794539
+#> drat 0.030116986
+#> wt   0.231840224
+#> qsec 0.050341921
+#> vs   0.001210059
+#> am   0.004102636
+#> gear 0.003936631
+#> carb 0.023644705
 ```

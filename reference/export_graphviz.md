@@ -95,23 +95,23 @@ cat(export_graphviz(tr))
 #> 0 [label=" disp <= 142.9 "] ;
 #> 0 -> 1 [labeldistance=2.5, labelangle=45, headlabel="True", arrowhead=normal];
 #> 0 -> 2 [labeldistance=2.5, labelangle=-45, headlabel="False", arrowhead=normal];
-#> 1 [label=" carb <= 1.5 "] ;
+#> 1 [label=" hp <= 92 "] ;
 #> 1 -> 3 [ arrowhead=normal];
 #> 1 -> 4 [ arrowhead=normal];
-#> 3 [label=" am <= 0.5 "] ;
+#> 3 [label=" wt <= 2.17 "] ;
 #> 3 -> 7 [ arrowhead=normal];
 #> 3 -> 8 [ arrowhead=normal];
-#> 7  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  1 
-#>  avg_Y = 21.5 "];
-#> 8  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  6 
-#>  avg_Y = 28.25 "];
-#> 4 [label=" drat <= 4.27 "] ;
+#> 7  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  4 
+#>  avg_Y = 26.98 "];
+#> 8  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  2 
+#>  avg_Y = 32.4 "];
+#> 4 [label=" hp <= 96 "] ;
 #> 4 -> 9 [ arrowhead=normal];
 #> 4 -> 10 [ arrowhead=normal];
-#> 9  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  7 
-#>  avg_Y = 22.4 "];
-#> 10  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  1 
-#>  avg_Y = 26 "];
+#> 9  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  6 
+#>  avg_Y = 22.8 "];
+#> 10  [shape=box,style=filled,color=".7 .3 1.0" , label="size =  3 
+#>  avg_Y = 21.43 "];
 #> 2 [label=" wt <= 4.66 "] ;
 #> 2 -> 5 [ arrowhead=normal];
 #> 2 -> 6 [ arrowhead=normal];

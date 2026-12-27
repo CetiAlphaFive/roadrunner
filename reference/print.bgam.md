@@ -58,10 +58,10 @@ print(fit)
 #>   nknots = 20   degree = 3   dpen = 2   df_target = 4 
 #> 
 #> Top-5 predictors by selection frequency:
-#>    V2           : 0.64 
-#>    V1           : 0.36 
+#>    V2           : 0.54 
+#>    V1           : 0.46 
 #>    V3           : 0 
 #>    V4           : 0 
 #> 
-#> Residual sigma: 0.58 
+#> Residual sigma: 0.5436 
 ```

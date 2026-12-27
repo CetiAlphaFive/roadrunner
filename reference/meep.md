@@ -758,12 +758,12 @@ fit
 #>   ensemble: stack  |  tune: once
 #> 
 #> Ensemble weights:
-#>   outcome  : ares=0.234  krls=0.574  ols=0.192  logreg=0.000  plda=0.000
-#>   treatment: ares=0.398  krls=0.602  ols=0.000  logreg=0.000  plda=0.000
+#>   outcome  : ares=0.282  krls=0.530  ols=0.189  logreg=0.000  plda=0.000
+#>   treatment: ares=0.434  krls=0.566  ols=0.000  logreg=0.000  plda=0.000
 #> 
 #> OOF loss (per nuisance, ensemble):
-#>   outcome  : mse = 0.3747
-#>   treatment: mse = 0.09462
+#>   outcome  : mse = 0.3749
+#>   treatment: mse = 0.09412
 # Hand the honest OOF nuisances to a causal forest:
 # grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)
 # }
@@ -780,13 +780,13 @@ arms <- meep(X, Y, treatment = D, learners = "frf",
 arms$nuisances
 #> [1] "mu0" "mu1"
 head(arms$mu1_hat_oof)
-#> [1] 1.764036 2.142352 1.847120 1.507117 2.659700 2.578607
+#> [1] 1.739631 2.172906 1.852633 1.421719 2.877481 2.670880
 
 # Two learners by name, stacked:
 both <- meep(X, Y, treatment = D, learners = c("frf", "bart"),
              folds = 5, seed = 1)
 both$ensemble_weights$outcome
 #>       frf      bart 
-#> 0.2870009 0.7129991 
+#> 0.1105443 0.8894557 
 # }
 ```

@@ -51,5 +51,5 @@ m <- merge_forests(list(f1, f2))
 m$num.trees
 #> [1] 50
 m$prediction.error
-#> [1] 6.189307
+#> [1] 5.516065
 ```

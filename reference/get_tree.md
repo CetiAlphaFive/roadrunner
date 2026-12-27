@@ -80,26 +80,24 @@ tr
 #> Number of training samples: 20 
 #> Variable splits: 
 #> (1) split_variable: disp  split_value: 142.9 
-#>   (2) split_variable: carb  split_value: 1.5 
-#>     (4) split_variable: am  split_value: 0.5 
-#>       (8) * num_samples: 1  avg_Y: 21.5 
-#>       (9) split_variable: drat  split_value: 3.965 
-#>         (14) * num_samples: 1  avg_Y: 22.8 
-#>         (15) * num_samples: 5  avg_Y: 29.34 
-#>     (5) split_variable: drat  split_value: 4.27 
-#>       (10) split_variable: am  split_value: 0.5 
-#>         (16) * num_samples: 5  avg_Y: 22.8 
-#>         (17) * num_samples: 2  avg_Y: 21.4 
-#>       (11) * num_samples: 1  avg_Y: 26 
+#>   (2) split_variable: hp  split_value: 92 
+#>     (4) split_variable: wt  split_value: 2.17 
+#>       (8) * num_samples: 4  avg_Y: 26.98 
+#>       (9) * num_samples: 2  avg_Y: 32.4 
+#>     (5) split_variable: hp  split_value: 96 
+#>       (10) * num_samples: 6  avg_Y: 22.8 
+#>       (11) * num_samples: 3  avg_Y: 21.43 
 #>   (3) split_variable: wt  split_value: 4.66 
 #>     (6) split_variable: carb  split_value: 2.5 
 #>       (12) split_variable: disp  split_value: 332 
-#>         (18) * num_samples: 2  avg_Y: 16.65 
-#>         (19) * num_samples: 4  avg_Y: 18.95 
-#>       (13) split_variable: wt  split_value: 3.505 
-#>         (20) * num_samples: 4  avg_Y: 17.62 
-#>         (21) * num_samples: 4  avg_Y: 14.93 
+#>         (14) * num_samples: 2  avg_Y: 16.65 
+#>         (15) * num_samples: 4  avg_Y: 18.95 
+#>       (13) split_variable: disp  split_value: 221.7 
+#>         (16) * num_samples: 2  avg_Y: 19.45 
+#>         (17) split_variable: drat  split_value: 3.305 
+#>           (18) * num_samples: 1  avg_Y: 16.4 
+#>           (19) * num_samples: 5  avg_Y: 14.98 
 #>     (7) * num_samples: 3  avg_Y: 11.83 
 get_leaf_node(tr, mtcars[1:5, ])
-#> [1] 20 20 14 18 19
+#> [1] 16 16 10 14 15
 ```

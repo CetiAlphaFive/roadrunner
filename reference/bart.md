@@ -143,10 +143,11 @@ bart(
 - numcut:
 
   Largest number of cut points per predictor (at most 255). A predictor
-  with no more distinct values than that gets a cut point between each
-  pair of neighbouring values. Any other predictor gets `numcut` cut
-  points, evenly spaced over its range, or at its quantiles when
-  `usequants = TRUE`. Default `100`.
+  with at most 20 distinct values gets a cut point between each pair of
+  neighbouring values. Any other predictor gets `numcut` cut points,
+  evenly spaced over its range, or at its quantiles when
+  `usequants = TRUE` (between its values when there are few enough).
+  Default `100`.
 
 - usequants:
 
@@ -297,12 +298,13 @@ two have a counterpart (`n.trees` is its `ntree`, `n.samples` its
 kept by default (`keep.trees`), because
 [`predict()`](https://rdrr.io/r/stats/predict.html) on new data needs
 them, where dbarts takes the test rows at fit time. And a predictor with
-few distinct values gets one cut point between each pair of neighbouring
-values, not `numcut` points of which most coincide, so that the sampler
-knows when such a predictor has no split left to offer. Several chains
-(`n.chains = 4`, say) cost little on several threads and give a better
-posterior mean and better-calibrated intervals than one long chain,
-because separate chains settle in different regions of the posterior.
+at most 20 distinct values gets one cut point between each pair of
+neighbouring values, not `numcut` points of which most coincide, so that
+the sampler knows when such a predictor has no split left to offer.
+Several chains (`n.chains = 4`, say) cost little on several threads and
+give a better posterior mean and better-calibrated intervals than one
+long chain, because separate chains settle in different regions of the
+posterior.
 
 With `na.action = "na.learn"` the sampler keeps every row and learns
 where missing predictor values go ("missingness incorporated in

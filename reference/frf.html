@@ -21,7 +21,7 @@ available as arguments and are off by default."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9100</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -165,8 +165,9 @@ is one minus Harrell's C. See <code><a href="timepoints.html">timepoints()</a></
 
 
 <dt id="arg-mtry">mtry<a class="anchor" aria-label="anchor" href="#arg-mtry"></a></dt>
-<dd><p>Variables drawn at each split. Default <code>floor(sqrt(p))</code> for
-classification, <code>max(floor(p/3), 1)</code> for regression.</p></dd>
+<dd><p>Variables drawn at each split. Default <code>floor(sqrt(p))</code>, and
+at least 2 when <code>x</code> has two or more columns, for classification; the larger of
+<code>ceiling(sqrt(p))</code> and <code>floor(p/3)</code> for regression.</p></dd>
 
 
 <dt id="arg-min-node-size">min.node.size<a class="anchor" aria-label="anchor" href="#arg-min-node-size"></a></dt>
@@ -662,12 +663,12 @@ International Joint Conference on Neural Networks (IJCNN)</em>, IEEE.</p>
 <span class="r-in"><span><span class="va">r</span> <span class="op">&lt;-</span> <span class="fu">frf</span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, num.trees <span class="op">=</span> <span class="fl">50</span>, importance <span class="op">=</span> <span class="st">"permutation"</span>,</span></span>
 <span class="r-in"><span>         num.threads <span class="op">=</span> <span class="fl">1</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">r</span><span class="op">$</span><span class="va">prediction.error</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 5.779494</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 5.214217</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/sort.html" class="external-link">sort</a></span><span class="op">(</span><span class="fu"><a href="importance.html">importance</a></span><span class="op">(</span><span class="va">r</span><span class="op">)</span>, decreasing <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>       disp         hp         wt        cyl       drat       carb         vs </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12.1745841  6.2936369  5.7072861  4.2769019  2.5168846  1.2478106  1.0244585 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>       gear         am       qsec </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  0.8914844  0.5888109  0.0348499 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>         disp           wt           hp          cyl         qsec         carb </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12.715885389  9.557593934  8.535386018  4.303672033  0.641643141  0.474740204 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>         drat         gear           am           vs </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  0.381018048  0.077929205 -0.005894667 -0.039040000 </span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Probability forest</span></span></span>
 <span class="r-in"><span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu">frf</span><span class="op">(</span><span class="va">Species</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">iris</span>, probability <span class="op">=</span> <span class="cn">TRUE</span>, num.trees <span class="op">=</span> <span class="fl">50</span>,</span></span>

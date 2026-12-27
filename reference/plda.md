@@ -58,7 +58,8 @@ plda(formula, data = NULL, ...)
 
 - lambda:
 
-  Magnitude penalty. Required when `autotune = FALSE`.
+  Magnitude penalty. If you supply it, it is used as given and
+  cross-validation is off, unless you also ask for `autotune = TRUE`.
 
 - penalty:
 
@@ -70,7 +71,8 @@ plda(formula, data = NULL, ...)
 
 - autotune:
 
-  If `TRUE` (default), cross-validate `lambda` (and `K`).
+  If `TRUE` (the default when `lambda` is not supplied), cross-validate
+  `lambda` (and `K`).
 
 - nfold:
 
@@ -78,7 +80,9 @@ plda(formula, data = NULL, ...)
 
 - lambda_grid:
 
-  Optional CV grid.
+  Optional CV grid. The default is 12 values, evenly spaced on the log
+  scale, from 0.02 to 2. At 2 every coefficient is zero and the largest
+  class is predicted.
 
 - maxit:
 

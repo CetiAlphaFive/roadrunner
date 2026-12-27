@@ -2,10 +2,10 @@
 
 Returns predictions from a fitted component-wise P-spline boosting
 model. New B-spline bases are constructed for `newdata` using the stored
-knot sequences; values outside the training range are extrapolated by
-the natural boundary behaviour of the de Boor recursion (polynomial
-extrapolation). For bagged fits (`n.boot > 0`), the bag mean across all
-surviving replicates is returned.
+knot sequences; outside the training range each component continues as a
+straight line, with its slope at the boundary. For bagged fits
+(`n.boot > 0`), the bag mean across all surviving replicates is
+returned.
 
 ## Usage
 
@@ -102,21 +102,21 @@ x <- matrix(rnorm(n * 3), n, 3)
 y <- sin(x[, 1]) + 0.5 * x[, 2] + rnorm(n, sd = 0.5)
 fit <- bgam(x, y, mstop = 50, autotune = FALSE)
 predict(fit, x[1:5, ])
-#> [1] -0.3366752  0.7512314 -0.1265925  0.7345903 -0.7901804
+#> [1] -0.33319140  0.75410473 -0.09638697  0.79483206 -0.91405326
 
 # Per-component contributions
 terms_mat <- predict(fit, x, type = "terms")
 head(terms_mat)
 #>              V1         V2           V3
-#> [1,] -0.5329743  0.2183459  0.003791868
-#> [2,]  0.1482210  0.6084561  0.020393019
-#> [3,] -0.6898030  0.5936835 -0.004634227
-#> [4,]  0.9312412 -0.1562703 -0.014541880
-#> [5,]  0.2519345 -1.0027555 -0.013520765
-#> [6,] -0.6804948  0.7373870 -0.015122571
+#> [1,] -0.5027492  0.2009028 -0.005506277
+#> [2,]  0.1422613  0.6151204  0.022561734
+#> [3,] -0.6550120  0.5905358 -0.006072076
+#> [4,]  0.9690384 -0.1355749 -0.012792704
+#> [5,]  0.2551975 -1.1313319 -0.012080158
+#> [6,] -0.6446375  0.7237361 -0.013207446
 
 # Plug-in standard errors
 p_se <- predict(fit, x[1:5, ], se.fit = TRUE)
 p_se$se.fit
-#> [1] 0.1301678 0.1169086 0.1519135 0.1167717 0.1240764
+#> [1] 0.1181203 0.1069936 0.1524362 0.1207627 0.1943816
 ```

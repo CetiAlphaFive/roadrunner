@@ -50,10 +50,10 @@ column `prediction`; plus `se` when present. `print`: `x`, invisibly.
 f <- frf(mpg ~ ., mtcars, num.trees = 50, num.threads = 1, seed = 1)
 head(as.data.frame(predict(f, mtcars)))
 #>   prediction
-#> 1   20.70107
-#> 2   20.70107
-#> 3   23.95297
-#> 4   20.08980
-#> 5   17.51570
-#> 6   18.22273
+#> 1   20.84520
+#> 2   20.84520
+#> 3   24.20063
+#> 4   20.31890
+#> 5   17.70015
+#> 6   18.49543
 ```

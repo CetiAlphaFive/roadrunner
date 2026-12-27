@@ -77,5 +77,5 @@ Statistical Software*, 77(1), 1–17.
 csrf(mpg ~ ., mtcars[1:25, ], mtcars[26:28, ],
      params1 = list(num.trees = 20, num.threads = 1, seed = 1),
      params2 = list(num.trees = 10, num.threads = 1, seed = 2))
-#> [1] 32.26591 29.55571 26.17567
+#> [1] 32.25000 28.82000 25.04083
 ```

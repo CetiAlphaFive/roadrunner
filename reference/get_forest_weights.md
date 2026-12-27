@@ -66,5 +66,5 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   as.vector(W %*% mtcars$mpg)
   predict(f, mtcars[1:3, ])$predictions
 }
-#> [1] 20.70107 20.70107 23.95297
+#> [1] 20.84520 20.84520 24.20063
 ```

@@ -9,7 +9,7 @@ fused-lasso penalties, multi-class support, and built-in cross-validation."></he
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9100</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -93,7 +93,8 @@ fixed; if <code>NULL</code> (default), <code>K</code> is chosen by cross-validat
 
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
-<dd><p>Magnitude penalty. Required when <code>autotune = FALSE</code>.</p></dd>
+<dd><p>Magnitude penalty. If you supply it, it is used as given and
+cross-validation is off, unless you also ask for <code>autotune = TRUE</code>.</p></dd>
 
 
 <dt id="arg-penalty">penalty<a class="anchor" aria-label="anchor" href="#arg-penalty"></a></dt>
@@ -105,7 +106,8 @@ fixed; if <code>NULL</code> (default), <code>K</code> is chosen by cross-validat
 
 
 <dt id="arg-autotune">autotune<a class="anchor" aria-label="anchor" href="#arg-autotune"></a></dt>
-<dd><p>If <code>TRUE</code> (default), cross-validate <code>lambda</code> (and <code>K</code>).</p></dd>
+<dd><p>If <code>TRUE</code> (the default when <code>lambda</code> is not supplied),
+cross-validate <code>lambda</code> (and <code>K</code>).</p></dd>
 
 
 <dt id="arg-nfold">nfold<a class="anchor" aria-label="anchor" href="#arg-nfold"></a></dt>
@@ -113,7 +115,9 @@ fixed; if <code>NULL</code> (default), <code>K</code> is chosen by cross-validat
 
 
 <dt id="arg-lambda-grid">lambda_grid<a class="anchor" aria-label="anchor" href="#arg-lambda-grid"></a></dt>
-<dd><p>Optional CV grid.</p></dd>
+<dd><p>Optional CV grid. The default is 12 values, evenly
+spaced on the log scale, from 0.02 to 2. At 2 every coefficient is zero
+and the largest class is predicted.</p></dd>
 
 
 <dt id="arg-maxit">maxit<a class="anchor" aria-label="anchor" href="#arg-maxit"></a></dt>

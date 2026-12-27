@@ -25,7 +25,7 @@ serves as a natural importance metric."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9100</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -145,12 +145,11 @@ infinite values are an error, and so is a missing response.</p></dd>
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
 <dd><p>Optional strictly positive numeric weight vector of length
-<code>nrow(x)</code>.  For <code>"gaussian"</code>, weights scale the pseudo-residual sum of
-squares used for base-learner selection and the Cholesky prefactor.  For
-<code>"binomial"</code>, weights scale the IRLS working weights
-\(w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)\).
+<code>nrow(x)</code>.  Weights scale the pseudo-residual sum of squares used to
+fit and to select base-learners.
 With <code>autotune = TRUE</code> the cross-validation fits use the weights too,
-and the held-out loss is a weighted mean.  Default <code>NULL</code> (unweighted).</p></dd>
+and the held-out loss is a weighted mean.  Only the relative sizes of the
+weights matter: they are rescaled to mean one.  Default <code>NULL</code> (unweighted).</p></dd>
 
 
 <dt id="arg-y">y<a class="anchor" aria-label="anchor" href="#arg-y"></a></dt>
@@ -171,13 +170,14 @@ paths.  Default <code>0.1</code>.</p></dd>
 
 
 <dt id="arg-mstop">mstop<a class="anchor" aria-label="anchor" href="#arg-mstop"></a></dt>
-<dd><p>Number of boosting iterations to run.  If <code>NULL</code> and
-<code>autotune = FALSE</code>, defaults to <code>mstop_max</code>.  If <code>autotune = TRUE</code>,
-<code>mstop</code> is set to the CV-selected <code>mstop_opt</code>.</p></dd>
+<dd><p>Number of boosting iterations to run.  If you supply it, it is
+used as given and cross-validation is off, unless you also ask for
+<code>autotune = TRUE</code>.  If <code>NULL</code>, the CV-selected <code>mstop_opt</code>, or <code>mstop_max</code>
+with <code>autotune = FALSE</code>.</p></dd>
 
 
 <dt id="arg-autotune">autotune<a class="anchor" aria-label="anchor" href="#arg-autotune"></a></dt>
-<dd><p>If <code>TRUE</code> (default), selects <code>mstop</code> by k-fold
+<dd><p>If <code>TRUE</code> (the default when <code>mstop</code> is not supplied), selects <code>mstop</code> by k-fold
 cross-validation over the grid <code>seq(10, mstop_max, by = 10)</code> using MSE
 (gaussian) or binomial deviance (binomial) as the criterion.  A
 successive-halving early-stop rule terminates the grid scan once CV loss
@@ -186,8 +186,7 @@ rises more than 2% of its range above the running best.</p></dd>
 
 <dt id="arg-mstop-max">mstop_max<a class="anchor" aria-label="anchor" href="#arg-mstop-max"></a></dt>
 <dd><p>Maximum iterations for the CV grid (and the default when
-<code>autotune = FALSE</code> and <code>mstop = NULL</code>).  Reduced automatically to
-<code>max(50, 2 * n)</code> when <code>n &lt; 100</code>.  Default <code>300L</code>.</p></dd>
+<code>autotune = FALSE</code> and <code>mstop = NULL</code>).  Default <code>300L</code>.</p></dd>
 
 
 <dt id="arg-nfold">nfold<a class="anchor" aria-label="anchor" href="#arg-nfold"></a></dt>
@@ -201,7 +200,7 @@ Binomial CV folds are stratified by response class.</p></dd>
 
 <dt id="arg-nknots">nknots<a class="anchor" aria-label="anchor" href="#arg-nknots"></a></dt>
 <dd><p>Number of interior B-spline knots per predictor.  Knots are
-placed at equally-spaced quantiles of the predictor column.  Default
+spaced evenly over the range of the predictor column.  Default
 <code>20L</code>, giving <code>K_j = nknots + degree + 1 = 24</code> columns per base-learner
 at defaults.</p></dd>
 
@@ -336,11 +335,13 @@ mean of the predictor).</p></dd>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>Each base-learner is a cubic (or general degree-<code>d</code>) B-spline with
-<code>nknots</code> interior knots placed at equally-spaced quantiles of the
+<code>nknots</code> interior knots spaced evenly over the range of the
 predictor, penalised by a <code>dpen</code>-th order difference-penalty matrix
 \(D^T D\) scaled by a ridge parameter \(\lambda_j\)
 calibrated so the effective degrees of freedom of the base-learner equals
-<code>df_target</code>.  Near-constant predictors fall back automatically to
+<code>df_target</code>.  The penalty leaves straight lines alone (with
+<code>dpen = 2</code>), so a linear effect is not shrunk.  Outside the training
+range each component continues as a straight line.  Near-constant predictors fall back automatically to
 unpenalised linear base-learners (with a warning).</p>
 <p><code>bgam()</code> complements the rest of the roadrunner lineup: it is more
 interpretable than <code><a href="krls.html">krls()</a></code> (explicit additive components, no kernel
@@ -391,21 +392,21 @@ component-wise P-splines. <em>Computational Statistics and Data Analysis</em>,
 <span class="r-out co"><span class="r-pr">#&gt;</span>   nknots = 20   degree = 3   dpen = 2   df_target = 4 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Top-5 predictors by selection frequency:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    V2           : 0.71 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    V1           : 0.28 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    V3           : 0.01 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    V4           : 0 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    V2           : 0.45 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    V1           : 0.4 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    V3           : 0.09 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    V4           : 0.06 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Residual sigma: 0.5455 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Residual sigma: 0.5262 </span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="va">x</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">3</span>, <span class="op">]</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] -0.4533377  1.7714279  0.7107242</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] -0.4705419  1.7800944  0.6288321</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Formula interface</span></span></span>
 <span class="r-in"><span><span class="va">df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">y</span>, <span class="va">x</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">fit2</span> <span class="op">&lt;-</span> <span class="fu">bgam</span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">df</span>, mstop <span class="op">=</span> <span class="fl">50</span>, autotune <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">fit2</span><span class="op">$</span><span class="va">selection_frequency</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   X1   X2   X3   X4 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 0.36 0.64 0.00 0.00 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 0.46 0.54 0.00 0.00 </span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

@@ -13,7 +13,7 @@ draws give point predictions together with their uncertainty."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9100</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9101</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -182,10 +182,10 @@ deviation of <code>y</code> when there are too few rows for one.</p></dd>
 
 <dt id="arg-numcut">numcut<a class="anchor" aria-label="anchor" href="#arg-numcut"></a></dt>
 <dd><p>Largest number of cut points per predictor (at most 255).
-A predictor with no more distinct values than that gets a cut point
-between each pair of neighbouring values. Any other predictor gets
-<code>numcut</code> cut points, evenly spaced over its range, or at its quantiles
-when <code>usequants = TRUE</code>. Default <code>100</code>.</p></dd>
+A predictor with at most 20 distinct values gets a cut point between
+each pair of neighbouring values. Any other predictor gets <code>numcut</code> cut
+points, evenly spaced over its range, or at its quantiles when
+<code>usequants = TRUE</code> (between its values when there are few enough). Default <code>100</code>.</p></dd>
 
 
 <dt id="arg-usequants">usequants<a class="anchor" aria-label="anchor" href="#arg-usequants"></a></dt>
@@ -321,8 +321,8 @@ have a counterpart (<code>n.trees</code> is its <code>ntree</code>, <code>n.samp
 <code>n.burn</code> its <code>nskip</code>, <code>n.thin</code> its <code>keepevery</code>, <code>n.chains</code> its <code>nchain</code>,
 <code>offset</code> its <code>binaryOffset</code>). Two things differ. The trees are kept by
 default (<code>keep.trees</code>), because <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> on new data needs them, where
-dbarts takes the test rows at fit time. And a predictor with few distinct
-values gets one cut point between each pair of neighbouring values, not
+dbarts takes the test rows at fit time. And a predictor with at most 20
+distinct values gets one cut point between each pair of neighbouring values, not
 <code>numcut</code> points of which most coincide, so that the sampler knows when
 such a predictor has no split left to offer.
 Several chains (<code>n.chains = 4</code>, say) cost little on several threads and

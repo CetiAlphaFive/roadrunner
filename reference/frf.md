@@ -121,8 +121,9 @@ print(x, ...)
 
 - mtry:
 
-  Variables drawn at each split. Default `floor(sqrt(p))` for
-  classification, `max(floor(p/3), 1)` for regression.
+  Variables drawn at each split. Default `floor(sqrt(p))`, and at least
+  2 when `x` has two or more columns, for classification; the larger of
+  `ceiling(sqrt(p))` and `floor(p/3)` for regression.
 
 - min.node.size:
 
@@ -688,12 +689,12 @@ head(predict(f, iris, type = "prob")$predictions)
 r <- frf(mpg ~ ., data = mtcars, num.trees = 50, importance = "permutation",
          num.threads = 1, seed = 1)
 r$prediction.error
-#> [1] 5.779494
+#> [1] 5.214217
 sort(importance(r), decreasing = TRUE)
-#>       disp         hp         wt        cyl       drat       carb         vs 
-#> 12.1745841  6.2936369  5.7072861  4.2769019  2.5168846  1.2478106  1.0244585 
-#>       gear         am       qsec 
-#>  0.8914844  0.5888109  0.0348499 
+#>         disp           wt           hp          cyl         qsec         carb 
+#> 12.715885389  9.557593934  8.535386018  4.303672033  0.641643141  0.474740204 
+#>         drat         gear           am           vs 
+#>  0.381018048  0.077929205 -0.005894667 -0.039040000 
 
 # Probability forest
 p <- frf(Species ~ ., data = iris, probability = TRUE, num.trees = 50,

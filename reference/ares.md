@@ -23,9 +23,9 @@ ares(
   thresh = 0.001,
   minspan = 0L,
   endspan = 0L,
-  adjust.endspan = 1L,
-  auto.linpreds = FALSE,
-  fast.k = 10L,
+  adjust.endspan = 2L,
+  auto.linpreds = TRUE,
+  fast.k = 20L,
   fast.beta = 1,
   nprune = NULL,
   pmethod = c("backward", "none", "cv"),
@@ -110,21 +110,19 @@ ares(
 - adjust.endspan:
 
   Multiplier applied to `endspan` when the candidate hinge would deepen
-  an existing interaction. Default `1` for `gaussian`, `poisson`,
-  `gamma`; `2` for `binomial`. Pass an explicit value to override.
+  an existing interaction. Default `2`, as in earth.
 
 - auto.linpreds:
 
-  If `TRUE`, hinge pairs whose best knot sits at a variable's range
-  boundary are replaced by a linear term. Default `FALSE` for
-  `gaussian`, `poisson`, `gamma`; `TRUE` for `binomial`. Pass an
-  explicit value to override.
+  If `TRUE`, hinge pairs whose best knot is a variable's outermost
+  eligible knot are replaced by a linear term, unless the pair fits
+  clearly better. Default `TRUE`, as in earth.
 
 - fast.k:
 
   Size of the Fast-MARS candidate cache (Friedman 1993). Larger values
   rescore more candidates each step (slower, slightly more accurate);
-  `0` rescores every candidate every step. Default `10`.
+  `0` rescores every candidate every step. Default `20`, as in earth.
 
 - fast.beta:
 
@@ -346,9 +344,9 @@ print(fit)
 #> ares.default(x = as.matrix(mtcars[, -1]), y = mtcars$mpg, nthreads = 2)
 #> 
 #> MARS fit:  family = gaussian 
-#>   Selected terms: 4 of 21 forward-pass terms
-#>   RSS: 148.8 
-#>   GCV: 7.62 
+#>   Selected terms: 5 of 8 forward-pass terms
+#>   RSS: 126.6 
+#>   GCV: 7.657 
 #>   Degree: 1   Penalty: 2   nthreads: 2 
 p <- predict(fit, as.matrix(mtcars[, -1]))
 ```

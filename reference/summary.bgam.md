@@ -66,13 +66,13 @@ summary(fit)
 #> bgam summary:  family = gaussian 
 #>   n = 200   p = 4 
 #>   mstop = 50   nu = 0.1   df_target = 4 
-#>   Training mse at mstop: 0.3297 
-#>   Residual sigma: 0.58 
+#>   Training mse at mstop: 0.2896 
+#>   Residual sigma: 0.5436 
 #> 
 #> Predictor selection frequencies (sorted):
 #>  predictor sel_frequency
-#>         V2          0.64
-#>         V1          0.36
+#>         V2          0.54
+#>         V1          0.46
 #>         V3          0.00
 #>         V4          0.00
 ```

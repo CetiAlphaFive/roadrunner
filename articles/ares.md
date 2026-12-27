@@ -31,18 +31,18 @@ print(fit)
 #> ares.formula(x = mpg ~ ., data = mtcars, nthreads = 2)
 #> 
 #> MARS fit:  family = gaussian 
-#>   Selected terms: 4 of 21 forward-pass terms
-#>   RSS: 148.8 
-#>   GCV: 7.62 
+#>   Selected terms: 5 of 8 forward-pass terms
+#>   RSS: 126.6 
+#>   GCV: 7.657 
 #>   Degree: 1   Penalty: 2   nthreads: 2
 ```
 
 ``` r
 
 head(predict(fit))
-#> [1] 19.47143 19.17671 25.31189 19.05259 17.42387 19.15672
+#> [1] 21.23566 20.17911 24.19985 18.61255 17.04169 19.68376
 head(predict(fit, mtcars[1:5, ]))
-#> [1] 19.47143 19.17671 25.31189 19.05259 17.42387
+#> [1] 21.23566 20.17911 24.19985 18.61255 17.04169
 ```
 
 ## Comparing to other MARS implementations
@@ -71,9 +71,9 @@ if (requireNamespace("earth", quietly = TRUE)) {
   cat("relative RSS difference:",
       round(abs(fa$rss - fe$rss) / fe$rss, 4), "\n")
 }
-#> ares  RSS: 222.61  GCV: 1.707  nterms: 16 
+#> ares  RSS: 205.109  GCV: 1.573  nterms: 16 
 #> earth RSS: 204.18  GCV: 1.518  nterms: 15 
-#> relative RSS difference: 0.0903
+#> relative RSS difference: 0.0045
 ```
 
 The two implementations typically agree on training RSS to within a
@@ -122,7 +122,7 @@ fit_at$autotune$degree
 fit_at$autotune$penalty
 #> [1] 0.5
 fit_at$autotune$nk
-#> [1] 42
+#> [1] 21
 ```
 
 ## Classification via `family = "binomial"`
@@ -143,7 +143,7 @@ p <- plogis(0.5 * x[, 1] + 1.2 * x[, 2] * (x[, 2] > 0) - 0.4 * x[, 3])
 y <- rbinom(n, 1, p)
 fb <- ares(x, y, family = "binomial", degree = 2, nthreads = 2)
 range(predict(fb))
-#> [1] 0.2443712 0.9915275
+#> [1] 0.0896034 0.9987721
 ```
 
 ## Prediction intervals
@@ -162,10 +162,10 @@ x <- matrix(runif(n * 3), n, 3)
 y <- 3 * x[, 1] + 2 * sin(2 * pi * x[, 2]) + rnorm(n, sd = 0.5)
 fp <- ares(x, y, degree = 2, varmod = "const", nthreads = 2)
 head(predict(fp, x[1:3, ], interval = "pint"))
-#>              fit        lwr       upr
-#> [1,]  3.36826816  2.3545538 4.3819825
-#> [2,]  0.04725061 -0.9664638 1.0609650
-#> [3,] -0.63859961 -1.6523140 0.3751148
+#>              fit        lwr      upr
+#> [1,]  3.35542245  2.3443890 4.366456
+#> [2,]  0.06071674 -0.9503167 1.071750
+#> [3,] -0.65276649 -1.6638000 0.358267
 ```
 
 ## References

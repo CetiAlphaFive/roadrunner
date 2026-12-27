@@ -94,12 +94,11 @@ bgam(
 - weights:
 
   Optional strictly positive numeric weight vector of length `nrow(x)`.
-  For `"gaussian"`, weights scale the pseudo-residual sum of squares
-  used for base-learner selection and the Cholesky prefactor. For
-  `"binomial"`, weights scale the IRLS working weights
-  \\w_i^{(\text{eff})} = w_i \mu_i (1 - \mu_i)\\. With `autotune = TRUE`
-  the cross-validation fits use the weights too, and the held-out loss
-  is a weighted mean. Default `NULL` (unweighted).
+  Weights scale the pseudo-residual sum of squares used to fit and to
+  select base-learners. With `autotune = TRUE` the cross-validation fits
+  use the weights too, and the held-out loss is a weighted mean. Only
+  the relative sizes of the weights matter: they are rescaled to mean
+  one. Default `NULL` (unweighted).
 
 - y:
 
@@ -120,23 +119,23 @@ bgam(
 
 - mstop:
 
-  Number of boosting iterations to run. If `NULL` and
-  `autotune = FALSE`, defaults to `mstop_max`. If `autotune = TRUE`,
-  `mstop` is set to the CV-selected `mstop_opt`.
+  Number of boosting iterations to run. If you supply it, it is used as
+  given and cross-validation is off, unless you also ask for
+  `autotune = TRUE`. If `NULL`, the CV-selected `mstop_opt`, or
+  `mstop_max` with `autotune = FALSE`.
 
 - autotune:
 
-  If `TRUE` (default), selects `mstop` by k-fold cross-validation over
-  the grid `seq(10, mstop_max, by = 10)` using MSE (gaussian) or
-  binomial deviance (binomial) as the criterion. A successive-halving
-  early-stop rule terminates the grid scan once CV loss rises more than
-  2% of its range above the running best.
+  If `TRUE` (the default when `mstop` is not supplied), selects `mstop`
+  by k-fold cross-validation over the grid `seq(10, mstop_max, by = 10)`
+  using MSE (gaussian) or binomial deviance (binomial) as the criterion.
+  A successive-halving early-stop rule terminates the grid scan once CV
+  loss rises more than 2% of its range above the running best.
 
 - mstop_max:
 
   Maximum iterations for the CV grid (and the default when
-  `autotune = FALSE` and `mstop = NULL`). Reduced automatically to
-  `max(50, 2 * n)` when `n < 100`. Default `300L`.
+  `autotune = FALSE` and `mstop = NULL`). Default `300L`.
 
 - nfold:
 
@@ -149,10 +148,9 @@ bgam(
 
 - nknots:
 
-  Number of interior B-spline knots per predictor. Knots are placed at
-  equally-spaced quantiles of the predictor column. Default `20L`,
-  giving `K_j = nknots + degree + 1 = 24` columns per base-learner at
-  defaults.
+  Number of interior B-spline knots per predictor. Knots are spaced
+  evenly over the range of the predictor column. Default `20L`, giving
+  `K_j = nknots + degree + 1 = 24` columns per base-learner at defaults.
 
 - degree:
 
@@ -294,12 +292,14 @@ See also: `predict.bgam`, `print.bgam`, `summary.bgam`, `plot.bgam`.
 ## Details
 
 Each base-learner is a cubic (or general degree-`d`) B-spline with
-`nknots` interior knots placed at equally-spaced quantiles of the
-predictor, penalised by a `dpen`-th order difference-penalty matrix
-\\D^T D\\ scaled by a ridge parameter \\\lambda_j\\ calibrated so the
-effective degrees of freedom of the base-learner equals `df_target`.
-Near-constant predictors fall back automatically to unpenalised linear
-base-learners (with a warning).
+`nknots` interior knots spaced evenly over the range of the predictor,
+penalised by a `dpen`-th order difference-penalty matrix \\D^T D\\
+scaled by a ridge parameter \\\lambda_j\\ calibrated so the effective
+degrees of freedom of the base-learner equals `df_target`. The penalty
+leaves straight lines alone (with `dpen = 2`), so a linear effect is not
+shrunk. Outside the training range each component continues as a
+straight line. Near-constant predictors fall back automatically to
+unpenalised linear base-learners (with a warning).
 
 `bgam()` complements the rest of the roadrunner lineup: it is more
 interpretable than
@@ -362,19 +362,19 @@ print(fit)
 #>   nknots = 20   degree = 3   dpen = 2   df_target = 4 
 #> 
 #> Top-5 predictors by selection frequency:
-#>    V2           : 0.71 
-#>    V1           : 0.28 
-#>    V3           : 0.01 
-#>    V4           : 0 
+#>    V2           : 0.45 
+#>    V1           : 0.4 
+#>    V3           : 0.09 
+#>    V4           : 0.06 
 #> 
-#> Residual sigma: 0.5455 
+#> Residual sigma: 0.5262 
 predict(fit, x[1:3, ])
-#> [1] -0.4533377  1.7714279  0.7107242
+#> [1] -0.4705419  1.7800944  0.6288321
 
 # Formula interface
 df <- data.frame(y = y, x)
 fit2 <- bgam(y ~ ., data = df, mstop = 50, autotune = FALSE)
 head(fit2$selection_frequency)
 #>   X1   X2   X3   X4 
-#> 0.36 0.64 0.00 0.00 
+#> 0.46 0.54 0.00 0.00 
 ```
