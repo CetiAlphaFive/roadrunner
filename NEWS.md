@@ -11,8 +11,8 @@
 - **`boosted_trees(x, y, eval_set = list(xv, yv), tune = TRUE)`** tunes the settings and the number of trees on `eval_set`.
 - **Cross-validation stays the default.** With 40 trials on 248 pairs of learner and small real dataset, a validation
   set of 20% took 3.4 times less computing time in total. Its test error was more than 5% lower than with
-  cross-validation in 24 pairs and more than 5% higher in 36. On 66 pairs with 5,600 training rows the two were within 5%
-  of each other in all but one, and the validation set was about 5 times faster for `boosted_trees()` and `ares()`, and 2.5
+  cross-validation in 24 pairs and more than 5% higher in 36. On 68 pairs with 5,600 training rows the two were within 5%
+  of each other in all but two, and the validation set was about 5 times faster for `boosted_trees()` and `ares()`, and 2.5
   times for `bgam()`. `frf()` gains no time, because its default is to score on the out-of-bag rows of a single forest.
 - The `foldid` argument of `bgam()` can also be a logical vector that marks a validation set.
 
