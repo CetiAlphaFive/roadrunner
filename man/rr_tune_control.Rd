@@ -9,6 +9,8 @@ rr_tune_control(
   trials = 40L,
   folds = 5L,
   repeats = 1L,
+  validation = NULL,
+  refit = NULL,
   metric = "auto",
   space = NULL,
   race = TRUE,
@@ -33,6 +35,14 @@ folds when \code{cluster} or a vector of folds is given).}
 \item{repeats}{Repeat the cross-validation this many times with new folds, or draw this many
 validation sets when \code{validation} is a share. Steadier on small data, and as many times
 slower.}
+
+\item{validation}{Score settings on one validation set in place of cross-validation: a
+share of the rows such as \code{0.2}, drawn at random (\code{TRUE} for 0.2); a logical vector, \code{TRUE}
+for the rows to hold out; or a set of its own, \code{list(x, y)}, optionally with \code{weights}.
+See \emph{Validation set}.}
+
+\item{refit}{After a search with a \code{validation} set, should the final fit learn from its rows
+too? Default: yes for rows held out of \code{x}, no for a set given as a list.}
 
 \item{metric}{What to minimise. \code{"auto"} is squared error (reported as \code{rmse}) for a
 numeric response, and for classes the log loss, or the Brier score for learners whose
@@ -67,14 +77,6 @@ this way depends on the speed of the machine.}
 random numbers; \code{NULL} draws one from R's generator.}
 
 \item{verbose}{Print progress?}
-
-\item{validation}{Score settings on one validation set in place of cross-validation: a
-share of the rows such as \code{0.2}, drawn at random (\code{TRUE} for 0.2); a logical vector, \code{TRUE}
-for the rows to hold out; or a set of its own, \code{list(x, y)}, optionally with \code{weights}.
-See \emph{Validation set}.}
-
-\item{refit}{After a search with a \code{validation} set, should the final fit learn from its rows
-too? Default: yes for rows held out of \code{x}, no for a set given as a list.}
 }
 \value{
 A list of class \code{"rr_tune_control"}.
