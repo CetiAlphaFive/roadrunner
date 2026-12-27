@@ -1,0 +1,333 @@
+tune_data <- function(n = 160L) {
+  set.seed(11)
+  x <- data.frame(a = rnorm(n), b = rnorm(n), c = runif(n), g = factor(sample(letters[1:3], n, TRUE)))
+  y <- x$a * x$b + sin(3 * x$c) + (x$g == "a") + rnorm(n, sd = 0.3)
+  list(x = x, y = y, z = factor(ifelse(y > stats::median(y), "yes", "no")),
+       m = cut(y, 3, labels = c("lo", "mid", "hi")))
+}
+
+test_that("values go to coordinates of the engine and back", {
+  sp <- roadrunner:::.tune_as_space(list(a = rr_num(0.01, 10, log = TRUE), b = rr_int(2, 9),
+                                         c = rr_cat("x", "y", TRUE), d = c(5, 1, 3),
+                                         e = rr_int(1, 1e6, log = TRUE)))
+  for (nm in names(sp)) {
+    code <- roadrunner:::.tune_code(sp[[nm]])
+    v <- switch(nm, a = 0.5, b = 7L, c = "y", d = 3, e = 1234L)
+    expect_equal(roadrunner:::.tune_value(sp[[nm]], code, roadrunner:::.tune_unit(sp[[nm]], code, v)), v)
+  }
+  # whole numbers are equally likely, the ends included
+  code <- roadrunner:::.tune_code(rr_int(1, 4))
+  u <- roadrunner:::tune_design_cpp(1L, 0L, list(numeric(0)), TRUE, 1, matrix(0, 0, 1))
+  expect_true(u >= 0 && u <= 1)
+  expect_equal(code$at, c(0.125, 0.375, 0.625, 0.875))
+})
+
+test_that("bad options and spaces are refused", {
+  expect_error(rr_num(1, 1), "lower < upper")
+  expect_error(rr_num(0, 1, log = TRUE), "positive")
+  expect_error(rr_int(1, 2.5), "whole")
+  expect_error(rr_cat("a"), "two or more")
+  expect_error(rr_tune_control("best"), "method")
+  expect_error(rr_tune_control(trials = 0), "trials")
+  expect_error(rr_tune_control(metric = "r2"), "metric")
+  expect_error(rr_tune_control(space = list(1:3)), "name")
+  d <- tune_data()
+  expect_error(rr_tune("lasso", d$x, d$y), "lambda")
+  expect_error(rr_tune("ols", d$x, d$y), "cannot|not a learner")
+  expect_error(rr_tune("ares", d$x, d$y, ntrials = 4), "unknown option")
+  expect_error(rr_tune("ares", d$x, d$y, space = list(depth = 1:3)), "no argument")
+  expect_error(rr_tune("ares", d$x, d$y, args = list(degree = 1), space = list(degree = 1:2)), "both")
+  expect_error(rr_tune("ares", d$x, d$y, args = list(autotune = TRUE)), "autotune")
+  expect_error(rr_tune("cart", d$x, d$z, metric = "rmse"), "numeric")
+  expect_error(rr_tune("ares", d$x, d$y, metric = "auc"), "two classes")
+  expect_error(rr_tune("cart", d$x, d$z, weights = rep(1, 160)), "weights")
+  expect_error(rr_tune("ares", d$x, replace(d$y, 1, NA)), "missing")
+})
+
+test_that("a proposal method finds the minimum of a smooth function", {
+  f <- function(u) (u[1] - 0.3)^2 + 2 * (u[2] - 0.7)^2 + c(0.2, 0, 0.4)[u[3] + 1]
+  kind <- c(0L, 0L, 3L)
+  snap <- rep(list(numeric(0)), 3)
+  worst <- c(0.02, 0.002, 0.02)    # TPE, GP, forest
+  for (m in 0:2) {
+    U <- roadrunner:::tune_design_cpp(10L, kind, snap, TRUE, 1, matrix(0, 0, 3))
+    y <- apply(U, 1, f)
+    while (length(y) < 50) {
+      P <- roadrunner:::tune_propose_cpp(U, y, kind, snap, m, 2L, 1, length(y))
+      expect_true(all(P[, 1:2] >= 0 & P[, 1:2] <= 1) && all(P[, 3] %in% 0:2))
+      U <- rbind(U, P)
+      y <- c(y, apply(P, 1, f))
+    }
+    expect_lt(min(y), worst[m + 1])
+    expect_false(anyDuplicated(U) > 0)
+  }
+})
+
+test_that("constant and extreme losses do not break the models", {
+  snap <- rep(list(numeric(0)), 2)
+  U <- roadrunner:::tune_design_cpp(8L, c(0L, 0L), snap, TRUE, 1, matrix(0, 0, 2))
+  for (y in list(rep(1, 8), c(rep(0, 7), 1e300), 1:8 * 1e-300, c(-1e12, 1:7)))
+    for (m in 0:2)
+      expect_true(all(is.finite(roadrunner:::tune_propose_cpp(U, y, c(0L, 0L), snap, m, 3L, 1, 8L))))
+})
+
+test_that("every learner is tuned, and improves on or keeps its defaults", {
+  d <- tune_data()
+  bin <- list(family = "binomial")
+  runs <- list(
+    list("boosted_trees", d$y, list(iterations = 60)), list("boosted_trees", d$z, list(iterations = 60)),
+    list("frf", d$y, list()), list("frf", d$m, list()),
+    list("bart", d$y, list(n.samples = 50, n.burn = 30)), list("bart", d$z, c(bin, n.samples = 50, n.burn = 30)),
+    list("ares", d$y, list()), list("ares", d$z, bin),
+    list("krls", d$y, list()), list("krls", as.numeric(d$z) - 1, list(loss = "logistic")),
+    list("bgam", d$y, list()), list("bgam", d$z, bin),
+    list("enet", d$y, list()), list("enet", d$z, list()), list("enet", d$m, list()),
+    list("plda", d$m, list()), list("cart", d$m, list()), list("cart", d$z, list()),
+    list("ferns", d$m, list()))
+  for (r in runs) {
+    tn <- rr_tune(r[[1]], d$x, r[[2]], args = r[[3]], trials = 6, folds = 3, seed = 2)
+    expect_s3_class(tn, "rr_tune")
+    expect_length(tn$errors, 0)
+    expect_lte(tn$trials$loss[match(tn$value, tn$trials$value)], tn$trials$loss[1])
+    expect_equal(tn$trials$status[1], "done")
+    p <- if (r[[1]] == "krls") predict(tn, d$x[1:5, ])$fit else predict(tn, d$x[1:5, ])
+    expect_false(anyNA(unlist(p)))
+    expect_output(print(tn), r[[1]])
+  }
+})
+
+test_that("the loss of boosted_trees is that of fits made one by one", {
+  d <- tune_data()
+  fo <- rep_len(1:3, 160)
+  a <- list(depth = 3, rsm = 0.8)
+  for (y in list(d$y, d$z)) {
+    tn <- rr_tune("boosted_trees", d$x, y, args = a, folds = fo, trials = 4, seed = 5, race = FALSE,
+                  space = list(learning_rate = c(0.05, 0.2), l2_leaf_reg = c(1, 5)), fit = FALSE)
+    row <- tn$trials[3, ]
+    H <- sapply(1:3, function(k) {
+      f <- boosted_trees(d$x[fo != k, ], y[fo != k], depth = 3, rsm = 0.8, iterations = 2000,
+                         learning_rate = row$learning_rate, l2_leaf_reg = row$l2_leaf_reg,
+                         max_ctr_complexity = 4, eval_set = list(d$x[fo == k, ], y[fo == k]),
+                         early_stopping_rounds = 50, seed = 5)
+      h <- f$eval_metric
+      c(h, rep(h[length(h)], 2000 - length(h)))
+    })
+    if (is.numeric(y)) H <- H^2
+    expect_equal(row$loss, min(H %*% tabulate(fo) / 160), tolerance = 1e-12)
+  }
+})
+
+test_that("the loss of bart is that of fits made one by one", {
+  d <- tune_data()
+  fo <- rep_len(1:2, 160)
+  tn <- rr_tune("bart", d$x, d$y, args = list(n.samples = 40, n.burn = 20, n.chains = 2), folds = fo,
+                space = list(k = c(1, 3), n.trees = c(20, 40)), seed = 9, fit = FALSE)
+  row <- tn$trials[2, ]
+  e <- sapply(1:2, function(k) {
+    f <- bart(d$x[fo != k, ], d$y[fo != k], n.samples = 40, n.burn = 20, n.chains = 2, k = row$k,
+              n.trees = row$n.trees, seed = 9)
+    mean((predict(f, d$x[fo == k, ]) - d$y[fo == k])^2)
+  })
+  expect_equal(row$loss, mean(e), tolerance = 1e-12)
+})
+
+test_that("whole-data losses match their definition", {
+  d <- tune_data(100)
+  x <- as.matrix(d$x[1:3])
+  tn <- rr_tune("krls", x, d$y, trials = 3, seed = 1, fit = FALSE)
+  f <- krls(x, d$y, sigma = tn$trials$sigma[2], derivative = FALSE, vcov = FALSE)
+  loo <- vapply(1:100, function(i) {     # leave-one-out by hand, with y scaled on all rows
+    K <- f$K[-i, -i]
+    ys <- (d$y - mean(d$y)) / sd(d$y)
+    a <- solve(K + diag(f$lambda, 99), ys[-i])
+    (ys[i] - sum(f$K[i, -i] * a))^2 * var(d$y)
+  }, 1)
+  expect_equal(tn$trials$loss[2], mean(loo), tolerance = 1e-6)
+
+  tn <- rr_tune("frf", d$x, d$z, trials = 3, seed = 1, fit = FALSE)
+  t2 <- tn$trials[2, ]
+  f <- frf(x = d$x, y = d$z, probability = TRUE, num.trees = 250, mtry = t2$mtry, splitrule = t2$splitrule,
+           min.node.size = t2$min.node.size, sample.fraction = t2$sample.fraction, seed = 1)
+  expect_equal(t2$value, mean((f$probabilities[, "yes"] - (d$z == "yes"))^2))
+})
+
+test_that("the result does not depend on threads or R's generator", {
+  d <- tune_data()
+  go <- function(l, y, th, ...) {
+    tn <- rr_tune(l, d$x, y, args = stats::setNames(list(th), if (l == "frf") "num.threads" else "nthreads"),
+                  trials = 9, seed = 4, fit = FALSE, ...)
+    tn$trials[names(tn$trials) != "seconds"]
+  }
+  set.seed(1)
+  s0 <- .Random.seed
+  for (l in c("boosted_trees", "frf", "bart", "ares", "krls")) {
+    a <- go(l, d$y, 1L)
+    set.seed(NULL)
+    expect_identical(a, go(l, d$y, 3L))
+  }
+  assign(".Random.seed", s0, envir = globalenv())
+  for (l in c("boosted_trees", "frf", "bart", "cart")) {
+    rr_tune(l, d$x, if (l == "cart") d$z else d$y, trials = 2, seed = 4, fit = FALSE)
+    expect_identical(.Random.seed, s0)
+  }
+})
+
+test_that("supplied arguments stay fixed in the fitters, formula or not", {
+  d <- tune_data()
+  ct <- rr_tune_control(trials = 5, folds = 3, seed = 3)
+  d$x$g <- as.integer(d$x$g)
+  f <- ares(d$x, d$y, degree = 2, tune = ct)
+  expect_s3_class(f, "ares")
+  expect_equal(f$degree, 2)
+  expect_false("degree" %in% names(f$tuning$best))
+  df <- data.frame(d$x, y = d$y, z = d$z)
+  f2 <- ares(y ~ a + b + c + g, data = df, degree = 2, tune = ct)
+  expect_equal(f2$tuning$best, f$tuning$best)
+  expect_equal(predict(f2, df[1:4, ]), predict(f, d$x[1:4, ]))
+  # the same fit as with the settings given
+  g <- do.call(ares, c(list(d$x, d$y, degree = 2), f$tuning$best))
+  expect_equal(predict(g, d$x), predict(f, d$x))
+  b <- boosted_trees(z ~ a + b + c + g, data = df, iterations = 30, tune = ct)
+  expect_equal(b$iterations, 30)
+  expect_equal(b$learning_rate, b$tuning$best$learning_rate)
+  expect_s3_class(predict(b, df, type = "class"), "factor")
+  r <- frf(z ~ a + b + c + g, data = df, mtry = 2, tune = ct)
+  expect_equal(r$mtry, 2)
+  expect_equal(r$num.trees, 500)
+  expect_equal(r$min.node.size, r$tuning$best$min.node.size)
+  for (h in list(cart(z ~ a + b + c, df, tune = ct), ferns(z ~ a + b + c, df, tune = ct),
+                 plda(z ~ a + b + c, df, tune = ct), enet(z ~ a + b + c, df, tune = ct),
+                 bgam(y ~ a + b + c, df, tune = ct), krls(y ~ a + b + c, df, tune = ct),
+                 bart(y ~ a + b + c, df, n.samples = 30, tune = ct))) {
+    expect_s3_class(h$tuning, "rr_tune")
+    expect_true(is.call(h$call))
+    expect_lt(object.size(h$call), 10000)
+  }
+  expect_message(l <- lasso(d$x, d$y, tune = TRUE), "fixed")
+  expect_null(l$tuning)
+  expect_null(ares(d$x, d$y, tune = FALSE)$tuning)
+  expect_error(ares(d$x, d$y, tune = "warp"), "tune")
+})
+
+test_that("each method runs; grid covers the grid; small spaces are searched completely", {
+  d <- tune_data()
+  for (m in c("random", "sobol", "tpe", "gp", "forest", "hyperband")) {
+    tn <- rr_tune("cart", d$x, d$z, method = m, trials = 12, folds = 3, seed = 1)
+    expect_equal(tn$method, m)
+    if (m != "hyperband") expect_equal(nrow(tn$trials), 12)
+  }
+  tn <- rr_tune("cart", d$x, d$z, method = "grid", grid.levels = c(cp = 4, maxdepth = 2), folds = 3, seed = 1)
+  expect_equal(nrow(tn$trials) - 1, 4 * 2 * 3)
+  tn <- rr_tune("cart", d$x, d$z, space = list(cp = c(0.01, 0.05), maxdepth = 1:4), seed = 1, race = FALSE)
+  expect_equal(tn$method, "grid")
+  expect_equal(nrow(unique(tn$trials[c("cp", "maxdepth")])), 8)
+  expect_equal(nrow(tn$trials), 8)
+})
+
+test_that("hyperband uses shares of the rows and picks a setting scored on all of them", {
+  d <- tune_data(2500)
+  for (l in list(list("cart", d$z), list("frf", d$y))) {
+    tn <- rr_tune(l[[1]], d$x, l[[2]], method = "hyperband", trials = 12, folds = 3, seed = 1,
+                  args = if (l[[1]] == "frf") list(num.trees = 30) else list())
+    expect_true(any(tn$trials$rows < 0.2))
+    best <- tn$trials[match(tn$value, tn$trials$value), ]
+    expect_equal(best$rows, 1)
+    expect_equal(best$status, "done")
+  }
+})
+
+test_that("clusters stay together, given folds are used, weights count", {
+  d <- tune_data()
+  cl <- rep(1:20, each = 8)
+  tn <- rr_tune("ares", d$x, d$y, cluster = cl, trials = 3, seed = 1)
+  expect_true(all(tapply(tn$folds, cl, function(v) length(unique(v))) == 1))
+  tn <- rr_tune("frf", d$x, d$y, cluster = cl, trials = 3, seed = 1)
+  expect_length(tn$folds, 160)
+  fo <- rep(c("u", "v", "w", "v"), 40)
+  tn <- rr_tune("cart", d$x, d$z, folds = fo, trials = 2, seed = 1)
+  expect_equal(tn$folds, as.integer(factor(fo)))
+  w <- rep(c(1, 5), 80)
+  tn <- rr_tune("ares", d$x, d$y, folds = rep(1:2, each = 80), weights = w, trials = 2, seed = 1)
+  e <- sapply(1:2, function(k) {
+    tr <- rep(1:2, each = 80) != k
+    f <- ares(d$x[tr, ], d$y[tr], weights = w[tr], degree = tn$trials$degree[1],
+              penalty = tn$trials$penalty[1], nk = tn$trials$nk[1])
+    weighted.mean((predict(f, d$x[!tr, ]) - d$y[!tr])^2, w[!tr])
+  })
+  expect_equal(tn$trials$loss[1], mean(e))
+})
+
+test_that("failures are recorded, and an all-failing search says why", {
+  d <- tune_data()
+  l <- list(fit = function(x, y, weights, k) if (k > 2) stop("k too big") else mean(y) + k,
+            predict = function(object, newdata) rep(object, nrow(newdata)))
+  tn <- rr_tune(l, d$x, d$y, space = list(k = 1:6), seed = 1)
+  expect_equal(sort(unique(tn$trials$k[tn$trials$status == "failed"])), 3:6)
+  expect_true(all(tn$errors == "k too big"))
+  expect_true(tn$best$k <= 2)
+  expect_equal(predict(tn, d$x[1:2, ]), rep(mean(d$y) + tn$best$k, 2))
+  expect_error(rr_tune(l, d$x, d$y, space = list(k = 3:6), seed = 1), "k too big")
+})
+
+test_that("metrics agree with their definitions", {
+  y <- c(0, 0, 1, 1, 1)
+  p <- c(0.2, 0.6, 0.6, 0.7, 0.9)
+  w <- rep(1, 5)
+  m <- function(nm, task) roadrunner:::.tune_metric(nm, task, "logloss")
+  expect_equal(m("auc", "bin")$loss(y, p, w), 1 - 5.5 / 6)
+  expect_equal(m("logloss", "bin")$loss(y, p, w), -mean(log(ifelse(y == 1, p, 1 - p))))
+  expect_equal(m("brier", "bin")$loss(y, p, w), mean((y - p)^2))
+  expect_equal(m("error", "bin")$loss(y, p, w), 0.2)
+  P <- rbind(c(0.7, 0.2, 0.1), c(0.1, 0.3, 0.6))
+  expect_equal(m("error", "multi")$loss(c(1, 2), P, c(1, 3)), 0.75)
+  expect_equal(m("brier", "multi")$loss(1:2, P, 1:2), (0.14 + 2 * (0.01 + 0.49 + 0.36)) / 3)
+  expect_equal(m(function(y, p, w) 3, "bin")$loss(y, p, w), 3)
+  d <- tune_data()
+  tn <- rr_tune("ares", d$x, d$y, trials = 2, seed = 1, metric = function(y, p, w) mean(abs(y - p)))
+  t2 <- rr_tune("ares", d$x, d$y, trials = 2, seed = 1, metric = "mae")
+  expect_equal(tn$trials$loss, t2$trials$loss)
+})
+
+test_that("meep tunes every learner that has settings, per family", {
+  d <- tune_data(200)
+  set.seed(2)
+  tr <- rbinom(200, 1, plogis(d$x$a))
+  lr <- c("ares", "enet", "frf", "boosted_trees", "bart", "plda", "ols", "logreg", "lasso", "krls", "bgam")
+  ct <- rr_tune_control(trials = 3, folds = 3, space = list(ares = list(degree = 1:2)))
+  m <- meep(d$x, d$y, tr, folds = 2, learners = lr, seed = 1, tune.control = ct,
+            boosted_trees_args = list(iterations = 20), bart_args = list(n.samples = 20, n.burn = 10),
+            frf_args = list(num.trees = 50, mtry = 2))
+  expect_null(m$fold_failures[["x"]])
+  expect_length(m$fold_failures, 0)
+  expect_setequal(names(m$tuning$gaussian), setdiff(lr, c("plda", "ols", "logreg", "lasso")))
+  expect_setequal(names(m$tuning$binomial), setdiff(lr, c("ols", "logreg", "lasso")))
+  expect_equal(names(m$tuning$gaussian$ares$space), "degree")
+  expect_false("mtry" %in% names(m$tuning$binomial$frf$best))
+  expect_equal(m$frozen_hyperparams$gaussian$frf, m$tuning$gaussian$frf$best)
+  expect_true(all(is.finite(m$y_hat_oof)) && all(is.finite(m$d_hat_oof)))
+  # the frozen settings are the ones the learner is fitted with
+  te <- m$folds == 1
+  f <- do.call(ares, c(list(d$x[!te, ], d$y[!te], encoding_spec = list(g = "means"), nthreads = 1),
+                       m$frozen_hyperparams$gaussian$ares))
+  expect_equal(unname(m$oof_matrix$outcome[te, "ares"]), as.numeric(predict(f, d$x[te, ])))
+  expect_true(all(is.finite(predict(m, d$x[1:3, ]))))
+  # the same again: meep's seed governs the search
+  m2 <- meep(d$x, d$y, tr, folds = 2, learners = "frf", seed = 1, tune.control = ct,
+             frf_args = list(num.trees = 50, mtry = 2))
+  expect_equal(m2$tuning$gaussian$frf$best, m$tuning$gaussian$frf$best)
+})
+
+test_that("meep tunes per fold with clusters, and refuses what it cannot do", {
+  d <- tune_data(150)
+  cl <- rep(1:30, 5)
+  ct <- rr_tune_control("random", trials = 3, folds = 3)
+  m <- meep(d$x, d$y, folds = 2, learners = c("ares", "frf"), tune = "per_fold", cluster = cl, seed = 1,
+            tune.control = ct, frf_args = list(num.trees = 30), final_fit = "eager")
+  expect_length(m$fold_failures, 0)
+  expect_true(all(is.finite(predict(m, d$x[1:3, ]))))
+  expect_error(meep(d$x, d$y, tune = "none", tune.control = TRUE), "none")
+  expect_error(meep(d$x, d$y, tune.control = rr_tune_control(space = list(degree = 1:2))), "learner")
+  expect_error(meep(d$x, d$y, tune.control = rr_tune_control(folds = rep(1:2, 75))), "number")
+  expect_warning(meep(d$x, d$y, learners = c("ares", "ols"), folds = 2, ares_args = list(autotune = TRUE),
+                      tune.control = ct, seed = 1), "autotune")
+})

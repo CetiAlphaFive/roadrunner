@@ -215,6 +215,9 @@
 #' the sum over the trees where the row is out of bag of the change in its error when
 #' the predictor is permuted (the same permutations as the forest-level measure),
 #' divided by `num.trees` (as ranger). The forest-level values are unchanged.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param .debug For internal use.
 #' @param ... Ignored.
 #'
@@ -391,7 +394,8 @@ frf <- function(formula = NULL, data = NULL, x = NULL, y = NULL,
                     dependent.variable.name = NULL, status.variable.name = NULL,
                     save.memory = FALSE,
                     time.interest = NULL, local.importance = FALSE,
-                    compute.oob.predictions = NULL, .debug = FALSE) {
+                    compute.oob.predictions = NULL, .debug = FALSE,
+                    tune = NULL) {
   call <- match.call()
   if (!is.logical(save.memory) || length(save.memory) != 1L || is.na(save.memory))  # SPEC 28.4
     stop("frf: 'save.memory' must be TRUE or FALSE", call. = FALSE)
@@ -465,6 +469,11 @@ frf <- function(formula = NULL, data = NULL, x = NULL, y = NULL,
     y <- xy$y
   } else if (is.null(x) || is.null(y)) {
     stop("frf: supply 'formula' and 'data', or 'x' and 'y'", call. = FALSE)
+  }
+  if (!is.null(tune) && !identical(tune, FALSE)) {
+    if (!is.null(oldClass(y)) && inherits(y, "Surv"))
+      stop("frf: 'tune' does not cover survival forests", call. = FALSE)
+    return(.tune_from_fitter("frf", tune, match.call(), environment(), x, y))
   }
   if (ruf_order) x <- order_factors(x, y, importance)  # SPEC 32.7
   if (!is.null(oldClass(y)) && inherits(y, "Surv"))  # SPEC 26 (oldClass: no call for plain y)

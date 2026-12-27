@@ -2743,33 +2743,20 @@ struct BartChainWorker : public RcppParallel::Worker {
 
 }  // namespace
 
-// ============================================================================
-// bart_fit_cpp
-//
-// xbin   -- n x p integer matrix of bins (0 .. ncut[v]) of each predictor;
-//           with `miss`, a missing value of a predictor with miss = 1 has bin 255
-// ncut   -- number of cut points of each predictor (at most 255; at most 254
-//           with miss = 1)
-// y      -- response on the working scale (gaussian), or 0/1 (binary)
-// w      -- weights (gaussian), or NULL
-// binary -- probit model for a 0/1 response
-// nburn, nsamp, thin -- per chain: sweeps dropped, draws kept, sweeps per draw
-// tau    -- prior variance of a leaf value; nu, lambda -- prior of sigma^2;
-// sigma  -- starting value of sigma (gaussian)
-// seed   -- two 31-bit integers
-// miss   -- NULL, or an integer vector with one 0/1 flag per column of xbin:
-//           1 for a predictor with missing values (see the header). The
-//           result then also holds `mdir`, aligned with `code`.
-// cat    -- NULL, or an integer vector with one 0/1 flag per column of xbin:
-//           1 for a categorical attribute (ncut + 1 levels, 3 to 255). The
-//           result then also holds `cix`, `catbits` and `catw` (see
-//           BartStore).
-//
-// Returns the kept draws of all chains, chain after chain.
-// ============================================================================
+namespace {
 
-// [[Rcpp::export]]
-Rcpp::List bart_fit_cpp(
+// One fit: its data, settings and chains, set up on the main thread, then run on any.
+struct BartJob {
+  BartData D;
+  BartPar P;
+  BartState S0;                    // root-only trees
+  std::vector<BartChain> chains;
+  Rcpp::NumericVector y, w;
+  int ntree = 0, nburn = 0, nsamp = 0, thin = 1;
+  bool keep_trees = true;
+};
+
+std::unique_ptr<BartJob> bart_setup(
     const Rcpp::IntegerMatrix& xbin,
     const Rcpp::IntegerVector& ncut,
     const Rcpp::NumericVector& y,
@@ -2781,9 +2768,9 @@ Rcpp::List bart_fit_cpp(
     int min_leaf, int max_depth,
     double p_grow, double p_prune, double p_cut, bool scored,
     const Rcpp::IntegerVector& seed,
-    int nthreads, bool keep_trees,
-    Rcpp::Nullable<Rcpp::IntegerVector> miss = R_NilValue,
-    Rcpp::Nullable<Rcpp::IntegerVector> cat = R_NilValue
+    bool keep_trees,
+    Rcpp::Nullable<Rcpp::IntegerVector> miss,
+    Rcpp::Nullable<Rcpp::IntegerVector> cat
 ) {
   const int n = xbin.nrow(), p = xbin.ncol();
   if (n < 1 || p < 1) Rcpp::stop("bart_fit_cpp: x must have rows and columns.");
@@ -2793,7 +2780,8 @@ Rcpp::List bart_fit_cpp(
     Rcpp::stop("bart_fit_cpp: invalid sampler settings.");
   if (seed.size() != 2) Rcpp::stop("bart_fit_cpp: seed must have two elements.");
 
-  BartData D;
+  std::unique_ptr<BartJob> job(new BartJob());
+  BartData& D = job->D;
   D.n = n;
   D.p = p;
   D.set_chunks();
@@ -2854,15 +2842,16 @@ Rcpp::List bart_fit_cpp(
         if (D.xl[v][i] == 255) D.xl[v][i] = 0;
     }
   }
-  D.y = y.begin();
-  Rcpp::NumericVector wv;
+  job->y = y;            // keeps the numbers D points to
+  D.y = job->y.begin();
+  Rcpp::NumericVector& wv = job->w;
   if (w.isNotNull()) {
     wv = Rcpp::NumericVector(w.get());
     if (wv.size() != n) Rcpp::stop("bart_fit_cpp: w has the wrong length.");
     D.w = wv.begin();
   }
 
-  BartPar P;
+  BartPar& P = job->P;
   P.ntree = ntree;
   P.alpha = alpha;
   P.beta = beta;
@@ -2884,7 +2873,7 @@ Rcpp::List bart_fit_cpp(
     ((std::uint64_t)(std::uint32_t)seed[0] << 32) | (std::uint64_t)(std::uint32_t)seed[1];
 
   // ---- Starting state: root-only trees -----------------------------------
-  BartState S0;
+  BartState& S0 = job->S0;
   S0.trees.resize(ntree);
   for (int m = 0; m < ntree; ++m) {
     S0.trees[m].use_cs = D.any_cat;
@@ -2904,36 +2893,22 @@ Rcpp::List bart_fit_cpp(
   if (binary) S0.z.assign(n, 0.0);
   for (int i = 0; i < n; ++i) S0.e[i] = binary ? 0.0 : y[i];
 
-  // ---- Chains ---------------------------------------------------------------
-  // Run in slices of sweeps, so that an interrupt is noticed within about a
-  // second; the slicing changes nothing in the draws.
-  // Threads: the chains run side by side, and what is left over goes to the
-  // passes over the rows inside each chain (large data only).
-  const int total_threads = std::max(1, nthreads);
-  const int chain_threads = std::min(nchain, total_threads);
-  D.threads = (D.nchunk > 1) ? std::max(1, total_threads / nchain) : 1;
+  job->ntree = ntree;
+  job->nburn = nburn;
+  job->nsamp = nsamp;
+  job->thin = thin;
+  job->keep_trees = keep_trees;
+  job->chains.reserve(nchain);
+  for (int ch = 0; ch < nchain; ++ch) job->chains.emplace_back(seed64, ch);
+  return job;
+}
 
-  std::vector<BartChain> chains;
-  chains.reserve(nchain);
-  for (int ch = 0; ch < nchain; ++ch) chains.emplace_back(seed64, ch);
-  BartChainWorker worker(D, P, S0, chains, nburn, nsamp, thin, keep_trees);
-  {
-    const int total = worker.total();
-    // About 2e8 row-tree visits per slice.
-    const double per_sweep = (double)n * ntree;
-    const int slice = (int)std::max(1.0, std::min(1.0e6, 2.0e8 / per_sweep));
-    for (int at = 0; at < total;) {
-      at = std::min(total, at + slice);
-      worker.upto = at;
-      if (chain_threads == 1)
-        worker(0, (std::size_t)nchain);
-      else
-        RcppParallel::parallelFor(0, (std::size_t)nchain, worker, /*grainSize=*/1,
-                                  chain_threads);
-      Rcpp::checkUserInterrupt();
-    }
-  }
-  auto out = [&](int ch) -> const BartChainOut& { return chains[ch].O; };
+// The kept draws of all chains, chain after chain, as R vectors.
+Rcpp::List bart_result(const BartJob& J) {
+  const BartData& D = J.D;
+  const int n = D.n, p = D.p, ntree = J.ntree, nsamp = J.nsamp, nchain = (int)J.chains.size();
+  const bool binary = D.binary, keep_trees = J.keep_trees;
+  auto out = [&](int ch) -> const BartChainOut& { return J.chains[ch].O; };
 
   // ---- Assemble ---------------------------------------------------------------
   const int ndraw = nsamp * nchain;
@@ -3027,6 +3002,140 @@ Rcpp::List bart_fit_cpp(
     res.push_back(D.catw, "catw");
   }
   return res;
+}
+
+}  // namespace
+
+// ============================================================================
+// bart_fit_cpp
+//
+// xbin   -- n x p integer matrix of bins (0 .. ncut[v]) of each predictor;
+//           with `miss`, a missing value of a predictor with miss = 1 has bin 255
+// ncut   -- number of cut points of each predictor (at most 255; at most 254
+//           with miss = 1)
+// y      -- response on the working scale (gaussian), or 0/1 (binary)
+// w      -- weights (gaussian), or NULL
+// binary -- probit model for a 0/1 response
+// nburn, nsamp, thin -- per chain: sweeps dropped, draws kept, sweeps per draw
+// tau    -- prior variance of a leaf value; nu, lambda -- prior of sigma^2;
+// sigma  -- starting value of sigma (gaussian)
+// seed   -- two 31-bit integers
+// miss   -- NULL, or an integer vector with one 0/1 flag per column of xbin:
+//           1 for a predictor with missing values (see the header). The
+//           result then also holds `mdir`, aligned with `code`.
+// cat    -- NULL, or an integer vector with one 0/1 flag per column of xbin:
+//           1 for a categorical attribute (ncut + 1 levels, 3 to 255). The
+//           result then also holds `cix`, `catbits` and `catw` (see
+//           BartStore).
+//
+// Returns the kept draws of all chains, chain after chain.
+// ============================================================================
+
+// [[Rcpp::export]]
+Rcpp::List bart_fit_cpp(
+    const Rcpp::IntegerMatrix& xbin,
+    const Rcpp::IntegerVector& ncut,
+    const Rcpp::NumericVector& y,
+    Rcpp::Nullable<Rcpp::NumericVector> w,
+    bool binary,
+    int ntree, int nburn, int nsamp, int thin, int nchain,
+    double alpha, double beta, double tau, double nu, double lambda,
+    double sigma, double offset,
+    int min_leaf, int max_depth,
+    double p_grow, double p_prune, double p_cut, bool scored,
+    const Rcpp::IntegerVector& seed,
+    int nthreads, bool keep_trees,
+    Rcpp::Nullable<Rcpp::IntegerVector> miss = R_NilValue,
+    Rcpp::Nullable<Rcpp::IntegerVector> cat = R_NilValue
+) {
+  std::unique_ptr<BartJob> J = bart_setup(xbin, ncut, y, w, binary, ntree, nburn, nsamp, thin,
+                                          nchain, alpha, beta, tau, nu, lambda, sigma, offset,
+                                          min_leaf, max_depth, p_grow, p_prune, p_cut, scored,
+                                          seed, keep_trees, miss, cat);
+  // ---- Chains ---------------------------------------------------------------
+  // Run in slices of sweeps, so that an interrupt is noticed within about a
+  // second; the slicing changes nothing in the draws.
+  // Threads: the chains run side by side, and what is left over goes to the
+  // passes over the rows inside each chain (large data only).
+  BartData& D = J->D;
+  const int total_threads = std::max(1, nthreads);
+  const int chain_threads = std::min(nchain, total_threads);
+  D.threads = (D.nchunk > 1) ? std::max(1, total_threads / nchain) : 1;
+
+  BartChainWorker worker(D, J->P, J->S0, J->chains, nburn, nsamp, thin, keep_trees);
+  {
+    const int total = worker.total();
+    // About 2e8 row-tree visits per slice.
+    const double per_sweep = (double)D.n * ntree;
+    const int slice = (int)std::max(1.0, std::min(1.0e6, 2.0e8 / per_sweep));
+    for (int at = 0; at < total;) {
+      at = std::min(total, at + slice);
+      worker.upto = at;
+      if (chain_threads == 1)
+        worker(0, (std::size_t)nchain);
+      else
+        RcppParallel::parallelFor(0, (std::size_t)nchain, worker, /*grainSize=*/1,
+                                  chain_threads);
+      Rcpp::checkUserInterrupt();
+    }
+  }
+  return bart_result(*J);
+}
+
+// Several fits side by side, one thread each: the cross-validation behind the tuning of
+// bart(). `args` holds one list per fit with the arguments of bart_fit_cpp() by name, and
+// each result is the one bart_fit_cpp() returns for them, for every thread count.
+// [[Rcpp::export]]
+Rcpp::List bart_many_cpp(const Rcpp::List& args, int nthreads) {
+  std::vector<std::unique_ptr<BartJob>> jobs;
+  std::vector<std::unique_ptr<BartChainWorker>> work;
+  std::vector<int> job_of, chain_of;      // one item per chain
+  double visits = 0.0;
+  for (R_xlen_t k = 0; k < args.size(); ++k) {
+    const Rcpp::List a = args[k];
+    auto num = [&](const char* s) { return Rcpp::as<double>(a[s]); };
+    auto whole = [&](const char* s) { return Rcpp::as<int>(a[s]); };
+    auto flag = [&](const char* s) { return Rcpp::as<bool>(a[s]); };
+    jobs.push_back(bart_setup(
+      Rcpp::as<Rcpp::IntegerMatrix>(a["xbin"]), Rcpp::as<Rcpp::IntegerVector>(a["ncut"]),
+      Rcpp::as<Rcpp::NumericVector>(a["y"]), Rcpp::Nullable<Rcpp::NumericVector>((SEXP)a["w"]),
+      flag("binary"), whole("ntree"), whole("nburn"), whole("nsamp"), whole("thin"), whole("nchain"),
+      num("alpha"), num("beta"), num("tau"), num("nu"), num("lambda"), num("sigma"), num("offset"),
+      whole("min_leaf"), whole("max_depth"), num("p_grow"), num("p_prune"), num("p_cut"),
+      flag("scored"), Rcpp::as<Rcpp::IntegerVector>(a["seed"]), flag("keep_trees"),
+      Rcpp::Nullable<Rcpp::IntegerVector>((SEXP)a["miss"]), Rcpp::Nullable<Rcpp::IntegerVector>((SEXP)a["cat"])));
+    BartJob& J = *jobs.back();
+    J.D.threads = 1;
+    work.emplace_back(new BartChainWorker(J.D, J.P, J.S0, J.chains, J.nburn, J.nsamp, J.thin, J.keep_trees));
+    for (std::size_t c = 0; c < J.chains.size(); ++c) {
+      job_of.push_back((int)k);
+      chain_of.push_back((int)c);
+    }
+    visits = std::max(visits, (double)J.D.n * J.ntree);
+  }
+  struct Items : public RcppParallel::Worker {
+    std::vector<std::unique_ptr<BartChainWorker>>& w;
+    const std::vector<int>&job, &chain;
+    Items(std::vector<std::unique_ptr<BartChainWorker>>& w_, const std::vector<int>& j, const std::vector<int>& c)
+      : w(w_), job(j), chain(c) {}
+    void operator()(std::size_t lo, std::size_t hi) {
+      for (std::size_t i = lo; i < hi; ++i) (*w[job[i]])((std::size_t)chain[i], (std::size_t)chain[i] + 1);
+    }
+  } items(work, job_of, chain_of);
+  // slices of sweeps, so that an interrupt is noticed; they change nothing in the draws
+  int total = 0;
+  for (const auto& w : work) total = std::max(total, w->total());
+  const int slice = (int)std::max(1.0, std::min(1.0e6, 2.0e8 / std::max(1.0, visits)));
+  for (int at = 0; at < total;) {
+    at = std::min(total, at + slice);
+    for (const auto& w : work) w->upto = std::min(w->total(), at);
+    if (nthreads <= 1) items(0, job_of.size());
+    else RcppParallel::parallelFor(0, job_of.size(), items, /*grainSize=*/1, nthreads);
+    Rcpp::checkUserInterrupt();
+  }
+  Rcpp::List out(args.size());
+  for (std::size_t k = 0; k < jobs.size(); ++k) out[(R_xlen_t)k] = bart_result(*jobs[k]);
+  return out;
 }
 
 // ============================================================================

@@ -118,6 +118,9 @@
 #' @param nthreads Number of threads. `0` takes
 #'   `getOption("roadrunner.nthreads")` when that is set and every available
 #'   thread otherwise.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Passed to the default method.
 #'
 #' @return An object of class `"boosted_trees"`: the trees (`model`), the
@@ -302,6 +305,76 @@ boosted_trees.formula <- function(x, data = NULL, subset = NULL, na.action = NUL
   min(0.5, exp(co[1L] + co[2L] * log(n) + co[3L] * log(iterations)))
 }
 
+# The settings of a fit, checked and with their defaults filled in, as the engine takes
+# them. `a` holds arguments of boosted_trees(); one that is missing or NULL gets its
+# default. `eval`: is there an evaluation set?
+.bt_params <- function(a, n, loss_function, od_wait = 0L, nthreads = 1L, eval = FALSE) {
+  d <- list(iterations = 1000L, depth = 6L, random_strength = 1, bootstrap_type = "MVS",
+            bagging_temperature = 1, rsm = 1, border_count = 254L, one_hot_max_size = 2L,
+            permutation_count = 4L, boosting_type = "Plain",
+            model_size_reg = 0.5, score_function = "Cosine")
+  known <- c(names(d), "has_time", "use_best_model", "l2_leaf_reg", "learning_rate", "subsample", "max_ctr_complexity", "seed")
+  if (length(bad <- setdiff(names(a), known)))
+    stop("boosted_trees: unknown argument(s): ", paste(bad, collapse = ", "), call. = FALSE)
+  for (nm in names(d)) assign(nm, a[[nm]] %||% d[[nm]])
+  has_time <- a$has_time %||% FALSE
+  use_best_model <- a$use_best_model %||% TRUE
+  learning_rate <- a$learning_rate
+  subsample <- a$subsample
+  max_ctr_complexity <- a$max_ctr_complexity
+  seed <- a$seed
+  bootstrap_type <- match.arg(bootstrap_type, c("MVS", "Bernoulli", "Bayesian", "No"))
+  score_function <- match.arg(score_function, c("Cosine", "L2"))
+  boosting_type <- match.arg(boosting_type, c("Plain", "Ordered"))
+  whole <- function(v, nm, lo, hi) {
+    if (!is.numeric(v) || length(v) != 1L || is.na(v) || v != round(v) || v < lo || v > hi)
+      stop("boosted_trees: ", nm, " must be a whole number from ", lo, " to ", hi, ".", call. = FALSE)
+    as.integer(v)
+  }
+  iterations <- whole(iterations, "iterations", 1, 1e6)
+  depth <- whole(depth, "depth", 1, 16)
+  border_count <- whole(border_count, "border_count", 1, 254)
+  one_hot_max_size <- whole(one_hot_max_size, "one_hot_max_size", 0, 255)
+  if (is.null(max_ctr_complexity)) max_ctr_complexity <- if (iterations >= 200L) 4L else 1L
+  max_ctr_complexity <- whole(max_ctr_complexity, "max_ctr_complexity", 1, 8)
+  permutation_count <- whole(permutation_count, "permutation_count", 1, 64)
+  pos <- function(v, nm, zero = FALSE) {
+    if (!is.numeric(v) || length(v) != 1L || !is.finite(v) || v < 0 || (!zero && v == 0))
+      stop("boosted_trees: ", nm, " must be a ", if (zero) "non-negative" else "positive", " number.", call. = FALSE)
+    as.numeric(v)
+  }
+  l2_given <- !is.null(a$l2_leaf_reg)
+  l2_leaf_reg <- if (l2_given) pos(a$l2_leaf_reg, "l2_leaf_reg") else 3
+  random_strength <- pos(random_strength, "random_strength", zero = TRUE)
+  bagging_temperature <- pos(bagging_temperature, "bagging_temperature", zero = TRUE)
+  model_size_reg <- pos(model_size_reg, "model_size_reg", zero = TRUE)
+  rsm <- pos(rsm, "rsm")
+  if (rsm > 1) stop("boosted_trees: rsm must be at most 1.", call. = FALSE)
+  if (is.null(learning_rate))
+    learning_rate <- if (l2_given) 0.03
+                     else .bt_learning_rate(n, iterations, loss_function, eval)
+  learning_rate <- pos(learning_rate, "learning_rate")
+  if (is.null(subsample))
+    subsample <- if (n < 100L) 1 else if (bootstrap_type == "Bernoulli") 0.66 else 0.8
+  subsample <- pos(subsample, "subsample")
+  if (subsample > 1) stop("boosted_trees: subsample must be at most 1.", call. = FALSE)
+  if (is.null(seed)) seed <- sample.int(.Machine$integer.max, 1L)
+  seed <- whole(seed, "seed", 0, .Machine$integer.max)
+  if (!identical(od_wait, 0L)) od_wait <- whole(od_wait, "early_stopping_rounds", 1, 1e6)
+  list(loss = if (loss_function == "RMSE") 0L else 1L, iterations = iterations,
+              depth = depth, learning_rate = learning_rate, l2_leaf_reg = l2_leaf_reg,
+              random_strength = random_strength,
+              bootstrap = match(bootstrap_type, c("No", "Bayesian", "Bernoulli", "MVS")) - 1L,
+              subsample = subsample, bagging_temperature = bagging_temperature, rsm = rsm,
+              border_count = border_count, one_hot_max_size = one_hot_max_size,
+              max_ctr_complexity = max_ctr_complexity, ctr_border_count = 15L,
+              permutation_count = permutation_count,
+              score = if (score_function == "Cosine") 0L else 1L, seed = as.numeric(seed),
+              nthreads = nthreads, od_wait = as.integer(od_wait), use_best_model = isTRUE(use_best_model),
+              has_time = isTRUE(has_time), model_size_reg = model_size_reg,
+              ordered = boosting_type == "Ordered")
+}
+
 #' @rdname boosted_trees
 #' @export
 boosted_trees.default <- function(x, y,
@@ -329,7 +402,9 @@ boosted_trees.default <- function(x, y,
                                   early_stopping_rounds = NULL,
                                   use_best_model = TRUE,
                                   seed = NULL,
-                                  nthreads = 0L, ...) {
+                                  nthreads = 0L, tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("boosted_trees", tune, match.call(), environment(), x, y))
   if (length(list(...)))
     stop("boosted_trees: unknown argument(s): ", paste(names(list(...)), collapse = ", "), call. = FALSE)
   cl <- match.call()
@@ -361,39 +436,16 @@ boosted_trees.default <- function(x, y,
   if (length(w) != n || anyNA(w) || any(w < 0) || sum(w) <= 0)
     stop("boosted_trees: weights must be non-negative, one per row, and not all zero.", call. = FALSE)
 
-  whole <- function(v, nm, lo, hi) {
-    if (!is.numeric(v) || length(v) != 1L || is.na(v) || v != round(v) || v < lo || v > hi)
-      stop("boosted_trees: ", nm, " must be a whole number from ", lo, " to ", hi, ".", call. = FALSE)
-    as.integer(v)
-  }
-  iterations <- whole(iterations, "iterations", 1, 1e6)
-  depth <- whole(depth, "depth", 1, 16)
-  border_count <- whole(border_count, "border_count", 1, 254)
-  one_hot_max_size <- whole(one_hot_max_size, "one_hot_max_size", 0, 255)
-  if (is.null(max_ctr_complexity)) max_ctr_complexity <- if (iterations >= 200L) 4L else 1L
-  max_ctr_complexity <- whole(max_ctr_complexity, "max_ctr_complexity", 1, 8)
-  permutation_count <- whole(permutation_count, "permutation_count", 1, 64)
-  pos <- function(v, nm, zero = FALSE) {
-    if (!is.numeric(v) || length(v) != 1L || !is.finite(v) || v < 0 || (!zero && v == 0))
-      stop("boosted_trees: ", nm, " must be a ", if (zero) "non-negative" else "positive", " number.", call. = FALSE)
-    as.numeric(v)
-  }
-  l2_leaf_reg <- pos(l2_leaf_reg, "l2_leaf_reg")
-  random_strength <- pos(random_strength, "random_strength", zero = TRUE)
-  bagging_temperature <- pos(bagging_temperature, "bagging_temperature", zero = TRUE)
-  model_size_reg <- pos(model_size_reg, "model_size_reg", zero = TRUE)
-  rsm <- pos(rsm, "rsm")
-  if (rsm > 1) stop("boosted_trees: rsm must be at most 1.", call. = FALSE)
-  if (is.null(learning_rate))
-    learning_rate <- if (l2_given) 0.03
-                     else .bt_learning_rate(n, iterations, loss_function, !is.null(eval_set))
-  learning_rate <- pos(learning_rate, "learning_rate")
-  if (is.null(subsample))
-    subsample <- if (n < 100L) 1 else if (bootstrap_type == "Bernoulli") 0.66 else 0.8
-  subsample <- pos(subsample, "subsample")
-  if (subsample > 1) stop("boosted_trees: subsample must be at most 1.", call. = FALSE)
-  if (is.null(seed)) seed <- sample.int(.Machine$integer.max, 1L)
-  seed <- whole(seed, "seed", 0, .Machine$integer.max)
+  par <- .bt_params(list(
+    iterations = iterations, learning_rate = learning_rate, depth = depth,
+    l2_leaf_reg = if (l2_given) l2_leaf_reg, random_strength = random_strength,
+    bootstrap_type = bootstrap_type, subsample = subsample,
+    bagging_temperature = bagging_temperature, rsm = rsm, border_count = border_count,
+    one_hot_max_size = one_hot_max_size, max_ctr_complexity = max_ctr_complexity,
+    permutation_count = permutation_count, has_time = has_time, boosting_type = boosting_type,
+    model_size_reg = model_size_reg, score_function = score_function, seed = seed,
+    use_best_model = use_best_model), n, loss_function,
+    od_wait = early_stopping_rounds %||% 0L, nthreads = nthreads, eval = !is.null(eval_set))
 
   ccard <- as.integer(lengths(enc$info$levels))
   ev <- list(xf = matrix(0, 0L, ncol(enc$xf)), xc = matrix(0L, 0L, ncol(enc$xc)))
@@ -408,20 +460,6 @@ boosted_trees.default <- function(x, y,
       stop("boosted_trees: the response of eval_set has the wrong length or missing values.", call. = FALSE)
     wev <- if (!is.null(eval_set$weights)) as.numeric(eval_set$weights) else rep(1, length(yev))
   }
-  od_wait <- if (is.null(early_stopping_rounds)) 0L else whole(early_stopping_rounds, "early_stopping_rounds", 1, 1e6)
-
-  par <- list(loss = if (loss_function == "RMSE") 0L else 1L, iterations = iterations,
-              depth = depth, learning_rate = learning_rate, l2_leaf_reg = l2_leaf_reg,
-              random_strength = random_strength,
-              bootstrap = match(bootstrap_type, c("No", "Bayesian", "Bernoulli", "MVS")) - 1L,
-              subsample = subsample, bagging_temperature = bagging_temperature, rsm = rsm,
-              border_count = border_count, one_hot_max_size = one_hot_max_size,
-              max_ctr_complexity = max_ctr_complexity, ctr_border_count = 15L,
-              permutation_count = permutation_count,
-              score = if (score_function == "Cosine") 0L else 1L, seed = as.numeric(seed),
-              nthreads = nthreads, od_wait = od_wait, use_best_model = isTRUE(use_best_model),
-              has_time = isTRUE(has_time), model_size_reg = model_size_reg,
-              ordered = boosting_type == "Ordered")
   model <- boost_fit_cpp(enc$xf, enc$xc, ccard, yn, w, par, ev$xf, ev$xc, yev, wev)
   nm <- c(enc$info$names[!enc$info$is_cat], enc$info$names[enc$info$is_cat])
   imp <- stats::setNames(model$importance, nm)[enc$info$names]
@@ -430,11 +468,11 @@ boosted_trees.default <- function(x, y,
   model$ordered_fitted <- NULL
   if (boosting_type == "Ordered" && loss_function == "Logloss") ofit <- stats::plogis(ofit)
   structure(list(model = model, info = enc$info, loss_function = loss_function, levels = ylev,
-                 importance = imp, learning_rate = learning_rate,
+                 importance = imp, learning_rate = par$learning_rate,
                  iterations = length(model$tree_depth), best_iteration = model$best_iteration,
                  eval_metric = model$eval_metric,
                  ordered_fitted = if (boosting_type == "Ordered") ofit,
-                 seed = seed, params = par, call = cl),
+                 seed = as.integer(par$seed), params = par, call = cl),
             class = "boosted_trees")
 }
 

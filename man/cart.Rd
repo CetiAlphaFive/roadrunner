@@ -19,6 +19,7 @@ cart(x, ...)
   maxdepth = 30L,
   na.action = c("impute", "omit"),
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 }
@@ -68,6 +69,10 @@ prediction on 20 000 rows or more. \code{0} (default) means
 \code{getOption("roadrunner.nthreads")} when set, else
 \code{RcppParallel::defaultNumThreads()}. The tree is byte-identical for any
 value.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 }
 \value{
 An object of class \code{"cart"}: a list with

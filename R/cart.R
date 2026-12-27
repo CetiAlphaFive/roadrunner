@@ -79,6 +79,9 @@
 #'
 #' @param x A data frame of predictors, a numeric (or logical) matrix, or a
 #'   formula for the formula method.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... For the formula method, arguments passed to `cart.default()`.
 #'   Unknown arguments are an error.
 #' @return An object of class `"cart"`: a list with
@@ -172,7 +175,9 @@ cart.formula <- function(formula, data = NULL, ...) {
 #' @export
 cart.default <- function(x, y, cp = 0.01, minsplit = 20L,
                          minbucket = round(minsplit / 3), maxdepth = 30L,
-                         na.action = c("impute", "omit"), nthreads = 0L, ...) {
+                         na.action = c("impute", "omit"), nthreads = 0L, tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("cart", tune, match.call(), environment(), x, y))
   if (...length())
     stop("cart: unused argument(s): ", paste(names(list(...)), collapse = ", "), call. = FALSE)
   if (missing(minsplit) && !missing(minbucket)) minsplit <- minbucket * 3

@@ -170,6 +170,9 @@
 #' @param nthreads Number of threads. `0` (default) uses
 #'   `RcppParallel::defaultNumThreads()`. Examples and the vignette cap
 #'   this at `2` for CRAN compliance.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Currently ignored.
 #' @return An object of class `"ares"`: a list containing the fitted
 #'   coefficients, the basis matrix `bx`, the term directions `dirs`
@@ -311,7 +314,9 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
                                     "poisson", "gamma"),
                          weights = NULL,
                          varmod = c("none", "const", "lm"),
-                         trace = 0L, nthreads = 0L, ...) {
+                         trace = 0L, nthreads = 0L, tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("ares", tune, match.call(), environment(), x, y))
   # Set by ares.formula when a categorical value was imputed in the model
   # frame: the medians of every column are stored as well.
   na_force <- isTRUE(attr(x, "rr_na_force"))

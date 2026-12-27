@@ -252,6 +252,9 @@
 #'   character column is first made a factor with `factor(as.character(x))`. It cannot be combined with
 #'   `encoding_spec`, and a matrix `x` ignores `encoding`.
 #' @param subset Optional subset of rows; used by the formula method only.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Passed from the formula method to the default method.
 #'
 #' @return An object of class `"bart_rr"` (the name avoids a clash with the
@@ -410,7 +413,9 @@ bart.default <- function(x, y,
                          na.action = c("impute", "omit", "na.learn"),
                          encoding  = c("onehot", "means", "integer", "auto", "native"),
                          encoding_spec = NULL,
-                         ...) {
+                         tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("bart", tune, match.call(), environment(), x, y))
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
   cl <- match.call()
   family    <- match.arg(family)
@@ -658,7 +663,8 @@ bart.default <- function(x, y,
     sigest <- NULL
   }
 
-  eng <- bart_fit_cpp(
+  # rr_tune() gives its own `.engine` to run several fits side by side.
+  eng <- (if (is.null(extra$.engine)) bart_fit_cpp else function(...) extra$.engine(list(...)))(
     xbin = xbin, ncut = as.integer(ncut), y = ys, w = weights,
     binary = identical(family, "binomial"),
     ntree = n.trees, nburn = n.burn, nsamp = n.samples,

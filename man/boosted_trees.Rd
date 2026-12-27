@@ -45,6 +45,7 @@ boosted_trees(x, ...)
   use_best_model = TRUE,
   seed = NULL,
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 }
@@ -143,6 +144,10 @@ thread count. \code{NULL} draws one from R's random number generator.}
 \item{nthreads}{Number of threads. \code{0} takes
 \code{getOption("roadrunner.nthreads")} when that is set and every available
 thread otherwise.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 }
 \value{
 An object of class \code{"boosted_trees"}: the trees (\code{model}), the

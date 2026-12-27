@@ -42,6 +42,7 @@ ares(x, ...)
   varmod = c("none", "const", "lm"),
   trace = 0L,
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 }
@@ -218,6 +219,10 @@ forward-pass progress.}
 \item{nthreads}{Number of threads. \code{0} (default) uses
 \code{RcppParallel::defaultNumThreads()}. Examples and the vignette cap
 this at \code{2} for CRAN compliance.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 }
 \value{
 An object of class \code{"ares"}: a list containing the fitted

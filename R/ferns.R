@@ -66,6 +66,9 @@
 #' @param x A data frame of predictors (numeric, integer, logical, factor,
 #'   ordered-factor or character columns) or a numeric matrix; for `ferns()`
 #'   itself, also a formula.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
+#'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
 #' @param ... Passed to methods; ignored by the fitting methods.
 #' @return An object of class `"ferns"`: a list with
 #'   \describe{
@@ -125,7 +128,9 @@ ferns <- function(x, ...) UseMethod("ferns")
 #' @export
 ferns.default <- function(x, y, ferns = 500L, depth = 5L,
                           ordered = c("subset", "threshold"), seed = NULL,
-                          nthreads = 0L, ...) {
+                          nthreads = 0L, tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE))
+    return(.tune_from_fitter("ferns", tune, match.call(), environment(), x, y))
   ordered <- if (identical(ordered, c("subset", "threshold"))) "subset" else match.arg(ordered)
   px <- .ferns_columns(x, "x", ordered)
   yr <- .ferns_response(y, px$n)

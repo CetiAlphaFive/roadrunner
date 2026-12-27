@@ -19,7 +19,8 @@ A \code{data.frame} with columns \code{learner} (the token to pass),
 where the family is unsupported), \code{na_native} and \code{factor_native} (missing
 values / factor columns passed through untouched), \code{seed} (\code{meep()}'s seed
 reaches the fit), \code{thread_invariant} (the same fit for every thread count
-is promised), \code{tuned} (\code{tune = "once"} / \code{"per_fold"} acts on it),
+is promised), \code{tuned} (\code{tune = "once"} / \code{"per_fold"} acts on it), \code{tunable}
+(\code{tune.control} acts on it),
 \code{package} (required package, \code{NA} for \pkg{roadrunner}'s own), \code{installed}
 and \code{default} (in the default \code{learners}).
 }

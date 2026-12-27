@@ -16,6 +16,7 @@ ferns(x, ...)
   ordered = c("subset", "threshold"),
   seed = NULL,
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 
@@ -49,6 +50,10 @@ reproduces the fit; a given \code{seed} leaves R's generator untouched.}
 \code{RcppParallel::defaultNumThreads()}. Ferns are grown in parallel and
 out-of-bag sums are added in fern order, so the fit does not depend on
 \code{nthreads}.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 
 \item{formula}{A model formula: the class on the left, predictors on the
 right. Only the variables are used (a term such as \code{a:b} adds nothing).}

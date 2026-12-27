@@ -24,6 +24,7 @@ plda(x, ...)
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  tune = NULL,
   ...
 )
 
@@ -87,6 +88,10 @@ from \code{getOption("roadrunner.nthreads")} when set) uses
 \code{RcppParallel::defaultNumThreads()}. The predictors are standardised on
 the threads and, in cross-validation, the penalty values of a fold run
 side by side. The fit is byte-identical for every \code{nthreads}.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 
 \item{formula}{A model formula; response on the left, predictors on the right.}
 

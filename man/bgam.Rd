@@ -43,6 +43,8 @@ bgam(x, ...)
   n.boot = 0L,
   seed = NULL,
   nthreads = 0L,
+  foldid = NULL,
+  tune = NULL,
   ...
 )
 }
@@ -159,6 +161,13 @@ thread otherwise; \code{1} = serial execution.  Threads run the cross-validation
 side by side (\code{autotune = TRUE}) and, when the data are large enough to
 gain from it, the scan over predictors in each boosting iteration.
 Results are byte-identical across all \code{nthreads} values.}
+
+\item{foldid}{Optional fold numbers, one per row, for the cross-validation of \code{mstop},
+in place of \code{nfold} and \code{seed.cv}.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
+value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 }
 \value{
 An S3 object of class \code{"bgam"}, a named list with the following
