@@ -125,31 +125,14 @@ RNG state.}
 \code{pmethod = "cv"}: among sizes within one SE of the minimum mean
 CV-MSE, pick the smallest. Default \code{FALSE} (pick the argmin).}
 
-\item{autotune}{If \code{TRUE}, runs an inner cross-validated grid search
-over \verb{(degree, penalty, nk, fast.k)} and refits the winner on the
-full data. The chosen settings and full grid scores are returned in
-\verb{$autotune}. Default \code{FALSE}.}
-
-\item{autotune.speed}{Speed/quality trade-off for \code{autotune}. Only
-used when \code{autotune = TRUE}.
-\itemize{
-\item \code{"balanced"} (default): explores a moderate \code{fast.k} range and
-picks the smallest whose CV-MSE is within 1\% of the best.
-\item \code{"quality"}: disables the Fast-MARS cache (most thorough,
-slowest).
-\item \code{"fast"}: forces an aggressive cache (cheapest, slight accuracy
-trade-off).
-}}
-
-\item{autotune.warmstart}{If \code{TRUE} (default), \code{autotune} first tunes
-on a small subsample. If one cell wins decisively, the full grid is
-skipped and the winner is refit on all rows. Only applies when
-\code{autotune = TRUE} and \code{n >= 200}.}
+\item{autotune, autotune.speed, autotune.warmstart}{Deprecated: use \code{tune = TRUE}.
+\code{autotune = TRUE} gives a warning and runs that search, with \code{nfold} (5 if not given),
+\code{ncross} and \code{seed.cv} for its folds; the other two are ignored.}
 
 \item{n.boot}{Number of bootstrap replicate fits for bagging.
 Default \code{0} (no bagging). When \verb{> 0}, \code{predict()} averages over the
 replicates plus the central fit and (with \code{se.fit = TRUE}) returns
-a per-prediction bag standard deviation. Composes with \code{autotune}:
+a per-prediction bag standard deviation. Composes with \code{tune}:
 each replicate reuses the central fit's chosen hyperparameters.}
 
 \item{na.action}{Strategy for missing values in the predictors, in
@@ -191,7 +174,7 @@ For non-gaussian families, term selection runs on the numeric \code{y}
 
 \item{weights}{Optional non-negative numeric vector of length
 \code{nrow(x)} for weighted least-squares fitting. Default \code{NULL}
-(unweighted). Term selection, GCV / CV pruning, and autotune all
+(unweighted). Term selection, GCV / CV pruning, and tuning all
 respect the weights. Negative, \code{NA}, or \code{NaN} weights are rejected.}
 
 \item{varmod}{Residual variance model used by \code{predict()} for
@@ -234,7 +217,7 @@ fits additionally include \verb{$family}, \verb{$glm} (with \code{deviance},
 \code{null.deviance}, \code{df.null}, \code{df.residual}, \code{aic}, \code{converged},
 \code{iter}), and \verb{$linear.predictor}; \verb{$fitted.values} is on the
 response scale (probabilities for binomial, positive means for
-poisson and gamma). Autotune fits carry \verb{$autotune} and bagged
+poisson and gamma). Tuned fits carry \verb{$tuning} and bagged
 fits carry \verb{$boot}.
 }
 \description{

@@ -10,7 +10,7 @@
 #   6. Cap bounds spread.
 #   7. Compose with bagging.
 #   8. Compose with lambda.method = "cv".
-#   9. Composition rejections (autotune, nystrom, user vector sigma).
+#   9. Composition rejections (nystrom, user vector sigma).
 #  10. Determinism across consecutive calls.
 #  11. ard.imp = "vsq" smoke + lift.
 
@@ -179,9 +179,6 @@ test_that("ARD cheap: composes with lambda.method = 'cv'", {
 })
 
 test_that("ARD cheap: composition rejections (nystrom / vector sigma)", {
-  # Note (v0.0.0.9047): the prior ard='cheap' + autotune=TRUE rejection
-  # was lifted; autotune now dispatches through ARD when the user pins
-  # ard='cheap'. The nystrom + vector-sigma rejections remain.
   set.seed(99)
   n_tr <- 80; p <- 5
   X_tr <- matrix(rnorm(n_tr * p), n_tr, p)

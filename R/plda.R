@@ -21,13 +21,13 @@ plda <- function(x, ...) UseMethod("plda")
 #' @param y Factor (or coercible) class label of length `nrow(x)`.
 #' @param K Number of discriminant vectors (`<= G-1`). If supplied, `K` is
 #'   fixed; if `NULL` (default), `K` is chosen by cross-validation along with
-#'   `lambda`. When `autotune = FALSE`, `NULL` means `G-1`.
-#' @param lambda Magnitude penalty. If you supply it, it is used as given and
-#'   cross-validation is off, unless you also ask for `autotune = TRUE`.
+#'   `lambda`. When you supply `lambda`, `NULL` means `G-1`.
+#' @param lambda Magnitude penalty. If you supply it, it is used as given; if `NULL`
+#'   (default), it is chosen by cross-validation.
 #' @param penalty `"L1"` (default) or `"fused"`.
 #' @param lambda2 Fused-lasso difference penalty (used when `penalty = "fused"`).
-#' @param autotune If `TRUE` (the default when `lambda` is not supplied),
-#'   cross-validate `lambda` (and `K`).
+#' @param autotune Deprecated: leave it out. `TRUE` cross-validates also when `lambda` is
+#'   supplied.
 #' @param nfold CV folds.
 #' @param lambda_grid Optional CV grid. The default is 12 values, evenly
 #'   spaced on the log scale, from 0.02 to 2. At 2 every coefficient is zero
@@ -60,7 +60,7 @@ plda <- function(x, ...) UseMethod("plda")
 #' @export
 plda.default <- function(x, y, K = NULL, lambda = NULL,
                          penalty = c("L1", "fused"), lambda2 = NULL,
-                         autotune = TRUE, nfold = 5L, lambda_grid = NULL,
+                         autotune = NULL, nfold = 5L, lambda_grid = NULL,
                          maxit = 100L, tol = 1e-6,
                          na.action = c("impute", "omit"),
                          encoding = c("onehot", "means", "integer", "auto"),
@@ -170,7 +170,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
     stop(sprintf("plda: every class needs at least 2 observations; too few in: %s.",
                  paste(bad, collapse = ", ")), call. = FALSE)
   }
-  # An explicit K is honoured under autotune (only lambda is tuned); K = NULL
+  # An explicit K is honoured by the cross-validation (only lambda is tuned); K = NULL
   # lets cross-validation choose K alongside lambda.
   tune_K <- is.null(K)
   if (is.null(K)) K <- G - 1L
@@ -193,8 +193,10 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # err_slot = 0, biasing the CV error toward 0 and selecting the wrong
   # lambda. Reject upfront with a clear message recommending the
   # largest valid nfold.
-  if (missing(autotune) && !is.null(lambda)) autotune <- FALSE
-  if (autotune) {
+  if (!is.null(autotune))
+    .autotune_warn("plda", "leave it out: `lambda` is chosen by cross-validation unless you supply it")
+  choose_lambda <- if (is.null(autotune)) is.null(lambda) else isTRUE(autotune)
+  if (choose_lambda) {
     min_class <- min(class_counts)
     if (nfold > min_class)
       stop(sprintf(
@@ -232,13 +234,13 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   }
 
   nthreads_used <- 1L
-  if (autotune) {
+  if (choose_lambda) {
     cv <- .plda_cv(x, yint, G, K, penalty, pen_code, lam2, nfold,
                    lambda_grid, maxit, tol, nthreads_eff, tune_K)
     lambda <- cv$lambda; K <- cv$K
     nthreads_used <- cv$nthreads_used
   } else if (is.null(lambda)) {
-    stop("plda: supply `lambda` or use autotune = TRUE.", call. = FALSE)
+    stop("plda: supply `lambda`, or leave out `autotune` to choose it by cross-validation.", call. = FALSE)
   } else {
     cv <- NULL
   }
@@ -278,7 +280,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 # the K in 1..K) with lowest mean misclassification error. When tune_K = FALSE
 # the supplied K is held fixed and only lambda is tuned. Saves and restores the
 # global RNG state so the caller's random-number stream is unaffected (same
-# pattern as .ares_autotune and .krls_lambdasearch in this package).
+# pattern as .krls_lambdasearch in this package).
 #
 # Parallelism: the fold assignment is computed here in R (set.seed(0) +
 # sample) and passed into plda_cv_inner_cpp, which runs the fold loop with TBB
@@ -290,7 +292,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 .plda_cv <- function(x, yint, G, K, penalty, pen_code, lam2, nfold,
                      lambda_grid, maxit, tol, nthreads = 1L, tune_K = TRUE) {
   # Save and restore the global RNG state so this call does not leak a seed
-  # change to the caller — consistent with .ares_autotune and .krls_lambdasearch.
+  # change to the caller — consistent with .krls_lambdasearch.
   # MUST be the very first statements: an Rcpp export creates .Random.seed via RNGScope/GetRNGstate(), so
   # the existence check must run before any C++ is touched.
   if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {

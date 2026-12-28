@@ -17,7 +17,7 @@ test_that("T-BAG-01: n.boot > 0 returns bag mean from predict(fit, newdata=NULL)
   n <- 60
   X <- matrix(rnorm(n * 3), n, 3)
   y <- X[, 1] + rnorm(n)
-  fit_bag <- bgam(X, y, autotune = FALSE, mstop = 20, nu = 0.1,
+  fit_bag <- bgam(X, y, mstop = 20, nu = 0.1,
                   n.boot = 5, seed = 123, nthreads = 1)
   expect_false(is.null(fit_bag$boot))
   expect_equal(fit_bag$boot$n.boot, 5L)
@@ -31,9 +31,9 @@ test_that("T-BAG-02: bagged fit differs from non-bagged fit", {
   n <- 60
   X <- matrix(rnorm(n * 3), n, 3)
   y <- X[, 1] + rnorm(n)
-  fit_bag <- bgam(X, y, autotune = FALSE, mstop = 20, nu = 0.1,
+  fit_bag <- bgam(X, y, mstop = 20, nu = 0.1,
                   n.boot = 5, seed = 123, nthreads = 1)
-  fit_nob <- bgam(X, y, autotune = FALSE, mstop = 20, nu = 0.1,
+  fit_nob <- bgam(X, y, mstop = 20, nu = 0.1,
                   n.boot = 0, nthreads = 1)
   # BLOCK: when all boot fits are NULL, the bag mean equals the central fit
   expect_gt(max(abs(fit_bag$fitted.values - fit_nob$fitted.values)), 1e-6)
@@ -44,8 +44,8 @@ test_that("T-BAG-03: bagging is reproducible with same seed", {
   n <- 60
   X <- matrix(rnorm(n * 3), n, 3)
   y <- X[, 1] + rnorm(n)
-  fit_a <- bgam(X, y, autotune = FALSE, mstop = 20, nu = 0.1, n.boot = 5, seed = 42)
-  fit_b <- bgam(X, y, autotune = FALSE, mstop = 20, nu = 0.1, n.boot = 5, seed = 42)
+  fit_a <- bgam(X, y, mstop = 20, nu = 0.1, n.boot = 5, seed = 42)
+  fit_b <- bgam(X, y, mstop = 20, nu = 0.1, n.boot = 5, seed = 42)
   expect_lt(max(abs(predict(fit_a) - predict(fit_b))), 1e-14)
 })
 
@@ -55,7 +55,7 @@ test_that("T-REG-01: NULL newdata bag-mean matches newdata=X bag-mean", {
   n <- 60
   X <- matrix(rnorm(n * 3), n, 3)
   y <- X[, 1] + rnorm(n)
-  fit_bag <- bgam(X, y, autotune = FALSE, mstop = 20, nu = 0.1,
+  fit_bag <- bgam(X, y, mstop = 20, nu = 0.1,
                   n.boot = 5, seed = 123, nthreads = 1)
   # BLOCK: predict(fit_bag, newdata=NULL) returns NaN when boot fits are NULL
   expect_identical(predict(fit_bag, newdata = NULL),

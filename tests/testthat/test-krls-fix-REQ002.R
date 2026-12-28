@@ -143,158 +143,20 @@ test_that("F2-4: explicit tol argument produces a valid lambda", {
 # ===========================================================================
 
 # F3-1: Default autotune nfold is 10 when autotune=TRUE
-test_that("F3-1: default autotune nfold is 10", {
-  set.seed(301L)
-  X <- matrix(rnorm(80 * 3), 80, 3)
-  y <- sin(X[, 1]) + rnorm(80, sd = 0.2)
-  fit <- krls(X, y, autotune = TRUE, seed.cv = 1L,
-              derivative = FALSE, vcov = FALSE)
-
-  expect_equal(fit$autotune$nfold, 10L)
-})
-
 # F3-2: Default autotune ncross is 2
-test_that("F3-2: default autotune ncross is 2", {
-  set.seed(301L)
-  X <- matrix(rnorm(80 * 3), 80, 3)
-  y <- sin(X[, 1]) + rnorm(80, sd = 0.2)
-  fit <- krls(X, y, autotune = TRUE, seed.cv = 1L,
-              derivative = FALSE, vcov = FALSE)
-
-  expect_equal(fit$autotune$ncross, 2L)
-})
-
 # F3-3: Explicit nfold and ncross override the defaults
-test_that("F3-3: explicit nfold and ncross override defaults", {
-  set.seed(302L)
-  X <- matrix(rnorm(60 * 2), 60, 2)
-  y <- X[, 1] + rnorm(60, sd = 0.1)
-  fit <- krls(X, y, autotune = TRUE, nfold = 5L, ncross = 1L, seed.cv = 2L,
-              derivative = FALSE, vcov = FALSE)
-
-  expect_equal(fit$autotune$nfold, 5L)
-  expect_equal(fit$autotune$ncross, 1L)
-})
-
 # F3-4: 1-SE rule causes selected sigma >= argmin sigma
-test_that("F3-4: 1-SE rule selects sigma >= raw argmin", {
-  set.seed(303L)
-  X <- matrix(rnorm(100 * 3), 100, 3)
-  y <- 0.5 * X[, 1] + 0.3 * X[, 2] + rnorm(100, sd = 0.2)
-  fit <- krls(X, y, autotune = TRUE, nfold = 5L, ncross = 2L, seed.cv = 3L,
-              derivative = FALSE, vcov = FALSE)
-
-  # raw argmin sigma (before 1-SE rule)
-  best_raw <- fit$autotune$grid[which.min(fit$autotune$mse)]
-
-  expect_gte(fit$autotune$winner, best_raw,
-             label = "1-SE rule selects sigma >= argmin sigma")
-})
-
 # F3-5: Autotune reproducibility with seed.cv
-test_that("F3-5: autotune is reproducible with seed.cv", {
-  set.seed(304L)
-  X <- matrix(rnorm(80 * 3), 80, 3)
-  y <- sin(X[, 1]) + rnorm(80, sd = 0.2)
-
-  f1 <- krls(X, y, autotune = TRUE, seed.cv = 9L, derivative = FALSE, vcov = FALSE)
-  f2 <- krls(X, y, autotune = TRUE, seed.cv = 9L, derivative = FALSE, vcov = FALSE)
-
-  expect_identical(f1$autotune$winner, f2$autotune$winner)
-  expect_equal(f1$autotune$mse, f2$autotune$mse, tolerance = 1e-14)
-})
-
 # F3-6: autotune_info list has new fields (ncross, mse_per_fold, se_mse)
-test_that("F3-6: autotune_info contains ncross, mse_per_fold, se_mse", {
-  set.seed(301L)
-  X <- matrix(rnorm(80 * 3), 80, 3)
-  y <- sin(X[, 1]) + rnorm(80, sd = 0.2)
-  fit <- krls(X, y, autotune = TRUE, seed.cv = 1L,
-              derivative = FALSE, vcov = FALSE)
-  at <- fit$autotune
-
-  expect_true(!is.null(at$ncross))
-  expect_true(!is.null(at$mse_per_fold))
-  expect_true(!is.null(at$se_mse))
-
-  # mse_per_fold dimensions: n_sigma rows x (nfold * ncross) cols
-  n_sig <- length(at$grid)
-  expect_equal(nrow(at$mse_per_fold), n_sig)
-  expect_equal(ncol(at$mse_per_fold), at$nfold * at$ncross)
-})
-
 # F3-7: lambda.method='cv' path with ncross=NULL defaults to ncross=1
-test_that("F3-7: lambda.method='cv' with ncross=NULL defaults ncross=1", {
-  set.seed(305L)
-  X <- matrix(rnorm(60 * 3), 60, 3)
-  y <- rnorm(60)
-  fit <- krls(X, y, lambda.method = "cv", nfold = 5L, seed.cv = 5L,
-              derivative = FALSE, vcov = FALSE)
-
-  expect_equal(fit$cv$ncross, 1L)
-})
-
 # ===========================================================================
 # FIX 4: Autotune grid range and centering
 # ===========================================================================
 
 # F4-1: Default autotune grid has 9 points
-test_that("F4-1: default autotune grid has 9 points", {
-  set.seed(401L)
-  X <- matrix(rnorm(80 * 3), 80, 3)
-  y <- sin(X[, 1]) + rnorm(80, sd = 0.2)
-  fit <- krls(X, y, autotune = TRUE, seed.cv = 1L,
-              derivative = FALSE, vcov = FALSE)
-
-  expect_equal(length(fit$autotune$grid), 9L)
-})
-
 # F4-2: Default grid is NOT the old d * {0.25..8}
-test_that("F4-2: default grid is not the old d * {0.25, 0.5, 1, 2, 4, 8}", {
-  set.seed(401L)
-  X <- matrix(rnorm(80 * 3), 80, 3)
-  y <- sin(X[, 1]) + rnorm(80, sd = 0.2)
-  fit <- krls(X, y, autotune = TRUE, seed.cv = 1L,
-              derivative = FALSE, vcov = FALSE)
-
-  old_grid <- ncol(X) * c(0.25, 0.5, 1, 2, 4, 8)
-  expect_false(
-    isTRUE(all.equal(sort(fit$autotune$grid), sort(old_grid))),
-    info = "new grid should differ from old d * {0.25..8}"
-  )
-})
-
 # F4-3: Default grid is centred on sigma_anchor with ratios {0.125..32}
-test_that("F4-3: default grid is sigma_anchor * {0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32}", {
-  set.seed(402L)
-  n <- 80L; p <- 3L
-  X <- matrix(rnorm(n * p), n, p)
-  y <- sin(X[, 1]) + rnorm(n, sd = 0.2)
-
-  # Compute expected sigma_anchor: sqrt(median pairwise sq dist on scale(X) * p)
-  Xs_ref <- scale(X)
-  sigma_anchor_ref <- sqrt(median(as.numeric(dist(Xs_ref))^2) * p)
-
-  fit <- krls(X, y, autotune = TRUE, seed.cv = 1L,
-              derivative = FALSE, vcov = FALSE)
-
-  expected_grid <- sort(sigma_anchor_ref * c(0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32))
-
-  expect_equal(sort(fit$autotune$grid), expected_grid, tolerance = 1e-10)
-})
-
 # F4-4: Custom autotune.grid overrides the new default (backward compat)
-test_that("F4-4: custom autotune.grid overrides the default", {
-  set.seed(403L)
-  X <- matrix(rnorm(60 * 3), 60, 3)
-  y <- rnorm(60)
-  custom_grid <- c(1, 5, 10, 20)
-  fit <- krls(X, y, autotune = TRUE, autotune.grid = custom_grid,
-              seed.cv = 1L, derivative = FALSE, vcov = FALSE)
-
-  expect_equal(fit$autotune$grid, custom_grid)
-})
-
 # ===========================================================================
 # DETERMINISM TESTS
 # ===========================================================================
@@ -321,9 +183,9 @@ test_that("DET-2: nthreads=1 vs nthreads=4 byte-identical (with autotune)", {
   X <- matrix(rnorm(80 * 3), 80, 3)
   y <- X[, 1] + rnorm(80, sd = 0.2)
 
-  f1 <- krls(X, y, autotune = TRUE, nthreads = 1L, seed.cv = 42L,
+  f1 <- krls(X, y, tune = TRUE, nthreads = 1L, seed.cv = 42L,
              derivative = FALSE, vcov = FALSE)
-  f4 <- krls(X, y, autotune = TRUE, nthreads = 4L, seed.cv = 42L,
+  f4 <- krls(X, y, tune = TRUE, nthreads = 4L, seed.cv = 42L,
              derivative = FALSE, vcov = FALSE)
 
   expect_identical(f1$sigma,  f4$sigma)

@@ -102,8 +102,7 @@ predictors and \code{p = ncol(X)}. May be supplied as a strictly positive
 scalar OR (since v0.0.0.9045) as a length-\code{ncol(X)} vector of
 per-feature lengthscales (manual ARD): the Gaussian kernel becomes
 \code{K_ij = exp(-sum_k (x_ik - x_jk)^2 / sigma_k)}. Vector form is
-incompatible with \code{autotune = TRUE} and with \code{approx = "nystrom"}
-in this version; both error at fit time. For per-feature \code{sigma},
+incompatible with \code{approx = "nystrom"}, which gives an error. For per-feature \code{sigma},
 lengthscales apply on the column-standardised predictor matrix
 used internally (a value of \code{1} corresponds to one unit of
 \code{sd(X[, k])}).}
@@ -153,14 +152,10 @@ likelihood in the same eigenbasis. Incompatible with
 \code{lambda.method = "cv"}. \code{NULL} (default) auto-generates a
 log-spaced grid in \verb{[L, U]}.}
 
-\item{nfold}{Number of CV folds for \code{lambda.method = "cv"} or for
-\code{autotune}. \code{0} (default) disables CV.}
+\item{nfold}{Number of CV folds for \code{lambda.method = "cv"}. \code{0} (default) disables CV.}
 
 \item{ncross}{Number of CV repetitions (each builds a fresh fold
-partition). Default \code{NULL}, which resolves to \code{2} for the autotune
-sigma search (repeated-CV stabilisation) and \code{1} for
-\code{lambda.method = 'cv'}. Explicit integer values are honoured
-in both paths.}
+partition). Default \code{NULL}, which means \code{1}.}
 
 \item{stratify}{If \code{TRUE} (default), CV folds are quantile-
 stratified on \code{y}.}
@@ -171,44 +166,10 @@ stratified on \code{y}.}
 picking lambda under CV (smallest model within 1 SE of the
 minimum mean CV-MSE). Default \code{FALSE}.}
 
-\item{autotune}{If \code{TRUE}, runs an inner repeated-CV grid search
-over \code{sigma} (default: 9-point multiplicative grid centred on the
-median-heuristic sigma anchor, from \code{anchor * 0.125} to
-\code{anchor * 32}) and refits the winner on the full data using the
-one-standard-error rule (selects the largest sigma within 1 SE of
-the minimum CV-MSE). Default \code{FALSE}.}
-
-\item{autotune.grid}{Optional numeric vector of \code{sigma} candidates
-for autotune. \code{NULL} (default) uses the 9-point anchor-centred
-grid \code{sigma_anchor * c(0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32)}
-where \code{sigma_anchor} is the geomean_p anchor
-(\code{sqrt(median(d2) * p)} on the standardised predictors).}
-
-\item{autotune.nthreads}{Integer. Number of worker threads used to
-evaluate the autotune \code{sigma} grid in parallel. \code{NULL} (default)
-reads from \code{getOption("roadrunner.krls.autotune.nthreads")}, and
-falls back to \code{1L} if unset. Capped at \code{length(autotune.grid)}.
-Only used when \code{autotune = TRUE}.}
-
-\item{autotune.speed}{Speed/quality knob for autotune dispatch. Only
-used when \code{autotune = TRUE}. One of:
-\itemize{
-\item \code{"fast"}: scalar sigma grid only (v0.0.0.9046 behaviour exactly).
-\item \code{"balanced"} (default): dispatches through cheap-tier ARD when
-\code{ncol(X) >= 20} or \code{ncol(X) >= nrow(X) / 10} (heuristic for
-high-p / sparse-signal regimes); otherwise scalar sigma only.
-\item \code{"quality"}: always dispatches through ARD and sweeps a 6-cell
-grid over \verb{ard.alpha in \{0.5, 1, 2\}} x
-\verb{ard.imp in \{"avgderiv", "vsq"\}}; picks the winner by inner CV.
-On low-p dense data \code{"balanced"} is byte-equivalent to \code{"fast"}.
-}}
-
-\item{autotune.warmstart}{If \code{TRUE} (default), autotune first pre-fits
-on a 15\% subsample (capped at 200 rows) and runs one ARD probe; if
-the probe does not improve held-out MSE over the isotropic baseline
-by more than 2\%, the ARD dispatch branch is dropped and autotune
-collapses to scalar sigma only. Skipped when \code{n < 200} or
-\code{autotune.speed = "fast"}.}
+\item{autotune, autotune.grid, autotune.nthreads, autotune.speed, autotune.warmstart}{Deprecated: use \code{tune = TRUE}. \code{autotune = TRUE} gives a warning and runs that search,
+with \code{nfold} (5 if not given), \code{ncross} and \code{seed.cv} for its folds. \code{autotune.grid}
+still gives the values of \code{sigma} (of \code{poly_c} for a polynomial kernel) to compare;
+the other three are ignored.}
 
 \item{varmod}{Residual variance model used to construct prediction
 intervals via \code{predict(..., interval = "pint")}. \code{"none"}
@@ -285,9 +246,7 @@ square gradient, see \code{ard.imp}), and pass 2 refits with
 \code{s_k = sigma_iso * (median(imp) / imp_k)^ard.alpha} clipped to
 \verb{[sigma_iso / ard.cap, sigma_iso * ard.cap]}. Incompatible with
 \code{approx = "nystrom"} and with a user-supplied vector \code{sigma}; both
-error at fit time. When \code{autotune = TRUE} and the user supplies
-\code{ard = "cheap"} explicitly, autotune routes through ARD regardless
-of \code{autotune.speed}.}
+error at fit time.}
 
 \item{ard.alpha}{Mapping exponent on the importance ratio. \code{0} reduces
 to isotropic; recommended range \verb{[0.5, 2.0]}. Default \code{1.0}.}
@@ -456,45 +415,25 @@ For \code{n > 500} the pairwise distance matrix is \code{O(n^2)}; to keep the de
 cheap, a 500-row subsample is drawn with a fixed seed (\code{set.seed(2718)}) so
 the result is deterministic within a session.
 
-\strong{Autotune can return the default width}
+\strong{Tuning}
 
-The autotune grid is centred on the default \code{sigma}. When the
-cross-validated loss is lowest at the grid centre, the 1-SE rule selects
-the default, and the fit is identical to the one without autotune. This is
-expected where the default is already well chosen, and is not a failure of
-autotune. Autotune changes the fit when a different width predicts better,
-most clearly on sparse or near-linear signals, where a much wider kernel
-wins.
-
-Since v0.0.0.9042 the autotune inner loop is parallelised over sigma
-candidates using \code{RcppParallel} (TBB). The pairwise squared-distance
-matrix is computed once per CV fold and reused across every sigma in
-the grid (\code{exp(-D / sigma)} is then a cheap elementwise op).
-Determinism is preserved: each worker writes to a unique slot in the
-output vectors, so the result is byte-identical regardless of
-\code{autotune.nthreads}. Pass \code{autotune.nthreads = 1} to force strictly
-sequential execution.
+\code{tune = TRUE} searches \code{sigma} and, when the data have more than one column, \code{ard.alpha}
+among 0 (one width for all columns), 0.5 and 1 (a width for each column, \code{ard = "cheap"});
+\code{poly_c} for a polynomial kernel. Trials are scored by leave-one-out error. Of the
+trials within 1\% of the best, the one with the widest kernel is used: with little signal,
+a very narrow kernel scores as well as any while it reproduces the training rows.
 }
 \note{
 At a fixed \verb{(sigma, lambda)} fits remain byte-identical to all earlier
 versions of roadrunner KRLS.  The four defaults changed in v0.0.0.9040
-(\code{sigma}, \code{tol}, autotune nfold/ncross, autotune grid) only affect results
+(\code{sigma}, \code{tol} and two of tuning) only affect results
 when those arguments are left at \code{NULL} / at their default.  Restore any
-old default explicitly: \code{sigma = ncol(X)}, \code{tol = 1e-3 * nrow(X)},
-\code{nfold = 5}, \code{ncross = 1}, \code{autotune.grid = ncol(X) * c(0.25, 0.5, 1, 2, 4, 8)}.
+old default explicitly: \code{sigma = ncol(X)}, \code{tol = 1e-3 * nrow(X)}.
 
 The sigma anchor formula was refined in v0.0.0.9041 from the raw median
 (\code{median(d2)}) to the geomean_p formula (\code{sqrt(median(d2) * p)}).  To
 restore the v0.0.0.9040 median anchor, pass
 \code{sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)}.
-
-Phase 1 speedup (v0.0.0.9042): parallel autotune assumes single-threaded
-BLAS for the small kernel operations inside the parallel region. If you
-have set a high process-global BLAS thread count (e.g. via
-\code{RhpcBLASctl::blas_set_num_threads(8)}), consider resetting to 1 around
-\code{krls(..., autotune = TRUE)} calls to avoid oversubscription. The
-BLAS-heavy distance computation runs OUTSIDE the parallel region and
-benefits from multi-threaded BLAS.
 
 \code{approx = "nystrom"} is currently incompatible with observation
 \code{weights} and with user-supplied lambda-search bracket \code{L}/\code{U}/\code{tol}.

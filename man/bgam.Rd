@@ -24,7 +24,7 @@ bgam(x, ...)
   family = c("gaussian", "binomial"),
   nu = 0.1,
   mstop = NULL,
-  autotune = TRUE,
+  autotune = NULL,
   mstop_max = 300L,
   nfold = 5L,
   seed.cv = NULL,
@@ -72,7 +72,7 @@ infinite values are an error, and so is a missing response.}
 \item{weights}{Optional strictly positive numeric weight vector of length
 \code{nrow(x)}.  Weights scale the pseudo-residual sum of squares used to
 fit and to select base-learners.
-With \code{autotune = TRUE} the cross-validation fits use the weights too,
+The cross-validation fits use the weights too,
 and the held-out loss is a weighted mean.  Only the relative sizes of the
 weights matter: they are rescaled to mean one.  Default \code{NULL} (unweighted).}
 
@@ -88,18 +88,16 @@ Smaller values require more iterations but produce smoother solution
 paths.  Default \code{0.1}.}
 
 \item{mstop}{Number of boosting iterations to run.  If you supply it, it is
-used as given and cross-validation is off, unless you also ask for
-\code{autotune = TRUE}.  If \code{NULL}, the CV-selected \code{mstop_opt}, or \code{mstop_max}
-with \code{autotune = FALSE}.}
+used as given.  If \code{NULL} (default), it is chosen by k-fold cross-validation
+over the grid \code{seq(10, mstop_max, by = 10)} using MSE (gaussian) or
+binomial deviance (binomial) as the criterion.  A successive-halving
+early-stop rule terminates the grid scan once CV loss rises more than 2\% of
+its range above the running best.}
 
-\item{autotune}{If \code{TRUE} (the default when \code{mstop} is not supplied), selects \code{mstop} by k-fold
-cross-validation over the grid \code{seq(10, mstop_max, by = 10)} using MSE
-(gaussian) or binomial deviance (binomial) as the criterion.  A
-successive-halving early-stop rule terminates the grid scan once CV loss
-rises more than 2\% of its range above the running best.}
+\item{autotune}{Deprecated: leave it out. \code{TRUE} cross-validates also when \code{mstop} is
+supplied; \code{FALSE} runs \code{mstop_max} iterations when it is not.}
 
-\item{mstop_max}{Maximum iterations for the CV grid (and the default when
-\code{autotune = FALSE} and \code{mstop = NULL}).  Default \code{300L}.}
+\item{mstop_max}{Maximum iterations for the CV grid.  Default \code{300L}.}
 
 \item{nfold}{Number of CV folds.  Default \code{5L}.}
 
@@ -150,7 +148,7 @@ any other mode (or a non-\code{NULL} \code{encoding_spec}) routes through
 \item{n.boot}{Number of bootstrap replicates for bagging.  Default \code{0L}
 (no bagging).  When \verb{> 0}, \code{predict()} returns the bag mean across the
 central fit and surviving replicates.  Hyperparameters are frozen at
-the central-fit values; no re-autotune per replicate.}
+the central-fit values; no cross-validation per replicate.}
 
 \item{seed}{Optional integer RNG seed for the bagging loop.  Default
 \code{NULL}.}
@@ -158,7 +156,7 @@ the central-fit values; no re-autotune per replicate.}
 \item{nthreads}{Number of threads.  \code{0} (the default) uses
 \code{getOption("roadrunner.nthreads")} when that is set and every available
 thread otherwise; \code{1} = serial execution.  Threads run the cross-validation folds
-side by side (\code{autotune = TRUE}) and, when the data are large enough to
+side by side and, when the data are large enough to
 gain from it, the scan over predictors in each boosting iteration.
 Results are byte-identical across all \code{nthreads} values.}
 
@@ -189,9 +187,9 @@ of iterations each predictor was selected.  Sums to 1.}
 \item{\code{loss_path}}{Numeric vector of length \code{mstop}; training loss
 (MSE or deviance) after each iteration.}
 \item{\code{mstop}}{Integer; iterations run (equals \code{mstop_opt} when
-\code{autotune = TRUE}).}
+cross-validation chose it).}
 \item{\code{cv}}{List with \verb{$grid}, \verb{$cv_loss}, \verb{$mstop_opt} when
-\code{autotune = TRUE}; \code{NULL} otherwise.}
+\code{mstop} was not supplied; \code{NULL} otherwise.}
 \item{\code{boot}}{List with \verb{$n.boot} and \verb{$fits} when \code{n.boot > 0};
 \code{NULL} otherwise.}
 \item{\code{base_learners}}{List of p per-predictor lists, each containing
@@ -245,13 +243,13 @@ x <- matrix(rnorm(n * 4), n, 4)
 y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
 
 # Fit with fixed mstop (fast, no CV)
-fit <- bgam(x, y, mstop = 100, autotune = FALSE, nthreads = 1)
+fit <- bgam(x, y, mstop = 100, nthreads = 1)
 print(fit)
 predict(fit, x[1:3, ])
 
 # Formula interface
 df <- data.frame(y = y, x)
-fit2 <- bgam(y ~ ., data = df, mstop = 50, autotune = FALSE)
+fit2 <- bgam(y ~ ., data = df, mstop = 50)
 head(fit2$selection_frequency)
 }
 \references{

@@ -11,7 +11,7 @@ test_that("T-PRED-01: binomial type='response' and type='link' differ by plogis"
   x <- rnorm(n)
   y <- rbinom(n, 1, plogis(1.5 * x))
   fit <- bgam(matrix(x), y, family = "binomial",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   set.seed(777)
   X_new <- matrix(rnorm(20), 20, 1)
   r <- predict(fit, X_new, type = "response")
@@ -28,7 +28,7 @@ test_that("T-PRED-02: type='terms' with explicit newdata rows sum to link", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   terms_mat  <- predict(fit, X, type = "terms")
   link_pred  <- predict(fit, X, type = "link")
   expect_true(is.matrix(terms_mat))
@@ -50,7 +50,7 @@ test_that("T-PRED-03: se.fit returns list with non-negative se values", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   set.seed(222)
   X_new <- matrix(rnorm(10 * p), 10, p)
   p_se <- predict(fit, X_new, se.fit = TRUE)
@@ -71,7 +71,7 @@ test_that("T-PRED-04: se.fit grows with extrapolation [BLOCKED - zero SE outside
   set.seed(40)
   X_train <- matrix(rnorm(100), 100, 1)
   y <- sin(X_train) + rnorm(100, 0, 0.3)
-  fit <- bgam(X_train, y, autotune = FALSE, mstop = 50, nu = 0.1)
+  fit <- bgam(X_train, y, mstop = 50, nu = 0.1)
   X_near <- matrix(0, 1, 1)
   X_far  <- matrix(10, 1, 1)
   se_near <- predict(fit, X_near, se.fit = TRUE)$se.fit
@@ -87,7 +87,7 @@ test_that("T-PRED-05: predict with newdata has correct length", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   set.seed(333)
   X_new <- matrix(rnorm(7 * p), 7, p)
   preds <- predict(fit, newdata = X_new)
@@ -102,8 +102,8 @@ test_that("T-REG-02: formula and default interfaces give identical results", {
   y <- sin(x1) + rnorm(n, 0, 0.3)
   df <- data.frame(y = y, x1 = x1, x2 = x2)
   X <- cbind(x1, x2)
-  fit_formula <- bgam(y ~ x1 + x2, data = df, autotune = FALSE, mstop = 20, nu = 0.1)
-  fit_default <- bgam(X, y, autotune = FALSE, mstop = 20, nu = 0.1)
+  fit_formula <- bgam(y ~ x1 + x2, data = df, mstop = 20, nu = 0.1)
+  fit_default <- bgam(X, y, mstop = 20, nu = 0.1)
   expect_lt(max(abs(fit_formula$fitted.values - fit_default$fitted.values)), 1e-10)
 })
 
@@ -111,8 +111,8 @@ test_that("T-REG-03: refit with deterministic path gives identical result", {
   set.seed(80)
   X <- matrix(rnorm(100), 100, 2)
   y <- X[, 1] + rnorm(100)
-  fit1 <- bgam(X, y, autotune = FALSE, mstop = 30, nu = 0.1, nthreads = 1)
-  fit2 <- bgam(X, y, autotune = FALSE, mstop = 30, nu = 0.1, nthreads = 1)
+  fit1 <- bgam(X, y, mstop = 30, nu = 0.1, nthreads = 1)
+  fit2 <- bgam(X, y, mstop = 30, nu = 0.1, nthreads = 1)
   expect_identical(fit1$fitted.values, fit2$fitted.values)
   expect_identical(fit1$selection_path, fit2$selection_path)
 })

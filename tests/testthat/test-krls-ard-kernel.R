@@ -176,9 +176,9 @@ test_that("ARD: sigma validation rejects bad input and bad compositions", {
   # (c) NA element.
   expect_error(krls(X, y, sigma = c(1, NA, 2, 1, 1)),
                regexp = "finite|NA")
-  # (d) ARD + autotune.
-  expect_error(krls(X, y, sigma = c(1, 1, 1, 1, 2), autotune = TRUE),
-               regexp = "autotune over per-feature sigma")
+  # (d) ARD + tune: the widths given stay fixed.
+  expect_message(f <- krls(X, y, sigma = c(1, 1, 1, 1, 2), tune = TRUE), "fixed")
+  expect_equal(unname(f$sigma_vec), c(1, 1, 1, 1, 2))
   # (e) ARD + Nystrom.
   expect_error(krls(X, y, sigma = c(1, 1, 1, 1, 2), approx = "nystrom"),
                regexp = "approx = 'nystrom' does not yet support per-feature sigma")

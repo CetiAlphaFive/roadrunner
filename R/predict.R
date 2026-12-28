@@ -88,78 +88,9 @@ predict.ares <- function(object, newdata = NULL,
     }
     return(yhat)
   }
-  if (is.data.frame(newdata) &&
-      (!is.null(object$factor_info) || !is.null(object$encoding_info))) {
-    # Data-frame fit with factor / character columns: replay the stored
-    # expansion (model.matrix with the training levels) or encoding recipe.
-    # Missing categorical values are filled with the stored levels
-    # (`$na.modes`); rows that cannot be filled come back all NA. The result
-    # is in the stored training column order, for `.rr_na_impute_newdata`.
-    xnew <- .rr_df_design_new(object, newdata, prefix = "ares")
-    # columns dropped as constant at fit time are not part of the basis
-    if (length(object$dropped)) xnew <- xnew[, object$namesx, drop = FALSE]
-  } else if (is.data.frame(newdata)) {
-    if (!is.null(object$terms)) {
-      # Formula fit: rebuild the design from the stored terms and xlevels so
-      # derived terms (I(x^2), poly(x, 2), log(x + 10), ...) and factor
-      # expansions are re-evaluated; missing values flow through (na.pass)
-      # and missing categorical values are filled with the stored levels.
-      xnew <- .rr_formula_design_new(object, newdata, cols = object$namesx,
-                                     prefix = "ares")
-    } else {
-      if (!all(object$namesx %in% colnames(newdata)))
-        stop("ares: newdata is missing columns: ",
-             paste(setdiff(object$namesx, colnames(newdata)), collapse = ", "))
-      # Logical columns of a data frame without factor columns: fill with
-      # the stored levels, if any (otherwise the row becomes NA below).
-      if (!is.null(object$na.modes))
-        newdata <- .rr_na_fill_cat_new(newdata, object$na.modes,
-                                       cols = intersect(names(object$na.modes),
-                                                        names(newdata)))$df
-      xnew <- .rr_num_matrix(newdata[, object$namesx, drop = FALSE], "ares", "newdata")
-    }
-  } else if (is.matrix(newdata) || is.numeric(newdata)) {
-    xnew <- as.matrix(newdata)
-    # BUG-035 (M4): when the matrix carries column names, validate and reorder
-    # them against the training design (object$namesx) -- mirroring the
-    # data-frame path -- instead of matching purely by position. A named
-    # matrix whose columns are reordered previously yielded silent garbage.
-    # An UNNAMED matrix stays positional (back-compat).
-    cn <- colnames(xnew)
-    if (!is.null(cn) && length(object$namesx)) {
-      missing_cols <- setdiff(object$namesx, cn)
-      if (length(missing_cols))
-        stop("ares: newdata matrix is missing column(s): ",
-             paste(missing_cols, collapse = ", "), ".")
-      extra_cols <- setdiff(cn, c(object$namesx, object$dropped))
-      if (length(extra_cols))
-        stop("ares: newdata matrix has unexpected column(s): ",
-             paste(extra_cols, collapse = ", "), ".")
-      xnew <- xnew[, object$namesx, drop = FALSE]
-    } else if (ncol(xnew) != length(object$namesx)) {
-      stop("ares: newdata has ", ncol(xnew),
-           " columns; expected ", length(object$namesx), ".")
-    }
-  } else {
-    stop("ares: newdata must be a matrix or data frame.")
-  }
-  storage.mode(xnew) <- "double"
-
-  # Reapply the fit's NA-imputation to newdata so predictions don't go NA
-  # downstream. The medians are the same ones used at fit time (stored in
-  # `$na.medians` by ares.default when `na.action = "impute"`). If the
-  # fit used `na.action = "omit"`, no medians were stored; in that case
-  # we honour the prior warning's promise and return NA predictions for
-  # the affected rows (BUG-008, v0.0.0.9032 -- previously the warning
-  # promised NA predictions but `NaN > 0` in the C++ hinge evaluates to
-  # FALSE, silently collapsing the hinge to 0 and yielding finite WRONG
-  # predictions for those rows). We track the affected row mask BEFORE
-  # the C++ basis call, fill the offending cells with 0 so the C++ pass
-  # doesn't propagate NaN/Inf into the basis, and re-impose NA on those
-  # rows immediately after the linear-predictor compute below.
-  imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ares")
-  xnew <- imp$x
-  na_rows_mask <- imp$na_rows_mask
+  nd <- .ares_newdata(object, newdata)
+  xnew <- nd$x
+  na_rows_mask <- nd$na_rows
 
   bx_new <- mars_basis_cpp(xnew, object$dirs, object$cuts, object$selected.terms)
   eta_central <- drop(bx_new %*% object$coefficients)
@@ -284,7 +215,7 @@ predict.ares <- function(object, newdata = NULL,
 #'   projection matrix (with columns named `"Discriminant 1"`,
 #'   `"Discriminant 2"`, etc.) when `type = "projection"`.
 #' @examples
-#' fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+#' fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 #' predict(fit, iris)
 #' @export
 predict.plda <- function(object, newdata,
@@ -1011,7 +942,7 @@ predict.logreg <- function(object, newdata = NULL,
 #' n <- 200
 #' x <- matrix(rnorm(n * 3), n, 3)
 #' y <- sin(x[, 1]) + 0.5 * x[, 2] + rnorm(n, sd = 0.5)
-#' fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+#' fit <- bgam(x, y, mstop = 50)
 #' predict(fit, x[1:5, ])
 #'
 #' # Per-component contributions
@@ -1303,4 +1234,79 @@ predict.bgam <- function(object, newdata = NULL,
 .bgam_chol_solve_r <- function(L, b) {
   y <- forwardsolve(L, b)
   backsolve(t(L), y)
+}
+
+# New data as the design matrix of an ares fit, and which of its rows get NA predictions.
+.ares_newdata <- function(object, newdata) {
+  if (is.data.frame(newdata) &&
+      (!is.null(object$factor_info) || !is.null(object$encoding_info))) {
+    # Data-frame fit with factor / character columns: replay the stored
+    # expansion (model.matrix with the training levels) or encoding recipe.
+    # Missing categorical values are filled with the stored levels
+    # (`$na.modes`); rows that cannot be filled come back all NA. The result
+    # is in the stored training column order, for `.rr_na_impute_newdata`.
+    xnew <- .rr_df_design_new(object, newdata, prefix = "ares")
+    # columns dropped as constant at fit time are not part of the basis
+    if (length(object$dropped)) xnew <- xnew[, object$namesx, drop = FALSE]
+  } else if (is.data.frame(newdata)) {
+    if (!is.null(object$terms)) {
+      # Formula fit: rebuild the design from the stored terms and xlevels so
+      # derived terms (I(x^2), poly(x, 2), log(x + 10), ...) and factor
+      # expansions are re-evaluated; missing values flow through (na.pass)
+      # and missing categorical values are filled with the stored levels.
+      xnew <- .rr_formula_design_new(object, newdata, cols = object$namesx,
+                                     prefix = "ares")
+    } else {
+      if (!all(object$namesx %in% colnames(newdata)))
+        stop("ares: newdata is missing columns: ",
+             paste(setdiff(object$namesx, colnames(newdata)), collapse = ", "))
+      # Logical columns of a data frame without factor columns: fill with
+      # the stored levels, if any (otherwise the row becomes NA below).
+      if (!is.null(object$na.modes))
+        newdata <- .rr_na_fill_cat_new(newdata, object$na.modes,
+                                       cols = intersect(names(object$na.modes),
+                                                        names(newdata)))$df
+      xnew <- .rr_num_matrix(newdata[, object$namesx, drop = FALSE], "ares", "newdata")
+    }
+  } else if (is.matrix(newdata) || is.numeric(newdata)) {
+    xnew <- as.matrix(newdata)
+    # BUG-035 (M4): when the matrix carries column names, validate and reorder
+    # them against the training design (object$namesx) -- mirroring the
+    # data-frame path -- instead of matching purely by position. A named
+    # matrix whose columns are reordered previously yielded silent garbage.
+    # An UNNAMED matrix stays positional (back-compat).
+    cn <- colnames(xnew)
+    if (!is.null(cn) && length(object$namesx)) {
+      missing_cols <- setdiff(object$namesx, cn)
+      if (length(missing_cols))
+        stop("ares: newdata matrix is missing column(s): ",
+             paste(missing_cols, collapse = ", "), ".")
+      extra_cols <- setdiff(cn, c(object$namesx, object$dropped))
+      if (length(extra_cols))
+        stop("ares: newdata matrix has unexpected column(s): ",
+             paste(extra_cols, collapse = ", "), ".")
+      xnew <- xnew[, object$namesx, drop = FALSE]
+    } else if (ncol(xnew) != length(object$namesx)) {
+      stop("ares: newdata has ", ncol(xnew),
+           " columns; expected ", length(object$namesx), ".")
+    }
+  } else {
+    stop("ares: newdata must be a matrix or data frame.")
+  }
+  storage.mode(xnew) <- "double"
+
+  # Reapply the fit's NA-imputation to newdata so predictions don't go NA
+  # downstream. The medians are the same ones used at fit time (stored in
+  # `$na.medians` by ares.default when `na.action = "impute"`). If the
+  # fit used `na.action = "omit"`, no medians were stored; in that case
+  # we honour the prior warning's promise and return NA predictions for
+  # the affected rows (BUG-008, v0.0.0.9032 -- previously the warning
+  # promised NA predictions but `NaN > 0` in the C++ hinge evaluates to
+  # FALSE, silently collapsing the hinge to 0 and yielding finite WRONG
+  # predictions for those rows). We track the affected row mask BEFORE
+  # the C++ basis call, fill the offending cells with 0 so the C++ pass
+  # doesn't propagate NaN/Inf into the basis, and re-impose NA on those
+  # rows immediately after the linear-predictor compute below.
+  imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "ares")
+  list(x = imp$x, na_rows = imp$na_rows_mask)
 }

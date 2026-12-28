@@ -23,9 +23,9 @@ test_that("weighted binomial bgam differs from unweighted", {
   y <- rbinom(n, 1, plogis(eta))
   w <- runif(n, 0.2, 3)
 
-  f_un <- bgam(x, y, family = "binomial", autotune = FALSE,
+  f_un <- bgam(x, y, family = "binomial", 
                mstop = 60, nu = 0.1, nknots = 8, degree = 3, nthreads = 1)
-  f_w <- bgam(x, y, family = "binomial", autotune = FALSE,
+  f_w <- bgam(x, y, family = "binomial", 
               mstop = 60, nu = 0.1, nknots = 8, degree = 3, nthreads = 1,
               weights = w)
 
@@ -83,9 +83,9 @@ test_that("binomial weighted boost still deterministic across threads", {
   y <- rbinom(n, 1, plogis(x[, 1] - 0.5 * x[, 2]))
   w <- runif(n, 0.5, 2)
 
-  f1 <- bgam(x, y, family = "binomial", autotune = FALSE, mstop = 40,
+  f1 <- bgam(x, y, family = "binomial", mstop = 40,
              nu = 0.1, nknots = 6, degree = 3, nthreads = 1, weights = w)
-  f4 <- bgam(x, y, family = "binomial", autotune = FALSE, mstop = 40,
+  f4 <- bgam(x, y, family = "binomial", mstop = 40,
              nu = 0.1, nknots = 6, degree = 3, nthreads = 4, weights = w)
   expect_identical(f1$linear.predictors, f4$linear.predictors)
 })

@@ -58,18 +58,18 @@ test_that("bagging is deterministic at fixed seed.cv across nthreads", {
   expect_equal(attr(p1, "sd"), attr(p4, "sd"), tolerance = 1e-12)
 })
 
-test_that("autotune composes with n.boot", {
+test_that("tune composes with n.boot", {
   set.seed(20260510)
   x <- matrix(stats::runif(180 * 5), 180, 5)
   y <- 10 * sin(pi * x[, 1] * x[, 2]) + stats::rnorm(180)
-  fit <- ares(x, y, autotune = TRUE, n.boot = 5L,
+  fit <- ares(x, y, tune = TRUE, n.boot = 5L,
               seed.cv = 1, nthreads = 2)
-  expect_true("autotune" %in% names(fit))
+  expect_true("tuning" %in% names(fit))
   expect_true("boot" %in% names(fit))
   # Each replicate should have used the central fit's tuned hyperparams,
-  # so its forward-pass nk equals the autotune winner's nk.
+  # so its forward-pass nk equals the nk that tune chose.
   for (b in fit$boot$fits) {
-    expect_equal(b$nk, fit$autotune$nk)
+    expect_equal(b$nk, fit$tuning$best$nk)
   }
 })
 

@@ -86,7 +86,7 @@ family-filtered.}
 \pkg{roadrunner}; if an extra learner is requested but its package is not
 installed, \code{meep()} errors with an install hint. Both are family-agnostic
 (gaussian + binomial) and use package defaults -- \code{tune} is a no-op for
-them (a plain refit per fold, no autotune / freeze), exactly like
+them (a plain refit per fold, no tuning / freeze), exactly like
 \code{ols}/\code{logreg}. Tokens are case-insensitive (\code{"BART"}, \code{"bart"} both
 resolve to the same learner). Cannot be combined with a custom list of
 \code{learners}.}
@@ -252,7 +252,7 @@ nuisances}.}
 
 \item{tune.control}{\code{TRUE}, the name of a search method, or \code{\link[=rr_tune_control]{rr_tune_control()}}, to tune
 \code{ares}, \code{krls}, \code{plda}, \code{bgam}, \code{frf}, \code{bart}, \code{boosted_trees} and \code{enet} with
-\code{\link[=rr_tune]{rr_tune()}} in place of \code{autotune}; see \emph{Tuning}. \code{NULL} (default): no.}
+\code{\link[=rr_tune]{rr_tune()}}; see \emph{Tuning}. \code{NULL} (default): only \code{ares} and \code{krls} that way.}
 
 \item{...}{Currently unused; reserved.}
 }
@@ -264,7 +264,7 @@ An object of S3 class \code{"meep"}: a list with \code{y_hat_oof},
 \code{calibrate}, \code{calibrate_bounds}, \code{calibrators} (a named list of stored
 isotonic calibrators, one per nuisance, \code{NULL} for nuisances that were
 not calibrated), \code{ensemble}, \code{n}, \code{p}, \code{frozen_hyperparams}, \code{tuning} (with
-\code{tune.control}: the \code{\link[=rr_tune]{rr_tune()}} results by family and learner),
+\code{tune = "once"}: the \code{\link[=rr_tune]{rr_tune()}} results by family and learner),
 \code{fold_failures}, \code{cluster}, \code{weights}, \code{seed}, and \code{call}, plus
 \code{nuisances} (the fitted nuisance names, in fit order), \code{final_fit} and
 \code{learner_info} (per learner, whether it took missing values and factors
@@ -317,20 +317,21 @@ nuisance is simply skipped -- its OOF column stays all-\code{NA} and it is
 \section{Tuning (\code{tune})}{
 
 \itemize{
-\item \code{"once"} (default) -- autotune each learner on the full data, freeze
+\item \code{"once"} (default) -- tune each learner on the full data, freeze
 the resulting hyperparameters, and refit those frozen settings within
 every fold. Standard DML practice: fit honesty (cross-fitting) is what
 protects inference; freezing hyperparameters is a deliberate, second-
 order compromise.
-\item \code{"per_fold"} -- autotune independently inside every fold. Purist
+\item \code{"per_fold"} -- tune independently inside every fold. Purist
 option; slower.
 \item \code{"none"} -- the fast path. Call \code{\link[=ares]{ares()}} and \code{\link[=krls]{krls()}} with their own
 default arguments (plus anything passed via \code{ares_args} / \code{krls_args}).
-No autotune is invoked at all.
+Nothing is tuned; \code{bgam} runs \code{mstop_max} (300) steps unless \code{bgam_args} has \code{mstop}.
 }
 
-These use the learners' own \code{autotune}, which \code{ares}, \code{krls}, \code{bgam} and \code{plda} have.
-With \code{tune.control} every learner that has settings is tuned by \code{\link[=rr_tune]{rr_tune()}} instead, also
+By default \code{ares} and \code{krls} are tuned by \code{\link[=rr_tune]{rr_tune()}}, and \code{bgam} and \code{plda} choose \code{mstop}
+and \code{lambda} by cross-validation, as they do on their own; the others are not tuned.
+With \code{tune.control} every learner that has settings is tuned by \code{\link[=rr_tune]{rr_tune()}}, also
 \code{frf}, \code{bart}, \code{boosted_trees} and \code{enet}: once per family of nuisance on all rows
 (\code{"once"}), or separately in every fold (\code{"per_fold"}). Arguments in a learner's \verb{*_args}
 stay fixed, \code{cluster} and \code{weights} are respected, and the searches are returned in
@@ -370,7 +371,7 @@ you must install them yourself (\code{install.packages("ranger")} /
 absent is a clear error, not a silent skip. The external learners are
 family-agnostic (they serve gaussian and binomial nuisances alike) and run
 with package defaults plus any \code{forest_args} / \code{bart_args}; \code{tune} does not
-apply to them (no autotune, no hyperparameter freezing -- a plain refit per
+apply to them (no tuning, no hyperparameter freezing -- a plain refit per
 fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 / best ensemble as the built-in learners.
 }
@@ -394,7 +395,7 @@ ensemble rules, tuning settings, weights, clusters, user folds, \code{arm_models
 \code{nthreads}, data frames with factors and missing values, \code{extra.learners}, a
 custom adapter and calibration bounds. The release is not
 bit-for-bit repeatable on some fields. One caveat that is older than this
-version: with a \code{folds} vector, \code{seed} did not govern the autotune of \code{ares}
+version: with a \code{folds} vector, \code{seed} did not govern the tuning of \code{ares}
 and \code{krls}; it now seeds R's random number generator before they run, so two
 identical calls agree (with a single \code{folds} number, \code{seed} already did).
 }
@@ -551,7 +552,7 @@ seed), \code{boosted_trees}, \code{enet}, \code{lasso} and \code{ridge} return t
 count; no such promise is made for \code{tabpfn}, \code{forest} and \code{BART}. For \code{ares}
 and \code{krls}, \code{seed} seeds R's random number generator (when \code{folds} is a
 single number this happens while the folds are built, with a \code{folds} vector
-right after it is read), so their autotune and internal CV repeat.
+right after it is read), so their tuning and internal CV repeat.
 }
 
 \section{Errors}{

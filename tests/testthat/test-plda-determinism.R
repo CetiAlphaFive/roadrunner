@@ -3,8 +3,8 @@ test_that("plda autotune=FALSE fit is byte-identical across thread counts", {
   x <- matrix(rnorm(120 * 15), 120, 15)
   y <- factor(rep(1:3, length.out = 120))
   # autotune=FALSE: no parallel path, but confirm nthreads is harmless and ignored
-  f1 <- plda(x, y, K = 2, lambda = 0.07, autotune = FALSE, nthreads = 1L)
-  f4 <- plda(x, y, K = 2, lambda = 0.07, autotune = FALSE, nthreads = 4L)
+  f1 <- plda(x, y, K = 2, lambda = 0.07, nthreads = 1L)
+  f4 <- plda(x, y, K = 2, lambda = 0.07, nthreads = 4L)
   expect_identical(f1$discrim, f4$discrim)
 })
 

@@ -23,7 +23,7 @@ test_that("bgam basis has the documented K = nknots + degree + 1 columns", {
 
   nknots <- 10L
   degree <- 3L
-  fit <- bgam(x, y, family = "gaussian", autotune = FALSE,
+  fit <- bgam(x, y, family = "gaussian", 
               mstop = 50, nu = 0.1, nknots = nknots, degree = degree,
               nthreads = 1)
 
@@ -37,7 +37,7 @@ test_that("bgam B-spline basis is a partition of unity at the boundaries", {
   colnames(x) <- "x1"
   y <- as.numeric(cos(x[, 1])) + rnorm(n, 0, 0.1)
 
-  fit <- bgam(x, y, family = "gaussian", autotune = FALSE,
+  fit <- bgam(x, y, family = "gaussian", 
               mstop = 50, nu = 0.1, nknots = 10, degree = 3, nthreads = 1)
   bl <- fit$base_learners[[1L]]
 

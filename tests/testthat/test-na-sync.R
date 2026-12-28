@@ -90,21 +90,21 @@ test_that("logreg predict NA-outs omit-fit rows with NA newdata", {
 
 test_that("bgam impute fills median; omit drops; y/x finite enforced", {
   d <- make_xy(n = 80); d$x[6, 2] <- NA
-  expect_warning(fit <- bgam(d$x, d$y, autotune = FALSE, mstop = 50L,
+  expect_warning(fit <- bgam(d$x, d$y, mstop = 50L,
                              na.action = "impute"), "median-imputed")
   expect_false(is.null(fit$na.medians))
   d2 <- make_xy(n = 80); d2$x[6, 2] <- NA
-  expect_warning(fit2 <- bgam(d2$x, d2$y, autotune = FALSE, mstop = 50L,
+  expect_warning(fit2 <- bgam(d2$x, d2$y, mstop = 50L,
                               na.action = "omit"), "dropped 1")
   expect_equal(fit2$n, 79L)
   d3 <- make_xy(n = 80); d3$x[6, 2] <- Inf
-  expect_error(bgam(d3$x, d3$y, autotune = FALSE, mstop = 50L),
+  expect_error(bgam(d3$x, d3$y, mstop = 50L),
                "NaN or \\+/-Inf")
 })
 
 test_that("bgam predict preserves newdata length (impute fit)", {
   d <- make_xy(n = 80); d$x[6, 2] <- NA
-  fit <- suppressWarnings(bgam(d$x, d$y, autotune = FALSE, mstop = 50L,
+  fit <- suppressWarnings(bgam(d$x, d$y, mstop = 50L,
                                na.action = "impute"))
   nd <- d$x[1:5, , drop = FALSE]; nd[1, 1] <- NA
   pr <- suppressWarnings(predict(fit, nd))
@@ -125,26 +125,26 @@ make_xy_cls <- function(n = 90, p = 4, seed = 3) {
 
 test_that("plda no longer hard-rejects NA in x; imputes by default", {
   d <- make_xy_cls(); d$x[8, 2] <- NA
-  expect_warning(fit <- plda(d$x, d$y, autotune = FALSE, lambda = 0.1),
+  expect_warning(fit <- plda(d$x, d$y, lambda = 0.1),
                  "median-imputed")
   expect_false(is.null(fit$na.medians))
 })
 
 test_that("plda omit drops rows; NaN/Inf x and NA y still hard-stop", {
   d <- make_xy_cls(); d$x[8, 2] <- NA
-  expect_warning(fit <- plda(d$x, d$y, autotune = FALSE, lambda = 0.1,
+  expect_warning(fit <- plda(d$x, d$y, lambda = 0.1,
                              na.action = "omit"), "dropped 1")
   d2 <- make_xy_cls(); d2$x[8, 2] <- Inf
-  expect_error(plda(d2$x, d2$y, autotune = FALSE, lambda = 0.1),
+  expect_error(plda(d2$x, d2$y, lambda = 0.1),
                "NaN or \\+/-Inf")
   d3 <- make_xy_cls(); d3$y[8] <- NA
-  expect_error(plda(d3$x, d3$y, autotune = FALSE, lambda = 0.1),
+  expect_error(plda(d3$x, d3$y, lambda = 0.1),
                "missing class labels")
 })
 
 test_that("plda predict preserves newdata length (impute fit)", {
   d <- make_xy_cls(); d$x[8, 2] <- NA
-  fit <- suppressWarnings(plda(d$x, d$y, autotune = FALSE, lambda = 0.1))
+  fit <- suppressWarnings(plda(d$x, d$y, lambda = 0.1))
   nd <- d$x[1:6, , drop = FALSE]; nd[1, 1] <- NA
   pr <- suppressWarnings(predict(fit, nd, type = "class"))
   expect_length(pr, 6L)
@@ -161,7 +161,7 @@ test_that("plda factor-df fit with training NA: predict medians align (not misin
   )
   df$z[5] <- NA   # TRAINING NA in the numeric column -> medians get stored
   fit <- suppressWarnings(
-    plda(df[, c("f", "z")], df$y, autotune = FALSE, lambda = 0.1))
+    plda(df[, c("f", "z")], df$y, lambda = 0.1))
   expect_false(is.null(fit$na.medians))             # medians stored (training had NA)
   # predict newdata with NA in the numeric column z
   nd <- df[1:6, c("f", "z")]
@@ -180,7 +180,7 @@ test_that("plda factor-df fit WITHOUT training NA matches other learners (predic
     z = rnorm(n) + g * 0.5,
     y = factor(g)
   )
-  fit <- plda(df[, c("f", "z")], df$y, autotune = FALSE, lambda = 0.1)
+  fit <- plda(df[, c("f", "z")], df$y, lambda = 0.1)
   expect_null(fit$na.medians)                       # no training NA -> no medians
   nd <- df[1:6, c("f", "z")]; nd$z[1] <- NA
   pr <- suppressWarnings(predict(fit, nd, type = "class"))
@@ -227,7 +227,7 @@ test_that("logreg factor-df with training NA: impute fits", {
 
 test_that("bgam factor-df with training NA: impute fits", {
   df <- make_fdf(); df$z[5] <- NA
-  fit <- suppressWarnings(bgam(df[, c("f", "z")], df$gnum, autotune = FALSE,
+  fit <- suppressWarnings(bgam(df[, c("f", "z")], df$gnum, 
                                mstop = 30L, na.action = "impute"))
   expect_false(is.null(fit$na.medians))
 })
@@ -241,7 +241,7 @@ test_that("plda formula newdata with NA preserves length (na.pass in terms branc
     z = rnorm(n) + g * 0.5,
     y = factor(g)
   )
-  fit <- plda(y ~ f + z, data = df, autotune = FALSE, lambda = 0.1)
+  fit <- plda(y ~ f + z, data = df, lambda = 0.1)
   nd <- df[1:6, c("f", "z")]; nd$z[1] <- NA
   pr <- suppressWarnings(predict(fit, nd, type = "class"))
   expect_length(pr, 6L)

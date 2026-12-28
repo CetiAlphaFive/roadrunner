@@ -11,7 +11,7 @@ test_that("T-API-01: formula interface works", {
   x2 <- rnorm(n)
   y <- sin(x1) + rnorm(n, 0, 0.3)
   df <- data.frame(y = y, x1 = x1, x2 = x2)
-  fit <- bgam(y ~ x1 + x2, data = df, autotune = FALSE, mstop = 20, nu = 0.1)
+  fit <- bgam(y ~ x1 + x2, data = df, mstop = 20, nu = 0.1)
   expect_s3_class(fit, "bgam")
   expect_equal(length(fit$fitted.values), 50L)
 })
@@ -24,8 +24,8 @@ test_that("T-API-02: default (matrix) interface works and agrees with formula", 
   y <- sin(x1) + rnorm(n, 0, 0.3)
   df <- data.frame(y = y, x1 = x1, x2 = x2)
   X <- cbind(x1, x2)
-  fit_formula <- bgam(y ~ x1 + x2, data = df, autotune = FALSE, mstop = 20, nu = 0.1)
-  fit_default <- bgam(x = X, y = y, autotune = FALSE, mstop = 20, nu = 0.1)
+  fit_formula <- bgam(y ~ x1 + x2, data = df, mstop = 20, nu = 0.1)
+  fit_default <- bgam(x = X, y = y, mstop = 20, nu = 0.1)
   expect_s3_class(fit_default, "bgam")
   expect_equal(length(fit_default$fitted.values), 50L)
   expect_lt(max(abs(fit_formula$fitted.values - fit_default$fitted.values)), 1e-10)
@@ -105,7 +105,7 @@ test_that("T-API-10: OOV factor level in predict errors clearly", {
   set.seed(2)
   n <- 20
   df <- data.frame(y = rnorm(n), g = factor(rep(c("A", "B"), 10)), x = rnorm(n))
-  fit <- bgam(y ~ g + x, data = df, autotune = FALSE, mstop = 10)
+  fit <- bgam(y ~ g + x, data = df, mstop = 10)
   newdf <- data.frame(g = factor("C"), x = 0)
   expect_error(predict(fit, newdata = newdf), "not seen in training|factor level")
 })
@@ -117,7 +117,7 @@ test_that("T-API-11: fit object has all required fields", {
   x2 <- rnorm(n)
   y <- sin(x1) + rnorm(n, 0, 0.3)
   df <- data.frame(y = y, x1 = x1, x2 = x2)
-  fit <- bgam(y ~ x1 + x2, data = df, autotune = FALSE, mstop = 20, nu = 0.1)
+  fit <- bgam(y ~ x1 + x2, data = df, mstop = 20, nu = 0.1)
   required <- c("coefficients", "fitted.values", "linear.predictors",
                 "residuals", "selection_path", "selection_frequency",
                 "loss_path", "nu", "mstop", "family", "base_learners",
@@ -139,7 +139,7 @@ test_that("T-API-12: print and summary run without error", {
   x2 <- rnorm(n)
   y <- sin(x1) + rnorm(n, 0, 0.3)
   df <- data.frame(y = y, x1 = x1, x2 = x2)
-  fit <- bgam(y ~ x1 + x2, data = df, autotune = FALSE, mstop = 20, nu = 0.1)
+  fit <- bgam(y ~ x1 + x2, data = df, mstop = 20, nu = 0.1)
   expect_invisible(print(fit))
   expect_identical(print(fit), fit)
   expect_no_error(summary(fit))

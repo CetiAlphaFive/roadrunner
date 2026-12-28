@@ -13,7 +13,7 @@ reference:
   - rr_num
   - plot.rr_tune
 - title: "MARS: ares()"
-  desc: "Fast MARS with GCV / CV pruning, autotune, bagging, weights, families, and prediction intervals."
+  desc: "Fast MARS with GCV / CV pruning, tuning, bagging, weights, families, and prediction intervals."
   contents:
   - ares
   - predict.ares
@@ -36,7 +36,7 @@ reference:
   - predict.meep
   - plot.meep
 - title: "Penalized LDA: plda()"
-  desc: "Penalized Fisher's linear discriminant (Witten & Tibshirani 2011) with L1 and fused-lasso penalties, multi-class, and CV autotune."
+  desc: "Penalized Fisher's linear discriminant (Witten & Tibshirani 2011) with L1 and fused-lasso penalties, multi-class, and a cross-validated penalty."
   contents:
   - plda
   - predict.plda
@@ -52,7 +52,7 @@ reference:
   - summary.ols
   - plot.ols
 - title: "Boosted GAM: bgam()"
-  desc: "Component-wise P-spline gradient boosting (gamboost-style) with weights, bagging, and CV mstop autotune. Gaussian and binomial families."
+  desc: "Component-wise P-spline gradient boosting (gamboost-style) with weights, bagging, and a cross-validated number of steps. Gaussian and binomial families."
   contents:
   - bgam
   - predict.bgam

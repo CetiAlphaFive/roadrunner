@@ -1,7 +1,7 @@
 test_that("plda.default returns a well-formed plda object", {
   set.seed(3)
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
-  fit <- plda(x, y, K = 2, lambda = 0.1, autotune = FALSE)
+  fit <- plda(x, y, K = 2, lambda = 0.1)
   expect_s3_class(fit, "plda")
   expect_equal(dim(fit$discrim), c(4L, 2L))
   expect_equal(fit$classes, levels(y))
@@ -10,32 +10,32 @@ test_that("plda.default returns a well-formed plda object", {
 
 test_that("plda rejects K greater than G-1", {
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
-  expect_error(plda(x, y, K = 3, lambda = 0.1, autotune = FALSE), "K")
+  expect_error(plda(x, y, K = 3, lambda = 0.1), "K")
 })
 
 test_that("plda.formula equals plda.default", {
-  f <- plda(Species ~ ., data = iris, K = 2, lambda = 0.1, autotune = FALSE)
-  d <- plda(as.matrix(iris[, 1:4]), iris$Species, K = 2, lambda = 0.1, autotune = FALSE)
+  f <- plda(Species ~ ., data = iris, K = 2, lambda = 0.1)
+  d <- plda(as.matrix(iris[, 1:4]), iris$Species, K = 2, lambda = 0.1)
   expect_equal(unname(f$discrim), unname(d$discrim), tolerance = 1e-10)
   expect_s3_class(f, "plda")
 })
 
 # ---- Regression tests for code-review fixes ----------------------------------
 
-test_that("plda errors when autotune=FALSE and lambda=NULL", {
+test_that("plda errors without lambda when told not to choose it", {
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
-  expect_error(plda(x, y, autotune = FALSE), "lambda")
+  expect_error(suppressWarnings(plda(x, y, autotune = FALSE)), "lambda")
 })
 
 test_that("plda errors on negative lambda", {
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
-  expect_error(plda(x, y, lambda = -0.1, autotune = FALSE),
+  expect_error(plda(x, y, lambda = -0.1),
                "lambda.*positive|positive.*lambda")
 })
 
 test_that("plda errors on zero lambda", {
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
-  expect_error(plda(x, y, lambda = 0, autotune = FALSE),
+  expect_error(plda(x, y, lambda = 0),
                "lambda.*positive|positive.*lambda")
 })
 
@@ -45,7 +45,7 @@ test_that("plda median-imputes NA in x (na.action default), no longer errors", {
   # (na.action = "impute") with a warning, or dropped under na.action = "omit".
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
   x[1, 1] <- NA
-  expect_warning(fit <- plda(x, y, lambda = 0.1, autotune = FALSE),
+  expect_warning(fit <- plda(x, y, lambda = 0.1),
                  "median-imputed")
   expect_false(is.null(fit$na.medians))
 })
@@ -53,12 +53,12 @@ test_that("plda median-imputes NA in x (na.action default), no longer errors", {
 test_that("plda.formula works when data is omitted and vars are in calling env", {
   x_local <- as.matrix(iris[, 1:4])
   y_local <- iris$Species
-  f <- plda(y_local ~ x_local, lambda = 0.1, autotune = FALSE)
+  f <- plda(y_local ~ x_local, lambda = 0.1)
   expect_s3_class(f, "plda")
 })
 
 test_that("plda print and summary work", {
-  fit <- plda(Species ~ ., data = iris, K = 2, lambda = 0.1, autotune = FALSE)
+  fit <- plda(Species ~ ., data = iris, K = 2, lambda = 0.1)
   expect_output(print(fit), "Penalized LDA")
   s <- summary(fit)
   expect_s3_class(s, "summary.plda")
@@ -67,7 +67,7 @@ test_that("plda print and summary work", {
 
 test_that("predict.plda errors on matrix newdata with wrong column count", {
   fit <- plda(as.matrix(iris[, 1:4]), iris$Species,
-              K = 2, lambda = 0.1, autotune = FALSE)
+              K = 2, lambda = 0.1)
   bad <- as.matrix(iris[, 1:3])
   expect_snapshot(error = TRUE, predict(fit, bad))
 })
@@ -75,7 +75,7 @@ test_that("predict.plda errors on matrix newdata with wrong column count", {
 test_that("predict.plda returns class / posterior / projection", {
   set.seed(11)
   x <- as.matrix(iris[, 1:4]); y <- iris$Species
-  fit <- plda(x, y, K = 2, lambda = 0.05, autotune = FALSE)
+  fit <- plda(x, y, K = 2, lambda = 0.05)
   cl <- predict(fit, x)
   expect_s3_class(cl, "factor")
   expect_equal(levels(cl), levels(y))
@@ -91,15 +91,15 @@ test_that("plda handles edge cases", {
   set.seed(12)
   # p >> n
   x <- matrix(rnorm(20 * 200), 20, 200); y <- factor(rep(1:2, each = 10))
-  expect_s3_class(plda(x, y, K = 1, lambda = 0.2, autotune = FALSE), "plda")
+  expect_s3_class(plda(x, y, K = 1, lambda = 0.2), "plda")
   # huge lambda -> all-zero discriminant
-  f0 <- plda(x, y, K = 1, lambda = 1e6, autotune = FALSE)
+  f0 <- plda(x, y, K = 1, lambda = 1e6)
   expect_true(all(f0$discrim[, 1] == 0))
   # constant feature does not crash
   xc <- x; xc[, 1] <- 3
-  expect_s3_class(plda(xc, y, K = 1, lambda = 0.2, autotune = FALSE), "plda")
+  expect_s3_class(plda(xc, y, K = 1, lambda = 0.2), "plda")
   # OOV / missing predictor column in predict errors clearly
-  fit <- plda(Species ~ ., data = iris, K = 2, lambda = 0.1, autotune = FALSE)
+  fit <- plda(Species ~ ., data = iris, K = 2, lambda = 0.1)
   expect_error(predict(fit, iris[1:5, 1:3]), "not found")
 })
 
@@ -119,5 +119,5 @@ test_that("plda CV handles rare classes via nfold check and rejects singletons",
   expect_error(plda(x, y1, nfold = 3), "at least 2")
   # unused factor level must be dropped, not crash
   y3 <- factor(c(rep("a", 20), rep("b", 20)), levels = c("a", "b", "c"))
-  expect_s3_class(plda(x[, 1:4], y3, K = 1, lambda = 0.1, autotune = FALSE), "plda")
+  expect_s3_class(plda(x[, 1:4], y3, K = 1, lambda = 0.1), "plda")
 })

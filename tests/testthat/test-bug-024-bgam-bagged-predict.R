@@ -22,7 +22,7 @@ test_that("bagged bgam predict includes the central fit in the bag mean", {
   colnames(x) <- c("x1", "x2")
   y <- as.numeric(sin(x[, 1]) + 0.5 * x[, 2] + rnorm(n, 0, 0.3))
 
-  fit <- bgam(x, y, family = "gaussian", autotune = FALSE,
+  fit <- bgam(x, y, family = "gaussian", 
               mstop = 50, nu = 0.1, nknots = 8, degree = 3, nthreads = 1,
               n.boot = 5, seed = 42)
 
@@ -56,7 +56,7 @@ test_that("stored bagged fitted.values include the central fit", {
   colnames(x) <- c("x1", "x2")
   y <- as.numeric(sin(x[, 1]) + 0.5 * x[, 2] + rnorm(n, 0, 0.3))
 
-  fit <- bgam(x, y, family = "gaussian", autotune = FALSE,
+  fit <- bgam(x, y, family = "gaussian", 
               mstop = 50, nu = 0.1, nknots = 8, degree = 3, nthreads = 1,
               n.boot = 5, seed = 7)
 

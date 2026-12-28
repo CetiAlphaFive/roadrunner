@@ -24,7 +24,7 @@ make_unbalanced <- function(seed = 1L, n_maj = 180L, n_min = 20L, p = 8L) {
 
 test_that("plda() stores $prior equal to training class proportions", {
   d <- make_unbalanced()
-  fit <- plda(d$x, d$y, lambda = 0.05, K = 1L, autotune = FALSE)
+  fit <- plda(d$x, d$y, lambda = 0.05, K = 1L)
   expect_false(is.null(fit$prior))
   expect_named(fit$prior, levels(d$y))
   expect_equal(sum(fit$prior), 1, tolerance = 1e-12)
@@ -35,7 +35,7 @@ test_that("plda() stores $prior equal to training class proportions", {
 
 test_that("posterior probabilities are prior-weighted and normalize to 1", {
   d <- make_unbalanced()
-  fit <- plda(d$x, d$y, lambda = 0.05, K = 1L, autotune = FALSE)
+  fit <- plda(d$x, d$y, lambda = 0.05, K = 1L)
   post <- predict(fit, d$x, type = "posterior")
   expect_equal(unname(rowSums(post)), rep(1, nrow(d$x)), tolerance = 1e-10)
   # With a strong 90/10 prior, the mean posterior mass on the majority class
@@ -46,7 +46,7 @@ test_that("posterior probabilities are prior-weighted and normalize to 1", {
 test_that("prior-aware classification beats the prior-less rule on 90/10 data", {
   tr <- make_unbalanced(seed = 1L)
   te <- make_unbalanced(seed = 99L)
-  fit <- plda(tr$x, tr$y, lambda = 0.05, K = 1L, autotune = FALSE)
+  fit <- plda(tr$x, tr$y, lambda = 0.05, K = 1L)
 
   pred_new <- predict(fit, te$x, type = "class")
   err_new <- mean(pred_new != te$y)
@@ -76,7 +76,7 @@ test_that("prior-aware plda matches penalizedLDA::Classify on 90/10 data", {
                           type = "standard")
   ref_pred <- as.integer(ref_fit$ypred[, 1])
 
-  fit <- plda(tr$x, tr$y, lambda = 0.05, K = 1L, autotune = FALSE)
+  fit <- plda(tr$x, tr$y, lambda = 0.05, K = 1L)
   got_pred <- as.integer(predict(fit, te$x, type = "class"))
 
   # Discriminant sign is arbitrary; the classification is sign-invariant, so we

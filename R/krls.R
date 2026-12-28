@@ -95,8 +95,7 @@
 #'   scalar OR (since v0.0.0.9045) as a length-`ncol(X)` vector of
 #'   per-feature lengthscales (manual ARD): the Gaussian kernel becomes
 #'   `K_ij = exp(-sum_k (x_ik - x_jk)^2 / sigma_k)`. Vector form is
-#'   incompatible with `autotune = TRUE` and with `approx = "nystrom"`
-#'   in this version; both error at fit time. For per-feature `sigma`,
+#'   incompatible with `approx = "nystrom"`, which gives an error. For per-feature `sigma`,
 #'   lengthscales apply on the column-standardised predictor matrix
 #'   used internally (a value of `1` corresponds to one unit of
 #'   `sd(X[, k])`).
@@ -146,51 +145,20 @@
 #' @param lambda.grid Optional numeric vector of lambda candidates for
 #'   `lambda.method = "cv"`. `NULL` (default) auto-generates a
 #'   log-spaced grid in `[L, U]`.
-#' @param nfold Number of CV folds for `lambda.method = "cv"` or for
-#'   `autotune`. `0` (default) disables CV.
+#' @param nfold Number of CV folds for `lambda.method = "cv"`. `0` (default) disables CV.
 #' @param ncross Number of CV repetitions (each builds a fresh fold
-#'   partition). Default `NULL`, which resolves to `2` for the autotune
-#'   sigma search (repeated-CV stabilisation) and `1` for
-#'   `lambda.method = 'cv'`. Explicit integer values are honoured
-#'   in both paths.
+#'   partition). Default `NULL`, which means `1`.
 #' @param stratify If `TRUE` (default), CV folds are quantile-
 #'   stratified on `y`.
 #' @param seed.cv Optional integer seed for the CV fold partition.
 #' @param cv.1se If `TRUE`, applies the one-standard-error rule when
 #'   picking lambda under CV (smallest model within 1 SE of the
 #'   minimum mean CV-MSE). Default `FALSE`.
-#' @param autotune If `TRUE`, runs an inner repeated-CV grid search
-#'   over `sigma` (default: 9-point multiplicative grid centred on the
-#'   median-heuristic sigma anchor, from `anchor * 0.125` to
-#'   `anchor * 32`) and refits the winner on the full data using the
-#'   one-standard-error rule (selects the largest sigma within 1 SE of
-#'   the minimum CV-MSE). Default `FALSE`.
-#' @param autotune.grid Optional numeric vector of `sigma` candidates
-#'   for autotune. `NULL` (default) uses the 9-point anchor-centred
-#'   grid `sigma_anchor * c(0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32)`
-#'   where `sigma_anchor` is the geomean_p anchor
-#'   (`sqrt(median(d2) * p)` on the standardised predictors).
-#' @param autotune.nthreads Integer. Number of worker threads used to
-#'   evaluate the autotune `sigma` grid in parallel. `NULL` (default)
-#'   reads from `getOption("roadrunner.krls.autotune.nthreads")`, and
-#'   falls back to `1L` if unset. Capped at `length(autotune.grid)`.
-#'   Only used when `autotune = TRUE`.
-#' @param autotune.speed Speed/quality knob for autotune dispatch. Only
-#'   used when `autotune = TRUE`. One of:
-#'   - `"fast"`: scalar sigma grid only (v0.0.0.9046 behaviour exactly).
-#'   - `"balanced"` (default): dispatches through cheap-tier ARD when
-#'     `ncol(X) >= 20` or `ncol(X) >= nrow(X) / 10` (heuristic for
-#'     high-p / sparse-signal regimes); otherwise scalar sigma only.
-#'   - `"quality"`: always dispatches through ARD and sweeps a 6-cell
-#'     grid over `ard.alpha in {0.5, 1, 2}` x
-#'     `ard.imp in {"avgderiv", "vsq"}`; picks the winner by inner CV.
-#'   On low-p dense data `"balanced"` is byte-equivalent to `"fast"`.
-#' @param autotune.warmstart If `TRUE` (default), autotune first pre-fits
-#'   on a 15% subsample (capped at 200 rows) and runs one ARD probe; if
-#'   the probe does not improve held-out MSE over the isotropic baseline
-#'   by more than 2%, the ARD dispatch branch is dropped and autotune
-#'   collapses to scalar sigma only. Skipped when `n < 200` or
-#'   `autotune.speed = "fast"`.
+#' @param autotune,autotune.grid,autotune.nthreads,autotune.speed,autotune.warmstart
+#'   Deprecated: use `tune = TRUE`. `autotune = TRUE` gives a warning and runs that search,
+#'   with `nfold` (5 if not given), `ncross` and `seed.cv` for its folds. `autotune.grid`
+#'   still gives the values of `sigma` (of `poly_c` for a polynomial kernel) to compare;
+#'   the other three are ignored.
 #' @param varmod Residual variance model used to construct prediction
 #'   intervals via `predict(..., interval = "pint")`. `"none"`
 #'   (default) disables PIs; `"const"` uses a homoscedastic
@@ -262,9 +230,7 @@
 #'   `s_k = sigma_iso * (median(imp) / imp_k)^ard.alpha` clipped to
 #'   `[sigma_iso / ard.cap, sigma_iso * ard.cap]`. Incompatible with
 #'   `approx = "nystrom"` and with a user-supplied vector `sigma`; both
-#'   error at fit time. When `autotune = TRUE` and the user supplies
-#'   `ard = "cheap"` explicitly, autotune routes through ARD regardless
-#'   of `autotune.speed`.
+#'   error at fit time.
 #' @param ard.alpha Mapping exponent on the importance ratio. `0` reduces
 #'   to isotropic; recommended range `[0.5, 2.0]`. Default `1.0`.
 #' @param ard.cap Symmetric multiplicative ceiling on per-feature
@@ -311,45 +277,25 @@
 #' cheap, a 500-row subsample is drawn with a fixed seed (`set.seed(2718)`) so
 #' the result is deterministic within a session.
 #'
-#' **Autotune can return the default width**
+#' **Tuning**
 #'
-#' The autotune grid is centred on the default `sigma`. When the
-#' cross-validated loss is lowest at the grid centre, the 1-SE rule selects
-#' the default, and the fit is identical to the one without autotune. This is
-#' expected where the default is already well chosen, and is not a failure of
-#' autotune. Autotune changes the fit when a different width predicts better,
-#' most clearly on sparse or near-linear signals, where a much wider kernel
-#' wins.
-#'
-#' Since v0.0.0.9042 the autotune inner loop is parallelised over sigma
-#' candidates using `RcppParallel` (TBB). The pairwise squared-distance
-#' matrix is computed once per CV fold and reused across every sigma in
-#' the grid (`exp(-D / sigma)` is then a cheap elementwise op).
-#' Determinism is preserved: each worker writes to a unique slot in the
-#' output vectors, so the result is byte-identical regardless of
-#' `autotune.nthreads`. Pass `autotune.nthreads = 1` to force strictly
-#' sequential execution.
+#' `tune = TRUE` searches `sigma` and, when the data have more than one column, `ard.alpha`
+#' among 0 (one width for all columns), 0.5 and 1 (a width for each column, `ard = "cheap"`);
+#' `poly_c` for a polynomial kernel. Trials are scored by leave-one-out error. Of the
+#' trials within 1% of the best, the one with the widest kernel is used: with little signal,
+#' a very narrow kernel scores as well as any while it reproduces the training rows.
 #'
 #' @note
 #' At a fixed `(sigma, lambda)` fits remain byte-identical to all earlier
 #' versions of roadrunner KRLS.  The four defaults changed in v0.0.0.9040
-#' (`sigma`, `tol`, autotune nfold/ncross, autotune grid) only affect results
+#' (`sigma`, `tol` and two of tuning) only affect results
 #' when those arguments are left at `NULL` / at their default.  Restore any
-#' old default explicitly: `sigma = ncol(X)`, `tol = 1e-3 * nrow(X)`,
-#' `nfold = 5`, `ncross = 1`, `autotune.grid = ncol(X) * c(0.25, 0.5, 1, 2, 4, 8)`.
+#' old default explicitly: `sigma = ncol(X)`, `tol = 1e-3 * nrow(X)`.
 #'
 #' The sigma anchor formula was refined in v0.0.0.9041 from the raw median
 #' (`median(d2)`) to the geomean_p formula (`sqrt(median(d2) * p)`).  To
 #' restore the v0.0.0.9040 median anchor, pass
 #' `sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)`.
-#'
-#' Phase 1 speedup (v0.0.0.9042): parallel autotune assumes single-threaded
-#' BLAS for the small kernel operations inside the parallel region. If you
-#' have set a high process-global BLAS thread count (e.g. via
-#' `RhpcBLASctl::blas_set_num_threads(8)`), consider resetting to 1 around
-#' `krls(..., autotune = TRUE)` calls to avoid oversubscription. The
-#' BLAS-heavy distance computation runs OUTSIDE the parallel region and
-#' benefits from multi-threaded BLAS.
 #'
 #' `approx = "nystrom"` is currently incompatible with observation
 #' `weights` and with user-supplied lambda-search bracket `L`/`U`/`tol`.
@@ -504,7 +450,18 @@ krls.default <- function(X, y,
                          loss = c("ls", "logistic"),
                          trace = NULL, nthreads = 0L,
                          print.level = NULL, tune = NULL, ...) {
-  if (!is.null(tune) && !identical(tune, FALSE))
+  if (isTRUE(autotune) && !.tune_given(tune)) {
+    tune <- .autotune_as_tune("krls", nfold, ncross, seed.cv)
+    if (!is.null(autotune.grid))
+      tune[c("space", "method")] <- list(.krls_grid_space(autotune.grid, match.arg(whichkernel)), "grid")
+    if (!is.null(subset)) {
+      X <- X[subset, , drop = FALSE]
+      y <- if (is.null(dim(y))) y[subset] else y[subset, , drop = FALSE]
+      if (!is.null(weights)) weights <- weights[subset]
+      subset <- NULL
+    }
+  }
+  if (.tune_given(tune))
     return(.tune_from_fitter("krls", tune, match.call(), environment(), X, y, "X"))
   # Set by krls.formula when a categorical value was imputed in the model
   # frame: the medians of every column are stored as well.
@@ -522,7 +479,6 @@ krls.default <- function(X, y,
   nystrom_eps <- .validate_nystrom_eps(nystrom_eps)
   ard <- match.arg(ard)
   ard.imp <- match.arg(ard.imp)
-  autotune_speed <- match.arg(autotune.speed)
   whichkernel <- match.arg(whichkernel)
 
   ## Phase Q2 (v0.0.0.9049): map kernel name -> integer code for C++.
@@ -546,7 +502,7 @@ krls.default <- function(X, y,
 
   ## --- Phase Q2 validation gates -----------------------------------
   ## Non-Gaussian kernels are incompatible with ARD, vector sigma,
-  ## Nystrom, MLL+Nystrom, and (linear specifically) autotune sweeps.
+  ## Nystrom and MLL+Nystrom.
   if (whichkernel != "gaussian") {
     if (identical(approx, "nystrom"))
       stop("krls: approx = 'nystrom' is incompatible with whichkernel = '",
@@ -593,9 +549,8 @@ krls.default <- function(X, y,
   }
 
   ## --- Phase 2b/2.5: ARD composition guards (must run before pass 1) -
-  ## The ARD + autotune rejection was lifted in v0.0.0.9047: autotune
-  ## now dispatches through cheap-tier ARD on high-p data by default,
-  ## and respects an explicit `ard = "cheap"` user pin.
+  # alpha = 0 gives every column the same width
+  if (identical(ard.alpha, 0) || identical(ard.alpha, 0L)) ard <- "none"
   if (ard != "none") {
     if (identical(approx, "nystrom"))
       stop("krls: ard = '", ard, "' is incompatible with approx = 'nystrom'; ",
@@ -771,12 +726,10 @@ krls.default <- function(X, y,
       warning("eigtrunc = 0 is equivalent to NULL; ignoring")
     }
   }
-  ## sigma and autotune.grid defaults are set AFTER standardisation
-  ## (they need Xs for the scale-aware sigma anchor; see Fix 1 + Fix 4).
+  ## the sigma default is set AFTER standardisation (it needs Xs)
   ## Capture whether the user supplied these args so we know whether to
   ## compute sigma_anchor.
   sigma_user_null     <- is.null(sigma)
-  autotune_grid_null  <- is.null(autotune.grid)
   ## Phase 2a (v0.0.0.9045): sigma accepts NULL, a positive scalar, OR a
   ## length-ncol(X) positive vector (manual ARD lengthscales). Vector
   ## form must be finite and strictly positive elementwise.
@@ -792,11 +745,6 @@ krls.default <- function(X, y,
     if (length(sigma) != 1L && length(sigma) != ncol(X))
       stop("krls: sigma must have length 1 or ncol(X) (got length ",
            length(sigma), ", ncol(X) = ", ncol(X), ").", call. = FALSE)
-    ## Reject ARD + autotune up front (Phase 2a scope).
-    if (length(sigma) > 1L && isTRUE(autotune))
-      stop("krls: autotune over per-feature sigma (ARD) is not supported in ",
-           "this version; pass a scalar sigma or set autotune = FALSE.",
-           call. = FALSE)
     ## Reject ARD + Nystrom up front (Phase 2a scope).
     if (length(sigma) > 1L && identical(approx, "nystrom"))
       stop("krls: approx = 'nystrom' does not yet support per-feature sigma ",
@@ -806,40 +754,6 @@ krls.default <- function(X, y,
       stop("krls: ard = 'cheap' selects sigma_vec internally; ",
            "do not also pass a vector sigma.", call. = FALSE)
   }
-  if (!autotune_grid_null) {
-    stopifnot(is.numeric(autotune.grid), length(autotune.grid) >= 1L)
-    ## Phase Q2: when whichkernel = "gaussian" the grid is sigma > 0;
-    ## for poly* the grid is poly_c which is allowed to be >= 0 (the
-    ## inhomogeneous poly with c = 0 reduces to (x'y)^d).
-    if (whichkernel == "gaussian") {
-      if (!all(autotune.grid > 0))
-        stop("krls: autotune.grid (sigma sweep) must be strictly positive.",
-             call. = FALSE)
-    } else {
-      if (!all(is.finite(autotune.grid)) || any(autotune.grid < 0))
-        stop("krls: autotune.grid (poly_c sweep) must be finite and >= 0.",
-             call. = FALSE)
-    }
-    autotune.grid <- sort(unique(as.numeric(autotune.grid)))
-  }
-
-  # autotune.nthreads -- default via getOption fallback
-  if (is.null(autotune.nthreads)) {
-    autotune.nthreads <- getOption(
-      "roadrunner.nthreads",
-      max(1L, parallel::detectCores(logical = FALSE))
-    )
-  }
-  stopifnot(is.numeric(autotune.nthreads), length(autotune.nthreads) == 1L,
-            autotune.nthreads >= 1)
-  autotune.nthreads <- as.integer(autotune.nthreads)
-  if (length(autotune.grid) > 0L) {
-    autotune.nthreads <- min(autotune.nthreads, length(autotune.grid))
-  }
-  if (isTRUE(RcppParallel::defaultNumThreads() == 1L)) {
-    autotune.nthreads <- 1L
-  }
-
   if (is.null(colnames(X))) colnames(X) <- paste0("x", seq_len(d))
 
   ## --- nthreads (Phase 8) -----------------------------------------
@@ -859,7 +773,7 @@ krls.default <- function(X, y,
   }
   y.init      <- y
   ## Phase Q5: under logistic, y stays on {0, 1}. Set sentinel mean/sd
-  ## so existing predict / autotune plumbing doesn't have to special-case.
+  ## so existing predict plumbing doesn't have to special-case.
   if (is_logistic) {
     y.init.sd   <- 1.0
     y.init.mean <- 0.0
@@ -878,19 +792,15 @@ krls.default <- function(X, y,
   Xs <- matrix(Xs, n, d, dimnames = list(NULL, colnames(X)))
 
   ## --- scale-aware sigma anchor (Fix 1 + Fix 4) --------------------
-  ## Compute sigma_anchor (median pairwise sq. dist on Xs) whenever
-  ## (a) user did not supply sigma, or (b) autotune is on and user did
-  ## not supply autotune.grid. Skip if neither condition holds.
+  ## Compute sigma_anchor (median pairwise sq. dist on Xs) when the user
+  ## did not supply sigma.
   ## Phase Q2: skip the anchor entirely for non-Gaussian kernels; the
   ## bandwidth is meaningless for linear/poly. Assign a sentinel scalar
   ## so the rest of the plumbing (sigma_vec broadcast, fit list) stays
   ## happy without exercising the kernel-distance code path.
   sigma_anchor <- NULL
   if (whichkernel == "gaussian") {
-    if (sigma_user_null || (isTRUE(autotune) && autotune_grid_null)) {
-      sigma_anchor <- .krls_sigma_anchor(Xs)
-    }
-    if (sigma_user_null) sigma <- sigma_anchor
+    if (sigma_user_null) sigma <- sigma_anchor <- .krls_sigma_anchor(Xs)
   } else {
     ## Non-Gaussian: sigma is unused by the kernel build. Use a benign
     ## scalar 1.0 sentinel so the sigma_vec broadcast path below works.
@@ -948,35 +858,6 @@ krls.default <- function(X, y,
   }
   names(sigma_vec) <- colnames(X)
 
-  ## --- autotune grid default assignment (Fix 4) --------------------
-  ## Phase Q2: for non-Gaussian whichkernel, the autotune grid is
-  ##   - linear: NO hyperparameter to sweep -> error if user-supplied grid;
-  ##             otherwise autotune collapses to lambda-only (single fit
-  ##             at sigma=1.0 and lambda via inner CV / LOO).
-  ##   - poly*: poly_c grid (default c(0, 0.25, 0.5, 1, 2, 4, 8)).
-  ## For Gaussian (default): existing 9-point anchor-centred sigma grid.
-  if (isTRUE(autotune)) {
-    if (whichkernel == "gaussian") {
-      if (autotune_grid_null) {
-        ## Centre the 9-point grid on sigma_anchor; 2x multiplicative spacing.
-        anchor_g <- if (!is.null(sigma_anchor)) sigma_anchor else sigma
-        autotune.grid <- anchor_g * c(0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32)
-      }
-    } else if (whichkernel == "linear") {
-      if (!autotune_grid_null)
-        stop("krls: whichkernel = 'linear' has no kernel hyperparameter ",
-             "to sweep; do not supply autotune.grid.", call. = FALSE)
-      ## Single-cell grid: no sweep over kernel params, only lambda is tuned.
-      autotune.grid <- 1.0
-    } else {
-      ## poly1..poly4: sweep poly_c.
-      if (autotune_grid_null) {
-        autotune.grid <- c(0, 0.25, 0.5, 1, 2, 4, 8)
-      }
-    }
-    ## User-supplied autotune.grid already validated + sorted above.
-  }
-
   ## --- weighted-LS transform (Phase 2) ------------------------------
   # Solve a *weighted* KRLS by applying D = diag(sqrt(w)) on both sides
   # of K. The closed-form fit on D K D with target D ys recovers the
@@ -994,427 +875,8 @@ krls.default <- function(X, y,
     sqw <- NULL
   }
 
-  ## --- autotune over sigma (Fix 3: repeated CV + 1-SE rule) --------
-  # Inner-CV grid search: for each sigma candidate, run a K-fold
-  # held-out MSE scan (using LOO closed-form per-fold lambda for each
-  # cell) and pick the sigma with the lowest mean held-out MSE.
-  # Fix 3a: default nfold for autotune raised to 10 (from 5).
-  # Fix 3b: ncross_at outer repetitions (default 2 when ncross=NULL).
-  # Fix 3c: 1-SE rule selects the largest sigma within 1 SE of min MSE.
-  autotune_info <- NULL
-  if (isTRUE(autotune) && identical(approx, "nystrom")) {
-    ## Phase 2 T5: Nystrom autotune path. Parallel sigma sweep per fold via
-    ## krls_nystrom_autotune_inner_cpp; final refit on full Xs at the chosen
-    ## sigma. Weights are not yet supported in the Nystrom path.
-    if (!is.null(w_norm)) {
-      stop("krls: weights are not supported with approx = 'nystrom'; ",
-           "use approx = 'exact'", call. = FALSE)
-    }
-    if (!is.null(L) || !is.null(U) || !is.null(tol)) {
-      stop("krls: user-supplied L/U/tol not supported with approx = 'nystrom'",
-           call. = FALSE)
-    }
-    nfold_at <- as.integer(nfold)
-    if (is.na(nfold_at) || nfold_at <= 0L) nfold_at <- 10L
-    if (nfold_at > nrow(X))
-      stop("krls: autotune nfold (", nfold_at,
-           ") exceeds nrow(X) (", nrow(X), ").")
-    ncross_at <- if (is.null(ncross)) 2L else as.integer(ncross)
-    if (is.na(ncross_at) || ncross_at < 1L) ncross_at <- 1L
-
-    if (!is.null(seed.cv)) {
-      if (exists(".Random.seed", envir = globalenv(),
-                 inherits = FALSE)) {
-        old_seed_at <- get(".Random.seed", envir = globalenv(),
-                            inherits = FALSE)
-        on.exit(assign(".Random.seed", old_seed_at,
-                       envir = globalenv()), add = TRUE)
-      } else {
-        on.exit(rm(list = ".Random.seed", envir = globalenv()),
-                add = TRUE)
-      }
-      set.seed(as.integer(seed.cv) + 7919L)
-    }
-    n_at <- nrow(X)
-    build_folds_at <- function(n_pts, k, strat) {
-      if (isTRUE(strat) && n_pts >= 20L) {
-        nb <- min(10L, max(2L, floor(n_pts / 5)))
-        bins <- cut(as.numeric(y), breaks = nb,
-                    include.lowest = TRUE, labels = FALSE)
-        fid <- integer(n_pts)
-        for (b in seq_len(nb)) {
-          idx_b <- which(bins == b)
-          if (length(idx_b) == 0L) next
-          idx_b <- sample(idx_b)
-          fid[idx_b] <- rep_len(seq_len(k), length(idx_b))
-        }
-        if (any(fid == 0L)) {
-          miss <- which(fid == 0L)
-          fid[miss] <- rep_len(seq_len(k), length(miss))
-        }
-        fid
-      } else {
-        rep_len(seq_len(k), n_pts)[sample.int(n_pts)]
-      }
-    }
-
-    sigma_grid_sorted <- autotune.grid
-    n_sig <- length(sigma_grid_sorted)
-    mse_mat_at <- matrix(NA_real_, nrow = n_sig,
-                         ncol = nfold_at * ncross_at)
-    lam_mat_at <- matrix(NA_real_, nrow = n_sig,
-                         ncol = nfold_at * ncross_at)
-    lambda_args_nys <- list(
-      tol            = 1e-6,
-      L0             = .Machine$double.eps,
-      L_step         = 10.0,
-      U_start_from_n = TRUE
-    )
-    X_means_loc <- colMeans(X.init)
-    X_sds_loc   <- X.init.sd
-    nthreads_used_final <- 1L
-
-    col_at <- 1L
-    for (cc_at in seq_len(ncross_at)) {
-      fid_at <- build_folds_at(n_at, nfold_at, stratify)
-      for (k in seq_len(nfold_at)) {
-        test_i  <- which(fid_at == k)
-        train_i <- which(fid_at != k)
-        if (length(test_i) == 0L || length(train_i) < 3L) {
-          col_at <- col_at + 1L
-          next
-        }
-        Xs_tr <- Xs[train_i, , drop = FALSE]
-        ys_tr <- as.numeric(ys[train_i])
-        Xs_te <- Xs[test_i,  , drop = FALSE]
-        ys_te <- as.numeric(ys[test_i])
-        n_tr  <- nrow(Xs_tr)
-
-        nystrom_m_eff <- if (is.null(nystrom_m)) {
-          ceiling(sqrt(n_tr) * 3)
-        } else {
-          nystrom_m
-        }
-        fold_landmark_seed <- if (is.null(landmark_seed)) {
-          NULL
-        } else {
-          as.integer(landmark_seed + cc_at * 1000L + k)
-        }
-        lm_fold <- .resolve_landmarks(landmarks, landmark_method,
-                                      nystrom_m_eff, Xs_tr,
-                                      X_centers = X_means_loc,
-                                      X_scales  = X_sds_loc,
-                                      landmark_seed = fold_landmark_seed)
-        Z_std <- lm_fold$matrix
-
-        inner <- krls_nystrom_autotune_inner_cpp(
-          Xs_tr, Z_std, Xs_te, ys_tr, ys_te,
-          sigma_grid_sorted, lambda_args_nys, nystrom_eps,
-          nthreads = autotune.nthreads
-        )
-        mse_mat_at[, col_at] <- as.numeric(inner$mse_per_sigma)
-        lam_mat_at[, col_at] <- as.numeric(inner$lambda_per_sigma)
-        nthreads_used_final  <- as.integer(inner$nthreads_used)
-        col_at <- col_at + 1L
-      }
-    }
-
-    mean_mse_at <- rowMeans(mse_mat_at, na.rm = TRUE)
-    if (all(is.na(mean_mse_at)))
-      stop("krls: autotune produced no usable folds.")
-    best_si <- which.min(mean_mse_at)
-    sd_at  <- apply(mse_mat_at, 1L, function(z) sd(z, na.rm = TRUE))
-    nfok   <- rowSums(!is.na(mse_mat_at))
-    se_at  <- sd_at / sqrt(pmax(nfok, 1L))
-    thresh_at <- mean_mse_at[best_si] + se_at[best_si]
-    cand_at   <- which(mean_mse_at <= thresh_at)
-    sigma_chosen <- max(sigma_grid_sorted[cand_at])
-
-    ## Refit at chosen sigma on full Xs.
-    nystrom_m_full <- if (is.null(nystrom_m)) {
-      ceiling(sqrt(nrow(Xs)) * 3)
-    } else {
-      nystrom_m
-    }
-    lm_full <- .resolve_landmarks(landmarks, landmark_method,
-                                  nystrom_m_full, Xs,
-                                  X_centers = X_means_loc,
-                                  X_scales  = X_sds_loc,
-                                  landmark_seed = landmark_seed)
-    nys <- krls_nystrom_fit_cpp(
-      Xs, lm_full$matrix, ys, sigma_chosen, lambda_args_nys,
-      nystrom_eps, compute_vcov = isTRUE(vcov)
-    )
-    yfitted_nys <- as.numeric(nys$fitted_std) * as.numeric(y.init.sd) +
-                    y.init.mean
-
-    fit <- list(
-      coeffs    = nys$coeffs,
-      fitted    = yfitted_nys,
-      X         = X.init,
-      y         = y.init,
-      sigma     = sigma_chosen,
-      lambda    = nys$lambda,
-      X_means   = X_means_loc,
-      X_sds     = X_sds_loc,
-      y_mean    = y.init.mean,
-      y_sd      = as.numeric(y.init.sd),
-      whichkernel = whichkernel,
-      kernel_type = kernel_type,
-      poly_c      = poly_c,
-      approx    = "nystrom",
-      landmarks = lm_full$matrix,
-      landmark_indices = lm_full$indices,
-      landmark_method  = lm_full$method_used,
-      nystrom_m        = nys$nystrom_m,
-      nystrom_eps      = nystrom_eps,
-      W_eigen          = nys$W_eigen,
-      Dinvsqrt         = nys$Dinvsqrt,
-      Sigma2           = nys$Sigma2,
-      vcov_alpha       = if (isTRUE(vcov)) nys$vcov_alpha else NULL,
-      autotune         = list(
-        grid              = sigma_grid_sorted,
-        mse               = mean_mse_at,
-        mse_per_sigma     = mean_mse_at,
-        winner            = sigma_chosen,
-        nfold             = nfold_at,
-        ncross            = ncross_at,
-        stratify          = isTRUE(stratify),
-        seed.cv           = seed.cv,
-        mse_per_fold      = mse_mat_at,
-        lam_per_fold      = lam_mat_at,
-        se_mse            = se_at,
-        cv.1se            = TRUE,
-        sigma_1se         = sigma_chosen,
-        sigma_grid_sorted = sigma_grid_sorted,
-        nthreads_used     = nthreads_used_final
-      ),
-      nystrom_diagnostics = list(
-        floored_count = nys$floored_count,
-        D_min_raw     = nys$D_min_raw,
-        D_max_raw     = nys$D_max_raw
-      )
-    )
-    fit$R2 <- 1 - sum((as.numeric(y.init) - yfitted_nys)^2) /
-                  sum((as.numeric(y.init) - mean(as.numeric(y.init)))^2)
-    ## Phase Q1 / A3: Nystrom effective df uses the m-length Phi
-    ## spectrum (`Sigma2`). tr(H) = sum(Sigma2 / (Sigma2 + lambda)).
-    fit$Neffective <- if (!is.null(nys$Sigma2))
-      sum(as.numeric(nys$Sigma2) / (as.numeric(nys$Sigma2) + nys$lambda))
-      else NA_real_
-    ## Phase Q1 / A8: track binary y for predict(type = "prob").
-    fit$binary_y     <- length(unique(as.numeric(y.init))) == 2L
-    fit$call         <- cl
-    fit$na.action    <- na.action
-    fit$na.medians   <- na_medians
-    fit$na.modes     <- na_modes
-    fit$factor_info  <- factor_info
-    fit$encoding_info <- encoding_info
-    class(fit) <- c("krls_rr", "krls")
-    return(fit)
-  }
-
-  ## --- v0.0.0.9047: unified autotune dispatch ---------------------
-  ## Three dispatch paths:
-  ##   (a) scalar sigma sweep  (== v0.0.0.9046 behaviour).
-  ##   (b) ARD-dispatched: route the autotune budget through
-  ##       cheap-tier ARD with an optional inner (alpha, imp) grid.
-  ##   (c) Nystrom path is handled above; this block runs only when
-  ##       approx = "exact".
-  ##
-  ## The decision draws on three signals (in priority order):
-  ##   1. user pin: `ard = "cheap"` -> ARD path always.
-  ##   2. autotune.speed: "fast" -> scalar always; "quality" -> ARD always.
-  ##   3. "balanced": heuristic (p >= 20 or p >= n/10) + optional warmstart
-  ##      probe that drops the ARD branch when the cheap probe does not
-  ##      improve held-out MSE by > 2%.
-  if (isTRUE(autotune)) {
-    nfold_at <- as.integer(nfold)
-    if (is.na(nfold_at) || nfold_at <= 0L) nfold_at <- 10L
-    if (nfold_at > nrow(X))
-      stop("krls: autotune nfold (", nfold_at,
-           ") exceeds nrow(X) (", nrow(X), ").")
-    ncross_at <- if (is.null(ncross)) 2L else as.integer(ncross)
-    if (is.na(ncross_at) || ncross_at < 1L) ncross_at <- 1L
-    n_at <- nrow(X)
-
-    ## --- warmstart probe (optional) ------------------------------
-    ## Phase Q2: skip warmstart entirely for non-Gaussian kernels (the
-    ## probe is ARD-specific). Force dispatch decision to NON-ARD scalar
-    ## path so the autotune just sweeps poly_c (or no-op for linear).
-    ## Phase Q5: skip warmstart under loss = 'logistic' (the probe
-    ## assumes LS scoring; an IRLS-aware probe is future work).
-    warmstart_lift <- NULL
-    if (kernel_type == 0L &&
-        isTRUE(autotune.warmstart) && n_at >= 200L &&
-        autotune_speed != "fast" && identical(ard, "none") &&
-        !is_logistic) {
-      warmstart_lift <- .krls_autotune_warmstart_probe(
-        Xs = Xs, ys = ys,
-        sigma_anchor = if (!is.null(sigma_anchor)) sigma_anchor
-                       else as.numeric(sigma_scalar),
-        seed.cv = seed.cv,
-        ard.alpha = ard.alpha, ard.imp = ard.imp, ard.cap = ard.cap,
-        w_norm = w_norm
-      )
-    }
-
-    ## --- dispatch decision ---------------------------------------
-    if (kernel_type != 0L) {
-      ## Force scalar (= poly_c sweep) path; ARD is meaningless here.
-      dispatch <- list(dispatch = FALSE, reason = "non-gaussian")
-    } else if (is_logistic) {
-      ## Phase Q5: force scalar fallback path. ARD-dispatch path uses LS
-      ## .krls_minimal_fit; an IRLS-aware ARD inner is future work.
-      dispatch <- list(dispatch = FALSE, reason = "logistic")
-    } else {
-      dispatch <- .krls_decide_ard_dispatch(
-        n = n_at, p = d, autotune_speed = autotune_speed,
-        ard_user_pin = ard, warmstart_lift = warmstart_lift
-      )
-    }
-
-    if (!dispatch$dispatch) {
-      ## ---- SCALAR PATH (== v0.0.0.9046) ----------------------
-      sc <- .krls_autotune_scalar(
-        Xs = Xs, ys = ys, y = y,
-        autotune.grid = autotune.grid,
-        nfold_at = nfold_at, ncross_at = ncross_at,
-        stratify = stratify, seed.cv = seed.cv,
-        autotune.nthreads = autotune.nthreads,
-        w_norm = w_norm, sqw = sqw,
-        L = L, U = U, tol = tol,
-        n_at = n_at, d = d, trace = trace,
-        kernel_type = kernel_type, poly_c = poly_c,
-        is_logistic = is_logistic, nthreads = nthreads_eff
-      )
-      if (kernel_type == 0L) {
-        sigma         <- sc$sigma
-      } else {
-        ## Non-Gaussian: sc$sigma is the winning poly_c (or sentinel 1.0
-        ## for linear). Replace `poly_c` with it; sigma stays at the
-        ## benign sentinel 1.0.
-        poly_c        <- as.numeric(sc$sigma)
-        sigma         <- 1.0
-      }
-      sigma_vec     <- rep(as.numeric(sigma), d)
-      names(sigma_vec) <- colnames(X)
-      sigma_kind    <- "scalar"
-      sigma_scalar  <- as.numeric(sigma)
-      autotune_info <- sc$autotune_info
-      autotune_info$speed             <- autotune_speed
-      autotune_info$warmstart         <- isTRUE(autotune.warmstart)
-      autotune_info$ard_dispatched    <- FALSE
-      autotune_info$ard_decision_rule <- dispatch$reason
-      autotune_info$winner_sigma      <- sigma
-      autotune_info$winner_alpha      <- NA_real_
-      autotune_info$winner_imp        <- NA_character_
-      autotune_info$autotune_kind     <- if (kernel_type == 0L) "sigma"
-        else if (kernel_type == 1L) "none" else "poly_c"
-      autotune_info$winner_poly_c     <- if (kernel_type != 0L) poly_c
-        else NA_real_
-    } else {
-      ## ---- ARD DISPATCH PATH ---------------------------------
-      ## Build (alpha, imp, ssf) grid. Quality sweeps the full grid;
-      ## balanced + user-pin defer to whatever the user supplied
-      ## (single cell if nothing pinned).
-      user_call <- as.list(cl)
-      alpha_user_pinned <- !is.null(user_call$ard.alpha)
-      imp_user_pinned   <- !is.null(user_call$ard.imp)
-
-      if (identical(autotune_speed, "quality")) {
-        alpha_grid <- if (alpha_user_pinned) as.numeric(ard.alpha)
-                      else c(0.5, 1.0, 2.0)
-        imp_grid   <- if (imp_user_pinned) ard.imp
-                      else c("avgderiv", "vsq")
-      } else {
-        ## balanced (heuristic-fired) OR user-pinned ard = "cheap"
-        alpha_grid <- as.numeric(ard.alpha)
-        imp_grid   <- ard.imp
-      }
-      ssf_grid <- 1.0
-
-      cells <- expand.grid(alpha = alpha_grid, imp = imp_grid,
-                           ssf = ssf_grid,
-                           KEEP.OUT.ATTRS = FALSE,
-                           stringsAsFactors = FALSE)
-
-      ard_res <- .krls_autotune_ard_grid(
-        Xs = Xs, ys = ys, y = y, d = d,
-        cells = cells,
-        sigma_anchor = if (!is.null(sigma_anchor)) sigma_anchor
-                       else as.numeric(sigma_scalar),
-        ard.cap = ard.cap,
-        nfold_at = nfold_at, ncross_at = ncross_at,
-        stratify = stratify, seed.cv = seed.cv,
-        w_norm = w_norm, sqw = sqw,
-        L = L, U = U, tol = tol,
-        n_at = n_at
-      )
-      best_alpha <- as.numeric(cells$alpha[ard_res$best])
-      best_imp   <- as.character(cells$imp[ard_res$best])
-
-      ## Re-run cheap orchestrator with the chosen (alpha, imp) on the
-      ## full data. This produces sigma_vec_resolved and ard_state for
-      ## the post-autotune fit. Pass1 sigma == sigma_anchor.
-      pass1_sig_final <- if (!is.null(sigma_anchor))
-        as.numeric(sigma_anchor) else as.numeric(sigma_scalar)
-      cheap_res <- .krls_run_cheap_ard(
-        X.init = X.init, y.init = y.init,
-        pass1_sig = pass1_sig_final,
-        ard.alpha = best_alpha, ard.cap = ard.cap, ard.imp = best_imp,
-        w_norm = w_norm,
-        na.action = na.action, trace = trace, nthreads = nthreads,
-        loss = loss
-      )
-      ard_state    <- cheap_res$ard_state
-      ard.alpha    <- best_alpha
-      ard.imp      <- best_imp
-      ard          <- "cheap"
-      sigma        <- cheap_res$sigma_vec
-      sigma_vec    <- as.numeric(cheap_res$sigma_vec)
-      names(sigma_vec) <- colnames(X)
-      sigma_kind   <- if (all(sigma_vec == sigma_vec[1L])) "scalar" else "ard"
-      sigma_scalar <- if (identical(sigma_kind, "scalar"))
-        sigma_vec[1L] else NA_real_
-
-      autotune_info <- list(
-        speed             = autotune_speed,
-        warmstart         = isTRUE(autotune.warmstart),
-        ard_dispatched    = TRUE,
-        ard_decision_rule = dispatch$reason,
-        grid              = cells,
-        mse               = ard_res$cell_mse,
-        winner            = NA_real_,
-        winner_sigma      = NA_real_,
-        winner_alpha      = best_alpha,
-        winner_imp        = best_imp,
-        nfold             = nfold_at,
-        ncross            = ncross_at,
-        stratify          = isTRUE(stratify),
-        seed.cv           = seed.cv,
-        cv.1se            = TRUE,
-        sigma_grid_sorted = NULL,
-        nthreads_used     = 1L,
-        ard               = list(
-          kind      = "cheap",
-          alpha     = best_alpha,
-          cap       = as.numeric(ard.cap),
-          imp       = best_imp,
-          sigma_vec = as.numeric(sigma_vec)
-        )
-      )
-      if (trace > 1) {
-        cat("Autotune ARD-dispatch winner: alpha=", best_alpha,
-            " imp=", best_imp,
-            " (cv-mse=", round(ard_res$cell_mse[ard_res$best], 6),
-            ")\n", sep = "")
-      }
-    }
-  }
-
-  ## --- Nystrom non-autotune routing (Phase 2 T4) --------------------
-  if (identical(approx, "nystrom") && !isTRUE(autotune)) {
+  ## --- Nystrom routing (Phase 2 T4) ---------------------------------
+  if (identical(approx, "nystrom")) {
     if (!is.null(w_norm)) {
       stop("krls: approx = 'nystrom' does not yet support `weights`.",
            call. = FALSE)
@@ -1513,7 +975,7 @@ krls.default <- function(X, y,
       nfold = nfold, ncross = ncross, stratify = stratify,
       seed.cv = seed.cv, cv.1se = cv.1se,
       vcov = vcov, derivative = derivative, binary = binary,
-      w_norm = w_norm, autotune_info = autotune_info,
+      w_norm = w_norm,
       ard_state = ard_state,
       n = n, d = d, trace = trace, na.action = na.action,
       na.medians = na_medians, factor_info = factor_info,
@@ -1915,7 +1377,6 @@ krls.default <- function(X, y,
   out$encoding_info <- encoding_info
   out$weights <- if (!is.null(w_norm)) w_norm else NULL
   if (!is.null(cv_diag)) out$cv <- cv_diag
-  if (!is.null(autotune_info)) out$autotune <- autotune_info
   if (!is.null(varmod_info)) out$varmod <- varmod_info
 
   ## Phase 2b: cheap-tier ARD bookkeeping. `ard_kind == "none"` means
@@ -1936,7 +1397,7 @@ krls.default <- function(X, y,
 
   # --- bagging (Phase 5) -------------------------------------------
   # Bootstrap n_boot row samples; for each, refit krls inheriting the
-  # central fit's sigma + lambda (so we don't re-run autotune / CV /
+  # central fit's sigma + lambda (so we don't re-run CV /
   # LOO search per replicate). Store the minimum predict-ready state
   # per replicate.
   n_boot <- as.integer(n.boot)
@@ -1986,7 +1447,6 @@ krls.default <- function(X, y,
         derivative = FALSE, binary = FALSE, vcov = FALSE,
         weights = w_b,
         lambda.method = "loo",
-        autotune = FALSE,
         varmod = "none",
         n.boot = 0L,
         na.action = na.action,
@@ -2772,7 +2232,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                      lambda, lambda.method, lambda.grid,
                                      nfold, ncross, stratify, seed.cv,
                                      cv.1se, vcov, derivative, binary,
-                                     w_norm, autotune_info, ard_state,
+                                     w_norm, ard_state,
                                      n, d, trace, na.action, na.medians,
                                      factor_info, encoding_info, cl, y,
                                      nthreads = 1L) {
@@ -3066,7 +2526,6 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   out$encoding_info <- encoding_info
   out$weights <- if (!is.null(w_norm)) w_norm else NULL
   if (!is.null(cv_diag)) out$cv <- cv_diag
-  if (!is.null(autotune_info)) out$autotune <- autotune_info
 
   out$ard_kind         <- ard_state$kind
   out$ard_alpha        <- ard_state$alpha
@@ -3121,7 +2580,6 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
         derivative = FALSE, binary = FALSE, vcov = FALSE,
         weights = w_b,
         lambda.method = "loo",
-        autotune = FALSE,
         varmod = "none",
         n.boot = 0L,
         na.action = na.action,
@@ -3139,7 +2597,6 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
           derivative = FALSE, binary = FALSE, vcov = FALSE,
           weights = w_b,
           lambda.method = "loo",
-          autotune = FALSE,
           varmod = "none",
           n.boot = 0L,
           na.action = na.action,
@@ -3248,8 +2705,6 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
 
 ## .krls_run_cheap_ard() runs the pass-1 isotropic anchor fit, extracts
 ## per-feature importance, and resolves sigma_vec via the cheap mapping.
-## Refactored out of krls.default() so the autotune ARD-dispatch path
-## can reuse it after picking (alpha, imp).
 ##
 ## Returns list(sigma_vec, ard_state). Behaviour preserves v0.0.0.9046
 ## byte-identically when called with the same args the inline block used.
@@ -3265,7 +2720,6 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       derivative = TRUE, binary = FALSE, vcov = TRUE,
       weights = if (!is.null(w_norm)) w_norm else NULL,
       lambda.method = "loo",
-      autotune = FALSE,
       varmod = "none",
       n.boot = 0L,
       na.action = na.action,
@@ -3292,585 +2746,6 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   )
   rm(fit_iso)
   list(sigma_vec = sigma_vec_resolved, ard_state = ard_state)
-}
-
-## .krls_decide_ard_dispatch() picks between scalar and ARD autotune
-## paths. Returns list(dispatch, reason).
-.krls_decide_ard_dispatch <- function(n, p, autotune_speed, ard_user_pin,
-                                      warmstart_lift) {
-  if (identical(ard_user_pin, "cheap"))
-    return(list(dispatch = TRUE, reason = "user-supplied"))
-  if (identical(autotune_speed, "fast"))
-    return(list(dispatch = FALSE, reason = "speed=fast"))
-  if (identical(autotune_speed, "quality"))
-    return(list(dispatch = TRUE, reason = "speed=quality"))
-  ## balanced
-  thresh_p <- getOption("roadrunner.krls.autotune.ard_threshold_p", 20L)
-  heur_p   <- p >= as.integer(thresh_p)
-  heur_pn  <- p >= n / 10
-  if (!(heur_p || heur_pn))
-    return(list(dispatch = FALSE, reason = "balanced-lowp"))
-  if (!is.null(warmstart_lift) && isFALSE(warmstart_lift))
-    return(list(dispatch = FALSE, reason = "warmstart-rejected"))
-  list(dispatch = TRUE,
-       reason   = if (heur_p) "p>=20" else "p>=n/10")
-}
-
-## .krls_autotune_warmstart_probe(): a cheap iso-vs-cheap-ARD probe on
-## a 15% subsample. Returns TRUE iff cheap ARD beats isotropic by > 2%
-## held-out MSE; FALSE if not; NULL on tryCatch failure (caller falls
-## through to pure heuristic).
-.krls_autotune_warmstart_probe <- function(Xs, ys, sigma_anchor,
-                                            seed.cv,
-                                            ard.alpha, ard.imp, ard.cap,
-                                            w_norm = NULL) {
-  n <- nrow(Xs)
-  n_sub <- min(200L, max(100L, as.integer(round(0.15 * n))))
-  if (n_sub >= n) return(NULL)
-
-  has_seed <- !is.null(seed.cv)
-  if (has_seed) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-      old_seed_ws <- get(".Random.seed", envir = globalenv(),
-                         inherits = FALSE)
-      on.exit(assign(".Random.seed", old_seed_ws, envir = globalenv()),
-              add = TRUE)
-    } else {
-      on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
-    }
-    set.seed(as.integer(seed.cv) + 503L)
-  }
-
-  tryCatch({
-    sub_idx <- sample.int(n, n_sub, replace = FALSE)
-    Xs_sub <- Xs[sub_idx, , drop = FALSE]
-    ys_sub <- as.numeric(ys[sub_idx])
-    n_tr <- as.integer(round(0.80 * n_sub))
-    if (n_tr < 10L || n_tr >= n_sub) return(NULL)
-    tr_idx <- seq_len(n_tr)
-    te_idx <- (n_tr + 1L):n_sub
-    Xs_tr  <- Xs_sub[tr_idx, , drop = FALSE]
-    ys_tr  <- ys_sub[tr_idx]
-    Xs_te  <- Xs_sub[te_idx, , drop = FALSE]
-    ys_te  <- ys_sub[te_idx]
-    w_tr   <- if (!is.null(w_norm)) {
-      ww <- w_norm[sub_idx][tr_idx]; m <- mean(ww); if (m > 0) ww / m else ww
-    } else NULL
-
-    ## iso baseline
-    iso_fit <- .krls_minimal_fit(Xs_tr, ys_tr, sigma_anchor, w_tr,
-                                 compute_deriv = FALSE)
-    K_te_iso <- krls_kernel_pred_cpp(Xs_te, Xs_tr,
-                                     rep(as.numeric(sigma_anchor), ncol(Xs_tr)))
-    yhat_iso <- as.numeric(K_te_iso %*% iso_fit$coeffs_final)
-    iso_mse  <- mean((ys_te - yhat_iso)^2)
-
-    ## ARD probe
-    iso_fit_with_deriv <- .krls_minimal_fit(Xs_tr, ys_tr, sigma_anchor,
-                                            w_tr, compute_deriv = TRUE)
-    imp_vec <- if (identical(ard.imp, "vsq") &&
-                   !is.null(iso_fit_with_deriv$derivatives)) {
-      pmax(colMeans(iso_fit_with_deriv$derivatives ^ 2),
-           .Machine$double.eps)
-    } else {
-      pmax(abs(as.numeric(iso_fit_with_deriv$avgderivatives)),
-           .Machine$double.eps)
-    }
-    sigma_vec_probe <- .krls_ard_resolve_sigma(
-      as.numeric(sigma_anchor), imp_vec, ard.alpha, ard.cap)
-    ard_fit <- .krls_minimal_fit(Xs_tr, ys_tr, sigma_vec_probe, w_tr,
-                                 compute_deriv = FALSE)
-    K_te_ard <- krls_kernel_pred_cpp(Xs_te, Xs_tr,
-                                     as.numeric(sigma_vec_probe))
-    yhat_ard <- as.numeric(K_te_ard %*% ard_fit$coeffs_final)
-    ard_mse  <- mean((ys_te - yhat_ard)^2)
-
-    ard_mse <= 0.98 * iso_mse
-  }, error = function(e) NULL)
-}
-
-## .krls_minimal_fit(): light KRLS-only solve. Returns coefficients on
-## the standardised scale plus (optionally) the derivatives + avg-deriv
-## row vector needed for ARD importance extraction. NOT a public API —
-## used inside warmstart probe and ARD CV inner loop.
-##
-## Arguments:
-##   Xs            - n x p standardised X.
-##   ys            - n-vector standardised y.
-##   sigma         - scalar or length-p numeric.
-##   w_tr          - optional fold weights (already normalised mean=1).
-##   compute_deriv - if TRUE, compute derivatives + avgderivatives matrix.
-.krls_minimal_fit <- function(Xs, ys, sigma, w_tr = NULL,
-                              compute_deriv = FALSE) {
-  p <- ncol(Xs)
-  sig_vec <- if (length(sigma) == 1L) rep(as.numeric(sigma), p)
-             else as.numeric(sigma)
-  K <- krls_kernel_cpp(Xs, sig_vec)
-  if (!is.null(w_tr)) {
-    sqw_tr <- sqrt(w_tr)
-    K_use  <- K * tcrossprod(sqw_tr)
-    ys_use <- sqw_tr * ys
-  } else {
-    sqw_tr <- NULL
-    K_use  <- K
-    ys_use <- ys
-  }
-  eo    <- krls_eig_cpp(K_use)
-  d     <- as.numeric(eo$values)
-  V     <- eo$vectors
-  Vty   <- as.numeric(crossprod(V, ys_use))
-  lam   <- .krls_lambdasearch(d, V, Vty,
-                              n_y = length(ys),
-                              L = NULL, U = NULL, tol = NULL,
-                              noisy = FALSE)
-  sol   <- krls_solve_cpp(d, V, Vty, lam)
-  c_solve <- as.numeric(sol$coeffs)
-  c_final <- if (!is.null(sqw_tr)) sqw_tr * c_solve else c_solve
-
-  derivmat <- avgderiv <- NULL
-  if (isTRUE(compute_deriv)) {
-    derivmat <- krls_deriv_cpp(Xs, K, c_final, sig_vec)
-    if (!is.null(w_tr)) {
-      avgderiv <- matrix(colSums(derivmat * w_tr) / sum(w_tr), nrow = 1L)
-    } else {
-      avgderiv <- matrix(colMeans(derivmat), nrow = 1L)
-    }
-    colnames(derivmat) <- colnames(Xs)
-    colnames(avgderiv) <- colnames(Xs)
-  }
-  list(coeffs_final = c_final, lambda = lam,
-       derivatives = derivmat, avgderivatives = avgderiv,
-       X = Xs)
-}
-
-## .krls_autotune_scalar(): existing v0.0.0.9046 scalar autotune block
-## lifted into a helper. Returns list(sigma, autotune_info). Behaviour
-## must be byte-identical to v0.0.0.9046 when called via the
-## (autotune.speed = "fast", autotune.warmstart = FALSE) path.
-.krls_autotune_scalar <- function(Xs, ys, y,
-                                  autotune.grid,
-                                  nfold_at, ncross_at,
-                                  stratify, seed.cv,
-                                  autotune.nthreads,
-                                  w_norm, sqw,
-                                  L, U, tol,
-                                  n_at, d, trace,
-                                  kernel_type = 0L, poly_c = 1.0,
-                                  is_logistic = FALSE, nthreads = 1L) {
-  ## Phase Q2: when kernel_type != 0 (non-Gaussian), the autotune.grid is
-  ## a poly_c sweep (or single-cell for linear), NOT a sigma sweep. The
-  ## C++ `krls_autotune_inner_cpp` is Gaussian-specialised; force the R
-  ## fallback for non-Gaussian. Performance: ~5-10x slower than Gaussian
-  ## C++ inner; acceptable for Q2 scope. Q6 may add a poly-aware inner.
-  ## Phase Q5: under loss = "logistic", the C++ inner is also unavailable
-  ## (LS-specialised); force R fallback and replace per-fold LS solve
-  ## with IRLS, scoring on fold deviance instead of MSE.
-  is_gaussian <- (kernel_type == 0L)
-  if (!is.null(seed.cv)) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-      old_seed_at <- get(".Random.seed", envir = globalenv(),
-                          inherits = FALSE)
-      on.exit(assign(".Random.seed", old_seed_at, envir = globalenv()),
-              add = TRUE)
-    } else {
-      on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
-    }
-    set.seed(as.integer(seed.cv) + 7919L)
-  }
-  build_folds_at <- function(n_pts, k, strat) {
-    if (isTRUE(strat) && n_pts >= 20L) {
-      nb <- min(10L, max(2L, floor(n_pts / 5)))
-      bins <- cut(as.numeric(y), breaks = nb,
-                  include.lowest = TRUE, labels = FALSE)
-      fid <- integer(n_pts)
-      for (b in seq_len(nb)) {
-        idx_b <- which(bins == b)
-        if (length(idx_b) == 0L) next
-        idx_b <- sample(idx_b)
-        fid[idx_b] <- rep_len(seq_len(k), length(idx_b))
-      }
-      if (any(fid == 0L)) {
-        miss <- which(fid == 0L)
-        fid[miss] <- rep_len(seq_len(k), length(miss))
-      }
-      fid
-    } else {
-      rep_len(seq_len(k), n_pts)[sample.int(n_pts)]
-    }
-  }
-  n_sig <- length(autotune.grid)
-  sigma_grid_sorted <- autotune.grid
-  mse_mat_at <- matrix(NA_real_, nrow = n_sig,
-                       ncol = nfold_at * ncross_at)
-  lam_mat_at <- matrix(NA_real_, nrow = n_sig,
-                       ncol = nfold_at * ncross_at)
-  use_inner_cpp <- is_gaussian && is.null(sqw) && is.null(L) &&
-                     is.null(U) && is.null(tol) && !isTRUE(is_logistic)
-  lambda_args <- list(
-    tol            = 1e-6,
-    L0             = .Machine$double.eps,
-    L_step         = 10.0,
-    U_start_from_n = TRUE
-  )
-  ## Progressive sigma-grid pruning (v0.0.0.9056). After `prune_warmup`
-  ## folds have populated MSE columns, drop sigmas whose mean held-out
-  ## MSE exceeds `prune_factor` x the running best. Remaining folds
-  ## evaluate only surviving sigmas; pruned cells stay NA in mse_mat_at
-  ## (rowMeans(na.rm=TRUE) downstream handles the imbalance). Only
-  ## activates on the use_inner_cpp path so the legacy serial branch
-  ## stays byte-id with v9055. Disable with `prune_factor = Inf`.
-  prune_factor <- as.numeric(getOption(
-    "roadrunner.krls.autotune.prune_factor", 1.5))
-  prune_warmup <- as.integer(getOption(
-    "roadrunner.krls.autotune.prune_warmup", 2L))
-  prune_keep_neighbors <- as.integer(getOption(
-    "roadrunner.krls.autotune.prune_keep_neighbors", 1L))
-  prune_active <- use_inner_cpp && is.finite(prune_factor) &&
-                  prune_factor > 1 && prune_warmup >= 1L &&
-                  (nfold_at * ncross_at) > prune_warmup
-  surviving_idx <- seq_len(n_sig)
-  prune_log <- integer(0L)            # records col_at at which prunes happen
-  pruned_n  <- 0L
-  nthreads_used_final <- 1L
-  col_at <- 1L
-  ## The folds of every repetition, drawn in the order the loop uses them.
-  fid_all <- lapply(seq_len(ncross_at),
-                    function(cc_at) build_folds_at(n_at, nfold_at, stratify))
-  ## Logistic loss with one Gaussian width per cell: every (fold, width)
-  ## cell in one threaded call. A cell it leaves (`todo`) goes through the
-  ## loop below, as does every other kernel.
-  logit_cv <- NULL
-  if (isTRUE(is_logistic) && is_gaussian && n_sig >= 1L &&
-      all(is.finite(autotune.grid)) && all(autotune.grid > 0)) {
-    wtr_all <- NULL
-    if (!is.null(w_norm)) {
-      wtr_all <- matrix(NA_real_, n_at, nfold_at * ncross_at)
-      for (cc_at in seq_len(ncross_at)) for (k in seq_len(nfold_at)) {
-        tr <- which(fid_all[[cc_at]] != k)
-        ww <- w_norm[tr]; m <- mean(ww)
-        wtr_all[tr, (cc_at - 1L) * nfold_at + k] <- if (m > 0) ww / m else ww
-      }
-    }
-    logit_cv <- tryCatch(
-      krls_logistic_cv_cpp(Xs, as.numeric(ys),
-                           matrix(as.integer(unlist(fid_all)), nrow = n_at),
-                           as.integer(nfold_at), as.numeric(autotune.grid),
-                           wtr = wtr_all,
-                           wte = if (is.null(w_norm)) NULL else as.numeric(w_norm),
-                           nthreads = as.integer(nthreads)),
-      error = function(e) NULL)
-  }
-  for (cc_at in seq_len(ncross_at)) {
-    fid_at <- fid_all[[cc_at]]
-    for (k in seq_len(nfold_at)) {
-      test_i  <- which(fid_at == k)
-      train_i <- which(fid_at != k)
-      if (length(test_i) == 0L || length(train_i) < 3L) {
-        col_at <- col_at + 1L
-        next
-      }
-      Xs_tr <- Xs[train_i, , drop = FALSE]
-      ys_tr <- ys[train_i]
-      Xs_te <- Xs[test_i,  , drop = FALSE]
-      ys_te <- ys[test_i]
-      if (use_inner_cpp) {
-        D_tr <- krls_pairwise_sqdist_cpp(Xs_tr, Xs_tr)
-        D_te <- krls_pairwise_sqdist_cpp(Xs_te, Xs_tr)
-        sigma_eval <- sigma_grid_sorted[surviving_idx]
-        inner <- krls_autotune_inner_cpp(
-          D_tr, D_te, ys_tr, ys_te,
-          sigma_eval, lambda_args,
-          nthreads = autotune.nthreads
-        )
-        mse_mat_at[surviving_idx, col_at] <- as.numeric(inner$mse_per_sigma)
-        lam_mat_at[surviving_idx, col_at] <- as.numeric(inner$lambda_per_sigma)
-        nthreads_used_final  <- as.integer(inner$nthreads_used)
-      } else {
-        for (si in seq_along(autotune.grid)) {
-          if (!is.null(logit_cv) && !isTRUE(logit_cv$todo[si, col_at])) {
-            mse_mat_at[si, col_at] <- logit_cv$dev[si, col_at]
-            lam_mat_at[si, col_at] <- logit_cv$lam[si, col_at]
-            next
-          }
-          cell      <- autotune.grid[si]
-          ## Gaussian: cell is sigma. Non-Gaussian: cell is poly_c (or
-          ## sentinel 1.0 for linear). sig_s_vec is dummy for non-Gaussian.
-          if (is_gaussian) {
-            sig_s_vec <- rep(as.numeric(cell), ncol(Xs_tr))
-            poly_c_cell <- poly_c
-          } else {
-            sig_s_vec   <- rep(1.0, ncol(Xs_tr))
-            poly_c_cell <- as.numeric(cell)
-          }
-          K_tr <- krls_kernel_cpp(Xs_tr, sig_s_vec, kernel_type, poly_c_cell)
-          K_te <- krls_kernel_pred_cpp(Xs_te, Xs_tr, sig_s_vec,
-                                        kernel_type, poly_c_cell)
-          if (isTRUE(is_logistic)) {
-            ## Phase Q5: IRLS fit per cell; lambda from inner LOO bracket
-            ## via .krls_logistic_lambdasearch; score on fold deviance.
-            w_tr_fold <- if (!is.null(w_norm)) {
-              ww <- w_norm[train_i]; m <- mean(ww); if (m > 0) ww / m else ww
-            } else NULL
-            lam_res <- tryCatch(
-              .krls_logistic_lambdasearch(K_tr, as.numeric(ys_tr),
-                                          w_obs = w_tr_fold,
-                                          nthreads = nthreads),
-              error = function(e) NULL)
-            if (is.null(lam_res)) next
-            lam_k <- lam_res$lambda
-            irls_k <- lam_res$fit
-            c_fold <- as.numeric(irls_k$coeffs)
-            eta_te <- as.numeric(K_te %*% c_fold)
-            eta_te <- pmin(pmax(eta_te, -30), 30)
-            p_te   <- stats::plogis(eta_te)
-            eps    <- 1e-15
-            p_te   <- pmin(pmax(p_te, eps), 1 - eps)
-            if (!is.null(w_norm)) {
-              w_te <- w_norm[test_i]
-              dev_v <- -2 * sum(w_te * (ys_te * log(p_te) +
-                                         (1 - ys_te) * log(1 - p_te))) /
-                       max(sum(w_te), .Machine$double.eps)
-            } else {
-              dev_v <- -2 * mean(ys_te * log(p_te) +
-                                  (1 - ys_te) * log(1 - p_te))
-            }
-            mse_mat_at[si, col_at] <- dev_v
-            lam_mat_at[si, col_at] <- lam_k
-          } else {
-            if (!is.null(sqw)) {
-              sqw_tr <- sqrt(w_norm[train_i])
-              K_tr_use  <- K_tr * tcrossprod(sqw_tr)
-              ys_tr_use <- sqw_tr * ys_tr
-            } else {
-              sqw_tr <- NULL
-              K_tr_use  <- K_tr
-              ys_tr_use <- ys_tr
-            }
-            eo_k    <- krls_eig_cpp(K_tr_use)
-            dvals_k <- as.numeric(eo_k$values)
-            V_k     <- eo_k$vectors
-            Vty_k   <- as.numeric(crossprod(V_k, ys_tr_use))
-            lam_k <- tryCatch(
-              .krls_lambdasearch(dvals_k, V_k, Vty_k,
-                                 n_y = length(train_i),
-                                 L = L, U = U, tol = tol, noisy = FALSE),
-              error = function(e) NA_real_)
-            if (is.na(lam_k)) next
-            sol_k   <- krls_solve_cpp(dvals_k, V_k, Vty_k, lam_k)
-            c_solve <- as.numeric(sol_k$coeffs)
-            c_fold  <- if (!is.null(sqw_tr)) sqw_tr * c_solve else c_solve
-            yhat_te <- as.numeric(K_te %*% c_fold)
-            if (!is.null(sqw)) {
-              w_te <- w_norm[test_i]
-              mse_mat_at[si, col_at] <- sum(w_te * (ys_te - yhat_te)^2) /
-                max(sum(w_te), .Machine$double.eps)
-            } else {
-              mse_mat_at[si, col_at] <- mean((ys_te - yhat_te)^2)
-            }
-            lam_mat_at[si, col_at] <- lam_k
-          }
-        }
-      }
-      col_at <- col_at + 1L
-      ## Prune sigmas after `prune_warmup` folds populated.
-      ## Strategy: drop sigma s if mean MSE > prune_factor x best AND
-      ## the rank of s is outside the best +/- `prune_keep_neighbors`
-      ## window in the grid. The neighbor-keep prevents collateral
-      ## damage near the minimum on flat MSE landscapes. Pruned cells
-      ## stay NA in mse_mat_at; rowMeans(na.rm=TRUE) handles imbalance.
-      if (prune_active && length(surviving_idx) > 1L) {
-        cols_done <- col_at - 1L
-        if (cols_done >= prune_warmup) {
-          mse_warm <- rowMeans(mse_mat_at[, seq_len(cols_done), drop = FALSE],
-                               na.rm = TRUE)
-          alive_mask <- seq_len(n_sig) %in% surviving_idx
-          mse_alive  <- mse_warm
-          mse_alive[!alive_mask] <- NA_real_
-          if (any(is.finite(mse_alive))) {
-            best_pos   <- which.min(mse_alive)
-            best_alive <- mse_alive[best_pos]
-            keep_window <- seq.int(best_pos - prune_keep_neighbors,
-                                   best_pos + prune_keep_neighbors)
-            in_window  <- seq_len(n_sig) %in% keep_window
-            keep       <- !alive_mask | in_window |
-                          !is.finite(mse_warm) |
-                          (mse_warm <= prune_factor * best_alive)
-            new_surviving <- which(keep & alive_mask)
-            dropped_n     <- length(surviving_idx) - length(new_surviving)
-            if (dropped_n > 0L) {
-              surviving_idx <- new_surviving
-              pruned_n      <- pruned_n + dropped_n
-              prune_log     <- c(prune_log, col_at)
-              if (trace > 1L) {
-                cat(sprintf(
-                  paste0("[autotune] prune step at col=%d: ",
-                         "dropped %d sigmas (best_pos=%d, ",
-                         "best=%.4g, factor=%.2g, ",
-                         "keep_neighbors=%d)\n"),
-                  col_at, dropped_n, best_pos, best_alive,
-                  prune_factor, prune_keep_neighbors))
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-  mean_mse_at <- rowMeans(mse_mat_at, na.rm = TRUE)
-  if (all(is.na(mean_mse_at)))
-    stop("krls: autotune produced no usable folds.")
-  best_si <- which.min(mean_mse_at)
-  sd_at  <- apply(mse_mat_at, 1L, function(z) sd(z, na.rm = TRUE))
-  nfok   <- rowSums(!is.na(mse_mat_at))
-  se_at  <- sd_at / sqrt(pmax(nfok, 1L))
-  thresh_at <- mean_mse_at[best_si] + se_at[best_si]
-  cand_at   <- which(mean_mse_at <= thresh_at)
-  sigma <- max(autotune.grid[cand_at])
-  if (trace > 1) {
-    cat("Autotune sigma winner (1-SE):", round(sigma, 4),
-        " (mse=", round(mean_mse_at[best_si], 6), ")\n", sep = "")
-  }
-  autotune_info <- list(
-    grid              = autotune.grid,
-    mse               = mean_mse_at,
-    mse_per_sigma     = mean_mse_at,
-    winner            = sigma,
-    nfold             = nfold_at,
-    ncross            = ncross_at,
-    stratify          = isTRUE(stratify),
-    seed.cv           = seed.cv,
-    mse_per_fold      = mse_mat_at,
-    lam_per_fold      = lam_mat_at,
-    se_mse            = se_at,
-    cv.1se            = TRUE,
-    sigma_1se         = sigma,
-    sigma_grid_sorted = sigma_grid_sorted,
-    nthreads_used     = nthreads_used_final,
-    prune_factor      = prune_factor,
-    prune_warmup      = prune_warmup,
-    prune_keep_neighbors = prune_keep_neighbors,
-    prune_active      = prune_active,
-    pruned_n          = pruned_n,
-    prune_log         = prune_log
-  )
-  list(sigma = sigma, autotune_info = autotune_info)
-}
-
-## .krls_autotune_ard_grid(): inner K-fold MSE scan over a (alpha, imp,
-## ssf) grid. Per cell, per fold: pass1 isotropic solve -> derive
-## importance -> resolve sigma_vec -> pass2 solve -> MSE on held-out
-## fold. Returns list(cell_mse, best). Does NOT recursively call
-## krls.default() — uses .krls_minimal_fit() directly.
-.krls_autotune_ard_grid <- function(Xs, ys, y, d, cells,
-                                    sigma_anchor, ard.cap,
-                                    nfold_at, ncross_at,
-                                    stratify, seed.cv,
-                                    w_norm, sqw,
-                                    L, U, tol, n_at) {
-  if (!is.null(seed.cv)) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-      old_seed_at <- get(".Random.seed", envir = globalenv(),
-                          inherits = FALSE)
-      on.exit(assign(".Random.seed", old_seed_at, envir = globalenv()),
-              add = TRUE)
-    } else {
-      on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
-    }
-    set.seed(as.integer(seed.cv) + 7919L)
-  }
-  build_folds_at <- function(n_pts, k, strat) {
-    if (isTRUE(strat) && n_pts >= 20L) {
-      nb <- min(10L, max(2L, floor(n_pts / 5)))
-      bins <- cut(as.numeric(y), breaks = nb,
-                  include.lowest = TRUE, labels = FALSE)
-      fid <- integer(n_pts)
-      for (b in seq_len(nb)) {
-        idx_b <- which(bins == b)
-        if (length(idx_b) == 0L) next
-        idx_b <- sample(idx_b)
-        fid[idx_b] <- rep_len(seq_len(k), length(idx_b))
-      }
-      if (any(fid == 0L)) {
-        miss <- which(fid == 0L)
-        fid[miss] <- rep_len(seq_len(k), length(miss))
-      }
-      fid
-    } else {
-      rep_len(seq_len(k), n_pts)[sample.int(n_pts)]
-    }
-  }
-
-  n_cell <- nrow(cells)
-  mse_mat <- matrix(NA_real_, nrow = n_cell,
-                    ncol = nfold_at * ncross_at)
-  pass1_sig <- as.numeric(sigma_anchor)
-  pass1_sig_vec_full <- rep(pass1_sig, ncol(Xs))
-
-  col_at <- 1L
-  for (cc_at in seq_len(ncross_at)) {
-    fid_at <- build_folds_at(n_at, nfold_at, stratify)
-    for (k in seq_len(nfold_at)) {
-      test_i  <- which(fid_at == k)
-      train_i <- which(fid_at != k)
-      if (length(test_i) == 0L || length(train_i) < 3L) {
-        col_at <- col_at + 1L
-        next
-      }
-      Xs_tr <- Xs[train_i, , drop = FALSE]
-      ys_tr <- ys[train_i]
-      Xs_te <- Xs[test_i,  , drop = FALSE]
-      ys_te <- ys[test_i]
-      w_tr  <- if (!is.null(w_norm)) {
-        ww <- w_norm[train_i]; m <- mean(ww); if (m > 0) ww / m else ww
-      } else NULL
-      w_te  <- if (!is.null(w_norm)) w_norm[test_i] else NULL
-
-      ## Pass 1: isotropic solve + derivatives. Cached across cells
-      ## that share `ssf` (currently always 1.0).
-      pass1 <- tryCatch(
-        .krls_minimal_fit(Xs_tr, ys_tr, pass1_sig, w_tr,
-                          compute_deriv = TRUE),
-        error = function(e) NULL)
-      if (is.null(pass1)) {
-        col_at <- col_at + 1L
-        next
-      }
-
-      for (ci in seq_len(n_cell)) {
-        alpha_ci <- as.numeric(cells$alpha[ci])
-        imp_ci   <- as.character(cells$imp[ci])
-        imp_vec <- if (identical(imp_ci, "vsq") &&
-                       !is.null(pass1$derivatives)) {
-          pmax(colMeans(pass1$derivatives ^ 2), .Machine$double.eps)
-        } else {
-          pmax(abs(as.numeric(pass1$avgderivatives)),
-               .Machine$double.eps)
-        }
-        sigma_vec_ci <- .krls_ard_resolve_sigma(
-          pass1_sig, imp_vec, alpha_ci, ard.cap)
-        pass2 <- tryCatch(
-          .krls_minimal_fit(Xs_tr, ys_tr, sigma_vec_ci, w_tr,
-                            compute_deriv = FALSE),
-          error = function(e) NULL)
-        if (is.null(pass2)) next
-        K_te <- krls_kernel_pred_cpp(Xs_te, Xs_tr,
-                                     as.numeric(sigma_vec_ci))
-        yhat_te <- as.numeric(K_te %*% pass2$coeffs_final)
-        if (!is.null(w_te)) {
-          mse_mat[ci, col_at] <- sum(w_te * (ys_te - yhat_te)^2) /
-            max(sum(w_te), .Machine$double.eps)
-        } else {
-          mse_mat[ci, col_at] <- mean((ys_te - yhat_te)^2)
-        }
-      }
-      col_at <- col_at + 1L
-    }
-  }
-  cell_mse <- rowMeans(mse_mat, na.rm = TRUE)
-  if (all(is.na(cell_mse)))
-    stop("krls: autotune ARD-dispatch produced no usable folds.")
-  best <- which.min(cell_mse)
-  list(cell_mse = cell_mse, best = best, mse_per_fold = mse_mat)
 }
 
 #' @export
@@ -3908,26 +2783,7 @@ print.krls_rr <- function(x, ...) {
   if (!is.null(x$weights)) {
     cat("  weighted: yes (mean(w)=1 normalisation)\n")
   }
-  if (!is.null(x$autotune)) {
-    at <- x$autotune
-    if (isTRUE(at$ard_dispatched)) {
-      cat("  Autotune (ARD dispatched", sep = "")
-      if (!is.null(at$ard_decision_rule))
-        cat(", rule=", at$ard_decision_rule, sep = "")
-      if (!is.null(at$speed))
-        cat(", speed=", at$speed, sep = "")
-      cat("): alpha=", signif(at$winner_alpha, 4),
-          " imp=", at$winner_imp, "\n", sep = "")
-    } else {
-      cat("  Autotune: sigma=", signif(at$winner, 4),
-          " (grid: ",
-          paste(signif(at$grid, 3), collapse = ", "), ")",
-          if (!is.null(at$speed)) paste0("  speed=", at$speed) else "",
-          if (!is.null(at$ard_decision_rule))
-            paste0("  rule=", at$ard_decision_rule) else "",
-          "\n", sep = "")
-    }
-  }
+  .tune_line(x$tuning)
   if (!is.null(x$cv)) {
     cat("  CV: ", x$cv$nfold, "-fold x ", x$cv$ncross,
         " cross  (grid: ", length(x$cv$lambda.grid), " lambda)",
@@ -3956,7 +2812,7 @@ summary.krls_rr <- function(object, ...) {
   ## Phase Q1 / A3: expose Neffective on summary objects.
   out$Neffective <- object$Neffective
   out$weighted <- !is.null(object$weights)
-  out$autotune <- object$autotune
+  out$tuning <- object$tuning
   out$cv <- object$cv
   out$boot_n <- if (!is.null(object$boot)) object$boot$n.boot else NULL
   ## Phase 2a: stash sigma_vec when ARD so the printer can display
@@ -4049,19 +2905,7 @@ print.summary.krls_rr <- function(x, ...) {
   if (isTRUE(x$weighted)) {
     cat("  weighted: yes (mean(w)=1 normalisation)\n")
   }
-  if (!is.null(x$autotune)) {
-    at <- x$autotune
-    if (isTRUE(at$ard_dispatched)) {
-      cat("  Autotune (ARD dispatched",
-          if (!is.null(at$ard_decision_rule))
-            paste0(", rule=", at$ard_decision_rule) else "",
-          "): alpha=", signif(at$winner_alpha, 4),
-          " imp=", at$winner_imp, "\n", sep = "")
-    } else {
-      cat("  Autotune: sigma=", signif(at$winner, 4), "\n",
-          sep = "")
-    }
-  }
+  .tune_line(x$tuning)
   if (!is.null(x$cv)) {
     cat("  CV: ", x$cv$nfold, "-fold x ", x$cv$ncross,
         " cross\n", sep = "")
@@ -4407,4 +3251,20 @@ unslim_krls <- function(fit) {
           "the original X / y; refit krls() with the original call ",
           "(stored on $call) to restore them.", call. = FALSE)
   fit
+}
+
+# The deprecated `autotune.grid` as a search space.
+.krls_grid_space <- function(grid, kernel) {
+  if (!is.numeric(grid) || !length(grid) || !all(is.finite(grid)))
+    stop("krls: autotune.grid must hold finite numbers.", call. = FALSE)
+  if (kernel == "linear")
+    stop("krls: whichkernel = 'linear' has no kernel setting to search; do not supply ",
+         "autotune.grid.", call. = FALSE)
+  if (kernel == "gaussian" && any(grid <= 0))
+    stop("krls: autotune.grid (values of sigma) must be positive.", call. = FALSE)
+  if (any(grid < 0)) stop("krls: autotune.grid (values of poly_c) must be >= 0.", call. = FALSE)
+  grid <- sort(unique(as.numeric(grid)))
+  if (length(grid) < 2L)
+    stop("krls: autotune.grid needs at least two values; use `sigma` or `poly_c` for one.", call. = FALSE)
+  stats::setNames(list(rr_cat(grid)), if (kernel == "gaussian") "sigma" else "poly_c")
 }

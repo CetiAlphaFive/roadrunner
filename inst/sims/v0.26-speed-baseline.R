@@ -119,11 +119,9 @@ setups <- list(
     label = "cv5",
     args_fn = function(cell) list(pmethod = "cv", nfold = 5L, ncross = 1L)
   ),
-  autotune = list(
-    label = "autotune",
-    args_fn = function(cell) list(autotune = TRUE,
-                                  autotune.speed = "fast",
-                                  autotune.warmstart = TRUE)
+  tune = list(
+    label = "tune",
+    args_fn = function(cell) list(tune = TRUE)
   ),
   bag20 = list(
     label = "bag20",

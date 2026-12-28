@@ -126,16 +126,16 @@ test_that("gamma + weights composes (quick)", {
 })
 
 # ============================================================================
-# Heavy: CV, autotune, bagging compose
+# Heavy: CV, tune, bagging compose
 # ============================================================================
 
-test_that("poisson + autotune composes (heavy)", {
+test_that("poisson + tune composes (heavy)", {
   skip_if_quick()
   d <- .pois_dgp(n = 300, seed = 7)
-  fa <- ares(d$x, d$y, family = "poisson", autotune = TRUE,
+  fa <- ares(d$x, d$y, family = "poisson", tune = TRUE,
              seed.cv = 1L, nthreads = 2)
   expect_identical(fa$family, "poisson")
-  expect_true(!is.null(fa$autotune))
+  expect_true(!is.null(fa$tuning))
 })
 
 test_that("gamma + bagging composes (heavy)", {

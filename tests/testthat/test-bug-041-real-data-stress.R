@@ -24,7 +24,7 @@ reg41 <- list(
   bart = function(...) bart(..., seed = 1, n.samples = 20, n.burn = 20, nthreads = 1))
 cls41 <- list(
   logreg = function(...) logreg(..., singular.ok = TRUE, nthreads = 1),
-  plda   = function(...) plda(..., lambda = 0.01, autotune = FALSE, nthreads = 1),
+  plda   = function(...) plda(..., lambda = 0.01, nthreads = 1),
   lda    = function(...) lda(..., nthreads = 1))
 pred41 <- function(fit, newdata) {
   p <- if (inherits(fit, "plda")) predict(fit, newdata, type = "posterior") else
@@ -214,7 +214,7 @@ test_that("ares() maps knots back to data values and tunes in odd units", {
   f <- ares(X, y, nthreads = 2)
   k <- f$cuts[abs(f$dirs[, 1]) == 1, 1]
   expect_true(all(k %in% t0))
-  for (g in list(ares(X, y, autotune = TRUE, nthreads = 2),
+  for (g in list(ares(X, y, tune = TRUE, nthreads = 2),
                  ares(X, y, pmethod = "cv", nfold = 3, nthreads = 2),
                  ares(X, y, weights = runif(n), nthreads = 2))) {
     expect_gt(cor(predict(g, X), y)^2, 0.9)

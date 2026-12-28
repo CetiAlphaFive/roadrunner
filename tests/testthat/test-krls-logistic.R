@@ -8,7 +8,7 @@
 #   4.  Brier score under logistic < Brier under LS+plogis.
 #   5.  CT-2008 LOO ~ explicit refit.
 #   6.  lambda.method = "cv" returns finite lambda.
-#   7.  autotune + logistic returns a valid fit.
+#   7.  tune + logistic returns a valid fit.
 #   8.  n.boot = 5 + logistic works.
 #   9.  predict types consistent.
 #   10. Marginal effects link-scale by default.
@@ -164,21 +164,21 @@ test_that("Q5/T6: lambda.method='cv' under logistic returns finite lambda", {
 })
 
 # ----------------------------------------------------------------------
-# Test 7: autotune + logistic
+# Test 7: tune + logistic
 # ----------------------------------------------------------------------
-test_that("Q5/T7: autotune + loss='logistic' returns a valid fit", {
+test_that("Q5/T7: tune + loss='logistic' returns a valid fit", {
   skip_if_not(nzchar(Sys.getenv("ARES_FULL_TESTS")),
-              "ARES_FULL_TESTS not set; skipping slow autotune+logistic")
+              "ARES_FULL_TESTS not set; skipping slow tune+logistic")
   d <- make_binary_logistic_dgp(n = 150L, p = 3L, seed = 7L)
   fit <- krls(d$X, d$y, loss = "logistic",
-              autotune = TRUE, autotune.speed = "fast",
+              tune = TRUE,
               seed.cv = 7L,
               derivative = FALSE, vcov = FALSE)
   expect_identical(fit$loss, "logistic")
   expect_true(is.finite(fit$sigma) || is.finite(fit$sigma_vec[1L]))
   expect_true(is.finite(fit$lambda))
   expect_gt(fit$lambda, 0)
-  expect_true(!is.null(fit$autotune))
+  expect_true(!is.null(fit$tuning))
 })
 
 # ----------------------------------------------------------------------
@@ -455,9 +455,9 @@ test_that("the cross-validation engine gives the cells of the single calls", {
   expect_true(all(is.na(cv0$dev[, 2L])))
   expect_false(anyNA(cv0$dev[, -2L]))
   # the tuned fit is the same for every thread count
-  f1 <- suppressWarnings(krls(x, y, loss = "logistic", autotune = TRUE, seed.cv = 3L,
+  f1 <- suppressWarnings(krls(x, y, loss = "logistic", tune = TRUE, seed.cv = 3L,
                               derivative = FALSE, vcov = FALSE, nthreads = 1L))
-  f4 <- suppressWarnings(krls(x, y, loss = "logistic", autotune = TRUE, seed.cv = 3L,
+  f4 <- suppressWarnings(krls(x, y, loss = "logistic", tune = TRUE, seed.cv = 3L,
                               derivative = FALSE, vcov = FALSE, nthreads = 4L))
   expect_identical(f1$sigma, f4$sigma)
   expect_identical(f1$coeffs, f4$coeffs)

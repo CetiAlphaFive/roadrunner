@@ -7,7 +7,7 @@ test_that("bgam() learns a straight line exactly, whatever the distribution of x
   for (x in list(rnorm(n), exp(2 * rnorm(n)), rep(0:3, each = 50))) {
     X <- cbind(a = x)
     y <- 3 * x
-    fit <- bgam(X, y, autotune = FALSE, mstop = 300)
+    fit <- bgam(X, y, mstop = 300)
     expect_lt(sqrt(mean((predict(fit, X) - y)^2)) / sd(y), 1e-8)
   }
 })
@@ -81,12 +81,12 @@ test_that("a tuning value the user supplies is used", {
   x <- matrix(rnorm(400), 100, dimnames = list(NULL, letters[1:4]))
   y <- x[, 1] + rnorm(100)
   expect_identical(bgam(x, y, mstop = 37)$mstop, 37L)
-  expect_true(bgam(x, y, mstop = 37, mstop_max = 50, autotune = TRUE)$mstop %in% (1:5 * 10L))
+  expect_true(suppressWarnings(bgam(x, y, mstop = 37, mstop_max = 50, autotune = TRUE))$mstop %in% (1:5 * 10L))
   cl <- factor(y > 0)
   fit <- plda(x, cl, lambda = 0.123)
   expect_identical(fit$lambda, 0.123)
   expect_null(fit$cv)
-  expect_false(is.null(plda(x, cl, lambda = 0.123, autotune = TRUE)$cv))
+  expect_false(is.null(suppressWarnings(plda(x, cl, lambda = 0.123, autotune = TRUE))$cv))
 })
 
 test_that("plda() predicts the largest class when no predictor helps", {

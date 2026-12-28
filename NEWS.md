@@ -1,3 +1,38 @@
+# roadrunner 0.0.0.9104
+
+## One system for tuning: `autotune` is deprecated
+
+- **`autotune = TRUE` in `ares()` and `krls()` gives a warning and runs `tune`**, with `nfold`, `ncross` and `seed.cv` for
+  its folds. Old code keeps running, but the settings found can differ. `autotune.grid` still gives the values to
+  compare; `autotune.speed`, `autotune.warmstart` and `autotune.nthreads` are ignored. The result is in `$tuning`, and a
+  short copy in `$autotune`.
+- **`bgam()` and `plda()`** choose `mstop` and `lambda` by cross-validation unless you supply them, as before. Their
+  `autotune` argument is no longer needed and gives a warning.
+- **`meep()`** tunes `ares` and `krls` with `rr_tune()` by default, and returns the searches in `$tuning`. On 17 real
+  datasets the test error was 12% lower on average (more than 5% lower in 8, more than 5% higher in none), in about the
+  same total time.
+
+## Better tuning of `ares()`, `krls()` and `enet()`
+
+Test errors on datasets not used in the design, better and worse by more than 5% than the default settings:
+
+| | datasets | `tune`, now | `tune`, 0.0.0.9103 | `autotune`, 0.0.0.9103 |
+|---|---|---|---|---|
+| `ares()` | 86 | 31 better, 9 worse, 23 s | 31 better, 12 worse, 100 s | 22 better, 14 worse, 44 s |
+| `krls()` | 49 | 17 better, 2 worse, 1544 s | 16 better, 2 worse, 878 s | 11 better, 13 worse, 1885 s |
+| `enet()` | 100 | 14 better, 0 worse, 307 s | 9 better, 0 worse, 199 s | |
+
+- **`ares()`** compares a grid of 36 settings. Those with the same `degree` share one forward pass, which gives the same
+  scores as separate fits. The defaults are kept when the gain of the best trial comes from a single fold.
+- **`krls()`** also tries a kernel width for each column (`ard = "cheap"`). On 335 regression datasets, some of them used
+  in the design, this was better than the defaults in 154 and worse in 23, against 116 and 22 with one width for all
+  columns. It takes longer. A polynomial kernel now has its `poly_c` tuned.
+- **`krls()` could memorise pure noise when tuned**: a very narrow kernel predicts the mean for new rows, so it scored as
+  well as a wide one. Of the trials within 1% of the best, the widest kernel is now used.
+- **`enet()`** also tries the relaxed fit, and uses it when its loss is at least 5% lower.
+- `ard.alpha = 0` in `krls()` means one width for all columns, without a second fit.
+- `meep(tune = "per_fold")` now chooses `mstop` of `bgam` in every fold. It used `mstop_max` before.
+
 # roadrunner 0.0.0.9103
 
 ## Tuning on a validation set

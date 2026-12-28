@@ -21,7 +21,7 @@
 //                              R-side CV pruning orchestrator.
 //   6. mars_basis_cpp       -- basis builder used by predict().
 //   7. mars_backward_only_cpp -- backward replay used by the shared
-//                                 forward-pass autotune fast path.
+//                                 forward-pass tuning path.
 //
 // Invariants:
 //   - Determinism: at a fixed seed.cv (or no RNG), fits are byte-identical
@@ -1325,7 +1325,7 @@ List mars_fit_cpp(const NumericMatrix& x_in,
 
   // ---- Optional: pre-compute Householder R / Qty on the full forward basis
   // ----
-  // Used by R-side .ares_autotune to skip the redundant initial QR setup
+  // Used by R-side .ares_path to skip the redundant initial QR setup
   // inside each mars_backward_only_cpp call. Householder QR is deterministic,
   // so the R / Qty produced here is byte-identical to what
   // mars_backward_only_cpp would compute on the same B[:, 0:M] and Y. Adds
@@ -1680,7 +1680,7 @@ NumericMatrix mars_basis_cpp(const NumericMatrix& xnew,
 
 // ============================================================================
 // Backward-only entry: replay GCV-backward selection on a pre-computed forward
-// term set (dirs, cuts, M rows). Used by R-side autotune (v0.20+) to share
+// term set (dirs, cuts, M rows). Used by R-side .ares_path to share
 // one forward pass across all (penalty, nprune) cells in a (degree, nk,
 // fast.k) group. Forward output is independent of penalty, so this skips
 // the expensive forward-pass repetition.
@@ -1797,7 +1797,7 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
     std::vector<double> R_b(size_t(M_alloc) * M_alloc, 0.0);
     std::vector<double> Qty_b(M_alloc, 0.0);
     double cur_rss;
-    // Cached QR fast path (autotune): when the R-side caller passes the
+    // Cached QR fast path (tuning): when the R-side caller passes the
     // Householder R / Qty computed in the shared-forward mars_fit_cpp call,
     // skip the redundant initial Householder pass here. Householder QR is
     // deterministic on a given (B, Y), so the cached R / Qty are byte-
@@ -1854,7 +1854,7 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
 
     while (M_active > 1) {
       // Per-trial Givens downdate is fast enough serial for this entry —
-      // most uses (autotune inner-CV cells) are already wrapped in a
+      // most uses (tuning trials) are already wrapped in a
       // parallel-friendly loop at the R level.
       double best_inc = std::numeric_limits<double>::infinity();
       int best_t = -1;

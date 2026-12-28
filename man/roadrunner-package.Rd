@@ -13,7 +13,7 @@ interfaces. The two algorithms shipped today are:
 \details{
 \itemize{
 \item \code{\link[=ares]{ares()}} -- Multivariate Adaptive Regression Splines (MARS) with
-GCV / cross-validated pruning, hyperparameter autotune, bagging,
+GCV / cross-validated pruning, hyperparameter tuning, bagging,
 weights, binomial / poisson / gamma families, and prediction
 intervals. Built on Friedman's (1991) fast least-squares forward
 selection with a parallelised knot search.

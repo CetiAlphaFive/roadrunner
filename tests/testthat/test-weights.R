@@ -8,7 +8,7 @@
 #     fitted values (R^2 against signal stays high on a clean DGP).
 #   - bag fits compose with weights (n.boot > 0) under quick suite.
 #
-# Heavy tests (skip_if_quick): CV + weights, autotune + weights, determinism
+# Heavy tests (skip_if_quick): CV + weights, tune + weights, determinism
 # (nthreads = 1 vs N) under weights.
 
 # Small Friedman-1-like DGP. Returns x, y, plus a smoothly-varying weight
@@ -101,7 +101,7 @@ test_that("bagging composes with weights (quick)", {
   expect_true(all(is.finite(yhat)))
 })
 
-# ---- Heavy: CV + weights, autotune + weights, determinism ----
+# ---- Heavy: CV + weights, tune + weights, determinism ----
 test_that("CV pruning composes with weights (heavy)", {
   skip_if_quick()
   d <- .w_dgp(n = 300, seed = 6)
@@ -113,12 +113,12 @@ test_that("CV pruning composes with weights (heavy)", {
   expect_true(any(is.finite(fc$cv$cv.mse)))
 })
 
-test_that("autotune composes with weights (heavy)", {
+test_that("tune composes with weights (heavy)", {
   skip_if_quick()
   d <- .w_dgp(n = 300, seed = 7)
-  fa <- ares(d$x, d$y, weights = d$w, autotune = TRUE,
+  fa <- ares(d$x, d$y, weights = d$w, tune = TRUE,
              seed.cv = 1L, nthreads = 2)
-  expect_true(!is.null(fa$autotune))
+  expect_true(!is.null(fa$tuning))
   expect_true(is.finite(fa$rss))
 })
 

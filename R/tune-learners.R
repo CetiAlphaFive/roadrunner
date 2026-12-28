@@ -22,6 +22,10 @@
 #                      argument names; `refuse`: arguments that make no sense with tuning;
 #                      `quiet`: arguments replaced while searching (costly extras off);
 #                      `cap`: numbers that are at most this while searching
+#   batch              settings of a grid to score at a time, in place of the control's `batch`
+#   prefer(P, loss, best)  optional: the trial to choose, given the settings and losses of all
+#   finish(best)       optional: the settings found, as the arguments to report and to fit with
+#   steady             TRUE: prefer the defaults to a setting whose gain rests on one fold
 
 .tune_classes <- function(y, args) if (is.numeric(y)) "reg" else "class"
 .tune_family <- function(y, args) if (identical(args$family, "binomial")) "bin" else "reg"
@@ -147,6 +151,40 @@
   out
 }
 
+# ---- ares: one forward pass for all values of nk and penalty at a degree --------------
+
+.tune_ares_score <- function(ctx, P, folds, share) {
+  a <- ctx$args
+  own <- c("degree", "nk", "penalty")
+  if (!all(names(P[[1L]]) %in% own) || (a$pmethod %||% "backward")[1L] != "backward" ||
+      isTRUE(a$nfold > 0))
+    return(.tune_score_folds(ctx, P, folds, share))
+  p <- .tune_ares_start(ctx)
+  get1 <- function(q, nm) as.numeric(q[[nm]] %||% a[[nm]] %||% switch(nm, degree = 1,
+    nk = p$nk, penalty = if (get1(q, "degree") > 1) 3 else 2))
+  S <- as.data.frame(lapply(stats::setNames(nm = own), function(nm) vapply(P, get1, 1, nm = nm)))
+  out <- rep(list(vector("list", length(folds))), length(P))
+  for (d in unique(S$degree)) {
+    i <- which(S$degree == d)
+    for (k in seq_along(folds)) {
+      f <- folds[[k]]
+      r <- tryCatch(.tune_quietly({
+        b <- .tune_args(ctx, list(), f$train)
+        b[own] <- NULL
+        m <- do.call(ares.default, c(list(x = ctx$x[f$train, , drop = FALSE], y = ctx$y[f$train]), b,
+                                     list(degree = d, .path = S[i, c("nk", "penalty")])))
+        q <- m$predict(ctx$x[f$test, , drop = FALSE])
+        lapply(seq_along(i), function(j) list(loss = .tune_loss(ctx, q[, j], f$test)))
+      }), error = function(e) rep(list(e), length(i)))
+      for (j in seq_along(i)) out[[i[j]]][[k]] <- r[[j]]
+    }
+  }
+  out
+}
+.tune_ares_start <- function(ctx) list(
+  penalty = if ((ctx$args$degree %||% 1) > 1) 3 else 2,
+  nk = min(200, max(20, 2 * ncol(ctx$x))) + 1)
+
 # ---- bart: the fits of a batch side by side ------------------------------------
 
 .tune_bart_score <- function(ctx, P, folds, share) {
@@ -257,7 +295,6 @@
 .tune_bgam_whole <- function(ctx, p, rows) {
   a <- .tune_args(ctx, p, rows)
   a$mstop_max <- a$mstop_max %||% .tune_bgam_max(a$nu %||% 0.1)
-  a$autotune <- TRUE
   a$foldid <- ctx$foldid[rows]
   m <- do.call(bgam.default, c(list(x = .tune_sub(ctx, rows), y = ctx$y[rows]), a))
   i <- which.min(m$cv$cv_loss)
@@ -349,16 +386,15 @@
   ares = list(
     task = .tune_family,
     auto_metric = "logloss",
+    # 36 settings at most, scored together
     space = function(ctx) {
-      p <- ncol(ctx$x)
-      nk <- min(200, max(20, 2 * p)) + 1
-      s <- list(degree = if (p > 1L) rr_int(1, min(3, p)), penalty = rr_num(1, 6),
-                nk = rr_int(7, min(201, 2 * nk), log = TRUE))
+      nk <- .tune_ares_start(ctx)$nk
+      s <- list(degree = if (ncol(ctx$x) > 1L) c(1, 2), penalty = c(1, 1.5, 2, 3, 4, 6),
+                nk = unique(pmin(c(round(nk / 2), nk, 2 * nk), 201)))
       s[!vapply(s, is.null, NA)]
     },
-    start = function(ctx) list(penalty = if ((ctx$args$degree %||% 1) > 1) 3 else 2,
-                               nk = min(200, max(20, 2 * ncol(ctx$x))) + 1),
-    score = .tune_score_folds, fit = .tune_plain_fit("ares"), pred = .tune_resp,
+    start = .tune_ares_start, batch = Inf, steady = TRUE,
+    score = .tune_ares_score, fit = .tune_plain_fit("ares"), pred = .tune_resp,
     weights_arg = "weights", seed_arg = "seed.cv", refuse = "autotune",
     quiet = list(n.boot = 0L, varmod = "none")),
 
@@ -368,11 +404,35 @@
     whole = function(ctx) ctx$metric$name == "rmse" && is.null(ctx$w) &&
       !identical(ctx$args$approx, "nystrom"),
     whole_label = "leave-one-out",
-    space = function(ctx) {
-      s <- .tune_krls_sigma(ctx)
-      list(sigma = rr_num(signif(s / 30, 3), signif(s * 10, 3), log = TRUE))
+    # ard.alpha > 0 gives each column a width of its own, 0 the same one to all
+    defaults = function(ctx) {
+      widths <- if (is.null(ctx$control_space)) .tune_krls_widths(ctx) else "ard.alpha" %in% names(ctx$control_space)
+      if (widths) list(ard = "cheap")
     },
-    start = function(ctx) list(sigma = .tune_krls_sigma(ctx)),
+    space = function(ctx) {
+      if (.tune_krls_poly(ctx)) return(list(poly_c = rr_num(0, 8)))
+      if (identical(ctx$args$whichkernel, "linear")) return(list())
+      s <- .tune_krls_sigma(ctx)
+      c(list(sigma = rr_num(signif(s / 30, 3), signif(s * 10, 3), log = TRUE)),
+        if (.tune_krls_widths(ctx)) list(ard.alpha = c(0, 0.5, 1)))
+    },
+    start = function(ctx) list(sigma = if (!.tune_krls_poly(ctx)) .tune_krls_sigma(ctx), ard.alpha = 0, poly_c = 1),
+    # Of the trials within 1% of the best, the one with the widest kernel. With little signal
+    # a very narrow kernel scores as well as any: it reproduces the training rows and predicts
+    # the mean elsewhere.
+    prefer = function(P, loss, best) {
+      width <- vapply(P, function(p) as.numeric(p$sigma %||% NA)[1L], 0)
+      if (is.na(width[best])) return(best)
+      near <- which(!is.na(loss) & loss <= loss[best] + 0.01 * abs(loss[best]))
+      near[order(-width[near], loss[near])][1L]
+    },
+    # `ard` goes with ard.alpha, so that the settings found work on their own
+    finish = function(best) {
+      if (is.null(best$ard.alpha)) return(best)
+      if (best$ard.alpha > 0) return(c(best, list(ard = "cheap")))
+      best$ard.alpha <- NULL
+      c(best, list(ard = "none"))
+    },
     score = .tune_each_whole(.tune_krls_whole), fit = .tune_plain_fit("krls", "X"),
     pred = function(m, x, ctx) {
       p <- stats::predict(m, newdata = x, type = if (ctx$task == "bin") "prob" else "response")
@@ -390,10 +450,7 @@
       if (!ctx$whole) list(mstop = rr_int(10, 1000, log = TRUE))),
     start = function(ctx) list(mstop = 100L),
     score = .tune_each_whole(.tune_bgam_whole),
-    fit = function(ctx, x, y, a) {
-      if (!is.null(a$mstop)) a$autotune <- FALSE
-      do.call(bgam.default, c(list(x = x, y = y), a))
-    },
+    fit = .tune_plain_fit("bgam"),
     pred = .tune_resp, weights_arg = "weights", refuse = c("autotune", "foldid"),
     quiet = list(n.boot = 0L)),
 
@@ -409,8 +466,20 @@
     whole = function(ctx) !is.null(.tune_enet_measure(ctx)) && is.null(ctx$args$lambda) &&
       (ctx$metric$name != "auc" || ctx$n >= 60),
     whole_label = "cross-validation",
-    space = function(ctx) list(alpha = rr_num(0, 1)),
-    start = function(ctx) list(alpha = 0.5),
+    # relaxing is scored by enet()'s own cross-validation only, which chooses gamma as well
+    space = function(ctx) {
+      ridge <- identical(as.numeric(ctx$args$alpha), 0)
+      c(list(alpha = rr_num(0, 1)), if (ctx$whole && !ridge) list(relax = rr_cat(FALSE, TRUE)))
+    },
+    start = function(ctx) list(alpha = 0.5, relax = FALSE),
+    # The relaxed path contains the penalised one, so its best point is never worse; it has
+    # to be better by 5% to be worth it.
+    prefer = function(P, loss, best) {
+      if (!isTRUE(P[[best]]$relax)) return(best)
+      plain <- which(!vapply(P, function(p) isTRUE(p$relax), NA) & !is.na(loss))
+      i <- plain[which.min(loss[plain])]
+      if (length(i) && loss[best] > 0.95 * loss[i]) i else best
+    },
     score = function(ctx, P, folds, share) {
       if (ctx$holdout && is.null(ctx$args$lambda) && is.null(ctx$args$offset))
         return(.tune_enet_path(ctx, P, folds, share))
@@ -434,7 +503,7 @@
     },
     start = function(ctx) list(lambda = 0.05, K = length(ctx$lev) - 1L),
     score = .tune_score_folds,
-    fit = function(ctx, x, y, a) do.call(plda.default, c(list(x = x, y = y, autotune = FALSE), a)),
+    fit = .tune_plain_fit("plda"),
     pred = function(m, x, ctx) stats::predict(m, newdata = x, type = "posterior"),
     refuse = c("autotune", "lambda_grid")),
 
@@ -467,8 +536,16 @@
 .tune_krls_sigma <- function(ctx) {
   # krls()'s own default, from a fit with a fixed penalty on at most 300 rows
   r <- .tune_rows(ctx, min(1, 300 / ctx$nfit))
-  a <- ctx$args[setdiff(names(ctx$args), c("sigma", "lambda"))]
+  a <- ctx$args[setdiff(names(ctx$args), c("sigma", "lambda", "ard", "ard.alpha"))]
   a[names(ctx$L$quiet)] <- ctx$L$quiet
   s <- .tune_quietly(do.call(krls.default, c(list(X = .tune_sub(ctx, r), y = ctx$y[r], lambda = 1), a)))$sigma
   s[1L]
+}
+
+.tune_krls_poly <- function(ctx) (ctx$args$whichkernel %||% "gaussian") %in% paste0("poly", 1:4)
+# May each column get a kernel width of its own?
+.tune_krls_widths <- function(ctx) {
+  a <- ctx$args
+  (a$whichkernel %||% "gaussian") == "gaussian" && (a$approx %||% "exact") == "exact" &&
+    (a$ard %||% "cheap") == "cheap" && length(a$sigma) < 2L && ncol(ctx$x) > 1L
 }

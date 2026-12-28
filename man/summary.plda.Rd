@@ -25,8 +25,8 @@ Invisibly returns \code{x}.
 Summary method for \code{plda} fits
 }
 \examples{
-fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 summary(fit)
-fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 print(summary(fit))
 }

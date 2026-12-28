@@ -45,7 +45,7 @@ test_that("tie-break upward yields a sparser discriminant at equal CV error", {
              matrix(rnorm(n_per * p), n_per, p) - 3)
   y <- factor(rep(c("a", "b"), each = n_per))
 
-  fit <- plda(x, y, K = 1L, autotune = TRUE, nfold = 5L)
+  fit <- plda(x, y, K = 1L, nfold = 5L)
   nz_chosen <- sum(abs(fit$discrim[, 1]) > 1e-8)
 
   # A fit forced to the smallest tied lambda would be denser. Confirm the
@@ -55,7 +55,7 @@ test_that("tie-break upward yields a sparser discriminant at equal CV error", {
   err <- fit$cv$errors
   tied <- which(err == min(err))
   skip_if(length(tied) < 2L, "no CV ties produced by this DGP")
-  small_fit <- plda(x, y, lambda = grid[min(tied)], K = 1L, autotune = FALSE)
+  small_fit <- plda(x, y, lambda = grid[min(tied)], K = 1L)
   nz_small <- sum(abs(small_fit$discrim[, 1]) > 1e-8)
   expect_lte(nz_chosen, nz_small)
 })

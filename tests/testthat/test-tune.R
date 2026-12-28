@@ -203,7 +203,7 @@ test_that("supplied arguments stay fixed in the fitters, formula or not", {
     expect_true(is.call(h$call))
     expect_lt(object.size(h$call), 10000)
   }
-  expect_message(l <- lasso(d$x, d$y, tune = TRUE), "fixed")
+  expect_message(l <- ridge(d$x, d$y, tune = TRUE), "fixed")
   expect_null(l$tuning)
   expect_null(ares(d$x, d$y, tune = FALSE)$tuning)
   expect_error(ares(d$x, d$y, tune = "warp"), "tune")
@@ -328,8 +328,9 @@ test_that("meep tunes per fold with clusters, and refuses what it cannot do", {
   expect_error(meep(d$x, d$y, tune = "none", tune.control = TRUE), "none")
   expect_error(meep(d$x, d$y, tune.control = rr_tune_control(space = list(degree = 1:2))), "learner")
   expect_error(meep(d$x, d$y, tune.control = rr_tune_control(folds = rep(1:2, 75))), "number")
-  expect_warning(meep(d$x, d$y, learners = c("ares", "ols"), folds = 2, ares_args = list(autotune = TRUE),
-                      tune.control = ct, seed = 1), "autotune")
+  # `autotune` in ares_args is dropped: meep's own `tune` decides
+  expect_silent(meep(d$x, d$y, learners = c("ares", "ols"), folds = 2, ares_args = list(autotune = TRUE),
+                     tune.control = ct, seed = 1))
 })
 
 test_that("print.rr_tune_control() shows the search space, also by learner", {
@@ -510,4 +511,86 @@ test_that("a control says which validation set it uses, and eval_set rules out f
   expect_error(boosted_trees(vd$x, vd$y, eval_set = list(vd$x, vd$y), tune = rr_tune_control(repeats = 2)),
                "folds")
   expect_error(rr_tune("cart", vd$x, vd$cl, trials = 2, validation = 0.2, cluster = rep(1, vd$n)), "two clusters")
+})
+
+test_that("ares() trials that share a forward pass score as separate fits do", {
+  d <- tune_data(160)
+  grid <- list(degree = 1:2, penalty = c(1, 3), nk = c(9, 15, 41))
+  run <- function(y, fam, ...) {
+    r <- rr_tune("ares", d$x, y, list(family = fam),
+                 control = rr_tune_control("grid", folds = 3, seed = 4, space = c(grid, list(...))))$trials
+    if (!is.null(r$thresh)) r <- r[r$thresh == 0.001, ]
+    r[order(r$degree, r$penalty, r$nk), ]
+  }
+  for (fam in c("gaussian", "binomial", "poisson")) {
+    y <- switch(fam, gaussian = d$y, binomial = as.numeric(d$y > 0), poisson = round(exp(d$y / sd(d$y))))
+    s <- run(y, fam)
+    a <- run(y, fam, thresh = c(0.001, 0.002))       # `thresh` makes every trial a fit of its own
+    a <- a[match(paste(s$degree, s$penalty, s$nk), paste(a$degree, a$penalty, a$nk)), ]
+    done <- s$status == "done" & a$status %in% "done"
+    expect_gt(sum(done), 5)
+    expect_equal(s$value[done], a$value[done], tolerance = 1e-8)
+  }
+})
+
+test_that("ares() keeps its defaults when the gain of a trial rests on one fold", {
+  rests <- roadrunner:::.tune_rests_on_one
+  expect_true(rests(c(5, -0.1, 0, 0, -0.2)))
+  expect_false(rests(c(5, 0.2, 0.1, 0, -0.1)))
+  set.seed(3)
+  x <- matrix(rnorm(80 * 4), 80)
+  kept <- vapply(1:12, function(i) {
+    r <- rr_tune("ares", x, rnorm(80), control = rr_tune_control(seed = i))
+    if (isTRUE(r$kept_defaults)) {
+      expect_equal(r$value, r$default_value)
+      expect_output(print(r), "defaults are kept")
+    }
+    isTRUE(r$kept_defaults)
+  }, NA)
+  expect_true(any(kept))
+})
+
+test_that("krls() tunes a width for each column", {
+  set.seed(8)
+  x <- matrix(rnorm(150 * 6), 150)
+  y <- sin(2 * x[, 1]) + 0.5 * x[, 2] + rnorm(150, sd = 0.2)
+  f <- krls(x, y, tune = rr_tune_control(trials = 12, seed = 1), derivative = FALSE, vcov = FALSE)
+  expect_true("ard.alpha" %in% names(f$tuning$trials))
+  expect_identical(f$tuning$best$ard, "cheap")
+  expect_gt(length(unique(f$sigma_vec)), 1)
+  # the settings found give the same fit on their own
+  g <- do.call(krls, c(list(x, y, derivative = FALSE, vcov = FALSE), f$tuning$best))
+  expect_equal(g$fitted, f$fitted)
+  # no widths to scale with a single column, or when `ard` is given
+  one <- rr_tune_space("krls", x[, 1, drop = FALSE], y)
+  expect_false("ard.alpha" %in% names(one))
+  expect_false("ard.alpha" %in% names(rr_tune_space("krls", x, y, list(ard = "none"))))
+  expect_equal(krls(x, y, ard = "cheap", ard.alpha = 0)$fitted, krls(x, y)$fitted)
+})
+
+test_that("krls() takes the widest of the kernels that score alike", {
+  L <- roadrunner:::.tune_learners$krls
+  P <- list(list(sigma = 1), list(sigma = 5), list(sigma = 20), list(sigma = 90))
+  expect_equal(L$prefer(P, c(1, 1.005, 1.009, 1.02), 1L), 3L)
+  expect_equal(L$prefer(P, c(1, NA, 1.2, 1.3), 1L), 1L)
+  expect_equal(L$prefer(list(list(poly_c = 1), list(poly_c = 2)), c(1.001, 1), 2L), 2L)
+  # pure noise is not reproduced
+  set.seed(4005)
+  x <- matrix(rnorm(2000), 200)
+  f <- krls(x, rnorm(200), tune = rr_tune_control(seed = 1), derivative = FALSE, vcov = FALSE)
+  expect_lt(f$R2, 0.5)
+})
+
+test_that("enet() is relaxed only for a clear gain", {
+  L <- roadrunner:::.tune_learners$enet
+  P <- list(list(relax = FALSE), list(relax = TRUE), list(relax = FALSE))
+  expect_equal(L$prefer(P, c(1, 0.97, 1.2), 2L), 1L)
+  expect_equal(L$prefer(P, c(1, 0.80, 1.2), 2L), 2L)
+  expect_equal(L$prefer(P, c(1, 1.10, 0.9), 3L), 3L)
+  set.seed(5)
+  x <- matrix(rnorm(200 * 30), 200)
+  y <- 3 * x[, 1] - 2 * x[, 2] + rnorm(200)
+  f <- enet(x, y, tune = rr_tune_control(trials = 8, seed = 1))
+  expect_true(all(c("alpha", "relax") %in% names(f$tuning$best)))
+  expect_length(rr_tune_space("enet", x, y, list(alpha = 0)), 0)
 })
