@@ -272,7 +272,7 @@ ares.formula <- function(x, data = NULL, subset = NULL, ..., y = NULL) {
 #  Main default method
 # ============================================================================
 #
-# Orchestrates: input validation, default selection, 
+# Orchestrates: input validation, default selection,
 # optional CV pruning, optional bagging, and the C++ engine call(s).
 #
 # Returns an object of class "ares" with the components documented at the
