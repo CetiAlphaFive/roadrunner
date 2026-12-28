@@ -2174,9 +2174,8 @@ meep <- function(X, y, treatment = NULL,
       for (lname in tunable) {
         if (!.meep_learner_family_ok(lname, fam_key, TRUE)) next
         got <- .meep_tune_learner(learner_specs[[match(lname, learner_names)]], lname, X,
-                                  fam_resp[[fam_key]], fam_key, weights, cluster, tune_with)
-        if (verbose && is.null(tune.control))
-          message("  [tune=once] froze hyperparameters for learner ", lname)
+                                  fam_resp[[fam_key]], fam_key, weights, cluster, tune_with,
+                                  report = verbose && is.null(tune.control))
         frozen[[fam_key]][[lname]] <- got$best
         tuning[[fam_key]][[lname]] <- got
       }
@@ -2677,7 +2676,7 @@ meep <- function(X, y, treatment = NULL,
 
 # The search for one learner on all rows. When it fails the learner keeps its defaults, with
 # a warning.
-.meep_tune_learner <- function(spec, lname, X, y, family, weights, cluster, control) {
+.meep_tune_learner <- function(spec, lname, X, y, family, weights, cluster, control, report = FALSE) {
   fit <- tryCatch(suppressMessages(
     spec$fit(X, y, family, weights, .meep_tune_hp(control, cluster, search_only = TRUE))),
     error = function(e) e)
@@ -2691,6 +2690,7 @@ meep <- function(X, y, treatment = NULL,
   if (!is.null(r) && control$verbose)
     message("  [tune.control] ", lname, " (", family, "): ", r$metric, " ",
             format(signif(r$value, 4)), ", defaults ", format(signif(r$default_value, 4)))
+  if (report) message("  [tune=once] froze hyperparameters for learner ", lname)
   r
 }
 
