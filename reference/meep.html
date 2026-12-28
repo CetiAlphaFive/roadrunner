@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -464,7 +464,8 @@ With <code>tune.control</code> every learner that has settings is tuned by <code
 (<code>"once"</code>), or separately in every fold (<code>"per_fold"</code>). Arguments in a learner's <code>*_args</code>
 stay fixed, <code>cluster</code> and <code>weights</code> are respected, and the searches are returned in
 <code>$tuning</code> (with <code>"once"</code>). Example:
-<code>meep(X, y, treatment, learners = c("frf", "boosted_trees"), tune.control = rr_tune_control(trials = 30))</code>.</p>
+<code>meep(X, y, treatment, learners = c("frf", "boosted_trees"), tune.control = rr_tune_control(trials = 30))</code>.
+<code>rr_tune_control(validation = 0.2)</code> tunes on a random fifth of the rows in place of cross-validation.</p>
     </div>
     <div class="section level2">
     <h2 id="propensity-calibration">Propensity calibration<a class="anchor" aria-label="anchor" href="#propensity-calibration"></a></h2>

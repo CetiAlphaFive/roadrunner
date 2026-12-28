@@ -16,6 +16,8 @@ rr_tune_control(
   trials = 40L,
   folds = 5L,
   repeats = 1L,
+  validation = NULL,
+  refit = NULL,
   metric = "auto",
   space = NULL,
   race = TRUE,
@@ -52,8 +54,22 @@ rr_tune_control(
 
 - repeats:
 
-  Repeat the cross-validation this many times with new folds. Steadier
-  on small data, and as many times slower.
+  Repeat the cross-validation this many times with new folds, or draw
+  this many validation sets when `validation` is a share. Steadier on
+  small data, and as many times slower.
+
+- validation:
+
+  Score settings on one validation set in place of cross-validation: a
+  share of the rows such as `0.2`, drawn at random (`TRUE` for 0.2); a
+  logical vector, `TRUE` for the rows to hold out; or a set of its own,
+  `list(x, y)`, optionally with `weights`. See *Validation set*.
+
+- refit:
+
+  After a search with a `validation` set, should the final fit learn
+  from its rows too? Default: yes for rows held out of `x`, no for a set
+  given as a list.
 
 - metric:
 
@@ -150,6 +166,31 @@ A list of class `"rr_tune_control"`.
 The first trial is always the learner's own default settings, so a
 search can only replace them with something that did better on the same
 held-out rows.
+
+## Validation set
+
+With `validation` each setting is fitted once instead of once per fold,
+which is several times faster, but the choice rests on fewer rows. It
+suits large data; on small data cross-validation is the safer choice.
+The held-out rows also choose the number of rounds of `boosted_trees`
+and `bgam` and the `lambda` of `enet`; `frf`, `ferns` and `krls` are
+scored on them in place of their out-of-bag or leave-one-out error.
+
+- `validation = 0.2` draws the rows at random, with classes and low and
+  high responses in proportion and the rows of a `cluster` together. The
+  final fit uses all rows. This is the default of CatBoost's
+  `grid_search()`.
+
+- A logical vector chooses the rows, for instance the latest ones of a
+  time series.
+
+- `validation = list(x_valid, y_valid)` is a set of its own, which the
+  final fit does not see, unless `refit = TRUE`.
+  `boosted_trees(x, y, eval_set = list(x_valid, y_valid), tune = TRUE)`
+  is the same.
+
+`repeats = 3` with a share draws three validation sets and averages over
+them.
 
 ## Racing
 

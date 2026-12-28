@@ -233,7 +233,8 @@ bgam(
 - foldid:
 
   Optional fold numbers, one per row, for the cross-validation of
-  `mstop`, in place of `nfold` and `seed.cv`.
+  `mstop`, or a logical vector with `TRUE` for the rows of one
+  validation set that chooses it, in place of `nfold` and `seed.cv`.
 
 - tune:
 

@@ -442,6 +442,8 @@ of nuisance on all rows (`"once"`), or separately in every fold
 and `weights` are respected, and the searches are returned in `$tuning`
 (with `"once"`). Example:
 `meep(X, y, treatment, learners = c("frf", "boosted_trees"), tune.control = rr_tune_control(trials = 30))`.
+`rr_tune_control(validation = 0.2)` tunes on a random fifth of the rows
+in place of cross-validation.
 
 ## Propensity calibration
 

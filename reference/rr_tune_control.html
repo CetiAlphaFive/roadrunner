@@ -11,7 +11,7 @@ meep(), or give the same options to rr_tune() directly."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9102</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -50,6 +50,8 @@ meep(), or give the same options to rr_tune() directly."></head><body>
 <span>  trials <span class="op">=</span> <span class="fl">40L</span>,</span>
 <span>  folds <span class="op">=</span> <span class="fl">5L</span>,</span>
 <span>  repeats <span class="op">=</span> <span class="fl">1L</span>,</span>
+<span>  validation <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  refit <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  metric <span class="op">=</span> <span class="st">"auto"</span>,</span>
 <span>  space <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  race <span class="op">=</span> <span class="cn">TRUE</span>,</span>
@@ -82,8 +84,21 @@ folds when <code>cluster</code> or a vector of folds is given).</p></dd>
 
 
 <dt id="arg-repeats">repeats<a class="anchor" aria-label="anchor" href="#arg-repeats"></a></dt>
-<dd><p>Repeat the cross-validation this many times with new folds. Steadier on
-small data, and as many times slower.</p></dd>
+<dd><p>Repeat the cross-validation this many times with new folds, or draw this many
+validation sets when <code>validation</code> is a share. Steadier on small data, and as many times
+slower.</p></dd>
+
+
+<dt id="arg-validation">validation<a class="anchor" aria-label="anchor" href="#arg-validation"></a></dt>
+<dd><p>Score settings on one validation set in place of cross-validation: a
+share of the rows such as <code>0.2</code>, drawn at random (<code>TRUE</code> for 0.2); a logical vector, <code>TRUE</code>
+for the rows to hold out; or a set of its own, <code>list(x, y)</code>, optionally with <code>weights</code>.
+See <em>Validation set</em>.</p></dd>
+
+
+<dt id="arg-refit">refit<a class="anchor" aria-label="anchor" href="#arg-refit"></a></dt>
+<dd><p>After a search with a <code>validation</code> set, should the final fit learn from its rows
+too? Default: yes for rows held out of <code>x</code>, no for a set given as a list.</p></dd>
 
 
 <dt id="arg-metric">metric<a class="anchor" aria-label="anchor" href="#arg-metric"></a></dt>
@@ -164,6 +179,22 @@ there are enough trials, which is the BOHB method (Falkner, Klein and Hutter 201
 in all.</p></li>
 </ul><p>The first trial is always the learner's own default settings, so a search can only
 replace them with something that did better on the same held-out rows.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="validation-set">Validation set<a class="anchor" aria-label="anchor" href="#validation-set"></a></h2>
+
+
+<p>With <code>validation</code> each setting is fitted once instead of once per fold, which is several times
+faster, but the choice rests on fewer rows. It suits large data; on small data
+cross-validation is the safer choice. The held-out rows also choose the number of rounds of
+<code>boosted_trees</code> and <code>bgam</code> and the <code>lambda</code> of <code>enet</code>; <code>frf</code>, <code>ferns</code> and <code>krls</code> are scored
+on them in place of their out-of-bag or leave-one-out error.</p><ul><li><p><code>validation = 0.2</code> draws the rows at random, with classes and low and high responses in
+proportion and the rows of a <code>cluster</code> together. The final fit uses all rows. This is the
+default of CatBoost's <code>grid_search()</code>.</p></li>
+<li><p>A logical vector chooses the rows, for instance the latest ones of a time series.</p></li>
+<li><p><code>validation = list(x_valid, y_valid)</code> is a set of its own, which the final fit does not
+see, unless <code>refit = TRUE</code>. <code>boosted_trees(x, y, eval_set = list(x_valid, y_valid), tune = TRUE)</code> is the same.</p></li>
+</ul><p><code>repeats = 3</code> with a share draws three validation sets and averages over them.</p>
     </div>
     <div class="section level2">
     <h2 id="racing">Racing<a class="anchor" aria-label="anchor" href="#racing"></a></h2>

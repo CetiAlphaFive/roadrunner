@@ -183,7 +183,9 @@ boosted_trees(
 - eval_set:
 
   Optional `list(x, y)` (and optionally `weights`) on which the loss is
-  tracked after every tree.
+  tracked after every tree. With `tune` it takes the place of
+  cross-validation: the settings and the number of trees that do best on
+  it are chosen, and the fit does not learn from it.
 
 - early_stopping_rounds:
 

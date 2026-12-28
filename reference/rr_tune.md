@@ -101,6 +101,11 @@ A list of class `"rr_tune"`:
 
   the final fit, when `fit = TRUE`;
 
+- validation:
+
+  the row numbers of the validation set, a list with one vector for each
+  repeat, when they were held out of `x`;
+
 - learner, args, space, method, folds, seed, seconds:
 
   how it was run.
@@ -179,6 +184,14 @@ fit$tuning$best
 #> $nk
 #> [1] 40
 #> 
+
+# a validation set in place of cross-validation: a fifth of the rows
+rr_tune("ares", x, y, trials = 15, validation = 0.2, seed = 1)
+#> Tuned ares(): 15 trials (gp), 0 s
+#>   rmse: 0.31653 (defaults: 1.448), a validation set of 60 rows
+#>   degree = 2
+#>   penalty = 4.234
+#>   nk = 22
 
 # a model of your own
 nn <- list(fit = function(x, y, weights, k) list(x = x, y = y, k = k),
