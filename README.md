@@ -305,6 +305,14 @@ rr_tune("boosted_trees", x, y, trials = 60,
 meep(X, Y, treatment = D, learners = c("frf", "boosted_trees"), tune.control = TRUE)
 ```
 
+Settings are compared by cross-validation, or on a validation set, as in CatBoost:
+
+```r
+rr_tune("ares", x, y, validation = 0.2)                   # a random fifth; the final fit uses all rows
+rr_tune("ares", x, y, validation = year >= 2024)          # rows you choose
+boosted_trees(x, y, eval_set = list(xv, yv), tune = TRUE) # a set of its own, never trained on
+```
+
 Methods: `"grid"`, `"random"`, `"sobol"`, `"tpe"`, `"gp"` (default), `"forest"` and `"hyperband"`, all in C++ without further packages. See `?rr_tune_control`.
 
 ### Causal ensembles via `meep()`

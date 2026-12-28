@@ -140,7 +140,8 @@
 #'   the central-fit values; no re-autotune per replicate.
 #' @param seed Optional integer RNG seed for the bagging loop.  Default
 #'   `NULL`.
-#' @param foldid Optional fold numbers, one per row, for the cross-validation of `mstop`,
+#' @param foldid Optional fold numbers, one per row, for the cross-validation of `mstop`, or a
+#'   logical vector with `TRUE` for the rows of one validation set that chooses it,
 #'   in place of `nfold` and `seed.cv`.
 #' @param nthreads Number of threads.  `0` (the default) uses
 #'   `getOption("roadrunner.nthreads")` when that is set and every available
@@ -422,7 +423,8 @@ bgam.default <- function(x, y,
       stop("bgam: foldid must have one fold per row, at least two folds and no missing ",
            "values.", call. = FALSE)
     if (!is.null(na_res$keep)) foldid <- foldid[na_res$keep]
-    foldid <- match(foldid, sort(unique(foldid)))
+    # fold 0 is never held out
+    foldid <- if (is.logical(foldid)) as.integer(foldid) else match(foldid, sort(unique(foldid)))
   }
   na_medians <- na_res$na.medians
   na_idx <- if (!is.null(na_res$keep)) which(!na_res$keep) else NULL
@@ -599,17 +601,14 @@ bgam.default <- function(x, y,
   }
 
   # ---- F0 initialization --------------------------------------------------
-  if (isTRUE(intercept)) {
-    if (identical(family, "gaussian")) {
-      F0_scalar <- if (is.null(weights)) mean(y) else stats::weighted.mean(y, weights)
-    } else {
-      my <- if (is.null(weights)) mean(y) else stats::weighted.mean(y, weights)
-      my <- max(0.001, min(0.999, my))
-      F0_scalar <- log(my / (1 - my))
-    }
-  } else {
-    F0_scalar <- 0
+  start_at <- function(rows) {
+    if (!isTRUE(intercept)) return(0)
+    m <- if (is.null(weights)) mean(y[rows]) else stats::weighted.mean(y[rows], weights[rows])
+    if (identical(family, "gaussian")) return(m)
+    m <- max(0.001, min(0.999, m))
+    log(m / (1 - m))
   }
+  F0_scalar <- start_at(seq_len(n))
   F0_vec <- rep(F0_scalar, n)
 
   # ---- Autotune CV mstop --------------------------------------------------
@@ -619,7 +618,8 @@ bgam.default <- function(x, y,
       x = x, y = y, family = family,
       nu = nu, mstop_max = mstop_max, nfold = nfold, seed.cv = seed.cv,
       B_list = band_list, DtD_list = DtD_list, lambda_vec = lambda_vec,
-      F0_scalar = F0_scalar, nthreads = nthreads, weights = weights,
+      F0_scalar = if (any(foldid == 0L)) start_at(which(foldid == 0L)) else F0_scalar,
+      nthreads = nthreads, weights = weights,
       degree = degree, foldid = foldid
     )
     mstop_opt <- cv_result$mstop_opt

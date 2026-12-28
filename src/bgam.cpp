@@ -1393,7 +1393,8 @@ Rcpp::List bgam_boost_cpp(
 // error, or the mean binomial deviance). With prior weights the fold models
 // are fitted with them and the held-out mean is weighted by them.
 //
-// fold_id: fold of each row, 1..nfold. A fold with fewer than 5 training
+// fold_id: fold of each row, 1..nfold, or 0 for a row that is never held out.
+// A fold with fewer than 5 training
 // rows or no held-out row is skipped (its row of the result is NA).
 // nthreads: folds run in parallel on that many threads (0 or -1 = TBB
 // default; 1 = serial). Each fold is a serial run, so the result does not
@@ -1495,8 +1496,8 @@ Rcpp::NumericMatrix bgam_cv_cpp(
   std::vector<std::vector<int>> tr(nfold), te(nfold);
   for (int i = 0; i < n; ++i) {
     const int f = fold_id[i];
-    if (f < 1 || f > nfold)
-      Rcpp::stop("bgam_cv_cpp: fold_id must be in 1..nfold.");
+    if (f < 0 || f > nfold)
+      Rcpp::stop("bgam_cv_cpp: fold_id must be in 0..nfold.");
     for (int k = 0; k < nfold; ++k)
       (k == f - 1 ? te[k] : tr[k]).push_back(i);
   }

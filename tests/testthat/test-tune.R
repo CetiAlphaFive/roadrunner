@@ -331,3 +331,183 @@ test_that("meep tunes per fold with clusters, and refuses what it cannot do", {
   expect_warning(meep(d$x, d$y, learners = c("ares", "ols"), folds = 2, ares_args = list(autotune = TRUE),
                       tune.control = ct, seed = 1), "autotune")
 })
+
+test_that("print.rr_tune_control() shows the search space, also by learner", {
+  expect_output(print(rr_tune_control(space = list(ares = list(degree = 1:2), frf = list(mtry = 1:3)))),
+                "search spaces for ares, frf")
+  expect_output(print(rr_tune_control(space = list(degree = 1:2, penalty = rr_num(1, 6)))),
+                "degree: one of 1, 2.*penalty: number from 1 to 6")
+})
+
+# ---- validation sets ----------------------------------------------------------------
+
+vd <- local({
+  set.seed(11)
+  n <- 240
+  x <- data.frame(a = rnorm(n), b = rnorm(n), g = factor(sample(letters[1:3], n, TRUE)))
+  m <- sin(2 * x$a) + x$b * (x$g == "a")
+  list(x = x, y = m + rnorm(n, sd = 0.3), cl = factor(ifelse(m + rnorm(n) > 0.2, "yes", "no")),
+       v = seq_len(n) %in% sample(n, 60), n = n)
+})
+
+test_that("a validation set scores a trial as one fit on the other rows does", {
+  v <- vd$v
+  r <- rr_tune("ares", vd$x, vd$y, trials = 6, validation = v, seed = 1)
+  expect_true(all(r$trials$folds == 1L))
+  p <- r$trials[3L, ]
+  f <- ares(vd$x[!v, ], vd$y[!v], degree = p$degree, penalty = p$penalty, nk = p$nk)
+  expect_equal(p$loss, mean((predict(f, vd$x[v, ]) - vd$y[v])^2), tolerance = 1e-3)
+  expect_equal(r$validation, list(which(v)))
+  # the final fit uses all rows, or only the others
+  all <- do.call(ares, c(list(vd$x, vd$y), r$best))
+  expect_equal(predict(r, vd$x), predict(all, vd$x))
+  r2 <- rr_tune("ares", vd$x, vd$y, trials = 6, validation = v, refit = FALSE, seed = 1)
+  expect_equal(r2$best, r$best)
+  expect_equal(predict(r2, vd$x), predict(do.call(ares, c(list(vd$x[!v, ], vd$y[!v]), r$best)), vd$x))
+  # a set of its own is the same search, and stays out of the fit
+  r3 <- rr_tune("ares", vd$x[!v, ], vd$y[!v], trials = 6, seed = 1,
+                validation = list(vd$x[v, c("g", "b", "a")], vd$y[v]))
+  expect_equal(r3$trials$loss, r$trials$loss)
+  expect_equal(predict(r3, vd$x), predict(r2, vd$x))
+  expect_output(print(r3), "a validation set of 60 rows")
+})
+
+test_that("the validation set chooses rounds and lambda", {
+  v <- vd$v
+  tr <- !v
+  r <- rr_tune("bgam", vd$x, vd$y, trials = 1, validation = v, refit = FALSE, seed = 1)
+  loss <- function(m) mean((predict(bgam(vd$x[tr, ], vd$y[tr], mstop = m), vd$x[v, ]) - vd$y[v])^2)
+  expect_lt(loss(r$best$mstop), min(loss(10L), loss(r$best$mstop + 300L)) + 1e-3)
+  e <- rr_tune("enet", vd$x, vd$y, args = list(alpha = 1), trials = 1, validation = v,
+               space = list(nlambda = c(50, 100)), refit = FALSE, seed = 1)
+  f <- enet(vd$x[tr, ], vd$y[tr], alpha = 1, nfolds = 0, nlambda = e$best$nlambda)
+  ls <- vapply(f$lambda, function(s) mean((predict(f, vd$x[v, ], s = s) - vd$y[v])^2), 1)
+  expect_equal(min(e$trials$loss), min(ls), tolerance = 1e-6)
+  expect_equal(e$best$lambda, f$lambda[which.min(ls)])
+})
+
+test_that("boosted_trees() tunes on its eval_set", {
+  v <- vd$v
+  ev <- list(vd$x[v, ], vd$y[v])
+  ctl <- rr_tune_control(trials = 5, seed = 3)
+  f <- boosted_trees(vd$x[!v, ], vd$y[!v], eval_set = ev, seed = 3, tune = ctl)
+  expect_match(f$tuning$folds, "60 rows")
+  mse <- mean((predict(f, vd$x[v, ]) - vd$y[v])^2)
+  expect_equal(mse, min(f$tuning$trials$loss), tolerance = 1e-6)
+  # the first trial is the fit without tuning
+  f0 <- boosted_trees(vd$x[!v, ], vd$y[!v], eval_set = ev, seed = 3, early_stopping_rounds = 50)
+  expect_equal(f$tuning$trials$loss[1L], mean((predict(f0, vd$x[v, ]) - vd$y[v])^2), tolerance = 1e-3)
+  # iterations is an upper limit with an eval_set
+  g <- boosted_trees(vd$x[!v, ], vd$y[!v], eval_set = ev, iterations = 40, seed = 3, tune = ctl)
+  expect_lte(g$tuning$best$iterations, 40)
+  expect_error(boosted_trees(vd$x, vd$y, eval_set = ev, tune = rr_tune_control(validation = 0.2)), "not both")
+  expect_error(boosted_trees(vd$x, vd$y, eval_set = ev, tune = rr_tune_control(repeats = 2)), "eval_set")
+})
+
+test_that("a random validation set keeps proportions and clusters", {
+  w <- rr_tune("cart", vd$x, vd$cl, trials = 3, validation = 0.25, seed = 5)$validation[[1L]]
+  expect_equal(length(w), 60, tolerance = 0.02)
+  expect_equal(mean(vd$cl[w] == "yes"), mean(vd$cl == "yes"), tolerance = 0.05)
+  id <- rep(1:40, each = 6)
+  w <- rr_tune("cart", vd$x, vd$cl, trials = 3, validation = 0.25, cluster = id, seed = 5)$validation[[1L]]
+  expect_equal(length(intersect(id[w], id[-w])), 0)
+  expect_equal(length(w), 60)
+  r <- rr_tune("cart", vd$x, vd$cl, trials = 3, validation = TRUE, repeats = 3, race = FALSE, seed = 5)
+  expect_length(unique(r$validation), 3)
+  expect_equal(lengths(r$validation), rep(48L, 3), tolerance = 0.05)
+  expect_true(all(r$trials$folds == 3L))
+  s <- .Random.seed
+  a <- frf(x = vd$x, y = vd$cl, tune = rr_tune_control(trials = 4, validation = 0.2, seed = 2), num.threads = 1)
+  b <- frf(x = vd$x, y = vd$cl, tune = rr_tune_control(trials = 4, validation = 0.2, seed = 2), num.threads = 2)
+  expect_identical(a$tuning$trials$loss, b$tuning$trials$loss)
+  expect_identical(s, .Random.seed)
+})
+
+test_that("weights of a validation set enter the loss", {
+  v <- vd$v
+  w <- seq_len(60) / 60
+  r <- rr_tune("ares", vd$x[!v, ], vd$y[!v], trials = 1, space = list(degree = 1:2), seed = 1,
+               validation = list(x = vd$x[v, ], y = vd$y[v], weights = w))
+  f <- ares(vd$x[!v, ], vd$y[!v])
+  expect_equal(r$trials$loss[1L], weighted.mean((predict(f, vd$x[v, ]) - vd$y[v])^2, w), tolerance = 1e-6)
+})
+
+test_that("validation is checked", {
+  expect_error(rr_tune_control(validation = 2), "share")
+  expect_error(rr_tune_control(validation = c(TRUE, TRUE)), "share")
+  expect_error(rr_tune_control(validation = 0.2, folds = 3), "not both")
+  expect_error(rr_tune_control(validation = vd$v, repeats = 2), "repeats")
+  expect_error(rr_tune_control(refit = FALSE), "validation")
+  expect_null(rr_tune_control(validation = FALSE)$validation)
+  expect_output(print(rr_tune_control(validation = 0.2)), "validation on 20% of the rows")
+  tn <- function(v, y = vd$y) rr_tune("ares", vd$x, y, trials = 2, validation = v, seed = 1)
+  expect_error(tn(c(TRUE, FALSE)), "one value per row")
+  expect_error(tn(list(vd$x[1:2], vd$y)), "lacks column")
+  expect_error(tn(list(vd$x, vd$y[1:3])), "one value per row")
+  expect_error(tn(list(vd$x, as.character(vd$y))), "another type")
+  expect_error(tn(list(transform(vd$x, a = "k"), vd$y)), "column a")
+  expect_error(rr_tune("cart", vd$x, vd$cl, trials = 2, validation = list(vd$x, rep("maybe", vd$n))),
+               "class that y lacks")
+})
+
+test_that("meep() tunes on a validation share", {
+  D <- as.integer(vd$cl == "yes")
+  m <- suppressWarnings(meep(vd$x[1:2], vd$y, treatment = D, learners = "ares", folds = 2, seed = 1,
+                             tune.control = rr_tune_control(trials = 4, validation = 0.25)))
+  expect_match(m$tuning$gaussian$ares$folds, "validation set of 60")
+  expect_error(meep(vd$x[1:2], vd$y, learners = "ares", tune.control = rr_tune_control(validation = vd$v)),
+               "share")
+})
+
+test_that("the enet loss on a validation set is that of the returned fit", {
+  set.seed(1)
+  x <- matrix(rnorm(900), 300)
+  y <- x[, 1] + rnorm(300)
+  v <- rep(c(TRUE, FALSE, FALSE, FALSE), 75)
+  r <- rr_tune("enet", x, y, validation = v, refit = FALSE, trials = 2, seed = 1)
+  expect_equal(r$value, sqrt(mean((predict(r, x[v, ]) - y[v])^2)), tolerance = 1e-4)
+  y3 <- cut(y, 3, labels = c("a", "b", "c"))
+  r <- rr_tune("enet", x, y3, validation = v, refit = FALSE, trials = 2, seed = 1)
+  p <- matrix(predict(r, x[v, ], type = "response"), 75)
+  expect_equal(r$value, -mean(log(p[cbind(1:75, as.integer(y3[v]))])), tolerance = 1e-3)
+})
+
+test_that("with refit = TRUE the final fit also learns from a separate set", {
+  v <- vd$v
+  o <- c(which(!v), which(v))
+  w <- rep(c(1, 2), length.out = vd$n)
+  r <- rr_tune("ares", vd$x[!v, ], vd$y[!v], weights = w[!v], trials = 2, seed = 1, refit = TRUE,
+               validation = list(x = vd$x[v, ], y = vd$y[v], weights = w[v]))
+  f <- do.call(ares, c(list(vd$x[o, ], vd$y[o], weights = w[o]), r$best))
+  expect_equal(as.numeric(predict(r, vd$x)), as.numeric(predict(f, vd$x)))
+  expect_error(rr_tune("ares", vd$x[!v, ], vd$y[!v], trials = 2,
+                       validation = list(x = vd$x[v, ], y = vd$y[v], weights = -w[v])), "non-negative")
+})
+
+test_that("a separate set may be a data frame, matched by column name and type", {
+  set.seed(3)
+  d <- data.frame(a = rnorm(120), g = factor(sample(c("u", "v", "w"), 120, TRUE)))
+  y <- d$a + (d$g == "u") + rnorm(120, sd = 0.2)
+  tr <- 1:90
+  tn <- function(v, x = d[tr, ], yv = y[-tr])
+    rr_tune("ares", x, y[tr], trials = 2, seed = 1, validation = list(v, yv))
+  r <- tn(d[-tr, 2:1])
+  expect_equal(r$value, sqrt(mean((predict(r, d[-tr, ]) - y[-tr])^2)))
+  expect_equal(tn(d[-tr, ], yv = data.frame(y = y[-tr]))$value, r$value)
+  expect_equal(tn(d[-tr, ], yv = matrix(y[-tr]))$value, r$value)
+  expect_error(tn(d[-tr, "a", drop = FALSE]), "lacks column")
+  expect_error(tn(transform(d[-tr, ], g = as.integer(g))), "category in x and a number")
+  expect_error(tn(d$a[-tr]), "matrix or data frame")
+  expect_error(tn(d[0, ], yv = numeric()), "no rows")
+  m <- unname(cbind(d$a, rnorm(120)))
+  expect_error(tn(m[-tr, 1, drop = FALSE], x = m[tr, ]), "has 1 columns, x has 2")
+  expect_equal(tn(as.data.frame(m[-tr, ]), x = m[tr, ])$value, tn(m[-tr, ], x = m[tr, ])$value)
+})
+
+test_that("a control says which validation set it uses, and eval_set rules out folds", {
+  expect_output(print(rr_tune_control(validation = vd$v)), "validation on 60 of the rows")
+  expect_output(print(rr_tune_control(validation = list(vd$x, vd$y))), paste("validation on", vd$n, "separate rows"))
+  expect_error(boosted_trees(vd$x, vd$y, eval_set = list(vd$x, vd$y), tune = rr_tune_control(repeats = 2)),
+               "folds")
+  expect_error(rr_tune("cart", vd$x, vd$cl, trials = 2, validation = 0.2, cluster = rep(1, vd$n)), "two clusters")
+})

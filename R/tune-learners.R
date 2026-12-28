@@ -11,6 +11,7 @@
 #                      fit resolve their data-dependent defaults alike
 #   whole(ctx)         optional: can a setting be scored on all rows at once (out of bag,
 #                      leave one out, the fitter's own cross-validation)?
+#   own_split          TRUE when the fitter's own cross-validation also takes one validation set
 #   own_cv             TRUE when `whole` is the fitter's own cross-validation on our folds
 #   whole_label        how to describe that in print()
 #   score(ctx, P, folds, share)
@@ -99,7 +100,7 @@
          w <- a$weights
          a$weights <- NULL
          m <- do.call(l$fit, c(list(x, y, w), a))
-         if (identical(nrow(x), ctx$n)) list(object = m, predict = l$predict) else m
+         if (isTRUE(ctx$final)) list(object = m, predict = l$predict) else m
        },
        pred = function(m, x, ctx) l$predict(m, x),
        score = .tune_score_folds)
@@ -109,14 +110,15 @@
 
 .tune_bt_score <- function(ctx, P, folds, share) {
   E <- ctx$pre
-  given <- !is.null(ctx$args$iterations) || !is.null(P[[1L]]$iterations)
+  # with an `eval_set`, `iterations` is an upper limit, as in a fit without tuning
+  given <- (!is.null(ctx$args$iterations) && !isTRUE(ctx$rounds_to_best)) || !is.null(P[[1L]]$iterations)
   pars <- lapply(P, function(p) tryCatch({
     a <- .tune_args(ctx, p)
     if (is.null(a$iterations)) a$iterations <- 2000L
     wait <- if (given) 0L else a$early_stopping_rounds %||% 50L
     a[c("early_stopping_rounds", "weights", "nthreads", "cat_features", "loss_function",
         "use_best_model")] <- NULL
-    .bt_params(a, ctx$n, E$loss, od_wait = wait)
+    .bt_params(a, ctx$nfit, E$loss, od_wait = wait)
   }, error = function(e) e))
   ok <- which(!vapply(pars, inherits, NA, "error"))
   K <- length(folds)
@@ -231,6 +233,27 @@
   list(loss = if (ms[[1L]] == "auc") 1 - v else v * ms[[2L]])
 }
 
+# A path of lambda from one fit per split; the held-out rows choose the point on it.
+.tune_enet_path <- function(ctx, P, folds, share) {
+  lapply(P, function(p) {
+    lam <- NULL
+    lapply(folds, function(f) tryCatch(.tune_quietly({
+      a <- .tune_args(ctx, p, f$train)
+      a[c("foldid", "type.measure", "keep")] <- NULL
+      a$nfolds <- 0L
+      if (!is.null(lam)) a$lambda <- lam
+      m <- do.call(enet.default, c(list(x = ctx$x[f$train, , drop = FALSE], y = ctx$y[f$train]), a))
+      if (is.null(lam)) lam <<- m$lambda
+      # one column (or, for three or more classes, one slice) per lambda
+      q <- stats::predict(m, ctx$x[f$test, , drop = FALSE], s = m$lambda, type = "response")
+      slice <- length(dim(q)) == 3L
+      list(curve = vapply(seq_along(m$lambda), function(i)
+             .tune_loss(ctx, .tune_align(ctx, if (slice) q[, , i, drop = FALSE] else q[, i]), f$test), 1),
+           at = function(i) list(lambda = lam[i]))
+    }), error = function(e) e))
+  })
+}
+
 .tune_bgam_whole <- function(ctx, p, rows) {
   a <- .tune_args(ctx, p, rows)
   a$mstop_max <- a$mstop_max %||% .tune_bgam_max(a$nu %||% 0.1)
@@ -263,8 +286,8 @@
     defaults = function(ctx) {
       s <- names(ctx$control_space)
       list(learning_rate = if (!is.null(s) && !"learning_rate" %in% s)
-             .bt_learning_rate(ctx$n, ctx$args$iterations %||% 1000L,
-                               if (ctx$task == "reg") "RMSE" else "Logloss"),
+             .bt_learning_rate(ctx$nfit, ctx$args$iterations %||% 1000L,
+                               if (ctx$task == "reg") "RMSE" else "Logloss", isTRUE(ctx$rounds_to_best)),
            # the default depends on the number of rounds, which is not known yet
            max_ctr_complexity = if (!"max_ctr_complexity" %in% s) 4L)
     },
@@ -281,8 +304,9 @@
            score_function = rr_cat("Cosine", "L2"))
     },
     start = function(ctx) list(
-      learning_rate = .bt_learning_rate(ctx$n, 1000, if (ctx$task == "reg") "RMSE" else "Logloss"),
-      subsample = if (ctx$n < 125) 1 else 0.8),
+      learning_rate = .bt_learning_rate(ctx$nfit, 1000, if (ctx$task == "reg") "RMSE" else "Logloss",
+                                        isTRUE(ctx$rounds_to_best)),
+      subsample = if (ctx$nfit < 125) 1 else 0.8),
     score = .tune_bt_score, fit = .tune_plain_fit("boosted_trees"),
     weights_arg = "weights", seed_arg = "seed", refuse = c("eval_set")),
 
@@ -292,7 +316,7 @@
     space = function(ctx) {
       p <- ncol(ctx$x)
       s <- list(mtry = if (p > 1L) rr_int(1, p, log = p > 20L),
-                min.node.size = rr_int(1, max(10, min(200, ctx$n %/% 10)), log = TRUE),
+                min.node.size = rr_int(1, max(10, min(200, ctx$nfit %/% 10)), log = TRUE),
                 sample.fraction = rr_num(0.2, 1),
                 splitrule = if (ctx$task == "reg") rr_cat("variance", "extratrees")
                             else rr_cat("gini", "extratrees"))
@@ -358,7 +382,7 @@
     quiet = list(derivative = FALSE, vcov = FALSE, n.boot = 0L, varmod = "none")),
 
   bgam = list(
-    task = .tune_family, auto_metric = "logloss", own_cv = TRUE,
+    task = .tune_family, auto_metric = "logloss", own_cv = TRUE, own_split = TRUE,
     whole = function(ctx) ctx$metric$name %in% c("rmse", "logloss") && is.null(ctx$args$mstop),
     whole_label = "cross-validation",
     space = function(ctx) c(
@@ -388,8 +412,11 @@
     space = function(ctx) list(alpha = rr_num(0, 1)),
     start = function(ctx) list(alpha = 0.5),
     score = function(ctx, P, folds, share) {
+      if (ctx$holdout && is.null(ctx$args$lambda) && is.null(ctx$args$offset))
+        return(.tune_enet_path(ctx, P, folds, share))
       if (!ctx$whole && !is.null(ctx$args$offset))
-        stop("rr_tune: enet() with an offset needs a metric that enet() has itself.", call. = FALSE)
+        stop("rr_tune: enet() with an offset can only be tuned by cross-validation, with a metric ",
+             "that enet() has itself.", call. = FALSE)
       .tune_each_whole(.tune_enet_whole)(ctx, P, folds, share)
     },
     fit = function(ctx, x, y, a) {
@@ -415,7 +442,7 @@
     task = function(y, args) "class", auto_metric = "brier",
     space = function(ctx) c(
       list(cp = rr_num(1e-4, 0.1, log = TRUE)),
-      if (is.null(ctx$args$minbucket)) list(minsplit = rr_int(2, max(20, min(200, ctx$n %/% 5)), log = TRUE)),
+      if (is.null(ctx$args$minbucket)) list(minsplit = rr_int(2, max(20, min(200, ctx$nfit %/% 5)), log = TRUE)),
       list(maxdepth = rr_int(1, 15))),
     start = function(ctx) list(maxdepth = 15L),
     score = .tune_score_folds, fit = .tune_plain_fit("cart"),
@@ -439,7 +466,7 @@
 
 .tune_krls_sigma <- function(ctx) {
   # krls()'s own default, from a fit with a fixed penalty on at most 300 rows
-  r <- .tune_rows(ctx, min(1, 300 / ctx$n))
+  r <- .tune_rows(ctx, min(1, 300 / ctx$nfit))
   a <- ctx$args[setdiff(names(ctx$args), c("sigma", "lambda"))]
   a[names(ctx$L$quiet)] <- ctx$L$quiet
   s <- .tune_quietly(do.call(krls.default, c(list(X = .tune_sub(ctx, r), y = ctx$y[r], lambda = 1), a)))$sigma

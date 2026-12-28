@@ -1155,6 +1155,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' stay fixed, `cluster` and `weights` are respected, and the searches are returned in
 #' `$tuning` (with `"once"`). Example:
 #' `meep(X, y, treatment, learners = c("frf", "boosted_trees"), tune.control = rr_tune_control(trials = 30))`.
+#' `rr_tune_control(validation = 0.2)` tunes on a random fifth of the rows in place of cross-validation.
 #'
 #' @section Propensity calibration:
 #' With `calibrate = "isotonic"` (the default), every cross-fitted *binomial*
@@ -1715,6 +1716,8 @@ meep <- function(X, y, treatment = NULL,
     if (length(tune.control$folds) > 1L)
       stop("meep: `folds` in `tune.control` must be a number; use `cluster` to keep rows ",
            "together.", call. = FALSE)
+    if (!is.null(tune.control$validation) && !is.numeric(tune.control$validation))
+      stop("meep: `validation` in `tune.control` must be a share of the rows, such as 0.2.", call. = FALSE)
     if (!is.null(tune.control$space) && !isTRUE(attr(tune.control$space, "by_learner")))
       stop("meep: `space` in `tune.control` must be a list with a search space for each ",
            "learner, such as list(ares = list(degree = 1:2)).", call. = FALSE)
