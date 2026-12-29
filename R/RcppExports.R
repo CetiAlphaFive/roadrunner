@@ -113,6 +113,18 @@ enet_link_cpp <- function(x, a0, beta) {
     .Call(`_roadrunner_enet_link_cpp`, x, a0, beta)
 }
 
+enet_column_info_cpp <- function(x, w) {
+    .Call(`_roadrunner_enet_column_info_cpp`, x, w)
+}
+
+enet_products_cpp <- function(x, i, j, center, lo, hi) {
+    .Call(`_roadrunner_enet_products_cpp`, x, i, j, center, lo, hi)
+}
+
+enet_products_vary_cpp <- function(x, i, j, center) {
+    .Call(`_roadrunner_enet_products_vary_cpp`, x, i, j, center)
+}
+
 ferns_describe_cpp <- function(x) {
     .Call(`_roadrunner_ferns_describe_cpp`, x)
 }
