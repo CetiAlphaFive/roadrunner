@@ -23,6 +23,7 @@
 #include "hal_bits.h"
 #include "hal_cols.h"
 #include "hal_eta.h"
+#include "hal_inner.h"
 #include "hal_paths.h"
 #include "hal_scan.h"
 #include "rr_simd.h"
@@ -224,6 +225,8 @@ class PathFitter {
   std::size_t cpm_ = 0, cpld_ = 0;
   dvec grad_, ones_;                 // per member of E_: gradient, one
   std::vector<int> at_;              // the members being cycled, by place in E_
+  HalInner inner_;                   // hal(): products of the nonzero members (hal_inner.h),
+  std::vector<int> rank_;            // and the place of a column among them, or -1
 
   // setup() for the gaussian family from the folds' shared cross products.
   // Returns false, with nothing set, when the path has to be set up from its
@@ -795,6 +798,50 @@ class PathFitter {
     b0_ += pend.d0;
   }
 
+  // hal(): the rest of the inner cycles of cd() over the members active_, on
+  // their cross products (hal_inner.h). Leaves the changes of q_ to `pend`.
+  bool cd_inner(double l1, double l2, Pending& pend) {
+    auto apply = [&]() {
+      kn_.cd_sweep(q_.data(), w_.data(), pend.nu, pend.x, pend.d, pend.d0, 0, nullptr, n_, nullptr,
+                   nullptr, false);
+      pend.nu = 0;
+      pend.d0 = 0.0;
+    };
+    apply();
+    const std::size_t m = active_.size();
+    if (m > cpld_) {
+      cp_.reset();
+      cpld_ = std::min<std::size_t>(pc_, m + m / 8 + 8);
+      cp_.reset(new_buffer(cpld_ * cpld_), FreeBuffer());
+    }
+    inner_.form(kn_, active_, w_.data(), n_, [&](int jj) { return col_ptr(jj); }, cp_.get(), cpld_);
+    ones_.assign(m, 1.0);
+    correlate(active_);
+    grad_.resize(m);
+    rank_.assign(pc_, -1);
+    for (std::size_t k = 0; k < m; ++k) {
+      grad_[k] = g_[active_[k]];
+      bold_[active_[k]] = beta_[active_[k]];
+      rank_[active_[k]] = static_cast<int>(k);
+    }
+    at_.clear();  // in the order of E_, as on the columns
+    for (int jj : E_) if (rank_[jj] >= 0) at_.push_back(rank_[jj]);
+    E_.swap(active_);
+    double dlx;
+    do {
+      dlx = cycle_cross(l1, l2);
+      npasses_ += 1.0;
+    } while (npasses_ <= s_.maxit && !(dlx < thr_));
+    E_.swap(active_);
+    for (int jj : active_) {
+      if (beta_[jj] == bold_[jj]) continue;
+      if (pend.nu == 4) apply();
+      pend.x[pend.nu] = col_ptr(jj);
+      pend.d[pend.nu++] = beta_[jj] - bold_[jj];
+    }
+    return npasses_ <= s_.maxit;
+  }
+
   // Coordinate descent on E for the current quadratic approximation: a full
   // cycle over E, then cycles over the nonzero coefficients until they
   // settle, then another full cycle, until a full cycle changes nothing. The
@@ -820,7 +867,18 @@ class PathFitter {
       mask_.assign(nb, 0);
       for (int k = 0; k < m; ++k)
         if (beta_[E_[k]] != 0.0) mask_[k / 4] |= 1 << (k % 4);
-      for (;;) {
+      const bool products = lazy_ && exact_zeros_free() && !bits_.on();
+      double wait = HalInner::kFirst;
+      for (int done = 0;; ++done) {
+        if (products && done == HalInner::kFirst) {
+          active_.clear();
+          for (int k = 0; k < m; ++k) if (mask_[k / 4] >> (k % 4) & 1) active_.push_back(E_[k]);
+          wait = inner_.wait(active_, pc_);
+        }
+        if (products && done >= wait) {
+          if (!cd_inner(l1, l2, pend)) return false;
+          break;
+        }
         double dlx2 = 0.0;
         cycle(l1, l2, dlx2, pend);
         npasses_ += 1.0;
