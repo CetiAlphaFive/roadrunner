@@ -46,7 +46,7 @@ for (ci in seq_along(cells)) {
     # bgam
     t1 <- Sys.time()
     fit_bgam <- tryCatch(
-      bgam(tr$X, tr$y, mstop = 100, nu = 0.1, autotune = FALSE),
+      bgam(tr$X, tr$y, mstop = 100, nu = 0.1),
       error = function(e) NULL
     )
     if (!is.null(fit_bgam)) {

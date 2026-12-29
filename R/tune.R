@@ -566,6 +566,12 @@ print.rr_tune_control <- function(x, ...) {
 #' 2000 if not given) and of `bgam`, and `lambda` of `enet` and `krls`. If you supply one of
 #' them it stays as given.
 #'
+#' `ares` compares a grid of 36 settings, which costs little because settings that share a
+#' `degree` share a forward pass. It keeps its defaults when the best trial would not beat
+#' them without its best fold. `krls` searches the kernel width and whether each column gets
+#' a width of its own, and takes the widest kernel within 1% of the best. `enet` searches
+#' `alpha` and whether to relax the fit, which it does only for a loss at least 5% lower.
+#'
 #' During the search `frf` grows at most 250 trees and `bart` keeps at most 300 draws. The
 #' final fit uses the numbers you asked for, or the defaults.
 #'
@@ -598,6 +604,7 @@ print.rr_tune_control <- function(x, ...) {
 #'     was minimised), `folds` (how many it was scored on), `status` (`"done"`, `"dropped"`
 #'     by racing or Hyperband, or `"failed"`) and `seconds`;}
 #'   \item{errors}{the messages of failed trials;}
+#'   \item{kept_defaults}{`TRUE` when `ares` kept its defaults by the rule above;}
 #'   \item{fit}{the final fit, when `fit = TRUE`;}
 #'   \item{validation}{the row numbers of the validation set, a list with one vector for each
 #'     repeat, when they were held out of `x`;}
@@ -905,6 +912,7 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   S$errors <- character(0)
   S$best <- NA_integer_            # best trial scored on every fold and row
   S$best_fold <- NULL
+  S$first_fold <- NULL             # losses of the defaults
   S$dsd <- numeric(0)              # spread over folds of the differences to the best trial
 
   values <- function(u) stats::setNames(lapply(seq_len(d), function(j)
@@ -962,6 +970,7 @@ rr_tune_space <- function(learner, x, y, args = list()) {
         extra[i] <- list(r$extra)
         if (nf[i] == K) {
           if (share == 1) {
+            if (!length(S$loss) && i == 1L) S$first_fold <- r$fold
             if (!is.null(S$best_fold) && K > 1L)
               S$dsd <- c(S$dsd, stats::sd(r$fold - S$best_fold))
             if (is.null(S$best_fold) || loss[i] < mean_w(S$best_fold, done)) {
@@ -999,9 +1008,10 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   }
   late <- function() proc.time()[[3L]] - t0 > control$time.limit
   batches <- function(U) {
-    for (lo in seq(1L, by = control$batch, length.out = ceiling(nrow(U) / control$batch))) {
+    size <- if (method == "grid" && !is.null(ctx$L$batch)) min(nrow(U), ctx$L$batch) else control$batch
+    for (lo in seq(1L, by = size, length.out = ceiling(nrow(U) / size))) {
       if (late()) break
-      score(U[lo:min(nrow(U), lo + control$batch - 1L), , drop = FALSE])
+      score(U[lo:min(nrow(U), lo + size - 1L), , drop = FALSE])
     }
   }
   design <- function(m, spread) tune_design_cpp(m, kind, snap, spread, ctx$seed, S$U)
@@ -1043,6 +1053,11 @@ rr_tune_space <- function(learner, x, y, args = list()) {
          if (length(msg)) paste0(": ", msg[1L]) else "", ".", call. = FALSE)
   }
 
+  kept <- isTRUE(ctx$L$steady) && S$best != 1L && !is.null(S$first_fold) && K > 2L &&
+    .tune_rests_on_one(S$first_fold - S$best_fold)
+  if (kept) S$best <- 1L
+  if (!is.null(ctx$L$prefer)) S$best <- ctx$L$prefer(S$P, ifelse(S$status == "done", S$loss, NA), S$best)
+
   ok <- !is.na(S$loss)
   shown <- S$loss
   shown[ok] <- ctx$metric$show(S$loss[ok])
@@ -1059,6 +1074,7 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   # what was found within the trial (rounds, lambda), as arguments
   found <- S$extra[[S$best]]
   best <- c(S$P[[S$best]], found)
+  if (!is.null(ctx$L$finish)) best <- ctx$L$finish(best)
   first <- which(S$share == 1)[1L]
   structure(list(learner = ctx$name, best = best, best_args = best,
                  value = shown[S$best], default_value = if (S$status[first] == "failed") NA_real_ else shown[first],
@@ -1067,7 +1083,7 @@ rr_tune_space <- function(learner, x, y, args = list()) {
                  folds = if (ctx$holdout) .tune_valid_label(ctx) else if (ctx$whole) ctx$L$whole_label
                          else if (length(fold_id) == 1L) fold_id[[1L]] else fold_id,
                  validation = if (ctx$holdout && !is.list(control$validation)) lapply(ctx$valid, which),
-                 seed = ctx$seed, seconds = proc.time()[[3L]] - t0),
+                 kept_defaults = kept, seed = ctx$seed, seconds = proc.time()[[3L]] - t0),
             class = "rr_tune")
 }
 
@@ -1076,6 +1092,9 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   if (length(m) == 1L) paste("a validation set of", m, "rows")
   else paste(length(m), "validation sets of about", round(mean(m)), "rows")
 }
+
+# Does a gain over the defaults (one value per fold) go away without its best fold?
+.tune_rests_on_one <- function(gain) sum(gain[-which.max(gain)]) <= 0
 
 # A trial's cells to one loss per fold, and the settings found on the way. A cell is a list
 # with `loss`, or with the course of the loss in `curve` (one value per `at`), whose best
@@ -1172,6 +1191,9 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   given <- given[given %in% fm]
   args <- stats::setNames(lapply(given, get, envir = env, inherits = FALSE), given)
   args <- c(args, dots)
+  args <- args[!grepl("^autotune", names(args))]
+  if (isTRUE(control$from_autotune))      # these described the old search
+    args <- args[setdiff(names(args), c("nfold", "ncross", "stratify", "cv.1se", "pmethod"))]
   if (name == "boosted_trees" && !is.null(args$eval_set)) {
     if (!is.null(control$validation))
       stop("boosted_trees: give `eval_set` or a `validation` set in `tune`, not both.", call. = FALSE)
@@ -1194,9 +1216,34 @@ rr_tune_space <- function(learner, x, y, args = list()) {
     fit <- .tune_final(ctx, res$best_args)
     res$best_args <- NULL
     fit$tuning <- res
+    if (isTRUE(control$from_autotune)) fit$autotune <- c(res$best, list(grid = res$trials))
   }
   fit$call <- call
   fit
+}
+
+.tune_given <- function(tune) !is.null(tune) && !identical(tune, FALSE)
+
+# ---- the deprecated `autotune` ------------------------------------------------
+
+.autotune_warn <- function(name, what)
+  .Deprecated(msg = paste0(name, "(): `autotune` is deprecated; ", what, "."))
+
+# `autotune = TRUE` in ares() and krls() as a value of `tune`.
+.autotune_as_tune <- function(name, nfold, ncross, seed) {
+  .autotune_warn(name, "use `tune = TRUE`, which now does the search; see rr_tune()")
+  count <- function(v, default) if (is.numeric(v) && length(v) == 1L && is.finite(v) && v >= 1) v else default
+  control <- rr_tune_control(folds = max(2L, count(nfold, 5L)), repeats = count(ncross, 1L),
+                             seed = if (is.numeric(seed)) as.integer(seed[1L]))
+  control$from_autotune <- TRUE
+  control
+}
+
+# One line on the settings chosen, for the print methods of the fits.
+.tune_line <- function(tuning) {
+  if (is.null(tuning)) return(invisible())
+  b <- tuning$best
+  cat("  Tuned: ", paste0(names(b), " = ", vapply(b, .tune_show, ""), collapse = ", "), "\n", sep = "")
 }
 
 # ---- Methods ------------------------------------------------------------------
@@ -1213,6 +1260,8 @@ print.rr_tune <- function(x, ...) {
       if (is.character(x$folds)) x$folds
       else paste0(length(unique(unlist(x$folds))), "-fold cross-validation",
                   if (is.list(x$folds)) paste0(", ", length(x$folds), " repeats")), "\n", sep = "")
+  if (isTRUE(x$kept_defaults))
+    cat("  the defaults are kept: the gain of the best trial rests on a single fold\n")
   for (nm in names(x$best)) cat("  ", nm, " = ", .tune_show(x$best[[nm]]), "\n", sep = "")
   invisible(x)
 }

@@ -24,7 +24,7 @@ make_factor_df <- function(n = 80L, seed = 11L) {
 test_that("plda() fits a data.frame with factor columns (no 'must be numeric')", {
   df <- make_factor_df()
   y <- factor(rep(c("g1", "g2"), length.out = nrow(df)))
-  expect_no_error(fit <- plda(df, y, autotune = FALSE, lambda = 0.1))
+  expect_no_error(fit <- plda(df, y, lambda = 0.1))
   # discrim rows == number of expanded model-matrix columns (intercept dropped).
   enc <- stats::model.matrix(~ ., df)[, -1, drop = FALSE]
   expect_equal(nrow(fit$discrim), ncol(enc))
@@ -35,7 +35,7 @@ test_that("numeric-matrix fit stores factor_info = NULL (back-compat)", {
   set.seed(3)
   x <- matrix(rnorm(40 * 4), 40, 4)
   y <- factor(rep(c(1, 2), each = 20))
-  fit <- plda(x, y, autotune = FALSE, lambda = 0.1)
+  fit <- plda(x, y, lambda = 0.1)
   expect_null(fit$factor_info)
 })
 
@@ -44,8 +44,8 @@ test_that("predict.plda on a factor df equals predict on the manual encoding", {
   y <- factor(rep(c("g1", "g2"), length.out = nrow(df)))
   enc <- stats::model.matrix(~ ., df)[, -1, drop = FALSE]
 
-  fit_df  <- plda(df, y, autotune = FALSE, lambda = 0.1)
-  fit_mat <- plda(enc, y, autotune = FALSE, lambda = 0.1)
+  fit_df  <- plda(df, y, lambda = 0.1)
+  fit_mat <- plda(enc, y, lambda = 0.1)
 
   newdf  <- make_factor_df(n = 25L, seed = 99L)
   newenc <- stats::model.matrix(~ ., newdf)[, -1, drop = FALSE]
@@ -62,7 +62,7 @@ test_that("predict.plda on a factor df equals predict on the manual encoding", {
 test_that("predict.plda errors on out-of-vocabulary factor levels", {
   df <- make_factor_df()
   y <- factor(rep(c("g1", "g2"), length.out = nrow(df)))
-  fit <- plda(df, y, autotune = FALSE, lambda = 0.1)
+  fit <- plda(df, y, lambda = 0.1)
   bad <- df[1:5, ]
   bad$f1 <- factor(c("a", "b", "c", "z", "a"))  # 'z' unseen in training
   expect_error(predict(fit, newdata = bad), "level")

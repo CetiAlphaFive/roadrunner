@@ -21,7 +21,7 @@ x <- matrix(rnorm(n * 5), n, 5,
              dimnames = list(NULL, paste0("x", 1:5)))
 y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + 0.3 * x[, 3] + rnorm(n, sd = 0.5)
 
-fit <- bgam(x, y, mstop = 50L, autotune = FALSE, nthreads = 1L)
+fit <- bgam(x, y, mstop = 50L, nthreads = 1L)
 
 if (!inherits(fit, "bgam")) fail("fit not of class bgam")
 pass("Test 1a: fit has class 'bgam'")
@@ -48,7 +48,7 @@ if (length(fit$fitted.values) != n) fail("fitted.values length mismatch")
 if (length(fit$selection_path) != 50L) fail("selection_path length != mstop")
 if (length(fit$loss_path) != 50L) fail("loss_path length != mstop")
 if (fit$mstop != 50L) fail("mstop field wrong")
-if (!is.null(fit$mstop_opt)) fail("mstop_opt should be NULL when autotune=FALSE")
+if (!is.null(fit$mstop_opt)) fail("mstop_opt should be NULL when mstop is given")
 if (fit$family != "gaussian") fail("family wrong")
 if (fit$n != n) fail("n field wrong")
 if (fit$p != 5L) fail("p field wrong")
@@ -79,8 +79,8 @@ if (!is.matrix(p_terms) || ncol(p_terms) != 5L || nrow(p_terms) != 10L)
 pass("Test 3b: predict(type='terms') returns correct matrix")
 
 # ---- Test 4: nthreads=1 vs nthreads=4 byte-identical -------------------
-fit1 <- bgam(x, y, mstop = 50L, autotune = FALSE, nthreads = 1L)
-fit4 <- bgam(x, y, mstop = 50L, autotune = FALSE, nthreads = 4L)
+fit1 <- bgam(x, y, mstop = 50L, nthreads = 1L)
+fit4 <- bgam(x, y, mstop = 50L, nthreads = 4L)
 
 max_diff_fitted  <- max(abs(fit1$fitted.values - fit4$fitted.values))
 max_diff_selpath <- max(abs(fit1$selection_path - fit4$selection_path))
@@ -93,7 +93,7 @@ pass("Test 4: nthreads=1 vs nthreads=4 byte-identical (gaussian)")
 # ---- Test 5: Binomial fit -----------------------------------------------
 y_bin <- as.numeric(y > median(y))
 fit_bin <- bgam(x, y_bin, family = "binomial", mstop = 30L,
-                autotune = FALSE, nthreads = 1L)
+                nthreads = 1L)
 
 if (fit_bin$family != "binomial") fail("binomial family field wrong")
 if (!all(fit_bin$fitted.values >= 0 & fit_bin$fitted.values <= 1))
@@ -102,9 +102,9 @@ if (!is.null(fit_bin$sigma2)) fail("sigma2 should be NULL for binomial")
 
 # Test nthreads=1 vs 4 for binomial
 fit_bin1 <- bgam(x, y_bin, family = "binomial", mstop = 30L,
-                 autotune = FALSE, nthreads = 1L)
+                 nthreads = 1L)
 fit_bin4 <- bgam(x, y_bin, family = "binomial", mstop = 30L,
-                 autotune = FALSE, nthreads = 4L)
+                 nthreads = 4L)
 max_diff_bin <- max(abs(fit_bin1$fitted.values - fit_bin4$fitted.values))
 if (max_diff_bin > 0) fail(paste0("nthreads=1 vs 4 (binomial): differ by ",
                                   max_diff_bin))
@@ -124,7 +124,7 @@ pass("Test 6: print() and summary() run without error")
 df <- as.data.frame(x)
 df$y <- y
 fit_f <- bgam(y ~ x1 + x2 + x3 + x4 + x5, data = df,
-              mstop = 50L, autotune = FALSE, nthreads = 1L)
+              mstop = 50L, nthreads = 1L)
 if (!inherits(fit_f, "bgam")) fail("formula fit not class bgam")
 if (fit_f$p != 5L) fail("formula fit p wrong")
 p_formula <- predict(fit_f, df[1:10, ])

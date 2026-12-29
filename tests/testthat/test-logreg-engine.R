@@ -122,8 +122,8 @@ test_that("ols, logreg, bgam and bart use all threads by default and read the op
   yb <- as.integer(y > 0)
   expect_identical(coef(ols(x, y)), coef(ols(x, y, nthreads = 1L)))
   expect_identical(coef(logreg(x, yb)), coef(logreg(x, yb, nthreads = 1L)))
-  expect_identical(predict(bgam(x, y, mstop = 20, autotune = FALSE)),
-                   predict(bgam(x, y, mstop = 20, autotune = FALSE, nthreads = 1L)))
+  expect_identical(predict(bgam(x, y, mstop = 20)),
+                   predict(bgam(x, y, mstop = 20, nthreads = 1L)))
   b0 <- bart(x, y, n.trees = 10, n.samples = 20, n.burn = 10, seed = 1L)
   b1 <- bart(x, y, n.trees = 10, n.samples = 20, n.burn = 10, seed = 1L, nthreads = 1L)
   expect_identical(predict(b0), predict(b1, nthreads = 1L))

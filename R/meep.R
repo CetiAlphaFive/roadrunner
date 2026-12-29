@@ -696,7 +696,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
       # Hyperparameters frozen by tune="once": mstop, nu, nknots, degree, dpen.
       fit = function(X, y, family, weights, hp) {
         base_args <- c(
-          list(x = X, y = y, family = family, autotune = FALSE),
+          list(x = X, y = y, family = family),
           # meep-level na.action; user `bgam_args` overrides it.
           if (!("na.action" %in% names(bgam_args)))
             list(na.action = na.action),
@@ -710,8 +710,12 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
         # BUG-031 (M4): frozen hp (mstop/nu/nknots/degree/dpen) must win over
         # user `bgam_args` on a key collision; modifyList(user, hp) dedups and
         # gives precedence to the frozen value. base_args keys are dropped from
-        # the combination (autotune = FALSE etc. are non-overridable here).
+        # the combination.
         user_hp <- utils::modifyList(as.list(bgam_args), as.list(hp))
+        # no cross-validation of mstop unless this is a tuning fit
+        if (is.null(user_hp$mstop) && is.null(user_hp$tune) && !isTRUE(user_hp$.choose))
+          user_hp$mstop <- user_hp$mstop_max %||% 300L
+        user_hp$.choose <- NULL
         args <- c(base_args,
                   user_hp[setdiff(names(user_hp), names(base_args))])
         do.call(bgam, args)
@@ -1137,19 +1141,20 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' *not* recorded as a fold failure.
 #'
 #' @section Tuning (`tune`):
-#' * `"once"` (default) -- autotune each learner on the full data, freeze
+#' * `"once"` (default) -- tune each learner on the full data, freeze
 #'   the resulting hyperparameters, and refit those frozen settings within
 #'   every fold. Standard DML practice: fit honesty (cross-fitting) is what
 #'   protects inference; freezing hyperparameters is a deliberate, second-
 #'   order compromise.
-#' * `"per_fold"` -- autotune independently inside every fold. Purist
+#' * `"per_fold"` -- tune independently inside every fold. Purist
 #'   option; slower.
 #' * `"none"` -- the fast path. Call [ares()] and [krls()] with their own
 #'   default arguments (plus anything passed via `ares_args` / `krls_args`).
-#'   No autotune is invoked at all.
+#'   Nothing is tuned; `bgam` runs `mstop_max` (300) steps unless `bgam_args` has `mstop`.
 #'
-#' These use the learners' own `autotune`, which `ares`, `krls`, `bgam` and `plda` have.
-#' With `tune.control` every learner that has settings is tuned by [rr_tune()] instead, also
+#' By default `ares` and `krls` are tuned by [rr_tune()], and `bgam` and `plda` choose `mstop`
+#' and `lambda` by cross-validation, as they do on their own; the others are not tuned.
+#' With `tune.control` every learner that has settings is tuned by [rr_tune()], also
 #' `frf`, `bart`, `boosted_trees` and `enet`: once per family of nuisance on all rows
 #' (`"once"`), or separately in every fold (`"per_fold"`). Arguments in a learner's `*_args`
 #' stay fixed, `cluster` and `weights` are respected, and the searches are returned in
@@ -1185,7 +1190,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' absent is a clear error, not a silent skip. The external learners are
 #' family-agnostic (they serve gaussian and binomial nuisances alike) and run
 #' with package defaults plus any `forest_args` / `bart_args`; `tune` does not
-#' apply to them (no autotune, no hyperparameter freezing -- a plain refit per
+#' apply to them (no tuning, no hyperparameter freezing -- a plain refit per
 #' fold). Their cross-fitted OOF columns join the same NNLS stacking / average
 #' / best ensemble as the built-in learners.
 #'
@@ -1207,7 +1212,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' `nthreads`, data frames with factors and missing values, `extra.learners`, a
 #' custom adapter and calibration bounds. The release is not
 #' bit-for-bit repeatable on some fields. One caveat that is older than this
-#' version: with a `folds` vector, `seed` did not govern the autotune of `ares`
+#' version: with a `folds` vector, `seed` did not govern the tuning of `ares`
 #' and `krls`; it now seeds R's random number generator before they run, so two
 #' identical calls agree (with a single `folds` number, `seed` already did).
 #'
@@ -1357,7 +1362,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' count; no such promise is made for `tabpfn`, `forest` and `BART`. For `ares`
 #' and `krls`, `seed` seeds R's random number generator (when `folds` is a
 #' single number this happens while the folds are built, with a `folds` vector
-#' right after it is read), so their autotune and internal CV repeat.
+#' right after it is read), so their tuning and internal CV repeat.
 #'
 #' @section Errors:
 #' A learner's own error message is recorded in `$fold_failures`. When every
@@ -1446,7 +1451,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   \pkg{roadrunner}; if an extra learner is requested but its package is not
 #'   installed, `meep()` errors with an install hint. Both are family-agnostic
 #'   (gaussian + binomial) and use package defaults -- `tune` is a no-op for
-#'   them (a plain refit per fold, no autotune / freeze), exactly like
+#'   them (a plain refit per fold, no tuning / freeze), exactly like
 #'   `ols`/`logreg`. Tokens are case-insensitive (`"BART"`, `"bart"` both
 #'   resolve to the same learner). Cannot be combined with a custom list of
 #'   `learners`.
@@ -1583,7 +1588,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param final_fit `"lazy"` (default) or `"eager"`; see *Eager final fit*.
 #' @param tune.control `TRUE`, the name of a search method, or [rr_tune_control()], to tune
 #'   `ares`, `krls`, `plda`, `bgam`, `frf`, `bart`, `boosted_trees` and `enet` with
-#'   [rr_tune()] in place of `autotune`; see *Tuning*. `NULL` (default): no.
+#'   [rr_tune()]; see *Tuning*. `NULL` (default): only `ares` and `krls` that way.
 #' @param ... Currently unused; reserved.
 #'
 #' @return An object of S3 class `"meep"`: a list with `y_hat_oof`,
@@ -1593,7 +1598,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   `calibrate`, `calibrate_bounds`, `calibrators` (a named list of stored
 #'   isotonic calibrators, one per nuisance, `NULL` for nuisances that were
 #'   not calibrated), `ensemble`, `n`, `p`, `frozen_hyperparams`, `tuning` (with
-#'   `tune.control`: the [rr_tune()] results by family and learner),
+#'   `tune = "once"`: the [rr_tune()] results by family and learner),
 #'   `fold_failures`, `cluster`, `weights`, `seed`, and `call`, plus
 #'   `nuisances` (the fitted nuisance names, in fit order), `final_fit` and
 #'   `learner_info` (per learner, whether it took missing values and factors
@@ -1710,6 +1715,12 @@ meep <- function(X, y, treatment = NULL,
   arm_models <- match.arg(arm_models)
   tune       <- match.arg(tune)
   tune.control <- .tune_as_control(tune.control, "meep")
+  # the learners' deprecated `autotune` arguments: meep's own `tune` decides
+  no_autotune <- function(a) a[!grepl("^autotune", names(a) %||% character(length(a)))]
+  ares_args <- no_autotune(ares_args)
+  krls_args <- no_autotune(krls_args)
+  bgam_args <- no_autotune(bgam_args)
+  plda_args <- no_autotune(plda_args)
   if (!is.null(tune.control)) {
     if (identical(tune, "none"))
       stop("meep: `tune.control` was given with tune = \"none\".", call. = FALSE)
@@ -2101,7 +2112,7 @@ meep <- function(X, y, treatment = NULL,
       stop("meep: user-supplied `folds` must contain >= 2 distinct folds.",
            call. = FALSE)
     # `build_folds()` seeds R's generator from `seed`; with a fold vector it is
-    # never called, so the autotune and the internal CV of `ares` / `krls`
+    # never called, so the tuning and the internal CV of `ares` / `krls`
     # would draw from whatever state the session happens to be in.
     if (learners_is_builtin && any(c("ares", "krls") %in% learner_names) &&
         is.numeric(seed) && length(seed) == 1L && is.finite(seed) &&
@@ -2126,7 +2137,7 @@ meep <- function(X, y, treatment = NULL,
               " predictors (< 2p); fits may be unstable.", call. = FALSE)
   }
 
-  # ---- tune == "once": autotune on full data, freeze hyperparameters ----
+  # ---- tune == "once": tune on full data, freeze hyperparameters ----
   # BUG-028 (M1): hyperparameters must be frozen PER NUISANCE FAMILY. The
   # outcome and treatment can differ in family (the canonical DML case is a
   # gaussian Y + a binomial D); family-agnostic learners (ares/krls/bgam) tune
@@ -2138,8 +2149,12 @@ meep <- function(X, y, treatment = NULL,
   # specific (empty / own hp), so per-family freezing is harmless for them.
   frozen <- NULL
   tuning <- NULL
-  tunable <- if (!is.null(tune.control) && learners_is_builtin)
-    intersect(learners, .meep_tunable) else character()
+  # Without a `tune.control`, ares and krls run their default search, and bgam and plda
+  # choose mstop and lambda by cross-validation in their own fit.
+  tunable <- if (!learners_is_builtin || identical(tune, "none")) character()
+             else intersect(learners, if (is.null(tune.control)) c("ares", "krls") else .meep_tunable)
+  tune_with <- tune.control %||%
+    rr_tune_control(seed = if (is.numeric(seed) && length(seed) == 1L) as.integer(seed))
   if (identical(tune, "once")) {
     fam_resp <- list()
     if (is.null(nuisances) || any(c("outcome", "mu0", "mu1") %in% nuis_fit))
@@ -2159,7 +2174,8 @@ meep <- function(X, y, treatment = NULL,
       for (lname in tunable) {
         if (!.meep_learner_family_ok(lname, fam_key, TRUE)) next
         got <- .meep_tune_learner(learner_specs[[match(lname, learner_names)]], lname, X,
-                                  fam_resp[[fam_key]], fam_key, weights, cluster, tune.control)
+                                  fam_resp[[fam_key]], fam_key, weights, cluster, tune_with,
+                                  report = verbose && is.null(tune.control))
         frozen[[fam_key]][[lname]] <- got$best
         tuning[[fam_key]][[lname]] <- got
       }
@@ -2293,7 +2309,7 @@ meep <- function(X, y, treatment = NULL,
         spec  <- learner_specs[[li]]
         fit_l <- tryCatch({
           hp <- if (identical(tune, "per_fold") && lname %in% tunable)
-            .meep_tune_hp(tune.control, cluster[tr])
+            .meep_tune_hp(tune_with, cluster[tr])
           else .meep_pick_hp(tune, frozen, lname,
                              Xtr, ytr, fam, wtr,
                              ares_args, krls_args)
@@ -2517,7 +2533,7 @@ meep <- function(X, y, treatment = NULL,
         hp <- if (identical(tune, "once"))
           ((frozen[[N$fam]][[lname]]) %||% list())
         else if (lname %in% tunable)
-          .meep_tune_hp(tune.control, if (is.null(rows)) cluster else cluster[rows])
+          .meep_tune_hp(tune_with, if (is.null(rows)) cluster else cluster[rows])
         else list()
         fm <- tryCatch(learner_specs[[li]]$fit(Xf, rf, N$fam, wf, hp),
                        error = function(e) e)
@@ -2573,6 +2589,7 @@ meep <- function(X, y, treatment = NULL,
                       ares_args = ares_args, krls_args = krls_args,
                       bgam_args = bgam_args,
                       learner_specs = learner_specs, tunable = tunable,
+                      tune_with = tune_with,
                       strict_predict = strict_predict,
                       nuisances_given = nuisances_given,
                       char_levels = chr_levels)
@@ -2584,7 +2601,7 @@ meep <- function(X, y, treatment = NULL,
 #  Hyperparameter freezing / picking helpers
 # ----------------------------------------------------------------------------
 
-# Autotune each learner once on the full data and capture the winning
+# Tune each learner that rr_tune() does not once on the full data and capture the winning
 # hyperparameters as a per-learner list of argument lists.
 .meep_freeze_hyperparams <- function(X, y, family, weights, learner_names,
                                      ares_args, krls_args, verbose,
@@ -2592,33 +2609,9 @@ meep <- function(X, y, treatment = NULL,
                                      quiet = character(), skip = character()) {
   frozen <- list()
   for (lname in setdiff(learner_names, skip)) {
-    if (identical(lname, "ares")) {
-      args <- c(list(x = X, y = y, family = family, autotune = TRUE),
-                if (!is.null(weights)) list(weights = weights),
-                ares_args)
-      fit <- tryCatch(do.call(ares, args), error = function(e) e)
-      if (inherits(fit, "error") || is.null(fit$autotune)) {
-        frozen[[lname]] <- list()
-      } else {
-        at <- fit$autotune
-        frozen[[lname]] <- list(degree = at$degree, penalty = at$penalty,
-                                nk = at$nk, fast.k = at$fast_k)
-      }
-    } else if (identical(lname, "krls")) {
-      loss <- if (identical(family, "binomial")) "logistic" else "ls"
-      args <- c(list(X = X, y = y, loss = loss, autotune = TRUE),
-                if (!is.null(weights)) list(weights = weights),
-                krls_args)
-      fit <- tryCatch(do.call(krls, args), error = function(e) e)
-      if (inherits(fit, "error")) {
-        frozen[[lname]] <- list()
-      } else {
-        sig <- fit$sigma_vec %||% fit$sigma
-        frozen[[lname]] <- list(sigma = sig, lambda = fit$lambda)
-      }
-    } else if (identical(lname, "bgam")) {
-      # Autotune bgam on full data; freeze mstop, nu, nknots, degree, dpen.
-      base_bgam <- c(list(x = X, y = y, family = family, autotune = TRUE),
+    if (identical(lname, "bgam")) {
+      # Choose mstop on full data; freeze mstop, nu, nknots, degree, dpen.
+      base_bgam <- c(list(x = X, y = y, family = family),
                      if (!is.null(weights)) list(weights = weights))
       extra_bgam <- bgam_args[setdiff(names(bgam_args), names(base_bgam))]
       args <- c(base_bgam, extra_bgam)
@@ -2635,16 +2628,16 @@ meep <- function(X, y, treatment = NULL,
         )
       }
     } else if (identical(lname, "plda")) {
-      # Autotune plda on full data; freeze lambda, K, penalty, lambda2 and
-      # turn autotune off for the per-fold refits. plda is binomial-only;
+      # Tune plda on full data; freeze lambda, K, penalty and lambda2 for the
+      # per-fold refits. plda is binomial-only;
       # for a gaussian outcome it is family-filtered out, so freezing is a
-      # cheap no-op (stored hp is never consumed). Skip the autotune call
+      # cheap no-op (stored hp is never consumed). Skip the call
       # entirely in that case.
       if (!identical(family, "binomial")) {
         frozen[[lname]] <- list()
       } else {
         yf <- factor(y, levels = sort(unique(y)))
-        base_plda <- list(x = X, y = yf, autotune = TRUE)
+        base_plda <- list(x = X, y = yf)
         extra_plda <- plda_args[setdiff(names(plda_args), names(base_plda))]
         args <- c(base_plda, extra_plda)
         fit <- tryCatch(do.call(plda, args), error = function(e) e)
@@ -2655,8 +2648,7 @@ meep <- function(X, y, treatment = NULL,
             lambda   = fit$lambda,
             K        = fit$K,
             penalty  = fit$penalty,
-            lambda2  = fit$lambda2,
-            autotune = FALSE
+            lambda2  = fit$lambda2
           )
         }
       }
@@ -2682,9 +2674,9 @@ meep <- function(X, y, treatment = NULL,
   list(tune = control)
 }
 
-# The search for one learner on all rows. When it fails the learner keeps its defaults, as
-# it does with a failed autotune, but not silently.
-.meep_tune_learner <- function(spec, lname, X, y, family, weights, cluster, control) {
+# The search for one learner on all rows. When it fails the learner keeps its defaults, with
+# a warning.
+.meep_tune_learner <- function(spec, lname, X, y, family, weights, cluster, control, report = FALSE) {
   fit <- tryCatch(suppressMessages(
     spec$fit(X, y, family, weights, .meep_tune_hp(control, cluster, search_only = TRUE))),
     error = function(e) e)
@@ -2698,6 +2690,7 @@ meep <- function(X, y, treatment = NULL,
   if (!is.null(r) && control$verbose)
     message("  [tune.control] ", lname, " (", family, "): ", r$metric, " ",
             format(signif(r$value, 4)), ", defaults ", format(signif(r$default_value, 4)))
+  if (report) message("  [tune=once] froze hyperparameters for learner ", lname)
   r
 }
 
@@ -2705,7 +2698,7 @@ meep <- function(X, y, treatment = NULL,
 .meep_pick_hp <- function(tune, frozen, lname, Xtr, ytr, fam, wtr,
                           ares_args, krls_args) {
   if (identical(tune, "none")) {
-    # fast path: pure base-learner defaults. No autotune, no frozen hp.
+    # fast path: pure base-learner defaults. No tuning, no frozen hp.
     return(list())
   }
   if (identical(tune, "once")) {
@@ -2718,19 +2711,9 @@ meep <- function(X, y, treatment = NULL,
     if (is.null(hp)) hp <- list()
     return(hp)
   }
-  # tune == "per_fold": autotune inside this fold
-  if (identical(lname, "ares")) {
-    return(list(autotune = TRUE))
-  }
-  if (identical(lname, "krls")) {
-    return(list(autotune = TRUE))
-  }
-  if (identical(lname, "bgam")) {
-    return(list(autotune = TRUE))
-  }
-  if (identical(lname, "plda")) {
-    return(list(autotune = TRUE))
-  }
+  # tune == "per_fold": bgam and plda choose mstop and lambda in their own fit; the other
+  # learners with settings are tuned by .meep_tune_hp()
+  if (identical(lname, "bgam")) return(list(.choose = TRUE))
   list()
 }
 
@@ -2841,7 +2824,7 @@ predict.meep <- function(object, newdata,
       hp <- if (identical(object$tune, "once"))
         ((object$frozen_hyperparams[[fam]][[lname]]) %||% list())
       else if (lname %in% object$.train$tunable)
-        .meep_tune_hp(object$tune.control,
+        .meep_tune_hp(object$.train$tune_with,
                       if (is.null(rows)) object$cluster else object$cluster[rows])
       else list()
       # BUG-018 (v0.0.0.9055): for arm-restricted refits (mu0 / mu1),

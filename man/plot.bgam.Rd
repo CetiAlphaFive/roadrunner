@@ -28,7 +28,7 @@ bars), sorted descending.  Use this panel to identify which predictors
 drive the model.
 \item Training loss path (MSE for gaussian, mean deviance per observation
 for binomial) vs boosting iteration.  A red dashed vertical line marks
-\code{mstop_opt} when \code{autotune = TRUE}.
+\code{mstop_opt} when cross-validation chose it.
 \item Fitted vs Observed (gaussian) or fitted-probability box plots by
 class (binomial).
 }
@@ -41,7 +41,7 @@ set.seed(1)
 n <- 200
 x <- matrix(rnorm(n * 4), n, 4)
 y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
-fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+fit <- bgam(x, y, mstop = 50)
 plot(fit)
 }
 }

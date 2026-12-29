@@ -52,6 +52,7 @@ trial);}
 was minimised), \code{folds} (how many it was scored on), \code{status} (\code{"done"}, \code{"dropped"}
 by racing or Hyperband, or \code{"failed"}) and \code{seconds};}
 \item{errors}{the messages of failed trials;}
+\item{kept_defaults}{\code{TRUE} when \code{ares} kept its defaults by the rule above;}
 \item{fit}{the final fit, when \code{fit = TRUE};}
 \item{validation}{the row numbers of the validation set, a list with one vector for each
 repeat, when they were held out of \code{x};}
@@ -79,6 +80,12 @@ not searched but found within each trial, at no extra cost: the number of rounds
 \code{boosted_trees} (from the loss after each round on the held-out rows, up to \code{iterations},
 2000 if not given) and of \code{bgam}, and \code{lambda} of \code{enet} and \code{krls}. If you supply one of
 them it stays as given.
+
+\code{ares} compares a grid of 36 settings, which costs little because settings that share a
+\code{degree} share a forward pass. It keeps its defaults when the best trial would not beat
+them without its best fold. \code{krls} searches the kernel width and whether each column gets
+a width of its own, and takes the widest kernel within 1\% of the best. \code{enet} searches
+\code{alpha} and whether to relax the fit, which it does only for a loss at least 5\% lower.
 
 During the search \code{frf} grows at most 250 trees and \code{bart} keeps at most 300 draws. The
 final fit uses the numbers you asked for, or the defaults.

@@ -160,7 +160,6 @@ test_that("tune = 'once' freezes plda lambda/K and runs", {
   expect_true(is.list(fr))
   if (length(fr) > 0L) {
     expect_true("lambda" %in% names(fr))
-    expect_false(isTRUE(fr$autotune))
   }
   oof <- fit$oof_matrix$outcome
   expect_true(all(is.finite(oof[, "plda"])))

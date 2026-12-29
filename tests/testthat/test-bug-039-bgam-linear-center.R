@@ -11,7 +11,7 @@ test_that("a linear term is centred by the training mean at predict", {
   n <- 200
   x <- matrix(stats::rnorm(n * 3), n, 3, dimnames = list(NULL, c("x1", "x2", "x3")))
   y <- sin(x[, 1]) + 2 * x[, 2] + stats::rnorm(n, sd = 0.2)
-  fit <- suppressWarnings(bgam(x, y, autotune = FALSE, mstop = 80, unpenalized = "x2"))
+  fit <- suppressWarnings(bgam(x, y, mstop = 80, unpenalized = "x2"))
   expect_gt(abs(fit$coefficients$x2), 0.5)
   expect_equal(fit$base_learners$x2$center, mean(x[, "x2"]))
   expect_null(fit$base_learners$x1$center)
@@ -43,7 +43,7 @@ test_that("bagged fits with a linear term predict row by row", {
   n <- 120
   x <- matrix(stats::rnorm(n * 2), n, 2, dimnames = list(NULL, c("x1", "x2")))
   y <- x[, 1]^2 + x[, 2] + stats::rnorm(n, sd = 0.2)
-  fit <- suppressWarnings(bgam(x, y, autotune = FALSE, mstop = 30, unpenalized = "x2",
+  fit <- suppressWarnings(bgam(x, y, mstop = 30, unpenalized = "x2",
                                n.boot = 3, seed = 1))
   full <- predict(fit, x)
   expect_equal(predict(fit, x[5, , drop = FALSE]), full[5], tolerance = 1e-10)

@@ -29,7 +29,7 @@ test_that("plda fused penalty matches penalizedLDA type='ordered'", {
   ref <- PenalizedLDA(x, y, lambda = 0.05, K = 1,
                       type = "ordered", lambda2 = 0.1)
   fit <- plda(x, factor(y), K = 1, lambda = 0.05, penalty = "fused",
-              lambda2 = 0.1, autotune = FALSE)
+              lambda2 = 0.1)
   a <- fit$discrim[, 1]; b <- ref$discrim[, 1]
   if (sum((a - b)^2) > sum((a + b)^2)) a <- -a
   expect_equal(a, b, tolerance = 1e-3)

@@ -5,7 +5,7 @@
 #     coefficient parity with stats::glm.fit on the selected basis,
 #     predict() response/link round-trip, factor / character response
 #     coercion. These are cheap (~1s).
-#   - Heavy tests gated behind skip_if_quick(): CV + binomial, autotune +
+#   - Heavy tests gated behind skip_if_quick(): CV + binomial, tune +
 #     binomial, bagging + binomial, mlbench-style holdout AUC parity vs
 #     earth, deterministic CV across thread counts.
 #
@@ -149,14 +149,14 @@ test_that("binomial + CV pruning composes (heavy)", {
   expect_true(is.finite(fb$glm$deviance))
 })
 
-test_that("binomial + autotune composes (heavy)", {
+test_that("binomial + tune composes (heavy)", {
   skip_if_quick()
   d <- .bin_dgp(n = 500, seed = 12)
   fb <- ares(d$x, d$y, family = "binomial",
-             autotune = TRUE, nfold = 3, seed.cv = 42,
+             tune = TRUE, nfold = 3, seed.cv = 42,
              nthreads = 2)
   expect_identical(fb$family, "binomial")
-  expect_true(!is.null(fb$autotune))
+  expect_true(!is.null(fb$tuning))
 })
 
 test_that("binomial + bagging composes (heavy)", {

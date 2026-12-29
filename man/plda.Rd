@@ -15,7 +15,7 @@ plda(x, ...)
   lambda = NULL,
   penalty = c("L1", "fused"),
   lambda2 = NULL,
-  autotune = TRUE,
+  autotune = NULL,
   nfold = 5L,
   lambda_grid = NULL,
   maxit = 100L,
@@ -41,17 +41,17 @@ with the intercept column dropped), or a formula for the formula interface.}
 
 \item{K}{Number of discriminant vectors (\verb{<= G-1}). If supplied, \code{K} is
 fixed; if \code{NULL} (default), \code{K} is chosen by cross-validation along with
-\code{lambda}. When \code{autotune = FALSE}, \code{NULL} means \code{G-1}.}
+\code{lambda}. When you supply \code{lambda}, \code{NULL} means \code{G-1}.}
 
-\item{lambda}{Magnitude penalty. If you supply it, it is used as given and
-cross-validation is off, unless you also ask for \code{autotune = TRUE}.}
+\item{lambda}{Magnitude penalty. If you supply it, it is used as given; if \code{NULL}
+(default), it is chosen by cross-validation.}
 
 \item{penalty}{\code{"L1"} (default) or \code{"fused"}.}
 
 \item{lambda2}{Fused-lasso difference penalty (used when \code{penalty = "fused"}).}
 
-\item{autotune}{If \code{TRUE} (the default when \code{lambda} is not supplied),
-cross-validate \code{lambda} (and \code{K}).}
+\item{autotune}{Deprecated: leave it out. \code{TRUE} cross-validates also when \code{lambda} is
+supplied.}
 
 \item{nfold}{CV folds.}
 

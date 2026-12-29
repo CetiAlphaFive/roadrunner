@@ -5,7 +5,7 @@
 #   2. bgam.formula()     -- formula -> matrix dispatch (mirrors ols.formula)
 #   3. bgam.default()     -- main entry: validation, basis construction,
 #                            lambda calibration, boosting loop, optional
-#                            autotune CV and bagging.
+#                            CV of mstop and bagging.
 #   4. .bgam_lambda_from_df()  -- calibrate lambda_j from df_target
 #   5. .bgam_cv_mstop()        -- k-fold CV to select mstop_opt
 #   6. .bgam_bagged_fit()      -- n.boot bootstrap-weight resamples
@@ -89,7 +89,7 @@
 #' @param weights Optional strictly positive numeric weight vector of length
 #'   `nrow(x)`.  Weights scale the pseudo-residual sum of squares used to
 #'   fit and to select base-learners.
-#'   With `autotune = TRUE` the cross-validation fits use the weights too,
+#'   The cross-validation fits use the weights too,
 #'   and the held-out loss is a weighted mean.  Only the relative sizes of the
 #'   weights matter: they are rescaled to mean one.  Default `NULL` (unweighted).
 #' @param family Response family: `"gaussian"` (default, squared-error loss)
@@ -98,16 +98,14 @@
 #'   Smaller values require more iterations but produce smoother solution
 #'   paths.  Default `0.1`.
 #' @param mstop Number of boosting iterations to run.  If you supply it, it is
-#'   used as given and cross-validation is off, unless you also ask for
-#'   `autotune = TRUE`.  If `NULL`, the CV-selected `mstop_opt`, or `mstop_max`
-#'   with `autotune = FALSE`.
-#' @param autotune If `TRUE` (the default when `mstop` is not supplied), selects `mstop` by k-fold
-#'   cross-validation over the grid `seq(10, mstop_max, by = 10)` using MSE
-#'   (gaussian) or binomial deviance (binomial) as the criterion.  A
-#'   successive-halving early-stop rule terminates the grid scan once CV loss
-#'   rises more than 2% of its range above the running best.
-#' @param mstop_max Maximum iterations for the CV grid (and the default when
-#'   `autotune = FALSE` and `mstop = NULL`).  Default `300L`.
+#'   used as given.  If `NULL` (default), it is chosen by k-fold cross-validation
+#'   over the grid `seq(10, mstop_max, by = 10)` using MSE (gaussian) or
+#'   binomial deviance (binomial) as the criterion.  A successive-halving
+#'   early-stop rule terminates the grid scan once CV loss rises more than 2% of
+#'   its range above the running best.
+#' @param autotune Deprecated: leave it out. `TRUE` cross-validates also when `mstop` is
+#'   supplied; `FALSE` runs `mstop_max` iterations when it is not.
+#' @param mstop_max Maximum iterations for the CV grid.  Default `300L`.
 #' @param nfold Number of CV folds.  Default `5L`.
 #' @param seed.cv Integer seed for CV fold construction.  Default `NULL`.
 #'   Binomial CV folds are stratified by response class.
@@ -137,7 +135,7 @@
 #' @param n.boot Number of bootstrap replicates for bagging.  Default `0L`
 #'   (no bagging).  When `> 0`, `predict()` returns the bag mean across the
 #'   central fit and surviving replicates.  Hyperparameters are frozen at
-#'   the central-fit values; no re-autotune per replicate.
+#'   the central-fit values; no cross-validation per replicate.
 #' @param seed Optional integer RNG seed for the bagging loop.  Default
 #'   `NULL`.
 #' @param foldid Optional fold numbers, one per row, for the cross-validation of `mstop`, or a
@@ -146,7 +144,7 @@
 #' @param nthreads Number of threads.  `0` (the default) uses
 #'   `getOption("roadrunner.nthreads")` when that is set and every available
 #'   thread otherwise; `1` = serial execution.  Threads run the cross-validation folds
-#'   side by side (`autotune = TRUE`) and, when the data are large enough to
+#'   side by side and, when the data are large enough to
 #'   gain from it, the scan over predictors in each boosting iteration.
 #'   Results are byte-identical across all `nthreads` values.
 #' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
@@ -173,9 +171,9 @@
 #'     \item{`loss_path`}{Numeric vector of length `mstop`; training loss
 #'       (MSE or deviance) after each iteration.}
 #'     \item{`mstop`}{Integer; iterations run (equals `mstop_opt` when
-#'       `autotune = TRUE`).}
+#'       cross-validation chose it).}
 #'     \item{`cv`}{List with `$grid`, `$cv_loss`, `$mstop_opt` when
-#'       `autotune = TRUE`; `NULL` otherwise.}
+#'       `mstop` was not supplied; `NULL` otherwise.}
 #'     \item{`boot`}{List with `$n.boot` and `$fits` when `n.boot > 0`;
 #'       `NULL` otherwise.}
 #'     \item{`base_learners`}{List of p per-predictor lists, each containing
@@ -210,13 +208,13 @@
 #' y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
 #'
 #' # Fit with fixed mstop (fast, no CV)
-#' fit <- bgam(x, y, mstop = 100, autotune = FALSE, nthreads = 1)
+#' fit <- bgam(x, y, mstop = 100, nthreads = 1)
 #' print(fit)
 #' predict(fit, x[1:3, ])
 #'
 #' # Formula interface
 #' df <- data.frame(y = y, x)
-#' fit2 <- bgam(y ~ ., data = df, mstop = 50, autotune = FALSE)
+#' fit2 <- bgam(y ~ ., data = df, mstop = 50)
 #' head(fit2$selection_frequency)
 #' @export
 bgam <- function(x, ...) UseMethod("bgam")
@@ -286,7 +284,7 @@ bgam.default <- function(x, y,
                          family        = c("gaussian", "binomial"),
                          nu            = 0.1,
                          mstop         = NULL,
-                         autotune      = TRUE,
+                         autotune      = NULL,
                          mstop_max     = 300L,
                          nfold         = 5L,
                          seed.cv       = NULL,
@@ -464,7 +462,9 @@ bgam.default <- function(x, y,
     stop("bgam: dpen must be between 1 and degree.", call. = FALSE)
   if (!is.numeric(nu) || length(nu) != 1L || nu <= 0 || nu > 1)
     stop("bgam: nu must be in (0, 1].", call. = FALSE)
-  if (missing(autotune) && !is.null(mstop)) autotune <- FALSE
+  if (!is.null(autotune))
+    .autotune_warn("bgam", "leave it out: `mstop` is chosen by cross-validation unless you supply it")
+  choose_mstop <- if (is.null(autotune)) is.null(mstop) else isTRUE(autotune)
   if (!is.null(mstop) && (mstop < 1L))
     stop("bgam: mstop must be >= 1.", call. = FALSE)
   if (!is.numeric(df_target) || length(df_target) != 1L || df_target <= 1)
@@ -611,9 +611,9 @@ bgam.default <- function(x, y,
   F0_scalar <- start_at(seq_len(n))
   F0_vec <- rep(F0_scalar, n)
 
-  # ---- Autotune CV mstop --------------------------------------------------
+  # ---- mstop by cross-validation --------------------------------------------------
   cv_result <- NULL
-  if (isTRUE(autotune)) {
+  if (choose_mstop) {
     cv_result <- .bgam_cv_mstop(
       x = x, y = y, family = family,
       nu = nu, mstop_max = mstop_max, nfold = nfold, seed.cv = seed.cv,
@@ -967,7 +967,7 @@ bgam.default <- function(x, y,
     f_b <- tryCatch(
       bgam.default(
         x = x[active, , drop = FALSE], y = y[active], family = family,
-        nu = nu, mstop = mstop_opt, autotune = FALSE,
+        nu = nu, mstop = mstop_opt,
         nknots = nknots, degree = degree, dpen = dpen,
         df_target = df_target, lambda_method = lambda_method,
         lambda_fixed = lambda_fixed,

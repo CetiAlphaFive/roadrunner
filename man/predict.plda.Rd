@@ -27,6 +27,6 @@ projection matrix (with columns named \code{"Discriminant 1"},
 Predict from a penalized LDA fit
 }
 \examples{
-fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 predict(fit, iris)
 }

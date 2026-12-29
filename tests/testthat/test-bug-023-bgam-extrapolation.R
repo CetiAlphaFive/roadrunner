@@ -22,7 +22,7 @@ test_that("bgam extrapolation is continuous at the training boundary", {
   colnames(x) <- "x1"
   y <- as.numeric(sin(x[, 1])) + rnorm(n, 0, 0.1)
 
-  fit <- bgam(x, y, family = "gaussian", autotune = FALSE,
+  fit <- bgam(x, y, family = "gaussian", 
               mstop = 80, nu = 0.1, nknots = 10, degree = 3, nthreads = 1)
 
   xmin <- min(x[, 1])
@@ -53,7 +53,7 @@ test_that("bgam extrapolates a straight line as one (no explosion)", {
   colnames(x) <- "x1"
   y <- as.numeric(2 * x[, 1]) + rnorm(n, 0, 0.05)
 
-  fit <- bgam(x, y, family = "gaussian", autotune = FALSE,
+  fit <- bgam(x, y, family = "gaussian", 
               mstop = 80, nu = 0.1, nknots = 10, degree = 3, nthreads = 1)
   nd <- matrix(c(-3, -1, 2, 4), ncol = 1, dimnames = list(NULL, "x1"))
   p <- predict(fit, newdata = nd, type = "link")

@@ -38,7 +38,7 @@ print.ares <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
         "  converged:", g$converged, "\n")
   }
   cat("  Degree:", x$degree, "  Penalty:", x$penalty, "  nthreads:", x$nthreads, "\n")
-  # BUG-013 (v0.0.0.9032): surface bagging + autotune state so users can
+  # BUG-013 (v0.0.0.9032): surface bagging + tuning state so users can
   # see at a glance that predictions are bag-averaged or that hyper-
   # parameters were cross-validated. Both objects are first-class API
   # surfaces but used to be invisible in print(); the only signal was
@@ -46,13 +46,7 @@ print.ares <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
   if (!is.null(x$boot)) {
     cat("  Bagging: n.boot =", x$boot$n.boot, "replicate(s)\n")
   }
-  if (!is.null(x$autotune)) {
-    at <- x$autotune
-    cat(sprintf(
-      "  Autotune: degree=%s  penalty=%s  nk=%s  fast.k=%s  warmstart=%s\n",
-      format(at$degree), format(at$penalty, digits = digits),
-      format(at$nk), format(at$fast_k), format(at$warmstart)))
-  }
+  .tune_line(x$tuning)
   invisible(x)
 }
 
@@ -83,10 +77,10 @@ summary.ares <- function(object, ...) {
               degree = object$degree, penalty = object$penalty,
               family = fam,
               glm = object$glm,
-              # BUG-013 (v0.0.0.9032): carry bag + autotune state through
+              # BUG-013 (v0.0.0.9032): carry bag + tuning state through
               # to the summary printer.
               boot = object$boot,
-              autotune = object$autotune)
+              tuning = object$tuning)
   class(out) <- "summary.ares"
   out
 }
@@ -115,13 +109,7 @@ print.summary.ares <- function(x, ...) {
   if (!is.null(x$boot)) {
     cat("  Bagging: n.boot =", x$boot$n.boot, "replicate(s)\n")
   }
-  if (!is.null(x$autotune)) {
-    at <- x$autotune
-    cat(sprintf(
-      "  Autotune: degree=%s  penalty=%s  nk=%s  fast.k=%s  warmstart=%s\n",
-      format(at$degree), format(at$penalty),
-      format(at$nk), format(at$fast_k), format(at$warmstart)))
-  }
+  .tune_line(x$tuning)
   cat("\n")
   print(x$terms, row.names = FALSE)
   invisible(x)
@@ -404,7 +392,7 @@ plot.ares <- function(x,
 #' @param ... Currently ignored.
 #' @return Invisibly returns `x`.
 #' @examples
-#' fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+#' fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 #' print(fit)
 #' @export
 print.plda <- function(x, ...) {
@@ -425,7 +413,7 @@ print.plda <- function(x, ...) {
 #' @param ... Currently ignored.
 #' @return An object of class `"summary.plda"`.
 #' @examples
-#' fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+#' fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 #' summary(fit)
 #' @export
 summary.plda <- function(object, ...) {
@@ -445,7 +433,7 @@ summary.plda <- function(object, ...) {
 #' @param x A `summary.plda` object.
 #' @return Invisibly returns `x`.
 #' @examples
-#' fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+#' fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 #' print(summary(fit))
 #' @export
 print.summary.plda <- function(x, ...) {
@@ -470,7 +458,7 @@ print.summary.plda <- function(x, ...) {
 #' @return Invisibly returns `x`.
 #' @examples
 #' \dontrun{
-#'   fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+#'   fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 #'   plot(fit, data = iris[, 1:4])
 #' }
 #' @export
@@ -1013,7 +1001,7 @@ plot.logreg <- function(x, which = 1:4, id.n = 3L, ...) {
 #' Prints a compact summary of a fitted component-wise P-spline boosting
 #' model: the call, family, sample size, number of base-learners, boosting
 #' parameters (`mstop`, `nu`, `nknots`, `degree`, `dpen`, `df_target`),
-#' CV-selected `mstop_opt` (when `autotune = TRUE`), bagging info (when
+#' CV-selected `mstop_opt` (when cross-validation chose it), bagging info (when
 #' `n.boot > 0`), the top-5 predictors ranked by selection frequency, and
 #' the residual sigma for gaussian fits.
 #'
@@ -1028,7 +1016,7 @@ plot.logreg <- function(x, which = 1:4, id.n = 3L, ...) {
 #' n <- 200
 #' x <- matrix(rnorm(n * 4), n, 4)
 #' y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
-#' fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+#' fit <- bgam(x, y, mstop = 50)
 #' print(fit)
 #' @export
 print.bgam <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
@@ -1040,7 +1028,7 @@ print.bgam <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
   cat("  nknots =", x$nknots, "  degree =", x$degree,
       "  dpen =", x$dpen, "  df_target =", x$df_target, "\n")
   if (!is.null(x$cv))
-    cat("  Autotune: mstop_opt =", x$cv$mstop_opt, "\n")
+    cat("  Cross-validated mstop =", x$cv$mstop_opt, "\n")
   if (!is.null(x$boot))
     cat("  Bagging: n.boot =", x$boot$n.boot, "replicate(s)\n")
 
@@ -1061,7 +1049,7 @@ print.bgam <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
 #'
 #' Returns a `summary.bgam` S3 object containing the call, family,
 #' sample and predictor dimensions, boosting parameters (`mstop`, `nu`,
-#' `df_target`), CV-selected `mstop_opt` (when `autotune = TRUE`), bagging
+#' `df_target`), CV-selected `mstop_opt` (when cross-validation chose it), bagging
 #' info (when `n.boot > 0`), training loss at `mstop`, residual sigma for
 #' gaussian fits, and a full predictor selection-frequency table sorted
 #' in descending order.  The selection frequency is the fraction of
@@ -1077,7 +1065,7 @@ print.bgam <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
 #' n <- 200
 #' x <- matrix(rnorm(n * 4), n, 4)
 #' y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
-#' fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+#' fit <- bgam(x, y, mstop = 50)
 #' summary(fit)
 #' @export
 summary.bgam <- function(object, ...) {
@@ -1148,7 +1136,7 @@ print.summary.bgam <- function(x,
 #'     drive the model.
 #'   \item Training loss path (MSE for gaussian, mean deviance per observation
 #'     for binomial) vs boosting iteration.  A red dashed vertical line marks
-#'     `mstop_opt` when `autotune = TRUE`.
+#'     `mstop_opt` when cross-validation chose it.
 #'   \item Fitted vs Observed (gaussian) or fitted-probability box plots by
 #'     class (binomial).
 #' }
@@ -1174,7 +1162,7 @@ print.summary.bgam <- function(x,
 #' n <- 200
 #' x <- matrix(rnorm(n * 4), n, 4)
 #' y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
-#' fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+#' fit <- bgam(x, y, mstop = 50)
 #' plot(fit)
 #' }
 #' @export

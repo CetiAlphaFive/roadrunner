@@ -129,7 +129,6 @@ dispatch_bgam <- function(X_train, y_train, family) {
   roadrunner::bgam(
     X_train, y_train,
     family     = family,
-    autotune   = TRUE,
     mstop_max  = 200L,
     nfold      = 5L,
     seed.cv    = 0L,
@@ -233,7 +232,7 @@ run_one_rep <- function(dgp_id, dgp_index, cell_index, cell, rep_index, learners
         if (dgp_id == "DGP2") {
           # DGP2: fit with varmod for PI
           fit   <- roadrunner::ares(X_train, y_train, family = "gaussian",
-                                    autotune = TRUE, varmod = "lm",
+                                    tune = TRUE, varmod = "lm",
                                     nthreads = 1L)
           pi_m  <- predict(fit, newdata = X_test, interval = "pint", level = 0.95)
           y_hat <- as.numeric(pi_m[, "fit"])
@@ -247,7 +246,7 @@ run_one_rep <- function(dgp_id, dgp_index, cell_index, cell, rep_index, learners
                                     coverage_95 = cov95, pi_width = pi_width))
         } else if (family == "gaussian") {
           fit   <- roadrunner::ares(X_train, y_train, family = "gaussian",
-                                    autotune = TRUE, nthreads = 1L)
+                                    tune = TRUE, nthreads = 1L)
           y_hat <- as.numeric(predict(fit, newdata = X_test, type = "response"))
           rmse  <- sqrt(mean((y_test - y_hat)^2))
           bias  <- mean(y_hat - y_test)
@@ -255,7 +254,7 @@ run_one_rep <- function(dgp_id, dgp_index, cell_index, cell, rep_index, learners
         } else {
           # binomial
           fit   <- roadrunner::ares(X_train, y_train, family = "binomial",
-                                    autotune = TRUE, nthreads = 1L)
+                                    tune = TRUE, nthreads = 1L)
           y_hat <- as.numeric(predict(fit, newdata = X_test, type = "response"))
           brier     <- mean((y_test - y_hat)^2)
           auc_val   <- compute_auc(y_test, y_hat)

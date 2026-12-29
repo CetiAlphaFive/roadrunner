@@ -4,13 +4,11 @@
 #   1. ares()             -- S3 generic
 #   2. ares.formula()     -- formula -> matrix dispatch
 #   3. ares.default()     -- main entry; argument validation, dispatch into
-#                            the C++ engine, CV / autotune / bagging
+#                            the C++ engine, CV / bagging
 #                            orchestration, post-processing.
 #   4. .term_labels()     -- earth-compatible "h(x-cut)" labels for dirs/cuts.
 #   5. .ares_cv_fit()     -- CV pruning loop (pmethod = "cv").
-#   6. .ares_autotune()   -- inner-CV grid search over (degree, penalty, nk,
-#                            fast.k); supports warm-start subsample probe and
-#                            a shared-forward fast path across grid cells.
+#   6. .ares_path()       -- many (nk, penalty) from one forward pass, for rr_tune().
 #
 # Conventions:
 #   - Functions prefixed with `.` are internal helpers (not exported).
@@ -93,26 +91,13 @@
 #' @param cv.1se If `TRUE`, applies the one-standard-error rule under
 #'   `pmethod = "cv"`: among sizes within one SE of the minimum mean
 #'   CV-MSE, pick the smallest. Default `FALSE` (pick the argmin).
-#' @param autotune If `TRUE`, runs an inner cross-validated grid search
-#'   over `(degree, penalty, nk, fast.k)` and refits the winner on the
-#'   full data. The chosen settings and full grid scores are returned in
-#'   `$autotune`. Default `FALSE`.
-#' @param autotune.speed Speed/quality trade-off for `autotune`. Only
-#'   used when `autotune = TRUE`.
-#'   - `"balanced"` (default): explores a moderate `fast.k` range and
-#'     picks the smallest whose CV-MSE is within 1% of the best.
-#'   - `"quality"`: disables the Fast-MARS cache (most thorough,
-#'     slowest).
-#'   - `"fast"`: forces an aggressive cache (cheapest, slight accuracy
-#'     trade-off).
-#' @param autotune.warmstart If `TRUE` (default), `autotune` first tunes
-#'   on a small subsample. If one cell wins decisively, the full grid is
-#'   skipped and the winner is refit on all rows. Only applies when
-#'   `autotune = TRUE` and `n >= 200`.
+#' @param autotune,autotune.speed,autotune.warmstart Deprecated: use `tune = TRUE`.
+#'   `autotune = TRUE` gives a warning and runs that search, with `nfold` (5 if not given),
+#'   `ncross` and `seed.cv` for its folds; the other two are ignored.
 #' @param n.boot Number of bootstrap replicate fits for bagging.
 #'   Default `0` (no bagging). When `> 0`, `predict()` averages over the
 #'   replicates plus the central fit and (with `se.fit = TRUE`) returns
-#'   a per-prediction bag standard deviation. Composes with `autotune`:
+#'   a per-prediction bag standard deviation. Composes with `tune`:
 #'   each replicate reuses the central fit's chosen hyperparameters.
 #' @param na.action Strategy for missing values in the predictors, in
 #'   both the formula and the matrix / data-frame interface. `"impute"`
@@ -147,7 +132,7 @@
 #'   `stats::glm.fit()` with the requested family.
 #' @param weights Optional non-negative numeric vector of length
 #'   `nrow(x)` for weighted least-squares fitting. Default `NULL`
-#'   (unweighted). Term selection, GCV / CV pruning, and autotune all
+#'   (unweighted). Term selection, GCV / CV pruning, and tuning all
 #'   respect the weights. Negative, `NA`, or `NaN` weights are rejected.
 #' @param varmod Residual variance model used by `predict()` for
 #'   prediction intervals (gaussian only).
@@ -183,7 +168,7 @@
 #'   `null.deviance`, `df.null`, `df.residual`, `aic`, `converged`,
 #'   `iter`), and `$linear.predictor`; `$fitted.values` is on the
 #'   response scale (probabilities for binomial, positive means for
-#'   poisson and gamma). Autotune fits carry `$autotune` and bagged
+#'   poisson and gamma). Tuned fits carry `$tuning` and bagged
 #'   fits carry `$boot`.
 #' @references
 #' Friedman, J. H. (1991). Multivariate Adaptive Regression Splines.
@@ -287,7 +272,7 @@ ares.formula <- function(x, data = NULL, subset = NULL, ..., y = NULL) {
 #  Main default method
 # ============================================================================
 #
-# Orchestrates: input validation, default selection, optional autotune,
+# Orchestrates: input validation, default selection,
 # optional CV pruning, optional bagging, and the C++ engine call(s).
 #
 # Returns an object of class "ares" with the components documented at the
@@ -315,7 +300,8 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
                          weights = NULL,
                          varmod = c("none", "const", "lm"),
                          trace = 0L, nthreads = 0L, tune = NULL, ...) {
-  if (!is.null(tune) && !identical(tune, FALSE))
+  if (isTRUE(autotune) && !.tune_given(tune)) tune <- .autotune_as_tune("ares", nfold, ncross, seed.cv)
+  if (.tune_given(tune))
     return(.tune_from_fitter("ares", tune, match.call(), environment(), x, y))
   # Set by ares.formula when a categorical value was imputed in the model
   # frame: the medians of every column are stored as well.
@@ -323,7 +309,6 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   if (na_force) attr(x, "rr_na_force") <- NULL
   cl <- match.call()
   pmethod <- match.arg(pmethod)
-  autotune_speed <- match.arg(autotune.speed)
   na.action <- match.arg(na.action)
   encoding <- match.arg(encoding)
   family <- match.arg(family)
@@ -565,6 +550,7 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   }
   if (is.null(penalty)) penalty <- if (degree > 1L) 3 else 2
   penalty <- as.numeric(penalty)
+  nprune_given <- !is.null(nprune)
   if (is.null(nprune)) nprune <- nk
   nprune <- as.integer(nprune)
   trace <- as.integer(trace)
@@ -594,32 +580,15 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   # ---- Coerce x to plain numeric matrix ----
   storage.mode(x) <- "double"
 
-  # ---- Autotune dispatch (Phase 2 -- v0.15+) ----
-  if (isTRUE(autotune)) {
-    # Promote nfold to a sensible default if user didn't ask. v0.0.0.9023:
-    # on high-p problems (p >= 15, where nk_eff >= 31), default to nfold = 3
-    # instead of 5. Inner-CV variance from 3 folds vs 5 is within wash on
-    # the standard mlbench DGPs (Friedman-1 / additive / interaction at
-    # p = 20: MSE shift <2.5%), and per-fold cost dominates wall-clock so
-    # 3 folds gives ~40% reduction on top of the v0.0.0.9021/9022 cuts.
-    p_eff <- ncol(x)
-    nfold_default <- if (p_eff >= 15L) 3L else 5L
-    nfold_at <- if (nfold > 0L) nfold else nfold_default
-    out <- .ares_autotune(
-      x = x, y = as.numeric(y),
-      nk = as.integer(nk),
-      thresh = thresh, minspan = minspan, endspan = endspan,
-      adjust_endspan = adjust_endspan, auto_linpreds = auto_linpreds,
-      fast_k = fast_k, fast_beta = fast_beta,
-      nprune = as.integer(nprune),
-      nfold = nfold_at, ncross = ncross, stratify = isTRUE(stratify),
-      seed_cv = seed.cv, cv_1se = isTRUE(cv.1se),
-      trace = trace, nthreads = nthreads_eff,
-      autotune_speed = autotune_speed,
-      warmstart = isTRUE(autotune.warmstart),
-      weights = w_norm
-    )
-  } else if (pmethod == "cv") {
+  # ---- Many settings from one forward pass (rr_tune) ----
+  if (!is.null(path <- list(...)$.path))
+    return(.ares_path(
+      list(family = family, namesx = namesx, dropped = dropped_names, na.medians = na_medians,
+           na.modes = na_modes, factor_info = factor_info, encoding_info = encoding_info),
+      path, x, as.numeric(y), w_norm, degree, nprune, nprune_given, thresh, minspan, endspan,
+      adjust_endspan, auto_linpreds, fast_k, fast_beta, nthreads_eff))
+
+  if (pmethod == "cv") {
     out <- .ares_cv_fit(x, y = as.numeric(y),
                         degree = degree, nk = as.integer(nk),
                         penalty = as.numeric(penalty), thresh = thresh,
@@ -655,7 +624,7 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   out$residuals <- as.numeric(y) - out$fitted.values
   out$namesx <- namesx
   out$call <- cl
-  out$pmethod <- if (isTRUE(autotune)) "backward" else pmethod
+  out$pmethod <- pmethod
   out$dropped <- dropped_names
 
   # ---- Bagging (Phase 2 -- v0.18+) ----
@@ -663,12 +632,6 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   # hyperparameters. Stored in $boot$fits as plain mars_fit_cpp returns
   # (with dirs/cuts/selected.terms suitable for predict via mars_basis_cpp).
   if (n_boot > 0L) {
-    # Use the chosen (degree, penalty, nk, fast.k) from the central fit so
-    # bagging doesn't re-run autotune for every replicate.
-    deg_b <- if (isTRUE(autotune)) out$autotune$degree  else degree
-    pen_b <- if (isTRUE(autotune)) out$autotune$penalty else penalty
-    nk_b  <- if (isTRUE(autotune)) out$autotune$nk      else nk
-    fk_b  <- if (isTRUE(autotune)) out$autotune$fast_k  else fast_k
     pmethod_int_b <- if (out$pmethod == "none") 1L else 0L
 
     # RNG protection so bagging only consumes the user's RNG when seed.cv
@@ -707,11 +670,11 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
         wb / mean(wb)
       } else NULL
       f_b <- mars_fit_cpp(
-        x_b, y_b, as.integer(deg_b), as.integer(nk_b),
-        as.numeric(pen_b),
+        x_b, y_b, degree, nk,
+        penalty,
         thresh, minspan, endspan, adjust_endspan, auto_linpreds,
-        as.integer(fk_b), fast_beta,
-        if (length(nprune) == 0L || is.na(nprune[1])) as.integer(nk_b) else as.integer(nprune),
+        fast_k, fast_beta,
+        nprune,
         pmethod_int_b, trace, nthreads_eff, 0L, 0L,
         weights_in = w_b
       )
@@ -1553,522 +1516,6 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
 # Tiny helper: %||% (used only inside .ares_cv_fit for safe defaulting).
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
-# ---- Autotune (v0.15+) ------------------------------------------------------
-
-# Internal: inner-CV grid search over (degree, penalty). For each cell, run
-# K-fold CV with pmethod="backward" (GCV-based) per fold so that penalty
-# directly shapes each fold's size pick. The cell's score is the mean
-# holdout MSE across folds. Pick the smallest-score cell, then refit the
-# winner on the full data using pmethod="backward" with that
-# (degree, penalty). Return the winner augmented with $autotune carrying
-# the grid summary.
-#
-# v0.15 grid:
-#   degree  in {1, 2} (and 3 when nk_eff >= 21).
-#   penalty in {0.5*d, 1.0*d, 2.0*d, 3.0*d} for each candidate degree d.
-#
-# Subsequent versions extend this grid (v0.16: nk; v0.17: autotune.speed;
-# v0.18: n.boot). Helper signature stays stable.
-# ============================================================================
-#  .ares_autotune — hands-free hyperparameter tuning (autotune = TRUE)
-# ============================================================================
-#
-# Picks (degree, penalty, nk, fast.k) by inner K-fold CV grid search:
-#
-#   - Grid construction: degree in {1, 2} (plus 3 when nk allows);
-#     penalty in {0.5, 1.0, 2.0, 3.0} * degree; nk in {1, 2, 4} * nk_default
-#     (capped at 200; capped at 2x on high-p where nk_default >= 31);
-#     fast.k driven by `autotune.speed`. Cells share one fold partition.
-#
-#   - Successive halving: after fold 1, any cell whose fold-1 MSE exceeds
-#     1.5 * running best is eliminated; remaining folds are skipped for it.
-#
-#   - Warm-start (autotune.warmstart = TRUE): a 15% subsample (capped at
-#     200 rows, gated by n >= 200) runs the grid first. If one degree's
-#     best cell beats the next-best degree's by >5% / >20%, that cell is
-#     used directly to refit on the full data — skipping the full-grid CV
-#     entirely. Cuts wall-clock by ~5x on well-separated DGPs.
-#
-#   - Shared forward pass (Phase 3): cells grouped by (degree, nk, fast.k)
-#     run one C++ forward per group per fold; backward replay via
-#     `mars_backward_only_cpp` produces the per-cell subset paths.
-#
-# Returns a full-data ares fit with $autotune containing the grid table,
-# the winning row, and the chosen hyperparameters.
-#
-# @keywords internal
-.ares_autotune <- function(x, y, nk, thresh, minspan, endspan,
-                           adjust_endspan, auto_linpreds, fast_k, fast_beta,
-                           nprune, nfold, ncross, stratify, seed_cv,
-                           cv_1se, trace, nthreads,
-                           autotune_speed = "balanced",
-                           warmstart = TRUE,
-                           weights = NULL) {
-  n <- nrow(x)
-  p <- ncol(x)
-
-  # Effective nk used for the grid (unless user pinned it).
-  nk_eff <- if (length(nk) == 0L || is.na(nk[1])) {
-    min(200L, max(20L, 2L * p)) + 1L
-  } else as.integer(nk)
-
-  # Build degree grid: include 3 only if nk_eff >= 31 (need plenty of forward
-  # slots for a 3-way hinge to actually appear in the forward pass; with
-  # nk = 2*p + 1 ~ 21 there's barely room past depth-2 selection).
-  deg_grid <- c(1L, 2L)
-  if (nk_eff >= 31L) deg_grid <- c(deg_grid, 3L)
-
-  # (degree, penalty, nk) cells. nk multipliers are 1, 2, 4 of the default,
-  # capped at 200. The default value (nk_default) is the user's nk if pinned,
-  # else min(200, max(20, 2*p)) + 1.
-  # ---- Warm-start (v0.19+) ----------------------------------------------
-  # Pre-fit autotune on a 15% subsample (capped at 200 rows). If the
-  # subsample's best-per-degree CV-MSE is at least 5% below the next-best
-  # degree's best cell, adopt that degree's winner directly and skip
-  # the full-data grid. Disabled when n < 200 (subsample would be tiny).
-  warm_winner <- NULL
-  if (warmstart && n >= 200L) {
-    n_sub <- min(200L, max(100L, as.integer(round(0.20 * n))))
-    has_seed <- !is.null(seed_cv)
-    if (has_seed) {
-      if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        old_seed_ws <- get(".Random.seed", envir = globalenv(),
-                           inherits = FALSE)
-        on.exit(assign(".Random.seed", old_seed_ws, envir = globalenv()),
-                add = TRUE)
-      } else {
-        on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
-      }
-      set.seed(as.integer(seed_cv) + 503L)
-    }
-    sub_idx <- sample.int(n, n_sub, replace = FALSE)
-    x_sub <- x[sub_idx, , drop = FALSE]
-    y_sub <- y[sub_idx]
-    w_sub <- if (!is.null(weights)) {
-      ww <- weights[sub_idx]
-      m <- mean(ww)
-      if (m > 0) ww / m else ww
-    } else NULL
-    sub_fit <- tryCatch(
-      .ares_autotune(
-        x = x_sub, y = y_sub,
-        nk = as.integer(nk_eff), thresh = thresh,
-        minspan = minspan, endspan = endspan,
-        adjust_endspan = adjust_endspan, auto_linpreds = auto_linpreds,
-        fast_k = fast_k, fast_beta = fast_beta,
-        nprune = nprune,
-        nfold = 3L,             # cheap inner CV
-        ncross = 1L,
-        stratify = stratify,
-        seed_cv = if (has_seed) as.integer(seed_cv) + 503L else NULL,
-        cv_1se = cv_1se, trace = trace, nthreads = nthreads,
-        autotune_speed = "fast",   # fast.k = 5 always inside subsample
-        warmstart = FALSE,
-        weights = w_sub
-      ),
-      error = function(e) NULL
-    )
-    if (!is.null(sub_fit) && !is.null(sub_fit$autotune)) {
-      g <- sub_fit$autotune$grid
-      g_alive <- g[is.finite(g$cv_mse), , drop = FALSE]
-      if (nrow(g_alive) >= 1L) {
-        best_per_deg <- tapply(g_alive$cv_mse, g_alive$degree,
-                                min, na.rm = TRUE)
-        decisive <- FALSE
-        if (length(best_per_deg) == 1L) {
-          decisive <- TRUE
-        } else {
-          ord <- order(best_per_deg)
-          best_score   <- as.numeric(best_per_deg[ord[1]])
-          runner_score <- as.numeric(best_per_deg[ord[2]])
-          # Require >=10% gap on subsample to commit to early-exit; 5% was
-          # empirically too lax (committed to deg=1 on a 75-row subsample of
-          # a friedman-1 design where deg=2 wins on full data).
-          if (is.finite(best_score) && is.finite(runner_score) &&
-              best_score < 0.90 * runner_score) decisive <- TRUE
-        }
-        if (decisive) {
-          warm_winner <- list(
-            degree   = sub_fit$autotune$degree,
-            penalty  = sub_fit$autotune$penalty,
-            nk       = sub_fit$autotune$nk,
-            fast_k   = sub_fit$autotune$fast_k
-          )
-        }
-      }
-    }
-  }
-  if (!is.null(warm_winner)) {
-    fit_full <- mars_fit_cpp(
-      x, y, as.integer(warm_winner$degree),
-      as.integer(warm_winner$nk), as.numeric(warm_winner$penalty),
-      thresh, minspan, endspan, adjust_endspan, auto_linpreds,
-      as.integer(warm_winner$fast_k), fast_beta,
-      if (length(nprune) == 0L || is.na(nprune[1])) {
-        as.integer(warm_winner$nk)
-      } else as.integer(nprune),
-      0L, trace, nthreads, 0L, 0L,
-      weights_in = weights
-    )
-    fit_full$autotune <- list(
-      grid          = data.frame(
-        degree     = integer(0), penalty = numeric(0),
-        nk         = integer(0), fast_k  = integer(0),
-        cv_mse     = numeric(0), eliminated = logical(0)
-      ),
-      best          = NA_integer_,
-      degree        = warm_winner$degree,
-      penalty       = warm_winner$penalty,
-      nk            = warm_winner$nk,
-      fast_k        = warm_winner$fast_k,
-      cv_mse        = NA_real_,
-      nfold         = nfold,
-      ncross        = ncross,
-      stratify      = stratify,
-      n_eliminated  = 0L,
-      speed         = autotune_speed,
-      warmstart     = TRUE
-    )
-    return(fit_full)
-  }
-
-  # v0.0.0.9021: Cap nk_grid at 2x of nk_eff when nk_eff is already big
-  # (>=31, i.e. p>=15). The 4x multiplier (=>nk approaching 200 for p=20)
-  # produces forwards that emit ~M=130+ terms; backward-replay cost on the
-  # autotune CV grid scales as O(M^4) per cell, so capping M downstream
-  # gives ~5x wall-clock savings without an empirical MSE penalty on the
-  # mlbench highdim sweep. For low-p problems (nk_eff < 31, p < 15) keep
-  # the full c(1x, 2x, 4x) sweep -- the cells are cheap and the extra
-  # multiplier occasionally pays in MSE.
-  nk_grid <- if (nk_eff >= 31L) {
-    unique(pmin(c(nk_eff, 2L * nk_eff), 200L))
-  } else {
-    unique(pmin(c(nk_eff, 2L * nk_eff, 4L * nk_eff), 200L))
-  }
-
-  # autotune_speed determines fast.k policy:
-  #   "quality"  : fast.k = 0 always (no cache, slowest, most accurate).
-  #   "fast"     : fast.k = 5 always (aggressive cache, cheapest).
-  #   "balanced" : sweep fast.k in {10, 25} (and 0, == "no cache", on
-  #                low-p only) inside the grid; pick smallest within 1%
-  #                of best.
-  #
-  # v0.0.0.9022: on high-p (nk_eff >= 31), drop fast.k = 0 from the balanced
-  # sweep. Cache-disabled forwards at deg>=2 cost ~3-5x the cached ones, and
-  # empirically the within-1% set on highdim DGPs never contains a fast.k=0
-  # cell -- the cache prevents over-detailed knot scans that slightly hurt
-  # CV-MSE. Net: 1.5x extra wall-clock cut on top of the nk-grid cap, with
-  # MSE preserved or improved.
-  fk_grid <- switch(autotune_speed,
-                    quality  = 0L,
-                    fast     = 5L,
-                    balanced = if (nk_eff >= 31L) c(10L, 25L) else c(10L, 25L, 0L))
-
-  cells <- list()
-  for (d in deg_grid)
-    for (mult in c(0.5, 1.0, 2.0, 3.0))
-      for (nk_c in nk_grid)
-        for (fk in fk_grid)
-          cells[[length(cells) + 1L]] <- list(degree  = d,
-                                              penalty = mult * d,
-                                              nk      = as.integer(nk_c),
-                                              fast_k  = as.integer(fk))
-
-  # Build a single shared fold partition (function of seed.cv + stratify) so
-  # all cells score on the same folds. This is critical for fair comparison
-  # between cells. Stratification is regression-only (quantile-binned y).
-  has_seed <- !is.null(seed_cv)
-  if (has_seed) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-      old_seed <- get(".Random.seed", envir = globalenv(),
-                       inherits = FALSE)
-      on.exit(assign(".Random.seed", old_seed, envir = globalenv()),
-              add = TRUE)
-    } else {
-      on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
-    }
-    set.seed(as.integer(seed_cv))
-  }
-  fold_lists <- vector("list", ncross)
-  for (r in seq_len(ncross)) {
-    if (stratify) {
-      # BUG-034 (M3): genuine per-rep stratified randomization (see
-      # .ares_cv_fit). Rank-bin y into ~nfold strata, shuffle within each
-      # stratum per rep, deal round-robin with a rotation carried across
-      # strata. Different reps -> different partitions; seed.cv reproducible.
-      ord <- order(y)
-      strata <- (seq_len(n) - 1L) %% nfold + 1L
-      fid <- integer(n)
-      next_fold <- 0L
-      for (b in seq_len(nfold)) {
-        rows_b <- ord[strata == b]
-        if (!length(rows_b)) next
-        rows_b <- rows_b[sample.int(length(rows_b))]
-        assign_b <- (next_fold + seq_along(rows_b) - 1L) %% nfold + 1L
-        fid[rows_b] <- assign_b
-        next_fold <- (next_fold + length(rows_b)) %% nfold
-      }
-    } else {
-      perm <- sample(seq_len(n))
-      fid <- integer(n)
-      fid[perm] <- (seq_len(n) - 1L) %% nfold + 1L
-    }
-    fold_lists[[r]] <- fid
-  }
-
-  # Score one fold for one cell. Returns NA on failure.
-  # Currently unused by the shared-forward fast path; kept for clarity/test
-  # comparison. Weights composed identically to the shared-forward path.
-  score_one <- function(d, pen, nk_c, fk, tr, te) {
-    w_tr <- if (!is.null(weights)) {
-      ww <- weights[tr]; m <- mean(ww); if (m > 0) ww / m else ww
-    } else NULL
-    w_te <- if (!is.null(weights)) weights[te] else NULL
-    fit_k <- mars_fit_cpp(
-      x[tr, , drop = FALSE], as.numeric(y[tr]),
-      as.integer(d), as.integer(nk_c), as.numeric(pen),
-      thresh, minspan, endspan, adjust_endspan, auto_linpreds,
-      as.integer(fk), fast_beta,
-      if (length(nprune) == 0L || is.na(nprune[1])) as.integer(nk_c) else as.integer(nprune),
-      0L, trace, nthreads, 0L, 0L,
-      weights_in = w_tr
-    )
-    bx_te <- mars_basis_cpp(x[te, , drop = FALSE],
-                            fit_k$dirs, fit_k$cuts,
-                            as.integer(fit_k$selected.terms))
-    yhat <- drop(bx_te %*% as.numeric(fit_k$coefficients))
-    r_te <- y[te] - yhat
-    if (is.null(w_te)) mean(r_te * r_te)
-    else {
-      sw <- sum(w_te); if (sw > 0) sum(w_te * r_te * r_te) / sw
-      else mean(r_te * r_te)
-    }
-  }
-
-  # Successive-halving + shared forward pass (v0.20+).
-  # Cells are grouped by (degree, nk, fast.k): the forward pass output is
-  # independent of penalty, so for each fold we run forward ONCE per group
-  # and call mars_backward_only_cpp() per cell within the group with its
-  # specific penalty. mars_backward_only_cpp builds B from dirs/cuts on the
-  # fold's training rows and replays GCV-backward -- same numerical path as
-  # mars_fit_cpp's backward block. Halving factor 1.5 (eliminate cells whose
-  # fold-1 MSE exceeds 1.5 x running_best).
-  halving_factor <- 1.5
-  ncell <- length(cells)
-  fold_pairs <- list()
-  for (r in seq_len(ncross))
-    for (k in seq_len(nfold))
-      fold_pairs[[length(fold_pairs) + 1L]] <- c(r, k)
-
-  # Group cells by (degree, nk, fast_k). cell_group[i] gives the group index.
-  group_key <- vapply(cells, \(c)
-    sprintf("%d|%d|%d", c$degree, c$nk, c$fast_k), character(1L))
-  group_levels <- unique(group_key)
-  cell_group <- match(group_key, group_levels)
-  groups <- vector("list", length(group_levels))
-  for (g in seq_along(group_levels)) {
-    members <- which(cell_group == g)
-    first <- cells[[members[1]]]
-    groups[[g]] <- list(degree = first$degree, nk = first$nk,
-                         fast_k = first$fast_k,
-                         members = members)
-  }
-
-  fold_mse <- matrix(NA_real_, nrow = ncell, ncol = length(fold_pairs))
-  alive <- rep(TRUE, ncell)
-  for (fp_i in seq_along(fold_pairs)) {
-    r_idx <- fold_pairs[[fp_i]][1]
-    k_idx <- fold_pairs[[fp_i]][2]
-    fid <- fold_lists[[r_idx]]
-    tr <- which(fid != k_idx); te <- which(fid == k_idx)
-    if (length(te) < 1L) next
-    x_tr <- x[tr, , drop = FALSE]
-    y_tr <- as.numeric(y[tr])
-    x_te <- x[te, , drop = FALSE]
-    y_te <- y[te]
-    # Fold-level weights: rescale train weights to mean 1 (matches the C++
-    # engine convention); test weights left raw (we score weighted MSE).
-    w_tr <- if (!is.null(weights)) {
-      ww <- weights[tr]; m <- mean(ww); if (m > 0) ww / m else ww
-    } else NULL
-    w_te <- if (!is.null(weights)) weights[te] else NULL
-
-    for (g in seq_along(groups)) {
-      gi <- groups[[g]]
-      # Skip group if all members are eliminated.
-      if (!any(alive[gi$members])) next
-
-      # Use the smallest penalty (within members) for the forward fit so the
-      # forward pass terminates only on rss-improvement / nk, not on GCV
-      # (which doesn't gate the forward anyway). Penalty has no effect on
-      # forward, so any value works.
-      pen0 <- min(vapply(cells[gi$members], \(c) c$penalty, numeric(1L)))
-      ff <- tryCatch(
-        mars_fit_cpp(
-          x_tr, y_tr, as.integer(gi$degree), as.integer(gi$nk),
-          as.numeric(pen0), thresh, minspan, endspan,
-          adjust_endspan, auto_linpreds,
-          as.integer(gi$fast_k), fast_beta,
-          if (length(nprune) == 0L || is.na(nprune[1])) {
-            as.integer(gi$nk)
-          } else as.integer(nprune),
-          0L,           # pmethod=backward (need a forward pass)
-          trace, nthreads, 0L, 0L,
-          weights_in = w_tr,
-          compute_forward_qr = 1L
-        ),
-        error = function(e) NULL
-      )
-      if (is.null(ff)) {
-        for (mi in gi$members)
-          if (alive[mi]) fold_mse[mi, fp_i] <- NA_real_
-        next
-      }
-      dirs_full <- ff$dirs
-      cuts_full <- ff$cuts
-      # Cached Householder R / Qty from the shared forward pass. Lets every
-      # per-cell mars_backward_only_cpp call skip its own initial Householder
-      # setup (~ O(n*M^2) FLOPs). Byte-identical to the standalone path.
-      R_fwd_cached <- ff$forward_R
-      Qty_fwd_cached <- ff$forward_Qty
-
-      # Per-cell backward replay with its own penalty. Same fold weights
-      # are passed through so the IRLS/WLS objective stays consistent.
-      for (mi in gi$members) {
-        if (!alive[mi]) next
-        ce <- cells[[mi]]
-        bk <- tryCatch(
-          mars_backward_only_cpp(
-            x_tr, y_tr, dirs_full, cuts_full,
-            as.numeric(ce$penalty),
-            if (length(nprune) == 0L || is.na(nprune[1])) {
-              as.integer(ce$nk)
-            } else as.integer(nprune),
-            nthreads, 0L, 0L,
-            weights_in = w_tr,
-            R_in = R_fwd_cached,
-            Qty_in = Qty_fwd_cached
-          ),
-          error = function(e) NULL
-        )
-        if (is.null(bk)) { fold_mse[mi, fp_i] <- NA_real_; next }
-        bx_te <- mars_basis_cpp(x_te, dirs_full, cuts_full,
-                                as.integer(bk$selected.terms))
-        yhat <- drop(bx_te %*% as.numeric(bk$coefficients))
-        r_te <- y_te - yhat
-        if (is.null(w_te)) {
-          fold_mse[mi, fp_i] <- mean(r_te * r_te)
-        } else {
-          sw <- sum(w_te)
-          fold_mse[mi, fp_i] <- if (sw > 0) sum(w_te * r_te * r_te) / sw
-                                 else mean(r_te * r_te)
-        }
-      }
-    }
-
-    # Halving check after fold 1 only.
-    if (fp_i == 1L) {
-      f1 <- fold_mse[, 1]
-      ok <- alive & is.finite(f1)
-      if (any(ok)) {
-        run_best <- min(f1[ok])
-        cutoff <- halving_factor * run_best
-        elim <- alive & (!is.finite(f1) | f1 > cutoff)
-        if (any(elim)) alive[elim] <- FALSE
-      }
-    }
-  }
-
-  # Cell score: mean over the folds that actually got run (alive cells get
-  # all folds; eliminated cells get only fold 1).
-  scores <- numeric(ncell)
-  for (i in seq_len(ncell)) {
-    v <- fold_mse[i, ]
-    v <- v[is.finite(v)]
-    scores[i] <- if (length(v)) mean(v) else Inf
-  }
-  if (!any(is.finite(scores)))
-    stop("ares: autotune found no finite CV-MSE on any grid cell.")
-
-  # Tie-break: smallest score; on tie, prefer smaller degree (parsimony),
-  # then smaller penalty.
-  # Cell order key for default (non-balanced) tie-break.
-  ord_cells <- order(scores,
-                     vapply(cells, \(c) c$degree, integer(1L)),
-                     vapply(cells, \(c) c$nk, integer(1L)),
-                     vapply(cells, \(c) c$penalty, numeric(1L)),
-                     vapply(cells, \(c) c$fast_k, integer(1L)))
-
-  # Balanced mode: among cells within 1% of the argmin score, prefer the
-  # smallest non-zero fast_k (= fastest cache setting). fast_k = 0 (cache
-  # disabled) gets picked only if it is strictly the global best within
-  # 1% (i.e. nothing else qualifies).
-  if (autotune_speed == "balanced" && any(is.finite(scores))) {
-    s_min <- min(scores[is.finite(scores)])
-    within1 <- is.finite(scores) & scores <= s_min * 1.01
-    if (any(within1)) {
-      # Sort within1 cells by: fastest fast_k first (smaller non-zero fast_k
-      # is cheaper). Treat fast_k = 0 as the highest sort key (only chosen
-      # when no positive-fast_k cell qualifies).
-      fk_vec <- vapply(cells, \(c) c$fast_k, integer(1L))
-      score_key <- ifelse(fk_vec == 0L, .Machine$integer.max, fk_vec)
-      candidates <- which(within1)
-      ord_within <- candidates[order(score_key[candidates],
-                                     scores[candidates],
-                                     vapply(cells[candidates],
-                                            \(c) c$degree,
-                                            integer(1L)),
-                                     vapply(cells[candidates],
-                                            \(c) c$nk,
-                                            integer(1L)))]
-      # Override the argmin pick with the balanced-rule winner.
-      ord_cells <- c(ord_within, setdiff(ord_cells, ord_within))
-    }
-  }
-  best <- ord_cells[1]
-  best_d   <- cells[[best]]$degree
-  best_pen <- cells[[best]]$penalty
-
-  best_nk  <- cells[[best]]$nk
-  best_fk  <- cells[[best]]$fast_k
-  # Refit winner on the full data, GCV-backward, with the chosen
-  # (degree, penalty, nk, fast.k).
-  fit_full <- mars_fit_cpp(
-    x, y, as.integer(best_d), as.integer(best_nk), as.numeric(best_pen),
-    thresh, minspan, endspan, adjust_endspan, auto_linpreds,
-    as.integer(best_fk), fast_beta,
-    if (length(nprune) == 0L || is.na(nprune[1])) as.integer(best_nk) else as.integer(nprune),
-    0L, trace, nthreads, 0L, 0L,
-    weights_in = weights
-  )
-
-  grid_df <- data.frame(
-    degree     = vapply(cells, \(c) c$degree, integer(1L)),
-    penalty    = vapply(cells, \(c) c$penalty, numeric(1L)),
-    nk         = vapply(cells, \(c) c$nk, integer(1L)),
-    fast_k     = vapply(cells, \(c) c$fast_k, integer(1L)),
-    cv_mse     = scores,
-    eliminated = !alive,
-    stringsAsFactors = FALSE
-  )
-  fit_full$autotune <- list(
-    grid          = grid_df,
-    best          = best,
-    degree        = best_d,
-    penalty       = best_pen,
-    nk            = best_nk,
-    fast_k        = best_fk,
-    cv_mse        = scores[best],
-    nfold         = nfold,
-    ncross        = ncross,
-    stratify      = stratify,
-    n_eliminated  = sum(!alive),
-    speed         = autotune_speed,
-    warmstart     = FALSE
-  )
-  fit_full
-}
-
 # Backstop for the final least-squares fit: the forward pass rejects linearly
 # dependent hinges (src/ares.cpp qr_append_col), so $bx is normally full rank.
 # If it is not (QR rank below ncol, LINPACK tolerance 1e-7 relative to column
@@ -2089,4 +1536,76 @@ ares.default <- function(x, y, degree = 1L, nk = NULL, penalty = NULL,
   out$bx <- bx[, keep, drop = FALSE]
   out$coefficients <- stats::setNames(as.numeric(cf), colnames(out$bx))
   out
+}
+
+# Fits for each row of `path` (nk, penalty) with a single forward pass, for rr_tune(). The
+# forward pass does not depend on the penalty, and with a smaller nk it is the start of the
+# one with a larger nk; only the backward pass is repeated. `$predict(newdata)` gives one
+# column of predictions for each row of `path`.
+.ares_path <- function(object, path, x, y, w, degree, nprune, nprune_given, thresh, minspan,
+                       endspan, adjust_endspan, auto_linpreds, fast_k, fast_beta, nthreads) {
+  nks <- as.integer(pmax(path$nk, 3))
+  top <- max(nks)
+  f <- mars_fit_cpp(x, y, degree, top, min(path$penalty), thresh, minspan, endspan,
+                    adjust_endspan, auto_linpreds, fast_k, fast_beta,
+                    if (nprune_given) nprune else top, 1L, 0L, nthreads,
+                    force_size = 0L, return_path = 0L, weights_in = w,
+                    compute_forward_qr = 1L)
+  D <- f$dirs
+  C <- f$cuts
+  M <- nrow(D)
+  # The forward pass stops once it has nk - 1 terms, but not between the two of a pair.
+  size <- vapply(nks, function(nk) {
+    r <- min(nk, nrow(x) - 1L) - 1L
+    if (r >= M) return(M)
+    pair <- r > 1L && all(abs(D[r, ]) == abs(D[r + 1L, ])) && all(C[r, ] == C[r + 1L, ]) &&
+      sum(D[r, ] != D[r + 1L, ]) == 1L
+    r + as.integer(pair)
+  }, 1L)
+  terms <- vector("list", nrow(path))
+  coefs <- vector("list", nrow(path))
+  key <- character(nrow(path))
+  for (i in seq_len(nrow(path))) {
+    same <- which(size[seq_len(i - 1L)] == size[i] & path$penalty[seq_len(i - 1L)] == path$penalty[i])
+    if (length(same) && !nprune_given) {
+      key[i] <- key[same[1L]]
+      next
+    }
+    k <- seq_len(size[i])
+    b <- mars_backward_only_cpp(x, y, D[k, , drop = FALSE], C[k, , drop = FALSE], path$penalty[i],
+                                if (nprune_given) nprune else nks[i], nthreads, 0L, 0L,
+                                weights_in = w, R_in = f$forward_R[k, k, drop = FALSE],
+                                Qty_in = f$forward_Qty[k])
+    s <- as.integer(b$selected.terms)
+    key[i] <- paste(s, collapse = " ")
+    if (key[i] %in% key[seq_len(i - 1L)]) next
+    terms[[i]] <- s
+    coefs[[i]] <- as.numeric(b$coefficients)
+    if (object$family != "gaussian") {
+      o <- list(bx = mars_basis_cpp(x, D, C, s))
+      coefs[[i]] <- as.numeric(
+        if (object$family == "binomial") .ares_refit_binomial(o, as.integer(y), NULL, w)$coefficients
+        else .ares_refit_glm_loglink(o, y, object$family, w)$coefficients)
+    }
+  }
+  first <- match(key, key)
+  use <- unique(first)
+  all_terms <- sort(unique(unlist(terms[use])))
+  B <- vapply(use, function(i) {
+    v <- numeric(length(all_terms))
+    v[match(terms[[i]], all_terms)] <- coefs[[i]]
+    v
+  }, numeric(length(all_terms)))
+  B <- matrix(B, length(all_terms), length(use))
+  object$predict <- function(newdata) {
+    nd <- .ares_newdata(object, newdata)
+    eta <- mars_basis_cpp(nd$x, D, C, all_terms) %*% B
+    p <- switch(object$family,
+                binomial = stats::plogis(pmin(pmax(eta, -30), 30)),
+                poisson = exp(pmin(pmax(eta, -50), 50)),
+                gamma = exp(pmin(pmax(eta, -20), 20)), eta)
+    p[nd$na_rows, ] <- NA_real_
+    p[, match(first, use), drop = FALSE]
+  }
+  object
 }

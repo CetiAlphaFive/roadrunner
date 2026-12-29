@@ -17,7 +17,7 @@ test_that("T-MBOOST-01: gaussian linear predictor within tolerance of mboost::ga
   y <- sin(X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   df_m <- as.data.frame(cbind(y = y, X))
 
-  rr_fit <- bgam(X, y, family = "gaussian", autotune = FALSE,
+  rr_fit <- bgam(X, y, family = "gaussian", 
                  mstop = 100, nu = 0.1, nknots = 20, degree = 3,
                  dpen = 2, nthreads = 1)
   rr_eta <- rr_fit$linear.predictors
@@ -56,7 +56,7 @@ test_that("T-MBOOST-02: binomial linear predictor within tolerance of mboost::ga
   df_m <- as.data.frame(cbind(y = y, X))
 
   # bgam receives numeric y (which it accepts)
-  rr_fit <- bgam(X, y, family = "binomial", autotune = FALSE,
+  rr_fit <- bgam(X, y, family = "binomial", 
                  mstop = 100, nu = 0.1, nknots = 20, degree = 3,
                  dpen = 2, nthreads = 1)
   rr_eta <- rr_fit$linear.predictors
@@ -96,7 +96,7 @@ test_that("T-MBOOST-03: loss trajectory is qualitatively matched", {
   y <- sin(X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   df_m <- as.data.frame(cbind(y = y, X))
 
-  rr_fit <- bgam(X, y, family = "gaussian", autotune = FALSE,
+  rr_fit <- bgam(X, y, family = "gaussian", 
                  mstop = 100, nu = 0.1, nknots = 20, degree = 3,
                  dpen = 2, nthreads = 1)
   rr_loss <- rr_fit$loss_path

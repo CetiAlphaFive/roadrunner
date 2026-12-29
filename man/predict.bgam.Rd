@@ -72,7 +72,7 @@ set.seed(1)
 n <- 200
 x <- matrix(rnorm(n * 3), n, 3)
 y <- sin(x[, 1]) + 0.5 * x[, 2] + rnorm(n, sd = 0.5)
-fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+fit <- bgam(x, y, mstop = 50)
 predict(fit, x[1:5, ])
 
 # Per-component contributions

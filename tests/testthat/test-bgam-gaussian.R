@@ -10,7 +10,7 @@ test_that("T-GAUSS-01: training loss is non-increasing (gaussian)", {
   x1 <- runif(n)
   y <- sin(2 * pi * x1) + rnorm(n, 0, 0.5)
   fit <- bgam(cbind(x1), y, family = "gaussian",
-              autotune = FALSE, mstop = 100, nu = 0.1, nthreads = 1)
+              mstop = 100, nu = 0.1, nthreads = 1)
   expect_true(all(diff(fit$loss_path) <= 1e-10),
     info = paste("max increase:", max(diff(fit$loss_path))))
 })
@@ -23,7 +23,7 @@ test_that("T-GAUSS-02: true signal predictors dominate selection_frequency", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 200, nu = 0.1, nthreads = 1)
+              mstop = 200, nu = 0.1, nthreads = 1)
   expect_gt(fit$selection_frequency[1] + fit$selection_frequency[2], 0.7)
   expect_gt(fit$selection_frequency[1], 0.3)
   # The smooth effect of column 2 needs few steps, so its share is small, but
@@ -43,7 +43,7 @@ test_that("T-GAUSS-03: predict(NULL) matches training fitted values", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   expect_lt(max(abs(fit$fitted.values - predict(fit))), 1e-10)
 })
 
@@ -54,7 +54,7 @@ test_that("T-GAUSS-04: fitted values equal linear predictors for gaussian", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   expect_lt(max(abs(fit$fitted.values - fit$linear.predictors)), 1e-10)
 })
 
@@ -65,7 +65,7 @@ test_that("T-GAUSS-05: predict on new data for gaussian", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   set.seed(99)
   X_new <- matrix(rnorm(50 * p), 50, p)
   preds <- predict(fit, newdata = X_new)
@@ -87,8 +87,8 @@ test_that("T-GAUSS-06: weighted fit differs from unweighted", {
   x <- rnorm(n)
   y <- x + rnorm(n, 0, 0.5)
   w <- runif(n, 0.5, 2)
-  fit_unwt <- bgam(matrix(x), y, autotune = FALSE, mstop = 30, nu = 0.1)
-  fit_wt   <- bgam(matrix(x), y, autotune = FALSE, mstop = 30, nu = 0.1, weights = w)
+  fit_unwt <- bgam(matrix(x), y, mstop = 30, nu = 0.1)
+  fit_wt   <- bgam(matrix(x), y, mstop = 30, nu = 0.1, weights = w)
   expect_gt(max(abs(fit_unwt$fitted.values - fit_wt$fitted.values)), 0.01)
 })
 
@@ -104,7 +104,7 @@ test_that("T-GAUSS-07: type='terms' with newdata=X returns a matrix", {
   X <- matrix(rnorm(n * p), n, p)
   y <- sin(2 * pi * X[, 1]) + 0.5 * X[, 2]^2 + rnorm(n, 0, 0.5)
   fit <- bgam(X, y, family = "gaussian",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   # When newdata is NULL, type="terms" is ignored and fitted.values are returned
   terms_mat_null <- predict(fit, type = "terms")
   # When newdata=X is explicit, the matrix is returned correctly

@@ -4,7 +4,7 @@
 ## Grid:
 ##   * Gaussian + ls (byte-locked: must produce identical digest pre/post)
 ##   * Several (n, p) cells covering typical / large fits
-##   * Setups: default, autotune (fast), cv5 (lambda.method=cv)
+##   * Setups: default, tune, cv5 (lambda.method=cv)
 ##
 ## Outputs:
 ##   inst/sims/results/v0.26-krls-speed-baseline.csv
@@ -74,11 +74,9 @@ setups <- list(
     label = "gcv",
     args_fn = function(cell) list(lambda.method = "gcv")
   ),
-  autotune_fast = list(
-    label = "autotune_fast",
-    args_fn = function(cell) list(autotune = TRUE,
-                                  autotune.speed = "fast",
-                                  autotune.nthreads = 12L)
+  tune = list(
+    label = "tune",
+    args_fn = function(cell) list(tune = TRUE)
   )
 )
 

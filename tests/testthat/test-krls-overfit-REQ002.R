@@ -94,7 +94,7 @@ test_that("EMP-1 (revised): overfit ratios materially lower after four KRLS fixe
           vcov       = FALSE,
           nthreads   = 1L
         )
-        if (tune == "autotune") fit_args$autotune <- TRUE
+        if (tune == "autotune") fit_args[c("tune", "seed.cv")] <- list(rr_tune_control(seed = 1L), 1L)
 
         fit <- tryCatch(do.call(krls, fit_args), error = function(e) NULL)
         if (is.null(fit)) {

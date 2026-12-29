@@ -91,30 +91,27 @@ test_that("non-Gaussian kernels reject ARD/Nystrom/vector-sigma", {
   # (c) poly3 + vector sigma -> error
   expect_error(krls(X, y, whichkernel = "poly3", sigma = rep(2, p)),
                regexp = "vector sigma.*incompatible|incompatible")
-  # (d) linear + autotune.grid -> error (no sweep)
-  expect_error(krls(X, y, whichkernel = "linear", autotune = TRUE,
-                    autotune.grid = c(1, 2, 4)),
-               regexp = "no kernel hyperparameter")
+  # (d) linear + autotune.grid -> error (nothing to search)
+  expect_error(suppressWarnings(krls(X, y, whichkernel = "linear", autotune = TRUE,
+                                     autotune.grid = c(1, 2, 4))), "no kernel setting")
   # (e) MLL + nystrom -> error
   expect_error(krls(X, y, lambda.method = "mll", approx = "nystrom"),
                regexp = "mll.*not supported.*nystrom|nystrom.*not.*mll")
 })
 
-test_that("autotune sweeps poly_c for poly2 kernel", {
+test_that("tune searches poly_c for poly2 kernel", {
   skip_if_quick()
   set.seed(6)
   n <- 80; p <- 3
   X <- matrix(rnorm(n * p), n, p)
   y <- as.numeric(0.5 * X[, 1]^2 - X[, 2] + 0.1 * rnorm(n))
   fit <- krls(X, y, whichkernel = "poly2",
-              autotune = TRUE,
-              autotune.grid = c(0.25, 0.5, 1, 2, 4),
-              autotune.warmstart = FALSE,
+              tune = rr_tune_control("grid", space = list(poly_c = c(0.25, 0.5, 1, 2, 4)), seed = 1),
               derivative = FALSE, vcov = FALSE,
               seed.cv = 42L)
   expect_equal(fit$whichkernel, "poly2")
   expect_true(fit$poly_c %in% c(0.25, 0.5, 1, 2, 4))
-  expect_true(!is.null(fit$autotune$winner_poly_c))
+  expect_true(!is.null(fit$tuning$best$poly_c))
 })
 
 test_that("bagging composes with linear kernel", {

@@ -123,12 +123,11 @@ fitc <- ares(as.matrix(mtcars[, -9]), y, family = "binomial")
 predict(fitc)
 
 # Hands-free hyperparameter tuning
-fitt <- ares(mpg ~ ., data = mtcars, autotune = TRUE,
-             autotune.speed = "fast", seed.cv = 1995L)
-fitt$autotune$degree
+fitt <- ares(mpg ~ ., data = mtcars, tune = TRUE)
+fitt$tuning$best
 ```
 
-See the `ares` vignette for autotune, classification, weights, bagging, and prediction-interval examples.
+See the `ares` vignette for tuning, classification, weights, bagging, and prediction-interval examples.
 
 ### KRLS via `krls()`
 
@@ -154,7 +153,7 @@ At the same `sigma` and `lambda` the fit agrees with `KRLS::krls()` to about 1e-
 
 ### Penalized LDA via `plda()`
 
-`plda()` fits penalized Fisher's linear discriminant analysis (Witten & Tibshirani 2011) with L1 or fused-lasso penalties, multi-class support, and built-in cross-validation autotune.
+`plda()` fits penalized Fisher's linear discriminant analysis (Witten & Tibshirani 2011) with L1 or fused-lasso penalties, multi-class support, and a penalty chosen by built-in cross-validation.
 
 ```r
 fit <- plda(Species ~ ., data = iris)

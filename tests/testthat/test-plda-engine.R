@@ -94,11 +94,11 @@ test_that("the sign of a discriminant vector is fixed, and threads do not change
   y <- factor(sample(c("a", "b", "c"), n, TRUE))
   x <- matrix(stats::rnorm(n * p), n, p)
   x[y == "a", 1:6] <- x[y == "a", 1:6] - 2
-  f1 <- plda(x, y, lambda = 0.05, K = 2L, autotune = FALSE, nthreads = 1L)
+  f1 <- plda(x, y, lambda = 0.05, K = 2L, nthreads = 1L)
   expect_gt(f1$discrim[which.max(abs(f1$discrim[, 1])), 1], 0)
   # The same data with every predictor negated: the vector changes sign with
   # the data, so the rule is tied to the fit and not to the library.
-  f2 <- plda(-x, y, lambda = 0.05, K = 2L, autotune = FALSE, nthreads = 1L)
+  f2 <- plda(-x, y, lambda = 0.05, K = 2L, nthreads = 1L)
   expect_gt(f2$discrim[which.max(abs(f2$discrim[, 1])), 1], 0)
   expect_equal(abs(f1$discrim), abs(f2$discrim), tolerance = 1e-10)
   for (pen in c("L1", "fused")) {

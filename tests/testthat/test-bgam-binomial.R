@@ -10,7 +10,7 @@ library(testthat)
   x <- rnorm(n)
   y <- rbinom(n, 1, plogis(1.5 * x))
   fit <- bgam(matrix(x), y, family = "binomial",
-              autotune = FALSE, mstop = 50, nu = 0.1, nthreads = 1)
+              mstop = 50, nu = 0.1, nthreads = 1)
   list(fit = fit, x = x, y = y, n = n)
 }
 
@@ -50,10 +50,10 @@ test_that("T-BINOM-05: 2-level factor y accepted and matches numeric y", {
   x <- rnorm(n)
   y_num <- rbinom(n, 1, plogis(1.5 * x))
   fit1 <- bgam(matrix(x), y_num, family = "binomial",
-               autotune = FALSE, mstop = 50, nu = 0.1)
+               mstop = 50, nu = 0.1)
   y_factor <- factor(ifelse(y_num == 1, "yes", "no"))
   fit2 <- bgam(matrix(x), y_factor, family = "binomial",
-               autotune = FALSE, mstop = 50, nu = 0.1)
+               mstop = 50, nu = 0.1)
   expect_no_error(fit2)
   expect_lt(max(abs(fit1$fitted.values - fit2$fitted.values)), 1e-10)
 })
@@ -64,10 +64,10 @@ test_that("T-BINOM-06: logical y accepted and matches numeric y", {
   x <- rnorm(n)
   y_num <- rbinom(n, 1, plogis(1.5 * x))
   fit1 <- bgam(matrix(x), y_num, family = "binomial",
-               autotune = FALSE, mstop = 50, nu = 0.1)
+               mstop = 50, nu = 0.1)
   y_logical <- as.logical(y_num)
   fit3 <- bgam(matrix(x), y_logical, family = "binomial",
-               autotune = FALSE, mstop = 50, nu = 0.1)
+               mstop = 50, nu = 0.1)
   expect_no_error(fit3)
   expect_lt(max(abs(fit1$fitted.values - fit3$fitted.values)), 1e-10)
 })

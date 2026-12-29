@@ -72,19 +72,17 @@ test_that("MLL + Nystrom errors with clear message", {
   )
 })
 
-test_that("MLL composes with autotune (Gaussian, scalar sigma)", {
+test_that("MLL composes with tune (Gaussian, scalar sigma)", {
   skip_if_quick()
   set.seed(25)
   n <- 70; p <- 3
   X <- matrix(rnorm(n * p), n, p)
   y <- as.numeric(scale(sin(X[, 1]) + 0.3 * rnorm(n)))
   fit <- krls(X, y, lambda.method = "mll",
-              autotune = TRUE,
-              autotune.grid = c(2, 5, 10, 20, 50),
-              autotune.warmstart = FALSE,
+              tune = rr_tune_control("grid", space = list(sigma = c(2, 5, 10, 20, 50)), seed = 1),
               derivative = FALSE, vcov = FALSE,
               seed.cv = 1L)
-  expect_true(!is.null(fit$autotune))
+  expect_true(!is.null(fit$tuning))
   expect_true(fit$sigma %in% c(2, 5, 10, 20, 50))
 })
 
