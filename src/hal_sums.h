@@ -74,16 +74,16 @@ class HalSet {
     for (int c = 0; c < d; ++c) {
       const std::vector<double>& l = lev[ax[c]];
       const double* xc = x + static_cast<std::size_t>(cols[ax[c]] - 1) * n;
-      double far = 1.0;
+      double widest = 1.0;
       for (int i = 0; i < n; ++i) {
         const int b = static_cast<int>(std::upper_bound(l.begin(), l.end(), xc[i]) - l.begin()) - 1;
         if (b < 0) { slab[i] = -1; continue; }
         if (c == 0) { if (slab[i] >= 0) slab[i] = b; }
         else cell[i] = cell[i] * (c == 2 ? nc_ : 1) + b;
         rest[static_cast<std::size_t>(i) * d + c] = xc[i] - l[b];
-        far = std::max(far, xc[i] - l[0]);
+        widest = std::max(widest, xc[i] - l[0]);
       }
-      span *= far;
+      span *= widest;
     }
     rows_at_.assign(na_ + 1, 0);
     for (int i = 0; i < n; ++i) if (slab[i] >= 0) ++rows_at_[slab[i] + 1];
