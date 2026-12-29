@@ -1280,3 +1280,77 @@ Rcpp::NumericMatrix enet_link_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector a0,
   }
   return out;
 }
+
+// Smallest and largest value of each column, its mean with weights w, and how many values it
+// has: 1, 2 or 3 for more. Missing values are passed over.
+// [[Rcpp::export(rng = false)]]
+Rcpp::List enet_column_info_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector w) {
+  const int n = x.nrow(), p = x.ncol();
+  Rcpp::NumericVector lo(p), hi(p), mean(p);
+  Rcpp::IntegerVector values(p);
+  const double* xp = x.begin();
+  for (int c = 0; c < p; ++c, xp += n) {
+    double a = R_PosInf, b = R_NegInf, s = 0.0, t = 0.0;
+    for (int i = 0; i < n; ++i) {
+      if (std::isnan(xp[i])) continue;
+      a = std::min(a, xp[i]);
+      b = std::max(b, xp[i]);
+      s += w[i] * xp[i];
+      t += w[i];
+    }
+    int k = a < b ? 2 : 1;
+    for (int i = 0; i < n && k == 2; ++i)
+      if (!std::isnan(xp[i]) && xp[i] != a && xp[i] != b) k = 3;
+    lo[c] = a;
+    hi[c] = b;
+    mean[c] = std::min(std::max(s / t, a), b);
+    values[c] = k;
+  }
+  return Rcpp::List::create(Rcpp::Named("lo") = lo, Rcpp::Named("hi") = hi,
+                            Rcpp::Named("mean") = mean, Rcpp::Named("values") = values);
+}
+
+// Columns (x_i - center_i) * (x_j - center_j) for the pairs (i, j), counted from 1, with x
+// held to [lo, hi].
+// [[Rcpp::export(rng = false)]]
+Rcpp::NumericMatrix enet_products_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector i,
+                                      Rcpp::IntegerVector j, Rcpp::NumericVector center,
+                                      Rcpp::NumericVector lo, Rcpp::NumericVector hi) {
+  const std::size_t n = x.nrow();
+  const int p = x.ncol(), m = i.size();
+  std::vector<double> z(n * p);
+  for (int c = 0; c < p; ++c)
+    for (std::size_t r = 0; r < n; ++r)
+      z[c * n + r] = std::min(std::max(x[c * n + r], lo[c]), hi[c]) - center[c];
+  Rcpp::NumericMatrix out(n, m);
+  double* o = out.begin();
+  for (int k = 0; k < m; ++k, o += n) {
+    const double* a = z.data() + static_cast<std::size_t>(i[k] - 1) * n;
+    const double* b = z.data() + static_cast<std::size_t>(j[k] - 1) * n;
+    for (std::size_t r = 0; r < n; ++r) o[r] = a[r] * b[r];
+  }
+  return out;
+}
+
+// Does each of those columns take more than one value, and is it more than the two columns
+// it is made of? (The product of two indicators that are never 1 together is not.)
+// [[Rcpp::export(rng = false)]]
+Rcpp::LogicalVector enet_products_vary_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector i,
+                                           Rcpp::IntegerVector j, Rcpp::NumericVector center) {
+  const std::size_t n = x.nrow();
+  const int m = i.size();
+  Rcpp::LogicalVector out(m);
+  for (int k = 0; k < m; ++k) {
+    const double* a = x.begin() + static_cast<std::size_t>(i[k] - 1) * n;
+    const double* b = x.begin() + static_cast<std::size_t>(j[k] - 1) * n;
+    const double ca = center[i[k] - 1], cb = center[j[k] - 1];
+    const double first = (a[0] - ca) * (b[0] - cb);
+    bool varies = false, product = false;
+    for (std::size_t r = 0; r < n && !(varies && product); ++r) {
+      varies = varies || (a[r] - ca) * (b[r] - cb) != first;
+      product = product || (a[r] != 0.0 && b[r] != 0.0);
+    }
+    out[k] = varies && product;
+  }
+  return out;
+}

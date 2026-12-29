@@ -570,7 +570,12 @@ print.rr_tune_control <- function(x, ...) {
 #' `degree` share a forward pass. It keeps its defaults when the best trial would not beat
 #' them without its best fold. `krls` searches the kernel width and whether each column gets
 #' a width of its own, and takes the widest kernel within 1% of the best. `enet` searches
-#' `alpha` and whether to relax the fit, which it does only for a loss at least 5% lower.
+#' `alpha`, and whether to relax the fit, to add squares and to add interactions, each of
+#' which it does only for a loss at least 5% lower. `squares = FALSE` and
+#' `interactions = FALSE` keep them out. Interactions are not tried when they would make more
+#' than 5,000 columns or 20 million values. The search uses `thresh = 1e-5` unless you give
+#' `thresh`. With three or more classes a relaxed fit refits at most one coefficient per 10
+#' rows (`maxp`), unless you give `relax` or `maxp`.
 #'
 #' During the search `frf` grows at most 250 trees and `bart` keeps at most 300 draws. The
 #' final fit uses the numbers you asked for, or the defaults.
