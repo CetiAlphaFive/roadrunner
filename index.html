@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -431,10 +431,9 @@
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fitc</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># Hands-free hyperparameter tuning</span></span>
-<span><span class="va">fitt</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/ares.html">ares</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, autotune <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>             autotune.speed <span class="op">=</span> <span class="st">"fast"</span>, seed.cv <span class="op">=</span> <span class="fl">1995L</span><span class="op">)</span></span>
-<span><span class="va">fitt</span><span class="op">$</span><span class="va">autotune</span><span class="op">$</span><span class="va">degree</span></span></code></pre></div>
-<p>See the <code>ares</code> vignette for autotune, classification, weights, bagging, and prediction-interval examples.</p>
+<span><span class="va">fitt</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/ares.html">ares</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, tune <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="va">fitt</span><span class="op">$</span><span class="va">tuning</span><span class="op">$</span><span class="va">best</span></span></code></pre></div>
+<p>See the <code>ares</code> vignette for tuning, classification, weights, bagging, and prediction-interval examples.</p>
 </div>
 <div class="section level3">
 <h3 id="krls-via-krls">KRLS via <code>krls()</code>
@@ -461,7 +460,7 @@
 <h3 id="penalized-lda-via-plda">Penalized LDA via <code>plda()</code>
 <a class="anchor" aria-label="anchor" href="#penalized-lda-via-plda"></a>
 </h3>
-<p><code><a href="reference/plda.html">plda()</a></code> fits penalized Fisher’s linear discriminant analysis (Witten &amp; Tibshirani 2011) with L1 or fused-lasso penalties, multi-class support, and built-in cross-validation autotune.</p>
+<p><code><a href="reference/plda.html">plda()</a></code> fits penalized Fisher’s linear discriminant analysis (Witten &amp; Tibshirani 2011) with L1 or fused-lasso penalties, multi-class support, and a penalty chosen by built-in cross-validation.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/plda.html">plda</a></span><span class="op">(</span><span class="va">Species</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">iris</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="va">iris</span><span class="op">)</span>        <span class="co"># factor of predicted Species</span></span></code></pre></div>

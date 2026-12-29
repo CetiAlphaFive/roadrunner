@@ -13,7 +13,7 @@ C++; see rr_tune_control() for the methods."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -129,6 +129,9 @@ by racing or Hyperband, or <code>"failed"</code>) and <code>seconds</code>;</p><
 <dt>errors</dt>
 <dd><p>the messages of failed trials;</p></dd>
 
+<dt>kept_defaults</dt>
+<dd><p><code>TRUE</code> when <code>ares</code> kept its defaults by the rule above;</p></dd>
+
 <dt>fit</dt>
 <dd><p>the final fit, when <code>fit = TRUE</code>;</p></dd>
 
@@ -159,6 +162,11 @@ not searched but found within each trial, at no extra cost: the number of rounds
 <code>boosted_trees</code> (from the loss after each round on the held-out rows, up to <code>iterations</code>,
 2000 if not given) and of <code>bgam</code>, and <code>lambda</code> of <code>enet</code> and <code>krls</code>. If you supply one of
 them it stays as given.</p>
+<p><code>ares</code> compares a grid of 36 settings, which costs little because settings that share a
+<code>degree</code> share a forward pass. It keeps its defaults when the best trial would not beat
+them without its best fold. <code>krls</code> searches the kernel width and whether each column gets
+a width of its own, and takes the widest kernel within 1% of the best. <code>enet</code> searches
+<code>alpha</code> and whether to relax the fit, which it does only for a loss at least 5% lower.</p>
 <p>During the search <code>frf</code> grows at most 250 trees and <code>bart</code> keeps at most 300 draws. The
 final fit uses the numbers you asked for, or the defaults.</p>
     </div>
@@ -181,32 +189,32 @@ the tuned model, use rows the search has not seen.</p>
 <span class="r-in"><span><span class="va">y</span> <span class="op">&lt;-</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">1</span><span class="op">]</span> <span class="op">*</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">2</span><span class="op">]</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/base/Trig.html" class="external-link">sin</a></span><span class="op">(</span><span class="fl">2</span> <span class="op">*</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">3</span><span class="op">]</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">300</span>, sd <span class="op">=</span> <span class="fl">0.3</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">tn</span> <span class="op">&lt;-</span> <span class="fu">rr_tune</span><span class="op">(</span><span class="st">"ares"</span>, <span class="va">x</span>, <span class="va">y</span>, trials <span class="op">=</span> <span class="fl">15</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">tn</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Tuned ares(): 15 trials (gp), 0.1 s; 5 stopped early</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   rmse: 0.70457 (defaults: 1.2236), 5-fold cross-validation</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   degree = 3</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   penalty = 5.393</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   nk = 27</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Tuned ares(): 15 trials (gp), 0.1 s</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   rmse: 0.89379 (defaults: 1.2236), 5-fold cross-validation</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   degree = 2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   penalty = 1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   nk = 42</span>
 <span class="r-in"><span><span class="va">tn</span><span class="op">$</span><span class="va">best</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $degree</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $penalty</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 5.3929</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $nk</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 27</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 42</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">tn</span>, <span class="va">x</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] -1.1225465 -0.1746262 -0.9151773  0.1223787  0.2629557 -1.9442777</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] -0.29148823  0.24476112  0.64067893  0.30175167 -0.07233183 -0.83405902</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># the same from the fitter; degree stays at 2</span></span></span>
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="ares.html">ares</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, degree <span class="op">=</span> <span class="fl">2</span>, tune <span class="op">=</span> <span class="fu"><a href="rr_tune_control.html">rr_tune_control</a></span><span class="op">(</span>trials <span class="op">=</span> <span class="fl">10</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">fit</span><span class="op">$</span><span class="va">tuning</span><span class="op">$</span><span class="va">best</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $penalty</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.2447</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $nk</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 40</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 21</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># a validation set in place of cross-validation: a fifth of the rows</span></span></span>
@@ -214,8 +222,8 @@ the tuned model, use rows the search has not seen.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tuned ares(): 15 trials (gp), 0 s</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   rmse: 0.31653 (defaults: 1.448), a validation set of 60 rows</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   degree = 2</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   penalty = 4.234</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   nk = 22</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   penalty = 3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   nk = 42</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># a model of your own</span></span></span>
 <span class="r-in"><span><span class="va">nn</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>fit <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, <span class="va">weights</span>, <span class="va">k</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">x</span>, y <span class="op">=</span> <span class="va">y</span>, k <span class="op">=</span> <span class="va">k</span><span class="op">)</span>,</span></span>

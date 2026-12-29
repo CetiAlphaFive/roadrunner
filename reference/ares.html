@@ -13,7 +13,7 @@ minimising the GCV criterion (or a K-fold CV criterion if requested)."></head><b
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -215,36 +215,17 @@ RNG state.</p></dd>
 CV-MSE, pick the smallest. Default <code>FALSE</code> (pick the argmin).</p></dd>
 
 
-<dt id="arg-autotune">autotune<a class="anchor" aria-label="anchor" href="#arg-autotune"></a></dt>
-<dd><p>If <code>TRUE</code>, runs an inner cross-validated grid search
-over <code>(degree, penalty, nk, fast.k)</code> and refits the winner on the
-full data. The chosen settings and full grid scores are returned in
-<code>$autotune</code>. Default <code>FALSE</code>.</p></dd>
-
-
-<dt id="arg-autotune-speed">autotune.speed<a class="anchor" aria-label="anchor" href="#arg-autotune-speed"></a></dt>
-<dd><p>Speed/quality trade-off for <code>autotune</code>. Only
-used when <code>autotune = TRUE</code>.</p><ul><li><p><code>"balanced"</code> (default): explores a moderate <code>fast.k</code> range and
-picks the smallest whose CV-MSE is within 1% of the best.</p></li>
-<li><p><code>"quality"</code>: disables the Fast-MARS cache (most thorough,
-slowest).</p></li>
-<li><p><code>"fast"</code>: forces an aggressive cache (cheapest, slight accuracy
-trade-off).</p></li>
-</ul></dd>
-
-
-<dt id="arg-autotune-warmstart">autotune.warmstart<a class="anchor" aria-label="anchor" href="#arg-autotune-warmstart"></a></dt>
-<dd><p>If <code>TRUE</code> (default), <code>autotune</code> first tunes
-on a small subsample. If one cell wins decisively, the full grid is
-skipped and the winner is refit on all rows. Only applies when
-<code>autotune = TRUE</code> and <code>n &gt;= 200</code>.</p></dd>
+<dt id="arg-autotune-autotune-speed-autotune-warmstart">autotune, autotune.speed, autotune.warmstart<a class="anchor" aria-label="anchor" href="#arg-autotune-autotune-speed-autotune-warmstart"></a></dt>
+<dd><p>Deprecated: use <code>tune = TRUE</code>.
+<code>autotune = TRUE</code> gives a warning and runs that search, with <code>nfold</code> (5 if not given),
+<code>ncross</code> and <code>seed.cv</code> for its folds; the other two are ignored.</p></dd>
 
 
 <dt id="arg-n-boot">n.boot<a class="anchor" aria-label="anchor" href="#arg-n-boot"></a></dt>
 <dd><p>Number of bootstrap replicate fits for bagging.
 Default <code>0</code> (no bagging). When <code>&gt; 0</code>, <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> averages over the
 replicates plus the central fit and (with <code>se.fit = TRUE</code>) returns
-a per-prediction bag standard deviation. Composes with <code>autotune</code>:
+a per-prediction bag standard deviation. Composes with <code>tune</code>:
 each replicate reuses the central fit's chosen hyperparameters.</p></dd>
 
 
@@ -294,7 +275,7 @@ For non-gaussian families, term selection runs on the numeric <code>y</code>
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
 <dd><p>Optional non-negative numeric vector of length
 <code>nrow(x)</code> for weighted least-squares fitting. Default <code>NULL</code>
-(unweighted). Term selection, GCV / CV pruning, and autotune all
+(unweighted). Term selection, GCV / CV pruning, and tuning all
 respect the weights. Negative, <code>NA</code>, or <code>NaN</code> weights are rejected.</p></dd>
 
 
@@ -345,7 +326,7 @@ fits additionally include <code>$family</code>, <code>$glm</code> (with <code>de
 <code>null.deviance</code>, <code>df.null</code>, <code>df.residual</code>, <code>aic</code>, <code>converged</code>,
 <code>iter</code>), and <code>$linear.predictor</code>; <code>$fitted.values</code> is on the
 response scale (probabilities for binomial, positive means for
-poisson and gamma). Autotune fits carry <code>$autotune</code> and bagged
+poisson and gamma). Tuned fits carry <code>$tuning</code> and bagged
 fits carry <code>$boot</code>.</p>
     </div>
     <div class="section level2">

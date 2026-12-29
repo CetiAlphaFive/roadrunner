@@ -102,28 +102,36 @@ max(abs(f1$coefficients - f2$coefficients))
 #> [1] 0
 ```
 
-## Hyperparameter autotune
+## Hyperparameter tuning
 
-Setting `autotune = TRUE` runs an inner K-fold cross-validated grid
-search over `(degree, penalty, nk, fast.k)` and refits the winning
-combination on the full data. When `n` is large enough,
-[`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
-first tries the grid on a small subsample to short-circuit the search if
-one configuration wins clearly; this typically cuts wall-clock time
-substantially with no accuracy loss.
+`tune = TRUE` compares 36 combinations of `degree`, `penalty` and `nk`
+by 5-fold cross-validation and refits the best one on the full data. All
+combinations with the same `degree` share one forward pass, which makes
+this quick. The defaults are one of the combinations, and they are kept
+when the gain of the best one comes from a single fold. Arguments you
+supply stay as given.
 
 ``` r
 
-set.seed(7)
-fit_at <- ares(mpg ~ ., data = mtcars, autotune = TRUE,
-               autotune.speed = "fast", seed.cv = 1L, nthreads = 2)
-fit_at$autotune$degree
+fit_t <- ares(mpg ~ ., data = mtcars, nthreads = 2,
+              tune = rr_tune_control(seed = 1))
+fit_t$tuning$best
+#> $degree
 #> [1] 1
-fit_at$autotune$penalty
-#> [1] 0.5
-fit_at$autotune$nk
+#> 
+#> $penalty
+#> [1] 2
+#> 
+#> $nk
 #> [1] 21
 ```
+
+[`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+has the options, such as another metric, more folds or a validation set,
+and
+[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+runs the same search for any learner. The older `autotune = TRUE` still
+works; it gives a warning and runs this search.
 
 ## Classification via `family = "binomial"`
 

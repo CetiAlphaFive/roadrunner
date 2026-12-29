@@ -36,7 +36,7 @@ Invisibly returns `x`.
 
 ``` r
 if (FALSE) { # \dontrun{
-  fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+  fit <- plda(Species ~ ., data = iris, lambda = 0.1)
   plot(fit, data = iris[, 1:4])
 } # }
 ```

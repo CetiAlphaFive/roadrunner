@@ -17,7 +17,7 @@ plda(
   lambda = NULL,
   penalty = c("L1", "fused"),
   lambda2 = NULL,
-  autotune = TRUE,
+  autotune = NULL,
   nfold = 5L,
   lambda_grid = NULL,
   maxit = 100L,
@@ -55,12 +55,12 @@ plda(formula, data = NULL, ...)
 
   Number of discriminant vectors (`<= G-1`). If supplied, `K` is fixed;
   if `NULL` (default), `K` is chosen by cross-validation along with
-  `lambda`. When `autotune = FALSE`, `NULL` means `G-1`.
+  `lambda`. When you supply `lambda`, `NULL` means `G-1`.
 
 - lambda:
 
-  Magnitude penalty. If you supply it, it is used as given and
-  cross-validation is off, unless you also ask for `autotune = TRUE`.
+  Magnitude penalty. If you supply it, it is used as given; if `NULL`
+  (default), it is chosen by cross-validation.
 
 - penalty:
 
@@ -72,8 +72,8 @@ plda(formula, data = NULL, ...)
 
 - autotune:
 
-  If `TRUE` (the default when `lambda` is not supplied), cross-validate
-  `lambda` (and `K`).
+  Deprecated: leave it out. `TRUE` cross-validates also when `lambda` is
+  supplied.
 
 - nfold:
 

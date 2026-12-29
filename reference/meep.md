@@ -119,8 +119,8 @@ meep(
   learner is requested but its package is not installed, `meep()` errors
   with an install hint. Both are family-agnostic (gaussian + binomial)
   and use package defaults – `tune` is a no-op for them (a plain refit
-  per fold, no autotune / freeze), exactly like `ols`/`logreg`. Tokens
-  are case-insensitive (`"BART"`, `"bart"` both resolve to the same
+  per fold, no tuning / freeze), exactly like `ols`/`logreg`. Tokens are
+  case-insensitive (`"BART"`, `"bart"` both resolve to the same
   learner). Cannot be combined with a custom list of `learners`.
 
 - ensemble:
@@ -357,8 +357,8 @@ meep(
   [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md),
   to tune `ares`, `krls`, `plda`, `bgam`, `frf`, `bart`, `boosted_trees`
   and `enet` with
-  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
-  in place of `autotune`; see *Tuning*. `NULL` (default): no.
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
+  see *Tuning*. `NULL` (default): only `ares` and `krls` that way.
 
 - ...:
 
@@ -373,7 +373,7 @@ An object of S3 class `"meep"`: a list with `y_hat_oof`, `d_hat_oof`,
 `calibrate`, `calibrate_bounds`, `calibrators` (a named list of stored
 isotonic calibrators, one per nuisance, `NULL` for nuisances that were
 not calibrated), `ensemble`, `n`, `p`, `frozen_hyperparams`, `tuning`
-(with `tune.control`: the
+(with `tune = "once"`: the
 [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
 results by family and learner), `fold_failures`, `cluster`, `weights`,
 `seed`, and `call`, plus `nuisances` (the fitted nuisance names, in fit
@@ -416,28 +416,31 @@ fold failure.
 
 ## Tuning (`tune`)
 
-- `"once"` (default) – autotune each learner on the full data, freeze
-  the resulting hyperparameters, and refit those frozen settings within
+- `"once"` (default) – tune each learner on the full data, freeze the
+  resulting hyperparameters, and refit those frozen settings within
   every fold. Standard DML practice: fit honesty (cross-fitting) is what
   protects inference; freezing hyperparameters is a deliberate, second-
   order compromise.
 
-- `"per_fold"` – autotune independently inside every fold. Purist
-  option; slower.
+- `"per_fold"` – tune independently inside every fold. Purist option;
+  slower.
 
 - `"none"` – the fast path. Call
   [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
   and
   [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
   with their own default arguments (plus anything passed via `ares_args`
-  / `krls_args`). No autotune is invoked at all.
+  / `krls_args`). Nothing is tuned; `bgam` runs `mstop_max` (300) steps
+  unless `bgam_args` has `mstop`.
 
-These use the learners' own `autotune`, which `ares`, `krls`, `bgam` and
-`plda` have. With `tune.control` every learner that has settings is
-tuned by
-[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
-instead, also `frf`, `bart`, `boosted_trees` and `enet`: once per family
-of nuisance on all rows (`"once"`), or separately in every fold
+By default `ares` and `krls` are tuned by
+[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md),
+and `bgam` and `plda` choose `mstop` and `lambda` by cross-validation,
+as they do on their own; the others are not tuned. With `tune.control`
+every learner that has settings is tuned by
+[`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md),
+also `frf`, `bart`, `boosted_trees` and `enet`: once per family of
+nuisance on all rows (`"once"`), or separately in every fold
 (`"per_fold"`). Arguments in a learner's `*_args` stay fixed, `cluster`
 and `weights` are respected, and the searches are returned in `$tuning`
 (with `"once"`). Example:
@@ -476,8 +479,8 @@ them yourself (`install.packages("ranger")` /
 is absent is a clear error, not a silent skip. The external learners are
 family-agnostic (they serve gaussian and binomial nuisances alike) and
 run with package defaults plus any `forest_args` / `bart_args`; `tune`
-does not apply to them (no autotune, no hyperparameter freezing – a
-plain refit per fold). Their cross-fitted OOF columns join the same NNLS
+does not apply to them (no tuning, no hyperparameter freezing – a plain
+refit per fold). Their cross-fitted OOF columns join the same NNLS
 stacking / average / best ensemble as the built-in learners.
 
 ## What stays the same
@@ -501,7 +504,7 @@ fits, ensemble rules, tuning settings, weights, clusters, user folds,
 `extra.learners`, a custom adapter and calibration bounds. The release
 is not bit-for-bit repeatable on some fields. One caveat that is older
 than this version: with a `folds` vector, `seed` did not govern the
-autotune of `ares` and `krls`; it now seeds R's random number generator
+tuning of `ares` and `krls`; it now seeds R's random number generator
 before they run, so two identical calls agree (with a single `folds`
 number, `seed` already did).
 
@@ -684,8 +687,7 @@ an `nthreads` argument. `frf`, `bart` (with a seed), `boosted_trees`,
 no such promise is made for `tabpfn`, `forest` and `BART`. For `ares`
 and `krls`, `seed` seeds R's random number generator (when `folds` is a
 single number this happens while the folds are built, with a `folds`
-vector right after it is read), so their autotune and internal CV
-repeat.
+vector right after it is read), so their tuning and internal CV repeat.
 
 ## Errors
 
@@ -783,12 +785,12 @@ fit
 #>   ensemble: stack  |  tune: once
 #> 
 #> Ensemble weights:
-#>   outcome  : ares=0.282  krls=0.530  ols=0.189  logreg=0.000  plda=0.000
-#>   treatment: ares=0.434  krls=0.566  ols=0.000  logreg=0.000  plda=0.000
+#>   outcome  : ares=0.000  krls=0.309  ols=0.691  logreg=0.000  plda=0.000
+#>   treatment: ares=0.370  krls=0.630  ols=0.000  logreg=0.000  plda=0.000
 #> 
 #> OOF loss (per nuisance, ensemble):
-#>   outcome  : mse = 0.3749
-#>   treatment: mse = 0.09412
+#>   outcome  : mse = 0.3784
+#>   treatment: mse = 0.09265
 # Hand the honest OOF nuisances to a causal forest:
 # grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)
 # }

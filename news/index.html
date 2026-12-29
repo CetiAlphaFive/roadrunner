@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,58 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9104" id="roadrunner-0009104">roadrunner 0.0.0.9104<a class="anchor" aria-label="anchor" href="#roadrunner-0009104"></a></h2>
+<div class="section level3">
+<h3 id="one-system-for-tuning-autotune-is-deprecated-0-0-0-9104">One system for tuning: <code>autotune</code> is deprecated<a class="anchor" aria-label="anchor" href="#one-system-for-tuning-autotune-is-deprecated-0-0-0-9104"></a></h3>
+<ul><li>
+<strong><code>autotune = TRUE</code> in <code><a href="../reference/ares.html">ares()</a></code> and <code><a href="../reference/krls.html">krls()</a></code> gives a warning and runs <code>tune</code></strong>, with <code>nfold</code>, <code>ncross</code> and <code>seed.cv</code> for its folds. Old code keeps running, but the settings found can differ. <code>autotune.grid</code> still gives the values to compare; <code>autotune.speed</code>, <code>autotune.warmstart</code> and <code>autotune.nthreads</code> are ignored. The result is in <code>$tuning</code>, and a short copy in <code>$autotune</code>.</li>
+<li>
+<strong><code><a href="../reference/bgam.html">bgam()</a></code> and <code><a href="../reference/plda.html">plda()</a></code></strong> choose <code>mstop</code> and <code>lambda</code> by cross-validation unless you supply them, as before. Their <code>autotune</code> argument is no longer needed and gives a warning.</li>
+<li>
+<strong><code><a href="../reference/meep.html">meep()</a></code></strong> tunes <code>ares</code> and <code>krls</code> with <code><a href="../reference/rr_tune.html">rr_tune()</a></code> by default, and returns the searches in <code>$tuning</code>. On 17 real datasets the test error was 12% lower on average (more than 5% lower in 8, more than 5% higher in none), in about the same total time.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="better-tuning-of-ares-krls-and-enet-0-0-0-9104">Better tuning of <code>ares()</code>, <code>krls()</code> and <code>enet()</code>
+<a class="anchor" aria-label="anchor" href="#better-tuning-of-ares-krls-and-enet-0-0-0-9104"></a></h3>
+<p>Test errors on datasets not used in the design, better and worse by more than 5% than the default settings:</p>
+<table class="table"><colgroup><col width="20%"><col width="20%"><col width="20%"><col width="20%"><col width="20%"></colgroup><thead><tr><th></th>
+<th>datasets</th>
+<th>
+<code>tune</code>, now</th>
+<th>
+<code>tune</code>, 0.0.0.9103</th>
+<th>
+<code>autotune</code>, 0.0.0.9103</th>
+</tr></thead><tbody><tr><td><code><a href="../reference/ares.html">ares()</a></code></td>
+<td>86</td>
+<td>31 better, 9 worse, 23 s</td>
+<td>31 better, 12 worse, 100 s</td>
+<td>22 better, 14 worse, 44 s</td>
+</tr><tr><td><code><a href="../reference/krls.html">krls()</a></code></td>
+<td>49</td>
+<td>17 better, 2 worse, 1544 s</td>
+<td>16 better, 2 worse, 878 s</td>
+<td>11 better, 13 worse, 1885 s</td>
+</tr><tr><td><code><a href="../reference/enet.html">enet()</a></code></td>
+<td>100</td>
+<td>14 better, 0 worse, 307 s</td>
+<td>9 better, 0 worse, 199 s</td>
+<td></td>
+</tr></tbody></table><ul><li>
+<strong><code><a href="../reference/ares.html">ares()</a></code></strong> compares a grid of 36 settings. Those with the same <code>degree</code> share one forward pass, which gives the same scores as separate fits. The defaults are kept when the gain of the best trial comes from a single fold.</li>
+<li>
+<strong><code><a href="../reference/krls.html">krls()</a></code></strong> also tries a kernel width for each column (<code>ard = "cheap"</code>). On 335 regression datasets, some of them used in the design, this was better than the defaults in 154 and worse in 23, against 116 and 22 with one width for all columns. It takes longer. A polynomial kernel now has its <code>poly_c</code> tuned.</li>
+<li>
+<strong><code><a href="../reference/krls.html">krls()</a></code> could memorise pure noise when tuned</strong>: a very narrow kernel predicts the mean for new rows, so it scored as well as a wide one. Of the trials within 1% of the best, the widest kernel is now used.</li>
+<li>
+<strong><code><a href="../reference/enet.html">enet()</a></code></strong> also tries the relaxed fit, and uses it when its loss is at least 5% lower.</li>
+<li>
+<code>ard.alpha = 0</code> in <code><a href="../reference/krls.html">krls()</a></code> means one width for all columns, without a second fit.</li>
+<li>
+<code>meep(tune = "per_fold")</code> now chooses <code>mstop</code> of <code>bgam</code> in every fold. It used <code>mstop_max</code> before.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9103" id="roadrunner-0009103">roadrunner 0.0.0.9103<a class="anchor" aria-label="anchor" href="#roadrunner-0009103"></a></h2>
 <div class="section level3">

@@ -183,12 +183,11 @@ fitc <- ares(as.matrix(mtcars[, -9]), y, family = "binomial")
 predict(fitc)
 
 # Hands-free hyperparameter tuning
-fitt <- ares(mpg ~ ., data = mtcars, autotune = TRUE,
-             autotune.speed = "fast", seed.cv = 1995L)
-fitt$autotune$degree
+fitt <- ares(mpg ~ ., data = mtcars, tune = TRUE)
+fitt$tuning$best
 ```
 
-See the `ares` vignette for autotune, classification, weights, bagging,
+See the `ares` vignette for tuning, classification, weights, bagging,
 and prediction-interval examples.
 
 ### KRLS via `krls()`
@@ -227,7 +226,7 @@ it runs on threads. `krls(loss = "logistic")` fits a binary outcome.
 [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
 fits penalized Fisher’s linear discriminant analysis (Witten &
 Tibshirani 2011) with L1 or fused-lasso penalties, multi-class support,
-and built-in cross-validation autotune.
+and a penalty chosen by built-in cross-validation.
 
 ``` r
 

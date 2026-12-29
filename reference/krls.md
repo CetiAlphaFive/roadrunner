@@ -119,10 +119,10 @@ predict(
   v0.0.0.9045) as a length-`ncol(X)` vector of per-feature lengthscales
   (manual ARD): the Gaussian kernel becomes
   `K_ij = exp(-sum_k (x_ik - x_jk)^2 / sigma_k)`. Vector form is
-  incompatible with `autotune = TRUE` and with `approx = "nystrom"` in
-  this version; both error at fit time. For per-feature `sigma`,
-  lengthscales apply on the column-standardised predictor matrix used
-  internally (a value of `1` corresponds to one unit of `sd(X[, k])`).
+  incompatible with `approx = "nystrom"`, which gives an error. For
+  per-feature `sigma`, lengthscales apply on the column-standardised
+  predictor matrix used internally (a value of `1` corresponds to one
+  unit of `sd(X[, k])`).
 
 - lambda:
 
@@ -190,15 +190,13 @@ predict(
 
 - nfold:
 
-  Number of CV folds for `lambda.method = "cv"` or for `autotune`. `0`
-  (default) disables CV.
+  Number of CV folds for `lambda.method = "cv"`. `0` (default) disables
+  CV.
 
 - ncross:
 
   Number of CV repetitions (each builds a fresh fold partition). Default
-  `NULL`, which resolves to `2` for the autotune sigma search
-  (repeated-CV stabilisation) and `1` for `lambda.method = 'cv'`.
-  Explicit integer values are honoured in both paths.
+  `NULL`, which means `1`.
 
 - stratify:
 
@@ -214,53 +212,14 @@ predict(
   under CV (smallest model within 1 SE of the minimum mean CV-MSE).
   Default `FALSE`.
 
-- autotune:
+- autotune, autotune.grid, autotune.nthreads, autotune.speed,
+  autotune.warmstart:
 
-  If `TRUE`, runs an inner repeated-CV grid search over `sigma`
-  (default: 9-point multiplicative grid centred on the median-heuristic
-  sigma anchor, from `anchor * 0.125` to `anchor * 32`) and refits the
-  winner on the full data using the one-standard-error rule (selects the
-  largest sigma within 1 SE of the minimum CV-MSE). Default `FALSE`.
-
-- autotune.grid:
-
-  Optional numeric vector of `sigma` candidates for autotune. `NULL`
-  (default) uses the 9-point anchor-centred grid
-  `sigma_anchor * c(0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32)` where
-  `sigma_anchor` is the geomean_p anchor (`sqrt(median(d2) * p)` on the
-  standardised predictors).
-
-- autotune.nthreads:
-
-  Integer. Number of worker threads used to evaluate the autotune
-  `sigma` grid in parallel. `NULL` (default) reads from
-  `getOption("roadrunner.krls.autotune.nthreads")`, and falls back to
-  `1L` if unset. Capped at `length(autotune.grid)`. Only used when
-  `autotune = TRUE`.
-
-- autotune.speed:
-
-  Speed/quality knob for autotune dispatch. Only used when
-  `autotune = TRUE`. One of:
-
-  - `"fast"`: scalar sigma grid only (v0.0.0.9046 behaviour exactly).
-
-  - `"balanced"` (default): dispatches through cheap-tier ARD when
-    `ncol(X) >= 20` or `ncol(X) >= nrow(X) / 10` (heuristic for high-p /
-    sparse-signal regimes); otherwise scalar sigma only.
-
-  - `"quality"`: always dispatches through ARD and sweeps a 6-cell grid
-    over `ard.alpha in {0.5, 1, 2}` x `ard.imp in {"avgderiv", "vsq"}`;
-    picks the winner by inner CV. On low-p dense data `"balanced"` is
-    byte-equivalent to `"fast"`.
-
-- autotune.warmstart:
-
-  If `TRUE` (default), autotune first pre-fits on a 15% subsample
-  (capped at 200 rows) and runs one ARD probe; if the probe does not
-  improve held-out MSE over the isotropic baseline by more than 2%, the
-  ARD dispatch branch is dropped and autotune collapses to scalar sigma
-  only. Skipped when `n < 200` or `autotune.speed = "fast"`.
+  Deprecated: use `tune = TRUE`. `autotune = TRUE` gives a warning and
+  runs that search, with `nfold` (5 if not given), `ncross` and
+  `seed.cv` for its folds. `autotune.grid` still gives the values of
+  `sigma` (of `poly_c` for a polynomial kernel) to compare; the other
+  three are ignored.
 
 - varmod:
 
@@ -361,9 +320,7 @@ predict(
   `s_k = sigma_iso * (median(imp) / imp_k)^ard.alpha` clipped to
   `[sigma_iso / ard.cap, sigma_iso * ard.cap]`. Incompatible with
   `approx = "nystrom"` and with a user-supplied vector `sigma`; both
-  error at fit time. When `autotune = TRUE` and the user supplies
-  `ard = "cheap"` explicitly, autotune routes through ARD regardless of
-  `autotune.speed`.
+  error at fit time.
 
 - ard.alpha:
 
@@ -576,46 +533,28 @@ For `n > 500` the pairwise distance matrix is `O(n^2)`; to keep the
 default cheap, a 500-row subsample is drawn with a fixed seed
 (`set.seed(2718)`) so the result is deterministic within a session.
 
-**Autotune can return the default width**
+**Tuning**
 
-The autotune grid is centred on the default `sigma`. When the
-cross-validated loss is lowest at the grid centre, the 1-SE rule selects
-the default, and the fit is identical to the one without autotune. This
-is expected where the default is already well chosen, and is not a
-failure of autotune. Autotune changes the fit when a different width
-predicts better, most clearly on sparse or near-linear signals, where a
-much wider kernel wins.
-
-Since v0.0.0.9042 the autotune inner loop is parallelised over sigma
-candidates using `RcppParallel` (TBB). The pairwise squared-distance
-matrix is computed once per CV fold and reused across every sigma in the
-grid (`exp(-D / sigma)` is then a cheap elementwise op). Determinism is
-preserved: each worker writes to a unique slot in the output vectors, so
-the result is byte-identical regardless of `autotune.nthreads`. Pass
-`autotune.nthreads = 1` to force strictly sequential execution.
+`tune = TRUE` searches `sigma` and, when the data have more than one
+column, `ard.alpha` among 0 (one width for all columns), 0.5 and 1 (a
+width for each column, `ard = "cheap"`); `poly_c` for a polynomial
+kernel. Trials are scored by leave-one-out error. Of the trials within
+1% of the best, the one with the widest kernel is used: with little
+signal, a very narrow kernel scores as well as any while it reproduces
+the training rows.
 
 ## Note
 
 At a fixed `(sigma, lambda)` fits remain byte-identical to all earlier
 versions of roadrunner KRLS. The four defaults changed in v0.0.0.9040
-(`sigma`, `tol`, autotune nfold/ncross, autotune grid) only affect
-results when those arguments are left at `NULL` / at their default.
-Restore any old default explicitly: `sigma = ncol(X)`,
-`tol = 1e-3 * nrow(X)`, `nfold = 5`, `ncross = 1`,
-`autotune.grid = ncol(X) * c(0.25, 0.5, 1, 2, 4, 8)`.
+(`sigma`, `tol` and two of tuning) only affect results when those
+arguments are left at `NULL` / at their default. Restore any old default
+explicitly: `sigma = ncol(X)`, `tol = 1e-3 * nrow(X)`.
 
 The sigma anchor formula was refined in v0.0.0.9041 from the raw median
 (`median(d2)`) to the geomean_p formula (`sqrt(median(d2) * p)`). To
 restore the v0.0.0.9040 median anchor, pass
 `sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)`.
-
-Phase 1 speedup (v0.0.0.9042): parallel autotune assumes single-threaded
-BLAS for the small kernel operations inside the parallel region. If you
-have set a high process-global BLAS thread count (e.g. via
-`RhpcBLASctl::blas_set_num_threads(8)`), consider resetting to 1 around
-`krls(..., autotune = TRUE)` calls to avoid oversubscription. The
-BLAS-heavy distance computation runs OUTSIDE the parallel region and
-benefits from multi-threaded BLAS.
 
 `approx = "nystrom"` is currently incompatible with observation
 `weights` and with user-supplied lambda-search bracket `L`/`U`/`tol`.

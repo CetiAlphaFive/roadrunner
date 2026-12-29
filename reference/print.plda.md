@@ -26,7 +26,7 @@ Invisibly returns `x`.
 ## Examples
 
 ``` r
-fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 print(fit)
 #> Penalized LDA (L1 penalty)
 #>   Classes:      setosa, versicolor, virginica

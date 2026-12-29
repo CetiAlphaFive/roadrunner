@@ -97,6 +97,10 @@ A list of class `"rr_tune"`:
 
   the messages of failed trials;
 
+- kept_defaults:
+
+  `TRUE` when `ares` kept its defaults by the rule above;
+
 - fit:
 
   the final fit, when `fit = TRUE`;
@@ -134,6 +138,14 @@ round on the held-out rows, up to `iterations`, 2000 if not given) and
 of `bgam`, and `lambda` of `enet` and `krls`. If you supply one of them
 it stays as given.
 
+`ares` compares a grid of 36 settings, which costs little because
+settings that share a `degree` share a forward pass. It keeps its
+defaults when the best trial would not beat them without its best fold.
+`krls` searches the kernel width and whether each column gets a width of
+its own, and takes the widest kernel within 1% of the best. `enet`
+searches `alpha` and whether to relax the fit, which it does only for a
+loss at least 5% lower.
+
 During the search `frf` grows at most 250 trees and `bart` keeps at most
 300 draws. The final fit uses the numbers you asked for, or the
 defaults.
@@ -157,32 +169,32 @@ x <- matrix(rnorm(300 * 5), 300, dimnames = list(NULL, letters[1:5]))
 y <- x[, 1] * x[, 2] + sin(2 * x[, 3]) + rnorm(300, sd = 0.3)
 tn <- rr_tune("ares", x, y, trials = 15, seed = 1)
 tn
-#> Tuned ares(): 15 trials (gp), 0.1 s; 5 stopped early
-#>   rmse: 0.70457 (defaults: 1.2236), 5-fold cross-validation
-#>   degree = 3
-#>   penalty = 5.393
-#>   nk = 27
+#> Tuned ares(): 15 trials (gp), 0.1 s
+#>   rmse: 0.89379 (defaults: 1.2236), 5-fold cross-validation
+#>   degree = 2
+#>   penalty = 1
+#>   nk = 42
 tn$best
 #> $degree
-#> [1] 3
+#> [1] 2
 #> 
 #> $penalty
-#> [1] 5.3929
+#> [1] 1
 #> 
 #> $nk
-#> [1] 27
+#> [1] 42
 #> 
 head(predict(tn, x))
-#> [1] -1.1225465 -0.1746262 -0.9151773  0.1223787  0.2629557 -1.9442777
+#> [1] -0.29148823  0.24476112  0.64067893  0.30175167 -0.07233183 -0.83405902
 
 # the same from the fitter; degree stays at 2
 fit <- ares(x, y, degree = 2, tune = rr_tune_control(trials = 10, seed = 1))
 fit$tuning$best
 #> $penalty
-#> [1] 1.2447
+#> [1] 1
 #> 
 #> $nk
-#> [1] 40
+#> [1] 21
 #> 
 
 # a validation set in place of cross-validation: a fifth of the rows
@@ -190,8 +202,8 @@ rr_tune("ares", x, y, trials = 15, validation = 0.2, seed = 1)
 #> Tuned ares(): 15 trials (gp), 0 s
 #>   rmse: 0.31653 (defaults: 1.448), a validation set of 60 rows
 #>   degree = 2
-#>   penalty = 4.234
-#>   nk = 22
+#>   penalty = 3
+#>   nk = 42
 
 # a model of your own
 nn <- list(fit = function(x, y, weights, k) list(x = x, y = y, k = k),

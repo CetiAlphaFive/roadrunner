@@ -9,7 +9,7 @@ fused-lasso penalties, multi-class support, and built-in cross-validation."></he
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -52,7 +52,7 @@ fused-lasso penalties, multi-class support, and built-in cross-validation.</p>
 <span>  lambda <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  penalty <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"L1"</span>, <span class="st">"fused"</span><span class="op">)</span>,</span>
 <span>  lambda2 <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  autotune <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  autotune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  nfold <span class="op">=</span> <span class="fl">5L</span>,</span>
 <span>  lambda_grid <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  maxit <span class="op">=</span> <span class="fl">100L</span>,</span>
@@ -90,12 +90,12 @@ with the intercept column dropped), or a formula for the formula interface.</p><
 <dt id="arg-k">K<a class="anchor" aria-label="anchor" href="#arg-k"></a></dt>
 <dd><p>Number of discriminant vectors (<code>&lt;= G-1</code>). If supplied, <code>K</code> is
 fixed; if <code>NULL</code> (default), <code>K</code> is chosen by cross-validation along with
-<code>lambda</code>. When <code>autotune = FALSE</code>, <code>NULL</code> means <code>G-1</code>.</p></dd>
+<code>lambda</code>. When you supply <code>lambda</code>, <code>NULL</code> means <code>G-1</code>.</p></dd>
 
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
-<dd><p>Magnitude penalty. If you supply it, it is used as given and
-cross-validation is off, unless you also ask for <code>autotune = TRUE</code>.</p></dd>
+<dd><p>Magnitude penalty. If you supply it, it is used as given; if <code>NULL</code>
+(default), it is chosen by cross-validation.</p></dd>
 
 
 <dt id="arg-penalty">penalty<a class="anchor" aria-label="anchor" href="#arg-penalty"></a></dt>
@@ -107,8 +107,8 @@ cross-validation is off, unless you also ask for <code>autotune = TRUE</code>.</
 
 
 <dt id="arg-autotune">autotune<a class="anchor" aria-label="anchor" href="#arg-autotune"></a></dt>
-<dd><p>If <code>TRUE</code> (the default when <code>lambda</code> is not supplied),
-cross-validate <code>lambda</code> (and <code>K</code>).</p></dd>
+<dd><p>Deprecated: leave it out. <code>TRUE</code> cross-validates also when <code>lambda</code> is
+supplied.</p></dd>
 
 
 <dt id="arg-nfold">nfold<a class="anchor" aria-label="anchor" href="#arg-nfold"></a></dt>

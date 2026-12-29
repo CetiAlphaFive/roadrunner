@@ -34,7 +34,7 @@ bgam(
   family = c("gaussian", "binomial"),
   nu = 0.1,
   mstop = NULL,
-  autotune = TRUE,
+  autotune = NULL,
   mstop_max = 300L,
   nfold = 5L,
   seed.cv = NULL,
@@ -97,10 +97,10 @@ bgam(
 
   Optional strictly positive numeric weight vector of length `nrow(x)`.
   Weights scale the pseudo-residual sum of squares used to fit and to
-  select base-learners. With `autotune = TRUE` the cross-validation fits
-  use the weights too, and the held-out loss is a weighted mean. Only
-  the relative sizes of the weights matter: they are rescaled to mean
-  one. Default `NULL` (unweighted).
+  select base-learners. The cross-validation fits use the weights too,
+  and the held-out loss is a weighted mean. Only the relative sizes of
+  the weights matter: they are rescaled to mean one. Default `NULL`
+  (unweighted).
 
 - y:
 
@@ -122,22 +122,20 @@ bgam(
 - mstop:
 
   Number of boosting iterations to run. If you supply it, it is used as
-  given and cross-validation is off, unless you also ask for
-  `autotune = TRUE`. If `NULL`, the CV-selected `mstop_opt`, or
-  `mstop_max` with `autotune = FALSE`.
+  given. If `NULL` (default), it is chosen by k-fold cross-validation
+  over the grid `seq(10, mstop_max, by = 10)` using MSE (gaussian) or
+  binomial deviance (binomial) as the criterion. A successive-halving
+  early-stop rule terminates the grid scan once CV loss rises more than
+  2% of its range above the running best.
 
 - autotune:
 
-  If `TRUE` (the default when `mstop` is not supplied), selects `mstop`
-  by k-fold cross-validation over the grid `seq(10, mstop_max, by = 10)`
-  using MSE (gaussian) or binomial deviance (binomial) as the criterion.
-  A successive-halving early-stop rule terminates the grid scan once CV
-  loss rises more than 2% of its range above the running best.
+  Deprecated: leave it out. `TRUE` cross-validates also when `mstop` is
+  supplied; `FALSE` runs `mstop_max` iterations when it is not.
 
 - mstop_max:
 
-  Maximum iterations for the CV grid (and the default when
-  `autotune = FALSE` and `mstop = NULL`). Default `300L`.
+  Maximum iterations for the CV grid. Default `300L`.
 
 - nfold:
 
@@ -213,8 +211,8 @@ bgam(
   Number of bootstrap replicates for bagging. Default `0L` (no bagging).
   When `> 0`, [`predict()`](https://rdrr.io/r/stats/predict.html)
   returns the bag mean across the central fit and surviving replicates.
-  Hyperparameters are frozen at the central-fit values; no re-autotune
-  per replicate.
+  Hyperparameters are frozen at the central-fit values; no
+  cross-validation per replicate.
 
 - seed:
 
@@ -225,10 +223,9 @@ bgam(
   Number of threads. `0` (the default) uses
   `getOption("roadrunner.nthreads")` when that is set and every
   available thread otherwise; `1` = serial execution. Threads run the
-  cross-validation folds side by side (`autotune = TRUE`) and, when the
-  data are large enough to gain from it, the scan over predictors in
-  each boosting iteration. Results are byte-identical across all
-  `nthreads` values.
+  cross-validation folds side by side and, when the data are large
+  enough to gain from it, the scan over predictors in each boosting
+  iteration. Results are byte-identical across all `nthreads` values.
 
 - foldid:
 
@@ -287,12 +284,13 @@ fields (full contract: 25+ fields):
 
 - `mstop`:
 
-  Integer; iterations run (equals `mstop_opt` when `autotune = TRUE`).
+  Integer; iterations run (equals `mstop_opt` when cross-validation
+  chose it).
 
 - `cv`:
 
-  List with `$grid`, `$cv_loss`, `$mstop_opt` when `autotune = TRUE`;
-  `NULL` otherwise.
+  List with `$grid`, `$cv_loss`, `$mstop_opt` when `mstop` was not
+  supplied; `NULL` otherwise.
 
 - `boot`:
 
@@ -368,10 +366,10 @@ x <- matrix(rnorm(n * 4), n, 4)
 y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
 
 # Fit with fixed mstop (fast, no CV)
-fit <- bgam(x, y, mstop = 100, autotune = FALSE, nthreads = 1)
+fit <- bgam(x, y, mstop = 100, nthreads = 1)
 print(fit)
 #> Call:
-#> bgam.default(x = x, y = y, mstop = 100, autotune = FALSE, nthreads = 1)
+#> bgam.default(x = x, y = y, mstop = 100, nthreads = 1)
 #> 
 #> bgam fit:  family = gaussian 
 #>   n = 200   p (predictors) = 4 
@@ -390,7 +388,7 @@ predict(fit, x[1:3, ])
 
 # Formula interface
 df <- data.frame(y = y, x)
-fit2 <- bgam(y ~ ., data = df, mstop = 50, autotune = FALSE)
+fit2 <- bgam(y ~ ., data = df, mstop = 50)
 head(fit2$selection_frequency)
 #>   X1   X2   X3   X4 
 #> 0.46 0.54 0.00 0.00 

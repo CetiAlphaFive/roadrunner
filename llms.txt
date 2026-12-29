@@ -183,12 +183,11 @@ fitc <- ares(as.matrix(mtcars[, -9]), y, family = "binomial")
 predict(fitc)
 
 # Hands-free hyperparameter tuning
-fitt <- ares(mpg ~ ., data = mtcars, autotune = TRUE,
-             autotune.speed = "fast", seed.cv = 1995L)
-fitt$autotune$degree
+fitt <- ares(mpg ~ ., data = mtcars, tune = TRUE)
+fitt$tuning$best
 ```
 
-See the `ares` vignette for autotune, classification, weights, bagging,
+See the `ares` vignette for tuning, classification, weights, bagging,
 and prediction-interval examples.
 
 ### KRLS via `krls()`
@@ -227,7 +226,7 @@ it runs on threads. `krls(loss = "logistic")` fits a binary outcome.
 [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
 fits penalized Fisher’s linear discriminant analysis (Witten &
 Tibshirani 2011) with L1 or fused-lasso penalties, multi-class support,
-and built-in cross-validation autotune.
+and a penalty chosen by built-in cross-validation.
 
 ``` r
 
@@ -655,8 +654,8 @@ meep().
 
 ## MARS: ares()
 
-Fast MARS with GCV / CV pruning, autotune, bagging, weights, families,
-and prediction intervals.
+Fast MARS with GCV / CV pruning, tuning, bagging, weights, families, and
+prediction intervals.
 
 - [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
   : Fast Multivariate Adaptive Regression Splines
@@ -737,7 +736,8 @@ choice of nuisances.
 ## Penalized LDA: plda()
 
 Penalized Fisher’s linear discriminant (Witten & Tibshirani 2011) with
-L1 and fused-lasso penalties, multi-class, and CV autotune.
+L1 and fused-lasso penalties, multi-class, and a cross-validated
+penalty.
 
 - [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
   : Penalized linear discriminant analysis
@@ -793,7 +793,8 @@ standard errors, bagging, and prediction intervals.
 ## Boosted GAM: bgam()
 
 Component-wise P-spline gradient boosting (gamboost-style) with weights,
-bagging, and CV mstop autotune. Gaussian and binomial families.
+bagging, and a cross-validated number of steps. Gaussian and binomial
+families.
 
 - [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
   : Component-wise P-spline gradient boosting

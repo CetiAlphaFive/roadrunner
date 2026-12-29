@@ -172,31 +172,11 @@ ares(
   among sizes within one SE of the minimum mean CV-MSE, pick the
   smallest. Default `FALSE` (pick the argmin).
 
-- autotune:
+- autotune, autotune.speed, autotune.warmstart:
 
-  If `TRUE`, runs an inner cross-validated grid search over
-  `(degree, penalty, nk, fast.k)` and refits the winner on the full
-  data. The chosen settings and full grid scores are returned in
-  `$autotune`. Default `FALSE`.
-
-- autotune.speed:
-
-  Speed/quality trade-off for `autotune`. Only used when
-  `autotune = TRUE`.
-
-  - `"balanced"` (default): explores a moderate `fast.k` range and picks
-    the smallest whose CV-MSE is within 1% of the best.
-
-  - `"quality"`: disables the Fast-MARS cache (most thorough, slowest).
-
-  - `"fast"`: forces an aggressive cache (cheapest, slight accuracy
-    trade-off).
-
-- autotune.warmstart:
-
-  If `TRUE` (default), `autotune` first tunes on a small subsample. If
-  one cell wins decisively, the full grid is skipped and the winner is
-  refit on all rows. Only applies when `autotune = TRUE` and `n >= 200`.
+  Deprecated: use `tune = TRUE`. `autotune = TRUE` gives a warning and
+  runs that search, with `nfold` (5 if not given), `ncross` and
+  `seed.cv` for its folds; the other two are ignored.
 
 - n.boot:
 
@@ -204,7 +184,7 @@ ares(
   bagging). When `> 0`,
   [`predict()`](https://rdrr.io/r/stats/predict.html) averages over the
   replicates plus the central fit and (with `se.fit = TRUE`) returns a
-  per-prediction bag standard deviation. Composes with `autotune`: each
+  per-prediction bag standard deviation. Composes with `tune`: each
   replicate reuses the central fit's chosen hyperparameters.
 
 - na.action:
@@ -262,8 +242,8 @@ ares(
 
   Optional non-negative numeric vector of length `nrow(x)` for weighted
   least-squares fitting. Default `NULL` (unweighted). Term selection,
-  GCV / CV pruning, and autotune all respect the weights. Negative,
-  `NA`, or `NaN` weights are rejected.
+  GCV / CV pruning, and tuning all respect the weights. Negative, `NA`,
+  or `NaN` weights are rejected.
 
 - varmod:
 
@@ -318,8 +298,8 @@ parameters. Non-gaussian fits additionally include `$family`, `$glm`
 (with `deviance`, `null.deviance`, `df.null`, `df.residual`, `aic`,
 `converged`, `iter`), and `$linear.predictor`; `$fitted.values` is on
 the response scale (probabilities for binomial, positive means for
-poisson and gamma). Autotune fits carry `$autotune` and bagged fits
-carry `$boot`.
+poisson and gamma). Tuned fits carry `$tuning` and bagged fits carry
+`$boot`.
 
 ## Details
 

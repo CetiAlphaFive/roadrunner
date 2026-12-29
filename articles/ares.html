@@ -24,7 +24,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -58,7 +58,7 @@
                         <h4 data-toc-skip class="author">Jack T.
 Rametta</h4>
             
-            <h4 data-toc-skip class="date">2026-12-28</h4>
+            <h4 data-toc-skip class="date">2026-12-29</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/vignettes/ares.Rmd" class="external-link"><code>vignettes/ares.Rmd</code></a></small>
       <div class="d-none name"><code>ares.Rmd</code></div>
@@ -156,25 +156,31 @@ counts, which makes parallel execution safe to reproduce.</p>
 <span><span class="co">#&gt; [1] 0</span></span></code></pre></div>
 </div>
 <div class="section level2">
-<h2 id="hyperparameter-autotune">Hyperparameter autotune<a class="anchor" aria-label="anchor" href="#hyperparameter-autotune"></a>
+<h2 id="hyperparameter-tuning">Hyperparameter tuning<a class="anchor" aria-label="anchor" href="#hyperparameter-tuning"></a>
 </h2>
-<p>Setting <code>autotune = TRUE</code> runs an inner K-fold
-cross-validated grid search over
-<code>(degree, penalty, nk, fast.k)</code> and refits the winning
-combination on the full data. When <code>n</code> is large enough,
-<code><a href="../reference/ares.html">ares()</a></code> first tries the grid on a small subsample to
-short-circuit the search if one configuration wins clearly; this
-typically cuts wall-clock time substantially with no accuracy loss.</p>
+<p><code>tune = TRUE</code> compares 36 combinations of
+<code>degree</code>, <code>penalty</code> and <code>nk</code> by 5-fold
+cross-validation and refits the best one on the full data. All
+combinations with the same <code>degree</code> share one forward pass,
+which makes this quick. The defaults are one of the combinations, and
+they are kept when the gain of the best one comes from a single fold.
+Arguments you supply stay as given.</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">7</span><span class="op">)</span></span>
-<span><span class="va">fit_at</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/ares.html">ares</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, autotune <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>               autotune.speed <span class="op">=</span> <span class="st">"fast"</span>, seed.cv <span class="op">=</span> <span class="fl">1L</span>, nthreads <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
-<span><span class="va">fit_at</span><span class="op">$</span><span class="va">autotune</span><span class="op">$</span><span class="va">degree</span></span>
+<code class="sourceCode R"><span><span class="va">fit_t</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/ares.html">ares</a></span><span class="op">(</span><span class="va">mpg</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">mtcars</span>, nthreads <span class="op">=</span> <span class="fl">2</span>,</span>
+<span>              tune <span class="op">=</span> <span class="fu"><a href="../reference/rr_tune_control.html">rr_tune_control</a></span><span class="op">(</span>seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">fit_t</span><span class="op">$</span><span class="va">tuning</span><span class="op">$</span><span class="va">best</span></span>
+<span><span class="co">#&gt; $degree</span></span>
 <span><span class="co">#&gt; [1] 1</span></span>
-<span><span class="va">fit_at</span><span class="op">$</span><span class="va">autotune</span><span class="op">$</span><span class="va">penalty</span></span>
-<span><span class="co">#&gt; [1] 0.5</span></span>
-<span><span class="va">fit_at</span><span class="op">$</span><span class="va">autotune</span><span class="op">$</span><span class="va">nk</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; $penalty</span></span>
+<span><span class="co">#&gt; [1] 2</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; $nk</span></span>
 <span><span class="co">#&gt; [1] 21</span></span></code></pre></div>
+<p><code><a href="../reference/rr_tune_control.html">rr_tune_control()</a></code> has the options, such as another
+metric, more folds or a validation set, and <code><a href="../reference/rr_tune.html">rr_tune()</a></code> runs
+the same search for any learner. The older <code>autotune = TRUE</code>
+still works; it gives a warning and runs this search.</p>
 </div>
 <div class="section level2">
 <h2 id="classification-via-family-binomial">Classification via <code>family = "binomial"</code><a class="anchor" aria-label="anchor" href="#classification-via-family-binomial"></a>

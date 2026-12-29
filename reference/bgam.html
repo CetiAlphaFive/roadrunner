@@ -25,7 +25,7 @@ serves as a natural importance metric."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9103</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -86,7 +86,7 @@ serves as a natural importance metric.</p>
 <span>  family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"gaussian"</span>, <span class="st">"binomial"</span><span class="op">)</span>,</span>
 <span>  nu <span class="op">=</span> <span class="fl">0.1</span>,</span>
 <span>  mstop <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  autotune <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  autotune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  mstop_max <span class="op">=</span> <span class="fl">300L</span>,</span>
 <span>  nfold <span class="op">=</span> <span class="fl">5L</span>,</span>
 <span>  seed.cv <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -149,7 +149,7 @@ infinite values are an error, and so is a missing response.</p></dd>
 <dd><p>Optional strictly positive numeric weight vector of length
 <code>nrow(x)</code>.  Weights scale the pseudo-residual sum of squares used to
 fit and to select base-learners.
-With <code>autotune = TRUE</code> the cross-validation fits use the weights too,
+The cross-validation fits use the weights too,
 and the held-out loss is a weighted mean.  Only the relative sizes of the
 weights matter: they are rescaled to mean one.  Default <code>NULL</code> (unweighted).</p></dd>
 
@@ -173,22 +173,20 @@ paths.  Default <code>0.1</code>.</p></dd>
 
 <dt id="arg-mstop">mstop<a class="anchor" aria-label="anchor" href="#arg-mstop"></a></dt>
 <dd><p>Number of boosting iterations to run.  If you supply it, it is
-used as given and cross-validation is off, unless you also ask for
-<code>autotune = TRUE</code>.  If <code>NULL</code>, the CV-selected <code>mstop_opt</code>, or <code>mstop_max</code>
-with <code>autotune = FALSE</code>.</p></dd>
+used as given.  If <code>NULL</code> (default), it is chosen by k-fold cross-validation
+over the grid <code>seq(10, mstop_max, by = 10)</code> using MSE (gaussian) or
+binomial deviance (binomial) as the criterion.  A successive-halving
+early-stop rule terminates the grid scan once CV loss rises more than 2% of
+its range above the running best.</p></dd>
 
 
 <dt id="arg-autotune">autotune<a class="anchor" aria-label="anchor" href="#arg-autotune"></a></dt>
-<dd><p>If <code>TRUE</code> (the default when <code>mstop</code> is not supplied), selects <code>mstop</code> by k-fold
-cross-validation over the grid <code>seq(10, mstop_max, by = 10)</code> using MSE
-(gaussian) or binomial deviance (binomial) as the criterion.  A
-successive-halving early-stop rule terminates the grid scan once CV loss
-rises more than 2% of its range above the running best.</p></dd>
+<dd><p>Deprecated: leave it out. <code>TRUE</code> cross-validates also when <code>mstop</code> is
+supplied; <code>FALSE</code> runs <code>mstop_max</code> iterations when it is not.</p></dd>
 
 
 <dt id="arg-mstop-max">mstop_max<a class="anchor" aria-label="anchor" href="#arg-mstop-max"></a></dt>
-<dd><p>Maximum iterations for the CV grid (and the default when
-<code>autotune = FALSE</code> and <code>mstop = NULL</code>).  Default <code>300L</code>.</p></dd>
+<dd><p>Maximum iterations for the CV grid.  Default <code>300L</code>.</p></dd>
 
 
 <dt id="arg-nfold">nfold<a class="anchor" aria-label="anchor" href="#arg-nfold"></a></dt>
@@ -265,7 +263,7 @@ any other mode (or a non-<code>NULL</code> <code>encoding_spec</code>) routes th
 <dd><p>Number of bootstrap replicates for bagging.  Default <code>0L</code>
 (no bagging).  When <code>&gt; 0</code>, <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> returns the bag mean across the
 central fit and surviving replicates.  Hyperparameters are frozen at
-the central-fit values; no re-autotune per replicate.</p></dd>
+the central-fit values; no cross-validation per replicate.</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
@@ -277,7 +275,7 @@ the central-fit values; no re-autotune per replicate.</p></dd>
 <dd><p>Number of threads.  <code>0</code> (the default) uses
 <code>getOption("roadrunner.nthreads")</code> when that is set and every available
 thread otherwise; <code>1</code> = serial execution.  Threads run the cross-validation folds
-side by side (<code>autotune = TRUE</code>) and, when the data are large enough to
+side by side and, when the data are large enough to
 gain from it, the scan over predictors in each boosting iteration.
 Results are byte-identical across all <code>nthreads</code> values.</p></dd>
 
@@ -327,11 +325,11 @@ of iterations each predictor was selected.  Sums to 1.</p></dd>
 
 <dt><code>mstop</code></dt>
 <dd><p>Integer; iterations run (equals <code>mstop_opt</code> when
-<code>autotune = TRUE</code>).</p></dd>
+cross-validation chose it).</p></dd>
 
 <dt><code>cv</code></dt>
 <dd><p>List with <code>$grid</code>, <code>$cv_loss</code>, <code>$mstop_opt</code> when
-<code>autotune = TRUE</code>; <code>NULL</code> otherwise.</p></dd>
+<code>mstop</code> was not supplied; <code>NULL</code> otherwise.</p></dd>
 
 <dt><code>boot</code></dt>
 <dd><p>List with <code>$n.boot</code> and <code>$fits</code> when <code>n.boot &gt; 0</code>;
@@ -395,10 +393,10 @@ component-wise P-splines. <em>Computational Statistics and Data Analysis</em>,
 <span class="r-in"><span><span class="va">y</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Trig.html" class="external-link">sin</a></span><span class="op">(</span><span class="va">x</span><span class="op">[</span>, <span class="fl">1</span><span class="op">]</span><span class="op">)</span> <span class="op">+</span> <span class="fl">0.5</span> <span class="op">*</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">2</span><span class="op">]</span><span class="op">^</span><span class="fl">2</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span>, sd <span class="op">=</span> <span class="fl">0.5</span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Fit with fixed mstop (fast, no CV)</span></span></span>
-<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">bgam</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, mstop <span class="op">=</span> <span class="fl">100</span>, autotune <span class="op">=</span> <span class="cn">FALSE</span>, nthreads <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">bgam</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, mstop <span class="op">=</span> <span class="fl">100</span>, nthreads <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Call:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> bgam.default(x = x, y = y, mstop = 100, autotune = FALSE, nthreads = 1)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> bgam.default(x = x, y = y, mstop = 100, nthreads = 1)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> bgam fit:  family = gaussian </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   n = 200   p (predictors) = 4 </span>
@@ -417,7 +415,7 @@ component-wise P-splines. <em>Computational Statistics and Data Analysis</em>,
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Formula interface</span></span></span>
 <span class="r-in"><span><span class="va">df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">y</span>, <span class="va">x</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">fit2</span> <span class="op">&lt;-</span> <span class="fu">bgam</span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">df</span>, mstop <span class="op">=</span> <span class="fl">50</span>, autotune <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit2</span> <span class="op">&lt;-</span> <span class="fu">bgam</span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">df</span>, mstop <span class="op">=</span> <span class="fl">50</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">fit2</span><span class="op">$</span><span class="va">selection_frequency</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   X1   X2   X3   X4 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 0.46 0.54 0.00 0.00 </span>

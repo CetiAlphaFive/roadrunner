@@ -2,11 +2,11 @@
 
 Returns a `summary.bgam` S3 object containing the call, family, sample
 and predictor dimensions, boosting parameters (`mstop`, `nu`,
-`df_target`), CV-selected `mstop_opt` (when `autotune = TRUE`), bagging
-info (when `n.boot > 0`), training loss at `mstop`, residual sigma for
-gaussian fits, and a full predictor selection-frequency table sorted in
-descending order. The selection frequency is the fraction of boosting
-iterations in which each predictor was the active base-learner.
+`df_target`), CV-selected `mstop_opt` (when cross-validation chose it),
+bagging info (when `n.boot > 0`), training loss at `mstop`, residual
+sigma for gaussian fits, and a full predictor selection-frequency table
+sorted in descending order. The selection frequency is the fraction of
+boosting iterations in which each predictor was the active base-learner.
 
 ## Usage
 
@@ -58,10 +58,10 @@ set.seed(1)
 n <- 200
 x <- matrix(rnorm(n * 4), n, 4)
 y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
-fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+fit <- bgam(x, y, mstop = 50)
 summary(fit)
 #> Call:
-#> bgam.default(x = x, y = y, mstop = 50, autotune = FALSE)
+#> bgam.default(x = x, y = y, mstop = 50)
 #> 
 #> bgam summary:  family = gaussian 
 #>   n = 200   p = 4 

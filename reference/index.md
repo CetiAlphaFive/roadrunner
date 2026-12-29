@@ -22,8 +22,8 @@ meep().
 
 ## MARS: ares()
 
-Fast MARS with GCV / CV pruning, autotune, bagging, weights, families,
-and prediction intervals.
+Fast MARS with GCV / CV pruning, tuning, bagging, weights, families, and
+prediction intervals.
 
 - [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
   : Fast Multivariate Adaptive Regression Splines
@@ -104,7 +104,8 @@ choice of nuisances.
 ## Penalized LDA: plda()
 
 Penalized Fisher’s linear discriminant (Witten & Tibshirani 2011) with
-L1 and fused-lasso penalties, multi-class, and CV autotune.
+L1 and fused-lasso penalties, multi-class, and a cross-validated
+penalty.
 
 - [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
   : Penalized linear discriminant analysis
@@ -160,7 +161,8 @@ standard errors, bagging, and prediction intervals.
 ## Boosted GAM: bgam()
 
 Component-wise P-spline gradient boosting (gamboost-style) with weights,
-bagging, and CV mstop autotune. Gaussian and binomial families.
+bagging, and a cross-validated number of steps. Gaussian and binomial
+families.
 
 - [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
   : Component-wise P-spline gradient boosting

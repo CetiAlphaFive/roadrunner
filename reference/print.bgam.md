@@ -3,9 +3,9 @@
 Prints a compact summary of a fitted component-wise P-spline boosting
 model: the call, family, sample size, number of base-learners, boosting
 parameters (`mstop`, `nu`, `nknots`, `degree`, `dpen`, `df_target`),
-CV-selected `mstop_opt` (when `autotune = TRUE`), bagging info (when
-`n.boot > 0`), the top-5 predictors ranked by selection frequency, and
-the residual sigma for gaussian fits.
+CV-selected `mstop_opt` (when cross-validation chose it), bagging info
+(when `n.boot > 0`), the top-5 predictors ranked by selection frequency,
+and the residual sigma for gaussian fits.
 
 ## Usage
 
@@ -47,10 +47,10 @@ set.seed(1)
 n <- 200
 x <- matrix(rnorm(n * 4), n, 4)
 y <- sin(x[, 1]) + 0.5 * x[, 2]^2 + rnorm(n, sd = 0.5)
-fit <- bgam(x, y, mstop = 50, autotune = FALSE)
+fit <- bgam(x, y, mstop = 50)
 print(fit)
 #> Call:
-#> bgam.default(x = x, y = y, mstop = 50, autotune = FALSE)
+#> bgam.default(x = x, y = y, mstop = 50)
 #> 
 #> bgam fit:  family = gaussian 
 #>   n = 200   p (predictors) = 4 

@@ -38,7 +38,7 @@ when `type = "projection"`.
 ## Examples
 
 ``` r
-fit <- plda(Species ~ ., data = iris, lambda = 0.1, autotune = FALSE)
+fit <- plda(Species ~ ., data = iris, lambda = 0.1)
 predict(fit, iris)
 #>   [1] setosa     setosa     setosa     setosa     setosa     setosa    
 #>   [7] setosa     setosa     setosa     setosa     setosa     setosa    
