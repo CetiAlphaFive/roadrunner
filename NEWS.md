@@ -23,20 +23,20 @@
   the three proved examples, the C++ basis matrix to equal a line-by-line copy of the Lean definition entry for entry,
   and the error terms of the approximate-KKT theorem to be tiny at the fit. The proofs are for squared error; rounding,
   the choice of knots, cross-validation and the other outcome types are not covered by them.
-- **Speed.** After the first version, `hal()` was made about 3 times as fast (geometric mean over the 16 timings below),
+- **Speed.** After the first version, `hal()` was made about 4 times as fast (geometric mean over the 16 timings below),
   and uses less memory. Predictions agree with the first version to about 3e-13, and do not depend on the number of
   threads. Seconds for one call before and after, simulated data, median of 3 runs on an Intel i7-10700K:
 
   | rows x predictors, `max_degree` | `smoothness` | 1 thread | 8 threads |
   |---|---|---|---|
   | 500 x 4, 3 | 1 | 1.01, now 0.79 | 0.61, now 0.18 |
-  | 500 x 4, 3 | 0 | 1.17, now 0.80 | 0.74, now 0.23 |
+  | 500 x 4, 3 | 0 | 1.17, now 0.81 | 0.74, now 0.20 |
   | 1000 x 6, 3 | 1 | 9.12, now 2.82 | 6.79, now 1.22 |
-  | 1000 x 6, 3 | 0 | 10.55, now 3.85 | 7.96, now 1.70 |
-  | 2000 x 8, 2 | 1 | 15.38, now 5.11 | 11.82, now 2.83 |
-  | 2000 x 8, 2 | 0 | 39.60, now 14.96 | 30.68, now 8.56 |
-  | 5000 x 5, 2 | 1 | 13.97, now 3.17 | 9.37, now 1.02 |
-  | 5000 x 5, 2 | 0 | 200.51, now 125.65 | 143.42, now 75.47 |
+  | 1000 x 6, 3 | 0 | 10.55, now 3.56 | 7.96, now 0.99 |
+  | 2000 x 8, 2 | 1 | 15.38, now 5.19 | 11.82, now 2.85 |
+  | 2000 x 8, 2 | 0 | 39.60, now 9.13 | 30.68, now 2.74 |
+  | 5000 x 5, 2 | 1 | 13.97, now 3.23 | 9.37, now 1.02 |
+  | 5000 x 5, 2 | 0 | 200.51, now 42.08 | 143.42, now 9.78 |
 
 - Not yet there: tuning through `rr_tune()`, use as a `meep()` learner, smoothness above 1, and sparse input.
 
