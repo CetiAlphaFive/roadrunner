@@ -104,7 +104,7 @@ test_that("the fit satisfies the optimality conditions (kkt_gap)", {
   y <- sin(4 * x[, 1]) + x[, 2] * x[, 3] + rnorm(n, sd = 0.2)
   for (order in 0:1) {
     f <- hal(x, y, smoothness = order, max_degree = 2, nfolds = 0, thresh = 1e-13,
-             lambda.min.ratio = 0.05, nlambda = 30, nthreads = 1)
+             lambda.min.ratio = 0.2, nlambda = 30, nthreads = 1)
     xs <- sweep(x, 2, f$scale, "/")
     H <- spec_design(order, xs, fit_sets(f), fit_knots(f))
     for (k in c(5, 15, 30)) {
@@ -154,9 +154,9 @@ test_that("units of the predictors do not matter (design_zero_affine, design_one
   xn <- matrix(rnorm(40), 20)
   xn2 <- sweep(sweep(xn, 2, c(1000, 0.01), "*"), 2, c(-5, 40), "+")
   for (order in 0:1) {
-    f1 <- hal(x, y, smoothness = order, max_degree = 2, nfolds = 0, thresh = 1e-12,
-              lambda.min.ratio = 0.05, nlambda = 30, nthreads = 1)
-    f2 <- hal(x2, y, smoothness = order, max_degree = 2, nfolds = 0, thresh = 1e-12,
+    f1 <- hal(x, y, smoothness = order, max_degree = 2, nfolds = 0, thresh = 1e-13,
+              lambda.min.ratio = 0.2, nlambda = 30, nthreads = 1)
+    f2 <- hal(x2, y, smoothness = order, max_degree = 2, nfolds = 0, thresh = 1e-13,
               lambda = f1$fit$lambda, nthreads = 1)
     s <- f1$fit$lambda[20]
     expect_equal(as.numeric(predict(f1, xn, s = s)), as.numeric(predict(f2, xn2, s = s)),

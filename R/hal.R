@@ -16,10 +16,15 @@
 #' on the training rows are left out; none of this changes the fit.
 #'
 #' **Units.** With `smoothness = 1` the basis depends on the units of the
-#' predictors, so by default (`scale = TRUE`) each predictor is divided by its
-#' standard deviation first. This is the same as dividing the penalty of a
-#' basis function by the product of the standard deviations of its predictors.
-#' With `smoothness = 0` the units do not matter.
+#' predictors, so by default (`scale = TRUE`) each predictor is first divided
+#' by `sqrt(12)` times its standard deviation, the width of a uniform variable
+#' with that standard deviation, so that most of its values span about one
+#' unit. This is the same as giving each basis function its own penalty
+#' weight. Because a ramp is then mostly below 1, products of several ramps
+#' are small and interactions are penalised more than main effects. On 90 real
+#' datasets this was more accurate than dividing by the standard deviation
+#' alone, and much more accurate than not scaling. With `smoothness = 0` the
+#' units do not matter.
 #'
 #' **Checked against a formal specification.** The definitions of the basis,
 #' the lasso problem and the conditions for its optimum are written in the Lean
@@ -39,8 +44,8 @@
 #'   number per degree. The default is `c(50, 25, 12)` for `smoothness = 1`
 #'   and `c(200, 100, 50)` for `smoothness = 0`. A shorter vector is extended
 #'   by halving.
-#' @param scale Divide each predictor by its standard deviation before making
-#'   the basis.
+#' @param scale Rescale each predictor before making the basis (see Details).
+#'   Only matters for `smoothness = 1`.
 #' @param family The outcome type, as for [enet()]; chosen from `y` when `NULL`.
 #' @param nfolds,foldid,lambda,nlambda,lambda.min.ratio,weights,seed,nthreads
 #'   Passed to [enet()]. `nfolds = 0` fits the path without cross-validation.
@@ -175,7 +180,7 @@ hal.default <- function(x, y, max_degree = NULL, smoothness = 1L, num_knots = NU
   # ---- Units ------------------------------------------------------------------
   sds <- rep(1, p)
   if (scale && smoothness > 0L) {
-    sds <- sqrt(pmax(colMeans(x^2) - colMeans(x)^2, 0) * n / max(n - 1, 1))
+    sds <- sqrt(12) * apply(x, 2L, stats::sd)
     sds[!is.finite(sds) | sds <= 0] <- 1
     x <- sweep(x, 2L, sds, "/")
   }

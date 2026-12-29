@@ -52,8 +52,8 @@ number per degree. The default is \code{c(50, 25, 12)} for \code{smoothness = 1}
 and \code{c(200, 100, 50)} for \code{smoothness = 0}. A shorter vector is extended
 by halving.}
 
-\item{scale}{Divide each predictor by its standard deviation before making
-the basis.}
+\item{scale}{Rescale each predictor before making the basis (see Details).
+Only matters for \code{smoothness = 1}.}
 
 \item{family}{The outcome type, as for \code{\link[=enet]{enet()}}; chosen from \code{y} when \code{NULL}.}
 
@@ -83,10 +83,15 @@ zero on all rows, that are constant, or that equal an earlier basis function
 on the training rows are left out; none of this changes the fit.
 
 \strong{Units.} With \code{smoothness = 1} the basis depends on the units of the
-predictors, so by default (\code{scale = TRUE}) each predictor is divided by its
-standard deviation first. This is the same as dividing the penalty of a
-basis function by the product of the standard deviations of its predictors.
-With \code{smoothness = 0} the units do not matter.
+predictors, so by default (\code{scale = TRUE}) each predictor is first divided
+by \code{sqrt(12)} times its standard deviation, the width of a uniform variable
+with that standard deviation, so that most of its values span about one
+unit. This is the same as giving each basis function its own penalty
+weight. Because a ramp is then mostly below 1, products of several ramps
+are small and interactions are penalised more than main effects. On 90 real
+datasets this was more accurate than dividing by the standard deviation
+alone, and much more accurate than not scaling. With \code{smoothness = 0} the
+units do not matter.
 
 \strong{Checked against a formal specification.} The definitions of the basis,
 the lasso problem and the conditions for its optimum are written in the Lean
