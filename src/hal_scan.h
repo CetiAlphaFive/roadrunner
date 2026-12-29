@@ -25,6 +25,7 @@
 
 #include <Rcpp.h>
 
+#include "hal_check.h"
 #include "hal_sums.h"
 
 namespace {
@@ -180,8 +181,8 @@ class HalScan {
 // The coordinate sets of the columns of `scan`, from the attribute hal() gives
 // its design: the predictors, and per set its predictors, its knots (a column
 // each, in order) and the order of the basis. Nothing is added when the
-// attribute does not have that form.
-inline void hal_scan_sets(ScanCols& scan, SEXP a, int n, int p) {
+// attribute does not have that form, and no set that is not in the design h.
+inline void hal_scan_sets(ScanCols& scan, SEXP a, const double* h, int n, int p) {
   if (TYPEOF(a) != VECSXP || Rf_length(a) != 4) return;
   const SEXP x = VECTOR_ELT(a, 0), cols = VECTOR_ELT(a, 1), knots = VECTOR_ELT(a, 2),
              order = VECTOR_ELT(a, 3);
@@ -202,8 +203,11 @@ inline void hal_scan_sets(ScanCols& scan, SEXP a, int n, int p) {
   int first = 0;
   for (R_xlen_t t = 0; t < ns; ++t) {
     const SEXP c = VECTOR_ELT(cols, t), u = VECTOR_ELT(knots, t);
-    scan.add_set(REAL(x), Rf_ncols(x), INTEGER(c), Rf_length(c), REAL(u), Rf_nrows(u),
-                 INTEGER(order)[0] != 0, first);
+    const bool ramp = INTEGER(order)[0] != 0;
+    if (hal_set_matches(h + static_cast<std::size_t>(first) * n, REAL(x), n, Rf_ncols(x),
+                        INTEGER(c), Rf_length(c), REAL(u), Rf_nrows(u), ramp))
+      scan.add_set(REAL(x), Rf_ncols(x), INTEGER(c), Rf_length(c), REAL(u), Rf_nrows(u), ramp,
+                   first);
     first += Rf_nrows(u);
   }
 }

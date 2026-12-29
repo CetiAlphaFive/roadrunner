@@ -1000,9 +1000,10 @@ Rcpp::List enet_fit_cpp(SEXP x, Rcpp::NumericVector y, Rcpp::NumericVector w,
       const SEXP ci = VECTOR_ELT(cells, 0), cp = VECTOR_ELT(cells, 1), cx = VECTOR_ELT(cells, 2);
       if (TYPEOF(ci) == INTSXP && TYPEOF(cp) == REALSXP && TYPEOF(cx) == REALSXP &&
           Rf_xlength(cp) == static_cast<R_xlen_t>(p) + 1 && Rf_xlength(ci) == Rf_xlength(cx) &&
-          REAL(cp)[p] == static_cast<double>(Rf_xlength(ci))) {
+          hal_cells_match(xp, n, p, REAL(cp), INTEGER(ci), REAL(cx),
+                          static_cast<double>(Rf_xlength(ci)))) {
         scan.setup(n, p, REAL(cp), INTEGER(ci), REAL(cx));
-        hal_scan_sets(scan, Rf_getAttrib(x, Rf_install("rr_hal_sets")), n, p);
+        hal_scan_sets(scan, Rf_getAttrib(x, Rf_install("rr_hal_sets")), xp, n, p);
         for (PathSpec& s : specs) s.scan = &scan;
       }
     }
