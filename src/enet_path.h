@@ -21,6 +21,7 @@
 
 #include "enet_loss.h"
 #include "hal_cols.h"
+#include "hal_eta.h"
 #include "hal_paths.h"
 #include "hal_scan.h"
 #include "rr_simd.h"
@@ -214,6 +215,7 @@ class PathFitter {
   dvec gerr_;                        // how far g_ may be from correlate()'s value
   bool cross_ = false;               // hal(): solve on the cross products of E_
   bool scanned_ = false;             // scan_ holds the current q_
+  HalEta sets_;                      // hal(): X b by coordinate sets
   HalScan row_;                      // the cross products of one member
   std::shared_ptr<double> cp_;       // they, cpm_ members so far, cpld_ apart
   std::size_t cpm_ = 0, cpld_ = 0;
@@ -989,13 +991,26 @@ class PathFitter {
     }
     std::vector<const double*> x;
     std::vector<double> b;
+    double a0 = b0_;
+    // (a relaxed fit can hang on whether a coefficient is zero to the last bit)
+    const bool by_set = s_.scan != nullptr && !s_.relax;
+    if (by_set) {
+      sets_.start(*s_.scan);
+      for (int jj : E_) if (beta_[jj] != 0.0) sets_.count(cols_[jj]);
+    }
     for (int jj : E_) {
       if (beta_[jj] == 0.0) continue;
+      const double bx = beta_[jj] / scale_[jj];
+      if (by_set && sets_.take(cols_[jj], bx)) {
+        a0 -= center_[jj] * bx;
+        continue;
+      }
       x.push_back(col_ptr(jj));
       b.push_back(beta_[jj]);
     }
-    kn_.lincomb_ptr(x.data(), b.data(), static_cast<int>(x.size()), b0_, n_,
+    kn_.lincomb_ptr(x.data(), b.data(), static_cast<int>(x.size()), a0, n_,
                     eta_.data());
+    if (by_set) sets_.add(s_.rows, eta_.data());
   }
 
   // Newton (IRLS) loop on E. Converged when the Newton step moves no

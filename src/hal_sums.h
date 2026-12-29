@@ -46,6 +46,7 @@ class HalSet {
              int m, bool ramp, int first_) {
     if (d < 1 || d > 3 || m < 1) return false;
     d_ = d;
+    rows_ = n;
     ramp_ = ramp;
     first = first_;
     count = m;
@@ -139,9 +140,36 @@ class HalSet {
     else ramps<3>(q, work, out);
   }
 
+  // Whether spread() is there and takes fewer operations than adding `hits`
+  // dense columns: a vector operation handles four cells of a dense column, and
+  // spread() takes about two for a row and a scalar one for a cell it adds to.
+  bool spreads(int hits) const {
+    return !ramp_ && static_cast<double>(hits) * (rows_ - 2.0 * nb_ * nc_) > 8.0 * rows_;
+  }
+
+  // f += X b over all rows of the design, b being the set's coefficients: the
+  // transpose of sums(), for order 0.
+  void spread(const double* b, std::vector<double>& work, double* f) const {
+    work.assign(static_cast<std::size_t>(nb_) * nc_, 0.0);
+    double* at = work.data();  // per cell: the coefficients at knots up to it
+    std::size_t k = knot_.size();
+    for (int a = 0; a < na_; ++a) {
+      for (; k > 0 && knot_[k - 1].a == a; --k) {
+        const Knot& u = knot_[k - 1];
+        const double v = b[u.r];
+        if (v == 0.0) continue;
+        for (int e = u.b; e < nb_; ++e) {
+          double* z = at + static_cast<std::size_t>(e) * nc_;
+          for (int c = u.c; c < nc_; ++c) z[c] += v;
+        }
+      }
+      for (int i = rows_at_[a]; i < rows_at_[a + 1]; ++i) f[row_[i]] += at[cell_[i]];
+    }
+  }
+
  private:
   struct Knot { int a, b, c, r; };
-  int d_ = 0, na_ = 1, nb_ = 1, nc_ = 1;
+  int d_ = 0, na_ = 1, nb_ = 1, nc_ = 1, rows_ = 0;
   bool ramp_ = false;
   std::vector<int> rows_at_, row_, cell_;  // rows by slab, and their cell in it
   std::vector<double> rest_;               // order 1: x less its level, d per row
