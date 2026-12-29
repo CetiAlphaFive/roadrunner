@@ -72,6 +72,13 @@ struct ScanCols {
 
   std::size_t from(int j) const { return static_cast<std::size_t>(ptr[j]); }
 
+  // out[place[i]] = x[i, j] for the nonzero cells of column j.
+  void scatter(int j, const int* place, double* out) const {
+    const std::size_t hi = from(j + 1);
+    for (std::size_t k = from(j); k < hi; ++k)
+      out[place[row16.empty() ? row[k] : row16[k]]] = val ? val[k] : 1.0;
+  }
+
   // The operations of X'q for every column, in units of one nonzero cell.
   double cost() const {
     double c = 0.0;

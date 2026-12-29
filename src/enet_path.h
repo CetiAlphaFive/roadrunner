@@ -20,6 +20,7 @@
 #include <Rcpp.h>
 
 #include "enet_loss.h"
+#include "hal_cols.h"
 #include "hal_paths.h"
 #include "hal_scan.h"
 #include "rr_simd.h"
@@ -208,6 +209,8 @@ class PathFitter {
   bool newton_ok_ = false;           // w_ and q_ belong to the current eta
   double npasses_ = 0.0;
   HalScan scan_;                     // hal(): estimates of the gradient, and per column
+  bool lazy_ = false;                // hal(): the columns are made when needed, in
+  HalCols made_;                     // here instead of xs_
   dvec gerr_;                        // how far g_ may be from correlate()'s value
   bool cross_ = false;               // hal(): solve on the cross products of E_
   bool scanned_ = false;             // scan_ holds the current q_
@@ -333,16 +336,35 @@ class PathFitter {
       pc_ = static_cast<int>(cols_.size());
       return pc_ > 0;
     }
-    xs_.reset(new_buffer(static_cast<std::size_t>(n_) * p), FreeBuffer());
+    // hal() needs few of the columns themselves (made_ takes them): here only
+    // the centre and the scale of each, by way of one column of scratch that is
+    // filled from the nonzero cells.
+    lazy_ = s_.scan != nullptr && gauss_ && !unpen_;
+    dvec scratch;
+    std::vector<int> place;  // of the rows of the design in scratch; its last
+                             // cell takes those that are not in this fit
+    if (lazy_) {
+      scratch.resize(static_cast<std::size_t>(n_) + 1);
+      place.assign(s_.x.n, n_);
+      for (int i = 0; i < n_; ++i) place[rows[i]] = i;
+    } else {
+      xs_.reset(new_buffer(static_cast<std::size_t>(n_) * p), FreeBuffer());
+    }
     for (int j = 0; j < p; ++j) {
       if (excluded(j)) continue;
       const double* xj = s_.x.dense + static_cast<std::size_t>(j) * s_.x.n;
-      double* col = xs_.get() + cols_.size() * static_cast<std::size_t>(n_);
+      double* col = lazy_ ? scratch.data() : xs_.get() + cols_.size() * static_cast<std::size_t>(n_);
       bool constant = true;
-      const double first = xj[rows[0]];
-      for (int i = 0; i < n_; ++i) {
-        col[i] = xj[rows[i]];
-        if (col[i] != first) constant = false;
+      if (lazy_) {
+        std::fill(scratch.begin(), scratch.end(), 0.0);
+        s_.scan->scatter(j, place.data(), col);
+        for (int i = 1; i < n_ && constant; ++i) constant = col[i] == col[0];
+      } else {
+        const double first = xj[rows[0]];
+        for (int i = 0; i < n_; ++i) {
+          col[i] = xj[rows[i]];
+          if (col[i] != first) constant = false;
+        }
       }
       if (constant) continue;
       double m, var;
@@ -351,13 +373,32 @@ class PathFitter {
       if (!(sd > 0.0)) continue;
       const double c = centred ? m : 0.0;
       const double sc = s_.standardize ? sd : 1.0;
-      kn_.center_scale(col, n_, c, sc);
+      if (!lazy_) kn_.center_scale(col, n_, c, sc);
       cols_.push_back(j);
       center_.push_back(c);
       scale_.push_back(sc);
     }
     pc_ = static_cast<int>(cols_.size());
+    if (lazy_ && pc_ <= kCovMax && n_ >= pc_) {
+      // setup() is going to form all the cross products from xs_
+      lazy_ = false;
+      xs_.reset(new_buffer(static_cast<std::size_t>(n_) * pc_), FreeBuffer());
+      for (int jj = 0; jj < pc_; ++jj) fill(jj, xs_.get() + static_cast<std::size_t>(jj) * n_);
+    }
+    if (lazy_) made_.setup(n_, pc_);
     return pc_ > 0;
+  }
+
+  // Column jj of the design on the rows of this fit, centred and scaled.
+  void fill(int jj, double* col) const {
+    const double* xj = s_.x.dense + static_cast<std::size_t>(cols_[jj]) * s_.x.n;
+    for (int i = 0; i < n_; ++i) col[i] = xj[s_.rows[i]];
+    kn_.center_scale(col, n_, center_[jj], scale_[jj]);
+  }
+
+  // hal(): makes column jj unless it is there. Nothing to do for the others.
+  void need(int jj) {
+    if (lazy_ && made_.get(jj) == nullptr) fill(jj, made_.make(jj));
   }
 
   bool setup(PathOut& o) {
@@ -479,7 +520,8 @@ class PathFitter {
     std::vector<int> all(pc_);
     for (int jj = 0; jj < pc_; ++jj) all[jj] = jj;
     thr_ = s_.thresh * nulldev_;
-    correlate(all);
+    if (lazy_) null_gradient();
+    else correlate(all);
     cov_ = gauss_ && pc_ <= kCovMax && n_ >= pc_;
     if (cov_) form_gram();
     // The cross products of a member of E cost one X'q, and an update on them
@@ -489,6 +531,24 @@ class PathFitter {
       static_cast<double>(pc_) <= static_cast<double>(kCrossCols) * n_ &&
       s_.scan->cost() <= kCrossCost * n_;
     return true;
+  }
+
+  // hal(): the gradient at the null model, estimated (hal_scan.h). The columns
+  // that can have the largest one, which gives lambda_max, are correlated.
+  void null_gradient() {
+    gerr_.assign(pc_, 0.0);
+    scan_.load(*s_.scan, q_.data(), s_.rows);
+    scanned_ = true;
+    double least = 0.0;
+    for (int jj = 0; jj < pc_; ++jj) {
+      g_[jj] = scan_.estimate(cols_[jj], center_[jj], scale_[jj], gerr_[jj]);
+      least = std::max(least, (std::fabs(g_[jj]) - gerr_[jj]) / pf_[jj]);
+    }
+    viol_.clear();
+    for (int jj = 0; jj < pc_; ++jj)
+      if (!((std::fabs(g_[jj]) + gerr_[jj]) / pf_[jj] < least)) viol_.push_back(jj);
+    correlate(viol_);
+    for (int jj : viol_) gerr_[jj] = 0.0;
   }
 
   bool sp() const { return s_.x.sparse(); }
@@ -604,11 +664,13 @@ class PathFitter {
   }
 
   const double* col_ptr(int jj) const {
+    if (lazy_) return made_.get(jj);  // a member of E_, or correlated before
     return xs_.get() + static_cast<std::size_t>(jj) * n_;
   }
 
   void add_to_E(int jj) {
     inE_[jj] = 1;
+    need(jj);
     E_.push_back(jj);
   }
 
@@ -624,7 +686,10 @@ class PathFitter {
       const int nd = std::min(4, m - k);
       const double* xn[4];
       double g[4];
-      for (int t = 0; t < nd; ++t) xn[t] = col_ptr(list[k + t]);
+      for (int t = 0; t < nd; ++t) {
+        need(list[k + t]);
+        xn[t] = col_ptr(list[k + t]);
+      }
       kn_.cd_sweep(q_.data(), w_.data(), 0, nullptr, nullptr, 0.0, nd, xn, n_, g,
                    nullptr, false);
       for (int t = 0; t < nd; ++t) g_[list[k + t]] = g[t];
