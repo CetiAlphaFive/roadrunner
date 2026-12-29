@@ -46,6 +46,7 @@ const double kCancelSse = 1024.0;  // gaussian: largest squared terms / held-out
 const double kCrossCost = 150.0;   // hal(): solve on cross products when X'q costs at most this
                                    // many passes over a column,
 const int kCrossCols = 4;          // and there are at most this many columns per row
+const double kCrossBits = 800.0;   // or, against HalBits, columns^2 / rows is at most this
 const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Status codes returned per path.
@@ -531,11 +532,13 @@ class PathFitter {
     // The cross products of a member of E cost one X'q, and an update on them
     // is over the members instead of the rows: worth it when X'q is cheap and
     // the members will not be many more than the rows. (alpha = 1: hal()'s.)
+    const bool bits = lazy_ && s_.scan->val == nullptr && exact_zeros_free() &&
+      std::equal(wn_.begin() + 1, wn_.end(), wn_.begin());
+    const double pc = pc_;
     cross_ = s_.scan != nullptr && gauss_ && !cov_ && s_.alpha == 1.0 &&
-      static_cast<double>(pc_) <= static_cast<double>(kCrossCols) * n_ &&
+      (bits ? pc * pc <= kCrossBits * n_ : pc <= static_cast<double>(kCrossCols) * n_) &&
       s_.scan->cost() <= kCrossCost * n_;
-    if (lazy_ && !cross_ && s_.scan->val == nullptr && exact_zeros_free() &&
-        std::equal(wn_.begin() + 1, wn_.end(), wn_.begin()))
+    if (bits && !cross_)
       bits_.setup(*s_.scan, s_.rows, wn_[0]);
     return true;
   }
