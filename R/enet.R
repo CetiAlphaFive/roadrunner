@@ -96,6 +96,24 @@
 #' descent (unless coefficients have limits), so they are exact also for
 #' strongly correlated predictors.
 #'
+#' **Squares and interactions.** `squares = TRUE` adds the square of each
+#' predictor and `interactions = TRUE` the product of each pair, so that the
+#' model can bend and one effect can depend on another, while the penalty drops
+#' the terms that do not help. They are named `x1^2` and `x1:x2`. A predictor
+#' has its (weighted) mean subtracted first, except in a sparse `x`, so
+#' `x1^2` is the coefficient of \eqn{(x_1 - \bar x_1)^2}{(x1 - mean(x1))^2}.
+#' Squares of two-valued columns and products of two levels of one factor are
+#' left out. An added column has twice the penalty of its predictors (the larger
+#' of the two), and is excluded with either of them; `lower.limits` and
+#' `upper.limits` do not apply to it. To set these for an added column, use its
+#' name. A `penalty.factor` that is a function gets the matrix with all columns.
+#' For prediction a value outside the range of the training data counts
+#' as the nearest end of that range in the added columns, because squares
+#' run away quickly; bounding what a flexible lasso may extrapolate is an idea taken
+#' from the hal9001 package (Hejazi, Coyle and van der Laan, 2020). With
+#' \eqn{p} predictors there are up to \eqn{p(p-1)/2} products, which takes time and
+#' memory when there are hundreds.
+#'
 #' **Choosing alpha.** With several values of `alpha` each is cross-validated on
 #' the same folds and the fit with the best value of the measure is returned;
 #' `alpha.cv` holds the comparison.
@@ -253,6 +271,10 @@
 #'   to unit variance for the fit. Coefficients are on the original scale.
 #' @param cox.ties `"efron"` (default, as in `survival::coxph()`) or
 #'   `"breslow"` (the default of glmnet 5.2).
+#' @param squares,interactions Logical; add the square of every predictor, and the
+#'   product of every pair of predictors, as further columns; see *Squares and
+#'   interactions*. Both are `FALSE` by default. With `tune`, both are tried unless you
+#'   set them; `FALSE` then keeps them out.
 #' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
 #'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
 #'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
@@ -281,6 +303,10 @@
 #' Regularization paths for Cox's proportional hazards model via coordinate
 #' descent. *Journal of Statistical Software* 39(5), 1-13.
 #' \doi{10.18637/jss.v039.i05}
+#'
+#' Hejazi, N. S., Coyle, J. R. and van der Laan, M. J. (2020). hal9001: Scalable
+#' highly adaptive lasso regression in R. *Journal of Open Source Software*
+#' 5(53), 2526. \doi{10.21105/joss.02526}
 #'
 #' Zou, H. (2006). The adaptive lasso and its oracle properties. *Journal of
 #' the American Statistical Association* 101(476), 1418-1429.
@@ -400,7 +426,8 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
                          keep = FALSE,
                          type.multinomial = c("ungrouped", "grouped"),
                          standardize.response = FALSE,
-                         cox.ties = c("efron", "breslow"), tune = NULL, ...) {
+                         cox.ties = c("efron", "breslow"), squares = FALSE,
+                         interactions = FALSE, tune = NULL, ...) {
   if (!is.null(tune) && !identical(tune, FALSE))
     return(.tune_from_fitter("enet", tune, match.call(), environment(), x, y))
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
@@ -509,6 +536,8 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     stop("enet: alpha must be a number (or several) in [0, 1].", call. = FALSE)
   alpha <- unique(as.numeric(alpha))
   .enet_flag(standardize, "standardize")
+  .enet_flag(squares, "squares")
+  .enet_flag(interactions, "interactions")
   .enet_flag(intercept, "intercept")
   .enet_flag(relax, "relax")
   .enet_flag(keep, "keep")
@@ -608,8 +637,16 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
   xnames <- colnames(x)
   if (is.null(xnames)) xnames <- paste0("V", seq_len(p))
   if (is.null(origin)) origin <- xnames
-  lower <- .enet_per_column(lower.limits, "lower.limits", -Inf, xnames, origin)
-  upper <- .enet_per_column(upper.limits, "upper.limits", Inf, xnames, origin)
+  base_names <- xnames
+  added <- if (squares || interactions)
+    .enet_expansion(x, wt, xnames, origin, squares, interactions)
+  if (!is.null(added)) {
+    x <- .enet_expand(x, added)
+    p <- ncol(x)
+    xnames <- c(xnames, added$names)
+  }
+  lower <- .enet_per_column(lower.limits, "lower.limits", -Inf, base_names, origin, added)
+  upper <- .enet_per_column(upper.limits, "upper.limits", Inf, base_names, origin, added)
   if (any(lower > 0) || any(upper < 0))
     stop("enet: lower.limits must be at most 0 and upper.limits at least 0.",
          call. = FALSE)
@@ -625,7 +662,7 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     standardize.response = standardize.response, efron = cox.ties == "efron",
     nthreads = as.integer(nthreads_eff))
   pf <- .enet_penalties(penalty.factor, exclude, x, resp, wt, offset, foldid, nfolds,
-                        set, xnames, origin)
+                        set, base_names, origin, added)
   if (!length(lambda) && any(colSums(pf > 0 & is.finite(pf)) == 0))
     stop("enet: no predictor is penalised, so there is no lambda sequence; ",
          "supply `lambda` (0 for an unpenalised fit).", call. = FALSE)
@@ -724,7 +761,10 @@ enet.default <- function(x, y, alpha = 0.5, nfolds = 5L, foldid = NULL,
     y.levels      = resp$y_levels,
     y.names       = resp$y_names,
     strata.levels = resp$strata_levels,
-    xnames        = xnames,
+    xnames        = base_names,
+    squares       = squares,
+    interactions  = interactions,
+    expansion     = added,
     nthreads_used = eng$nthreads_used,
     call          = cl,
     factor_info   = factor_info,
@@ -1152,7 +1192,26 @@ ridge <- function(x, ...) {
 # One value per column from a single value, a vector of length p, or a named
 # vector. A name is that of a column or, for a factor, of the variable its
 # columns come from; columns without a name keep the default.
-.enet_per_column <- function(v, name, default, xnames, origin) {
+# Squares and products (`added`) keep the default, or for a penalty factor get twice the
+# larger one of their two columns, unless they are named themselves.
+.enet_per_column <- function(v, name, default, xnames, origin, added = NULL) {
+  if (!is.null(added)) {
+    all_names <- c(xnames, added$names)
+    if (is.numeric(v) && length(v) == length(all_names) && length(v) > 1L &&
+        (is.null(names(v)) || identical(names(v), all_names)))
+      return(.enet_per_column(as.numeric(v), name, default, all_names, all_names))
+    own <- names(v) %in% added$names
+    base <- if (all(own)) rep(default, length(xnames)) else v[!own]
+    if (is.null(names(v))) base <- v
+    base <- .enet_per_column(base, name, default, xnames, origin)
+    extra <- rep(default, length(added$names))
+    if (name == "penalty.factor") {
+      extra <- 2 * pmax(base[added$i], base[added$j])
+      extra[extra == 0] <- 2
+    }
+    extra[match(names(v)[own], added$names)] <- v[own]
+    return(c(base, extra))
+  }
   p <- length(xnames)
   if (!is.numeric(v) || !length(v) || anyNA(v))
     stop("enet: ", name, " must be numeric, without missing values.", call. = FALSE)
@@ -1173,8 +1232,15 @@ ridge <- function(x, ...) {
   as.numeric(v)
 }
 
-.enet_columns <- function(v, xnames, origin) {
+.enet_columns <- function(v, xnames, origin, added = NULL) {
   if (is.null(v) || !length(v)) return(integer(0))
+  if (!is.null(added)) {
+    # a square or product goes with either of its columns
+    p <- length(xnames)
+    own <- if (is.character(v)) v %in% added$names else rep(FALSE, length(v))
+    base <- if (all(own)) integer(0) else .enet_columns(v[!own], xnames, origin)
+    return(c(base, p + which(added$i %in% base | added$j %in% base | added$names %in% v[own])))
+  }
   if (is.character(v)) {
     bad <- setdiff(v, c(xnames, origin))
     if (length(bad))
@@ -1190,7 +1256,8 @@ ridge <- function(x, ...) {
 # Penalty factors as a matrix: one column, or one per fit (full data first)
 # when a function derives them from the rows a fit is trained on. Infinite for
 # an excluded predictor; rescaled to sum to p, an excluded one counting as 1.
-.enet_penalties <- function(pf, exclude, x, resp, w, offset, foldid, nfolds, set, xnames, origin) {
+.enet_penalties <- function(pf, exclude, x, resp, w, offset, foldid, nfolds, set, xnames, origin,
+                            added = NULL) {
   adaptive <- identical(pf, "adaptive")
   if (is.null(pf)) pf <- 1
   if (is.character(pf) && !adaptive)
@@ -1204,10 +1271,10 @@ ridge <- function(x, ...) {
     v <- if (adaptive) {
       .enet_adaptive(xk, rk, wk, if (!is.null(offset)) if (is.null(rows)) offset else offset[rows, , drop = FALSE], set)
     } else if (is.function(pf)) .enet_call(pf, xk, yk, wk) else pf
-    v <- .enet_per_column(v, "penalty.factor", 1, xnames, origin)
+    v <- .enet_per_column(v, "penalty.factor", 1, xnames, origin, added)
     if (any(v < 0)) stop("enet: penalty factors must not be negative.", call. = FALSE)
     ex <- .enet_columns(if (is.function(exclude)) .enet_call(exclude, xk, yk, wk) else exclude,
-                        xnames, origin)
+                        xnames, origin, added)
     v[ex] <- Inf
     out <- is.infinite(v)
     if (all(out)) stop("enet: every predictor is excluded.", call. = FALSE)
@@ -1218,8 +1285,87 @@ ridge <- function(x, ...) {
   }
   per_fit <- adaptive || is.function(pf) || is.function(exclude)
   fits <- if (per_fit) seq.int(0L, nfolds) else 0L
-  matrix(vapply(fits, one, numeric(length(xnames))), nrow = length(xnames))
+  matrix(vapply(fits, one, numeric(ncol(x))), nrow = ncol(x))
 }
+
+# ---- Squares and interactions --------------------------------------------------
+
+# The recipe for the squares and pairwise products to add to x: the two columns of each
+# (`i`, `j`), what is subtracted from a column first (its weighted mean; nothing for a
+# sparse x, which would no longer be sparse) and the range of each column in training.
+# Left out are squares of two-valued columns, products of two indicators of one factor,
+# terms the formula has already, and columns that do not vary.
+.enet_expansion <- function(x, w, xnames, origin, squares, interactions) {
+  p <- ncol(x)
+  sparse <- inherits(x, "sparseMatrix")
+  info <- .enet_column_info(x, w)
+  center <- if (sparse) numeric(p) else info$mean
+  i <- j <- integer(0)
+  if (squares) i <- j <- which(info$values > 2L)
+  if (interactions) {
+    use <- which(info$values > 1L)
+    k <- length(use)
+    if (k * (k - 1) / 2 > 1e5)
+      stop("enet: interactions = TRUE would add ", format(k * (k - 1) / 2, big.mark = ","),
+           " columns; the most is 100,000. Use fewer predictors.", call. = FALSE)
+    a <- use[rep(seq_len(k), k - seq_len(k))]
+    b <- use[sequence(k - seq_len(k), seq_len(k) + 1L)]
+    one_factor <- origin[a] == origin[b] & info$values[a] == 2L & info$values[b] == 2L
+    i <- c(i, a[!one_factor])
+    j <- c(j, b[!one_factor])
+  }
+  names <- ifelse(i == j, paste0(xnames[i], "^2"), paste0(xnames[i], ":", xnames[j]))
+  keep <- !(names %in% xnames | paste0(xnames[j], ":", xnames[i]) %in% xnames | duplicated(names))
+  recipe <- list(i = i[keep], j = j[keep], names = names[keep], center = center,
+                 lo = info$lo, hi = info$hi)
+  if (!length(recipe$i)) return(NULL)
+  varies <- if (sparse) .enet_column_info(.enet_products(x, recipe))$values > 1L else
+    enet_products_vary_cpp(x, recipe$i, recipe$j, center)
+  if (!any(varies)) return(NULL)
+  recipe[1:3] <- lapply(recipe[1:3], `[`, varies)
+  recipe
+}
+
+# Smallest and largest value of each column, whether it has 1, 2 or more (3) values, and
+# (not for a sparse x) its weighted mean.
+.enet_column_info <- function(x, w = rep(1, nrow(x))) {
+  if (!inherits(x, "sparseMatrix")) return(enet_column_info_cpp(x, w))
+  n <- nrow(x)
+  m <- vapply(seq_len(ncol(x)), function(k) {
+    v <- x@x[seq_len(x@p[k + 1L] - x@p[k]) + x@p[k]]
+    v <- unique(c(v, if (length(v) < n) 0))
+    # zero is always in the range, as it is not stored
+    c(min(v, 0), max(v, 0), min(length(v), 3L))
+  }, numeric(3L))
+  list(lo = m[1L, ], hi = m[2L, ], values = as.integer(m[3L, ]))
+}
+
+.enet_products <- function(x, e) {
+  if (!inherits(x, "sparseMatrix")) return(enet_products_cpp(x, e$i, e$j, e$center, e$lo, e$hi))
+  col <- rep.int(seq_len(ncol(x)), diff(x@p))
+  x@x <- pmin(pmax(x@x, e$lo[col]), e$hi[col])
+  .enet_as_csc(x[, e$i, drop = FALSE] * x[, e$j, drop = FALSE])
+}
+
+# x with the squares and products of a recipe added. A value outside the range seen in
+# training counts as the nearest end of it, in the added columns only: a square runs away
+# much faster than a straight line.
+.enet_expand <- function(x, e) {
+  if (is.null(e)) return(x)
+  if (inherits(x, "sparseMatrix")) {
+    if (any(e$center != 0)) {
+      x <- as.matrix(x)
+    } else {
+      out <- cbind(x, .enet_products(x, e))
+      dimnames(out) <- NULL
+      return(.enet_as_csc(out))
+    }
+  }
+  unname(cbind(x, .enet_products(x, e)))
+}
+
+# Names of the coefficients: the columns of x, then those added to them.
+.enet_coef_names <- function(object) c(object$xnames, object$expansion$names)
 
 # The response in the form a user's function expects.
 .enet_plain_y <- function(r) {
@@ -1476,7 +1622,7 @@ ridge <- function(x, ...) {
       f <- rep(fr[mid], each = nrow(out))
       out[, mid] <- (1 - f) * out[, mid, drop = FALSE] + f * pick(hi[mid])
     }
-    dimnames(out) <- list(c("(Intercept)", object$xnames), at$names)
+    dimnames(out) <- list(c("(Intercept)", .enet_coef_names(object)), at$names)
     out
   }
   K <- if (multi) length(object$beta) else 1L
@@ -1621,7 +1767,7 @@ predict.enet <- function(object, newdata = NULL, s = NULL,
   if (type == "nonzero") {
     cf <- .enet_coef_list(object, s, gamma)
     nz <- Reduce(`|`, lapply(cf, function(b) b[-1L, , drop = FALSE] != 0))
-    out <- lapply(seq_len(ncol(nz)), function(j) object$xnames[nz[, j]])
+    out <- lapply(seq_len(ncol(nz)), function(j) .enet_coef_names(object)[nz[, j]])
     names(out) <- colnames(nz)
     return(if (length(out) == 1L) out[[1L]] else out)
   }
@@ -1654,6 +1800,7 @@ predict.enet <- function(object, newdata = NULL, s = NULL,
     x <- imp$x
     na_rows <- imp$na_rows_mask
   }
+  x <- .enet_expand(x, object$expansion)
   off <- NULL
   if (isTRUE(object$offset)) {
     if (is.null(newoffset) && isTRUE(object$offset_in_formula)) {
@@ -1773,6 +1920,7 @@ predict.enet <- function(object, newdata = NULL, s = NULL,
   } else if (anyNA(xm)) {
     xm <- suppressWarnings(.rr_na_impute_newdata(xm, object$na.medians, prefix = "enet"))$x
   }
+  xm <- .enet_expand(xm, object$expansion)
   n <- nrow(xm)
   if (n != object$nobs || isTRUE(object$offset) != !is.null(offset) ||
       is.null(object$strata.levels) != is.null(strata))
@@ -1789,7 +1937,7 @@ predict.enet <- function(object, newdata = NULL, s = NULL,
   .enet_check_status(eng, set$maxit, set$pmax, resp$family)
   steps <- paste0("s", seq_along(eng$lambda) - 1L)
   fill <- function(o, a0, beta) {
-    b <- lapply(beta, .enet_beta, p = ncol(xm), xnames = object$xnames, steps = steps)
+    b <- lapply(beta, .enet_beta, p = ncol(xm), xnames = .enet_coef_names(object), steps = steps)
     if (is.list(object$beta)) {
       o$beta <- stats::setNames(b, names(object$beta))
       o$a0 <- a0
@@ -1873,7 +2021,9 @@ coef.enet <- function(object, s = NULL, gamma = NULL, exact = FALSE, ...) {
 print.enet <- function(x, ...) {
   cat(.enet_title(x), "\n", sep = "")
   if (is.null(x$cvm)) {
-    cat(length(x$lambda), " lambda values, not cross-validated\n\n", sep = "")
+    cat(length(x$lambda), " lambda values, not cross-validated\n", sep = "")
+    .enet_print_added(x)
+    cat("\n")
     print(data.frame(Df = x$df, `%Dev` = round(100 * x$dev.ratio, 2),
                      Lambda = signif(x$lambda, 4), check.names = FALSE))
     return(invisible(x))
@@ -1882,6 +2032,7 @@ print.enet <- function(x, ...) {
       " lambda values (", .enet_measure_name(x), ")\n", sep = "")
   if (!is.null(x$alpha.cv))
     cat("alpha chosen among ", paste(format(x$alpha.cv$alpha, trim = TRUE), collapse = ", "), "\n", sep = "")
+  .enet_print_added(x)
   cat("\n")
   i <- x$index
   ch <- .enet_at_index(x)
@@ -1891,6 +2042,16 @@ print.enet <- function(x, ...) {
   if (isTRUE(x$relax)) tab <- cbind(Gamma = c(x$gamma.min, x$gamma.1se), tab)
   print(tab, digits = 4)
   invisible(x)
+}
+
+.enet_print_added <- function(x) {
+  k <- length(x$expansion$i)
+  if (!k) return(invisible())
+  sq <- sum(x$expansion$i == x$expansion$j)
+  cat(length(x$xnames), " predictors, with ",
+      paste(c(if (sq) paste(sq, if (sq == 1L) "square" else "squares"),
+              if (k > sq) paste(k - sq, if (k - sq == 1L) "interaction" else "interactions")),
+            collapse = " and "), "\n", sep = "")
 }
 
 # The cross-validated value at the two chosen points.

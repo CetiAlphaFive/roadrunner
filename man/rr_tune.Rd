@@ -85,7 +85,12 @@ them it stays as given.
 \code{degree} share a forward pass. It keeps its defaults when the best trial would not beat
 them without its best fold. \code{krls} searches the kernel width and whether each column gets
 a width of its own, and takes the widest kernel within 1\% of the best. \code{enet} searches
-\code{alpha} and whether to relax the fit, which it does only for a loss at least 5\% lower.
+\code{alpha}, and whether to relax the fit, to add squares and to add interactions, each of
+which it does only for a loss at least 5\% lower. \code{squares = FALSE} and
+\code{interactions = FALSE} keep them out. Interactions are not tried when they would make more
+than 5,000 columns or 20 million values. The search uses \code{thresh = 1e-5} unless you give
+\code{thresh}. With three or more classes a relaxed fit refits at most one coefficient per 10
+rows (\code{maxp}), unless you give \code{relax} or \code{maxp}.
 
 During the search \code{frf} grows at most 250 trees and \code{bart} keeps at most 300 draws. The
 final fit uses the numbers you asked for, or the defaults.

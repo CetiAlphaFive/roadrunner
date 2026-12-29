@@ -48,6 +48,8 @@ enet(x, ...)
   type.multinomial = c("ungrouped", "grouped"),
   standardize.response = FALSE,
   cox.ties = c("efron", "breslow"),
+  squares = FALSE,
+  interactions = FALSE,
   tune = NULL,
   ...
 )
@@ -189,6 +191,11 @@ to unit variance for the fit. Coefficients are on the original scale.}
 \item{cox.ties}{\code{"efron"} (default, as in \code{survival::coxph()}) or
 \code{"breslow"} (the default of glmnet 5.2).}
 
+\item{squares, interactions}{Logical; add the square of every predictor, and the
+product of every pair of predictors, as further columns; see \emph{Squares and
+interactions}. Both are \code{FALSE} by default. With \code{tune}, both are tried unless you
+set them; \code{FALSE} then keeps them out.}
+
 \item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
 settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
 value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
@@ -285,6 +292,24 @@ with the share \code{gamma} of the penalised fit in a mix of the two linear
 predictors. The refits are solved directly rather than by coordinate
 descent (unless coefficients have limits), so they are exact also for
 strongly correlated predictors.
+
+\strong{Squares and interactions.} \code{squares = TRUE} adds the square of each
+predictor and \code{interactions = TRUE} the product of each pair, so that the
+model can bend and one effect can depend on another, while the penalty drops
+the terms that do not help. They are named \code{x1^2} and \code{x1:x2}. A predictor
+has its (weighted) mean subtracted first, except in a sparse \code{x}, so
+\code{x1^2} is the coefficient of \eqn{(x_1 - \bar x_1)^2}{(x1 - mean(x1))^2}.
+Squares of two-valued columns and products of two levels of one factor are
+left out. An added column has twice the penalty of its predictors (the larger
+of the two), and is excluded with either of them; \code{lower.limits} and
+\code{upper.limits} do not apply to it. To set these for an added column, use its
+name. A \code{penalty.factor} that is a function gets the matrix with all columns.
+For prediction a value outside the range of the training data counts
+as the nearest end of that range in the added columns, because squares
+run away quickly; bounding what a flexible lasso may extrapolate is an idea taken
+from the hal9001 package (Hejazi, Coyle and van der Laan, 2020). With
+\eqn{p} predictors there are up to \eqn{p(p-1)/2} products, which takes time and
+memory when there are hundreds.
 
 \strong{Choosing alpha.} With several values of \code{alpha} each is cross-validated on
 the same folds and the fit with the best value of the measure is returned;
@@ -389,6 +414,10 @@ Simon, N., Friedman, J., Hastie, T. and Tibshirani, R. (2011).
 Regularization paths for Cox's proportional hazards model via coordinate
 descent. \emph{Journal of Statistical Software} 39(5), 1-13.
 \doi{10.18637/jss.v039.i05}
+
+Hejazi, N. S., Coyle, J. R. and van der Laan, M. J. (2020). hal9001: Scalable
+highly adaptive lasso regression in R. \emph{Journal of Open Source Software}
+5(53), 2526. \doi{10.21105/joss.02526}
 
 Zou, H. (2006). The adaptive lasso and its oracle properties. \emph{Journal of
 the American Statistical Association} 101(476), 1418-1429.

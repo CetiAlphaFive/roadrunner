@@ -1,3 +1,28 @@
+# roadrunner 0.0.0.9105
+
+## `enet()` with squares and interactions
+
+- **`squares = TRUE` adds the square of every predictor to `enet()`, `lasso()` and `ridge()`, and `interactions = TRUE`
+  the product of every pair.** The penalty drops the ones that do not help. Both are off by default, so a plain fit still
+  agrees with glmnet. `predict()`, `coef()` and the other methods handle the added columns by themselves.
+- **`tune` tries both by default.** `squares = FALSE` or `interactions = FALSE` turns one off. Each is used only for a
+  loss at least 5% lower. Interactions are not tried when they would make more than 5,000 columns or 20 million values.
+- The added columns have twice the penalty of the predictors, which lowered the error a little more on 452 datasets.
+- Predictions hold the added columns to the range of the training data, an idea from the hal9001 package, which bounds its
+  predictions. Without it, one dataset had 42 times the error of a plain fit.
+
+Test errors against the default settings, better and worse by more than 5%, one thread:
+
+| datasets | `tune`, now | `tune`, 0.0.0.9104 |
+|---|---|---|
+| 98 not used in the design, mostly with several classes | 37 better, 4 worse, 1260 s | 15 better, 4 worse, 1258 s |
+| 85 more, used in the design | 37 better, 3 worse, 204 s | 10 better, 0 worse, 46 s |
+
+The error was 13% lower than that of the defaults on the 98 and 17% lower on the 85 (0.0.0.9104: 7% and 6%).
+
+- Tuning `enet()` searches with `thresh = 1e-5`, and with three or more classes refits relaxed models only up to one
+  coefficient per 10 rows (`maxp`), unless you set these yourself. This makes outcomes with several classes much faster.
+
 # roadrunner 0.0.0.9104
 
 ## One system for tuning: `autotune` is deprecated

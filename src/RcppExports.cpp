@@ -483,6 +483,45 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// enet_column_info_cpp
+Rcpp::List enet_column_info_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector w);
+RcppExport SEXP _roadrunner_enet_column_info_cpp(SEXP xSEXP, SEXP wSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type w(wSEXP);
+    rcpp_result_gen = Rcpp::wrap(enet_column_info_cpp(x, w));
+    return rcpp_result_gen;
+END_RCPP
+}
+// enet_products_cpp
+Rcpp::NumericMatrix enet_products_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector i, Rcpp::IntegerVector j, Rcpp::NumericVector center, Rcpp::NumericVector lo, Rcpp::NumericVector hi);
+RcppExport SEXP _roadrunner_enet_products_cpp(SEXP xSEXP, SEXP iSEXP, SEXP jSEXP, SEXP centerSEXP, SEXP loSEXP, SEXP hiSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type i(iSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type j(jSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type center(centerSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type lo(loSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type hi(hiSEXP);
+    rcpp_result_gen = Rcpp::wrap(enet_products_cpp(x, i, j, center, lo, hi));
+    return rcpp_result_gen;
+END_RCPP
+}
+// enet_products_vary_cpp
+Rcpp::LogicalVector enet_products_vary_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector i, Rcpp::IntegerVector j, Rcpp::NumericVector center);
+RcppExport SEXP _roadrunner_enet_products_vary_cpp(SEXP xSEXP, SEXP iSEXP, SEXP jSEXP, SEXP centerSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type i(iSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type j(jSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type center(centerSEXP);
+    rcpp_result_gen = Rcpp::wrap(enet_products_vary_cpp(x, i, j, center));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ferns_describe_cpp
 Rcpp::List ferns_describe_cpp(SEXP x);
 RcppExport SEXP _roadrunner_ferns_describe_cpp(SEXP xSEXP) {
@@ -1810,6 +1849,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_enet_measure_cpp", (DL_FUNC) &_roadrunner_enet_measure_cpp, 4},
     {"_roadrunner_enet_baseline_cpp", (DL_FUNC) &_roadrunner_enet_baseline_cpp, 4},
     {"_roadrunner_enet_link_cpp", (DL_FUNC) &_roadrunner_enet_link_cpp, 3},
+    {"_roadrunner_enet_column_info_cpp", (DL_FUNC) &_roadrunner_enet_column_info_cpp, 2},
+    {"_roadrunner_enet_products_cpp", (DL_FUNC) &_roadrunner_enet_products_cpp, 6},
+    {"_roadrunner_enet_products_vary_cpp", (DL_FUNC) &_roadrunner_enet_products_vary_cpp, 4},
     {"_roadrunner_ferns_describe_cpp", (DL_FUNC) &_roadrunner_ferns_describe_cpp, 1},
     {"_roadrunner_ferns_fit_cpp", (DL_FUNC) &_roadrunner_ferns_fit_cpp, 11},
     {"_roadrunner_ferns_predict_cpp", (DL_FUNC) &_roadrunner_ferns_predict_cpp, 9},

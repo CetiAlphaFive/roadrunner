@@ -252,6 +252,23 @@
   list(loss = as.numeric(m$Looe) * stats::sd(y) / length(y))
 }
 
+# Are there squares to try for this x, and interactions? The latter not when they would make
+# it too large: over 5,000 columns, or 2e7 values.
+.tune_enet_added <- function(x) {
+  if (is.data.frame(x)) {
+    cat <- vapply(x, function(v) is.factor(v) || is.character(v) || is.logical(v), NA)
+    p <- sum(vapply(x[cat], function(v) length(unique(v[!is.na(v)])) - 1, 1)) + sum(!cat)
+    many <- function(v) length(unique(v[!is.na(v)])) > 2L
+    squares <- any(vapply(x[!cat], many, NA))
+  } else {
+    p <- ncol(x)
+    squares <- any(.enet_column_info(if (inherits(x, "sparseMatrix")) .enet_as_csc(x) else x)$values > 2L,
+                   na.rm = TRUE)
+  }
+  k <- p * (p + 3) / 2
+  list(squares = squares, interactions = p > 1 && k <= 5000 && k * nrow(x) <= 2e7)
+}
+
 # enet()'s measure for a metric, and the factor between the two
 .tune_enet_measure <- function(ctx) {
   two <- if (ctx$task == "bin") 0.5 else 1
@@ -265,6 +282,8 @@
   a$foldid <- (a$foldid %||% ctx$foldid)[rows]
   ms <- .tune_enet_measure(ctx)
   a$type.measure <- ms[[1L]]
+  # several times faster than enet()'s own 1e-7, for a loss within about 0.1%
+  a$thresh <- a$thresh %||% 1e-5
   if (!is.null(a$offset)) a$offset <- a$offset[rows]
   m <- do.call(enet.default, c(list(x = .tune_sub(ctx, rows), y = ctx$y[rows]), a))
   v <- .enet_at_index(m)$cvm[[1L]]
@@ -469,16 +488,27 @@
     # relaxing is scored by enet()'s own cross-validation only, which chooses gamma as well
     space = function(ctx) {
       ridge <- identical(as.numeric(ctx$args$alpha), 0)
-      c(list(alpha = rr_num(0, 1)), if (ctx$whole && !ridge) list(relax = rr_cat(FALSE, TRUE)))
+      add <- .tune_enet_added(ctx$x)
+      c(list(alpha = rr_num(0, 1)), if (ctx$whole && !ridge) list(relax = rr_cat(FALSE, TRUE)),
+        if (add$squares) list(squares = rr_cat(FALSE, TRUE)),
+        if (add$interactions) list(interactions = rr_cat(FALSE, TRUE)))
     },
-    start = function(ctx) list(alpha = 0.5, relax = FALSE),
-    # The relaxed path contains the penalised one, so its best point is never worse; it has
-    # to be better by 5% to be worth it.
+    # With three or more classes, refits of large active sets take most of the time, and are
+    # hardly ever the ones chosen: no more than one coefficient per 10 rows.
+    defaults = function(ctx) if (is.null(ctx$args$relax) && length(ctx$lev) > 2L)
+      list(maxp = max(10L, ceiling(ctx$n / (10 * (length(ctx$lev) - 1L))))),
+    start = function(ctx) list(alpha = 0.5, relax = FALSE, squares = FALSE, interactions = FALSE),
+    # Relaxing, squares and interactions each have to earn their place: a trial with more of
+    # them is taken only for a loss at least 5% lower.
     prefer = function(P, loss, best) {
-      if (!isTRUE(P[[best]]$relax)) return(best)
-      plain <- which(!vapply(P, function(p) isTRUE(p$relax), NA) & !is.na(loss))
-      i <- plain[which.min(loss[plain])]
-      if (length(i) && loss[best] > 0.95 * loss[i]) i else best
+      extras <- vapply(P, function(p) sum(unlist(p[c("relax", "squares", "interactions")]) == TRUE), 1L)
+      at <- NULL
+      for (k in sort(unique(extras[!is.na(loss)]))) {
+        i <- which(extras == k & !is.na(loss))
+        i <- i[which.min(loss[i])]
+        if (is.null(at) || loss[i] < 0.95 * loss[at]) at <- i
+      }
+      at %||% best
     },
     score = function(ctx, P, folds, share) {
       if (ctx$holdout && is.null(ctx$args$lambda) && is.null(ctx$args$offset))
