@@ -11,8 +11,7 @@
   leaves as they are. `hal()` divides each predictor by `sqrt(12)` times its standard deviation first (`scale = TRUE`).
   On 90 real regression datasets (up to 400 training rows and 8 columns) the test error was more than 5% lower than
   `hal9001`'s in 64 and more than 5% higher in 4, in about a third of the time on one thread. The rule was chosen on
-  these same datasets from four candidates, so expect a little less elsewhere. Results:
-  `/mnt/project-files/hal/v1/scaling-comparison.csv`.
+  these same datasets from four candidates, so expect a little less elsewhere.
 - **A formal specification.** `dev/lean/hal` defines the basis, the lasso problem and the HAL fit in the Lean proof
   assistant, and proves: the KKT conditions are sufficient for the optimum; a bound on the distance from the optimum
   when they hold only approximately; the soft-threshold update is the exact minimiser in one coefficient, and a fixed
