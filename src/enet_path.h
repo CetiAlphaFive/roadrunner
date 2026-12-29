@@ -20,6 +20,7 @@
 #include <Rcpp.h>
 
 #include "enet_loss.h"
+#include "hal_scan.h"
 #include "rr_simd.h"
 
 namespace {
@@ -106,6 +107,7 @@ struct PathSpec {
   int fam = kBinomial;
   const FoldSums* sums = nullptr;  // gaussian: shared sums; `rows` is then empty
   int out = -1;                    // with sums: the fold left out (-1: none)
+  const ScanCols* scan = nullptr;  // hal(), gaussian: the nonzero cells of x (hal_scan.h)
 };
 
 // One fitted path, coefficients on the original scale.
@@ -185,6 +187,8 @@ class PathFitter {
   std::vector<char> vdone_;          // sparse: v_ belongs to the current weights
   bool newton_ok_ = false;           // w_ and q_ belong to the current eta
   double npasses_ = 0.0;
+  HalScan scan_;                     // hal(): estimates of the gradient, and per column
+  dvec gerr_;                        // how far g_ may be from correlate()'s value
 
   // setup() for the gaussian family from the folds' shared cross products.
   // Returns false, with nothing set, when the path has to be set up from its
@@ -885,6 +889,48 @@ class PathFitter {
     return -2.0 * kn_.loglik(y_.data(), pr_.data(), wn_.data(), n_, kPmin);
   }
 
+  // hal(): kkt_violated() on estimates of the gradient (hal_scan.h). Only the
+  // columns that are not certain to satisfy their condition are correlated.
+  bool kkt_violated_scan(double l1) {
+    if (gerr_.empty()) gerr_.assign(pc_, 0.0);
+    scan_.load(*s_.scan, q_.data(), s_.rows);
+    for (int pass = 0; pass < 2; ++pass) {
+      viol_.clear();
+      for (int jj = 0; jj < pc_; ++jj) {
+        if (inE_[jj] || (strong_[jj] != 0) != (pass == 0)) continue;
+        g_[jj] = scan_.estimate(cols_[jj], center_[jj], scale_[jj], gerr_[jj]);
+        if (!(std::fabs(g_[jj]) + gerr_[jj] < l1 * pf_[jj])) viol_.push_back(jj);
+      }
+      if (join_violators(l1)) return true;
+    }
+    return false;
+  }
+
+  // hal(): whether |g_[jj]| >= cut, from the estimate where that is certain. q_
+  // is still the residual the estimate was made from.
+  bool reaches(int jj, double cut) {
+    if (gerr_.empty() || gerr_[jj] == 0.0) return std::fabs(g_[jj]) >= cut;
+    if (std::fabs(g_[jj]) - gerr_[jj] > cut) return true;
+    if (std::fabs(g_[jj]) + gerr_[jj] < cut) return false;
+    correlate(std::vector<int>(1, jj));
+    gerr_[jj] = 0.0;
+    return std::fabs(g_[jj]) >= cut;
+  }
+
+  // Correlates the columns of viol_ and adds the violators to E.
+  bool join_violators(double l1) {
+    correlate(viol_);
+    bool viol = false;
+    for (int jj : viol_) {
+      if (s_.scan != nullptr) gerr_[jj] = 0.0;
+      if (!(std::fabs(g_[jj]) > l1 * pf_[jj])) continue;
+      add_to_E(jj);
+      strong_[jj] = 1;
+      viol = true;
+    }
+    return viol;
+  }
+
   // The KKT conditions at the current q, on the strong set first, then on
   // every other predictor. Violators join E; true when there are any.
   bool kkt_violated(double l1) {
@@ -892,15 +938,7 @@ class PathFitter {
       viol_.clear();
       for (int jj = 0; jj < pc_; ++jj)
         if (!inE_[jj] && (strong_[jj] != 0) == (pass == 0)) viol_.push_back(jj);
-      correlate(viol_);
-      bool viol = false;
-      for (int jj : viol_) {
-        if (!(std::fabs(g_[jj]) > l1 * pf_[jj])) continue;
-        add_to_E(jj);
-        strong_[jj] = 1;
-        viol = true;
-      }
-      if (viol) return true;
+      if (join_violators(l1)) return true;
     }
     return false;
   }
@@ -1020,12 +1058,12 @@ class PathFitter {
     }
     const double cut = s_.alpha * (2.0 * lam - lam_prev);
     for (int jj = 0; jj < pc_; ++jj)
-      strong_[jj] = inE_[jj] || std::fabs(g_[jj]) >= cut * pf_[jj];
+      strong_[jj] = inE_[jj] || reaches(jj, cut * pf_[jj]);
     for (;;) {
       if (!cd(l1, l2)) return false;
       recompute_eta();
       mse = residual_gauss();
-      if (!kkt_violated(l1)) return true;
+      if (!(s_.scan != nullptr ? kkt_violated_scan(l1) : kkt_violated(l1))) return true;
     }
   }
 

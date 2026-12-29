@@ -203,6 +203,8 @@ hal.default <- function(x, y, max_degree = NULL, smoothness = 1L, num_knots = NU
     knots = lapply(used, function(t) kn$knots[[t]][des$knot[des$set == t], , drop = FALSE]))
   degree <- lengths(kn$cols)[des$set]
   H <- .hal_matrix(des)
+  # the nonzero cells, which the path fitter reads to check columns (src/hal_scan.h)
+  if (is.matrix(H)) attr(H, "rr_hal_cells") <- des[c("i", "p", "x")]
 
   # ---- Lasso ------------------------------------------------------------------
   args <- c(list(x = H, y = y, alpha = 1, standardize = FALSE, family = family,
