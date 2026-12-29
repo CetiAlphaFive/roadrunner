@@ -20,6 +20,9 @@
 #include <Rcpp.h>
 
 #include "enet_loss.h"
+#include "hal_cols.h"
+#include "hal_paths.h"
+#include "hal_scan.h"
 #include "rr_simd.h"
 
 namespace {
@@ -38,6 +41,9 @@ const int kGlm = 4;              // any other link and variance (enet_loss.h)
 const int kCovMax = 256;         // gaussian: most predictors solved on their cross products
 const double kCancel = 64.0;     // gaussian: largest mean square / variance taken from the sums
 const double kCancelSse = 1024.0;  // gaussian: largest squared terms / held-out squared error, same
+const double kCrossCost = 150.0;   // hal(): solve on cross products when X'q costs at most this
+                                   // many passes over a column,
+const int kCrossCols = 4;          // and there are at most this many columns per row
 const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Status codes returned per path.
@@ -106,6 +112,9 @@ struct PathSpec {
   int fam = kBinomial;
   const FoldSums* sums = nullptr;  // gaussian: shared sums; `rows` is then empty
   int out = -1;                    // with sums: the fold left out (-1: none)
+  const ScanCols* scan = nullptr;  // hal(), gaussian: the nonzero cells of x (hal_scan.h)
+  HalGrid* grid = nullptr;         // hal(): the paths run side by side (hal_paths.h),
+  bool leads = false;              // and this one, the full-data path, gives the lambdas
 };
 
 // One fitted path, coefficients on the original scale.
@@ -130,6 +139,20 @@ struct PathOut {
     while (!(lambda[j] >= s && s > lambda[j + 1])) ++j;
     lo = j;
     fr = (lambda[j] - s) / (lambda[j] - lambda[j + 1]);
+  }
+  // The path as it is when no more than `kept` lambdas are asked for (hal();
+  // no relaxed fits).
+  void cut(int kept) {
+    if (L < kept) return;
+    status = kOk;
+    status_at = 0;
+    L = kept;
+    lambda.resize(kept);
+    a0.resize(kept);
+    devratio.resize(kept);
+    beta.start.resize(kept + 1);
+    beta.idx.resize(beta.start[kept]);
+    beta.val.resize(beta.start[kept]);
   }
 };
 
@@ -185,6 +208,17 @@ class PathFitter {
   std::vector<char> vdone_;          // sparse: v_ belongs to the current weights
   bool newton_ok_ = false;           // w_ and q_ belong to the current eta
   double npasses_ = 0.0;
+  HalScan scan_;                     // hal(): estimates of the gradient, and per column
+  bool lazy_ = false;                // hal(): the columns are made when needed, in
+  HalCols made_;                     // here instead of xs_
+  dvec gerr_;                        // how far g_ may be from correlate()'s value
+  bool cross_ = false;               // hal(): solve on the cross products of E_
+  bool scanned_ = false;             // scan_ holds the current q_
+  HalScan row_;                      // the cross products of one member
+  std::shared_ptr<double> cp_;       // they, cpm_ members so far, cpld_ apart
+  std::size_t cpm_ = 0, cpld_ = 0;
+  dvec grad_, ones_;                 // per member of E_: gradient, one
+  std::vector<int> at_;              // the members being cycled, by place in E_
 
   // setup() for the gaussian family from the folds' shared cross products.
   // Returns false, with nothing set, when the path has to be set up from its
@@ -302,16 +336,35 @@ class PathFitter {
       pc_ = static_cast<int>(cols_.size());
       return pc_ > 0;
     }
-    xs_.reset(new_buffer(static_cast<std::size_t>(n_) * p), FreeBuffer());
+    // hal() needs few of the columns themselves (made_ takes them): here only
+    // the centre and the scale of each, by way of one column of scratch that is
+    // filled from the nonzero cells.
+    lazy_ = s_.scan != nullptr && gauss_ && !unpen_;
+    dvec scratch;
+    std::vector<int> place;  // of the rows of the design in scratch; its last
+                             // cell takes those that are not in this fit
+    if (lazy_) {
+      scratch.resize(static_cast<std::size_t>(n_) + 1);
+      place.assign(s_.x.n, n_);
+      for (int i = 0; i < n_; ++i) place[rows[i]] = i;
+    } else {
+      xs_.reset(new_buffer(static_cast<std::size_t>(n_) * p), FreeBuffer());
+    }
     for (int j = 0; j < p; ++j) {
       if (excluded(j)) continue;
       const double* xj = s_.x.dense + static_cast<std::size_t>(j) * s_.x.n;
-      double* col = xs_.get() + cols_.size() * static_cast<std::size_t>(n_);
+      double* col = lazy_ ? scratch.data() : xs_.get() + cols_.size() * static_cast<std::size_t>(n_);
       bool constant = true;
-      const double first = xj[rows[0]];
-      for (int i = 0; i < n_; ++i) {
-        col[i] = xj[rows[i]];
-        if (col[i] != first) constant = false;
+      if (lazy_) {
+        std::fill(scratch.begin(), scratch.end(), 0.0);
+        s_.scan->scatter(j, place.data(), col);
+        for (int i = 1; i < n_ && constant; ++i) constant = col[i] == col[0];
+      } else {
+        const double first = xj[rows[0]];
+        for (int i = 0; i < n_; ++i) {
+          col[i] = xj[rows[i]];
+          if (col[i] != first) constant = false;
+        }
       }
       if (constant) continue;
       double m, var;
@@ -320,13 +373,32 @@ class PathFitter {
       if (!(sd > 0.0)) continue;
       const double c = centred ? m : 0.0;
       const double sc = s_.standardize ? sd : 1.0;
-      kn_.center_scale(col, n_, c, sc);
+      if (!lazy_) kn_.center_scale(col, n_, c, sc);
       cols_.push_back(j);
       center_.push_back(c);
       scale_.push_back(sc);
     }
     pc_ = static_cast<int>(cols_.size());
+    if (lazy_ && pc_ <= kCovMax && n_ >= pc_) {
+      // setup() is going to form all the cross products from xs_
+      lazy_ = false;
+      xs_.reset(new_buffer(static_cast<std::size_t>(n_) * pc_), FreeBuffer());
+      for (int jj = 0; jj < pc_; ++jj) fill(jj, xs_.get() + static_cast<std::size_t>(jj) * n_);
+    }
+    if (lazy_) made_.setup(n_, pc_);
     return pc_ > 0;
+  }
+
+  // Column jj of the design on the rows of this fit, centred and scaled.
+  void fill(int jj, double* col) const {
+    const double* xj = s_.x.dense + static_cast<std::size_t>(cols_[jj]) * s_.x.n;
+    for (int i = 0; i < n_; ++i) col[i] = xj[s_.rows[i]];
+    kn_.center_scale(col, n_, center_[jj], scale_[jj]);
+  }
+
+  // hal(): makes column jj unless it is there. Nothing to do for the others.
+  void need(int jj) {
+    if (lazy_ && made_.get(jj) == nullptr) fill(jj, made_.make(jj));
   }
 
   bool setup(PathOut& o) {
@@ -448,10 +520,35 @@ class PathFitter {
     std::vector<int> all(pc_);
     for (int jj = 0; jj < pc_; ++jj) all[jj] = jj;
     thr_ = s_.thresh * nulldev_;
-    correlate(all);
+    if (lazy_) null_gradient();
+    else correlate(all);
     cov_ = gauss_ && pc_ <= kCovMax && n_ >= pc_;
     if (cov_) form_gram();
+    // The cross products of a member of E cost one X'q, and an update on them
+    // is over the members instead of the rows: worth it when X'q is cheap and
+    // the members will not be many more than the rows. (alpha = 1: hal()'s.)
+    cross_ = s_.scan != nullptr && gauss_ && !cov_ && s_.alpha == 1.0 &&
+      static_cast<double>(pc_) <= static_cast<double>(kCrossCols) * n_ &&
+      s_.scan->cost() <= kCrossCost * n_;
     return true;
+  }
+
+  // hal(): the gradient at the null model, estimated (hal_scan.h). The columns
+  // that can have the largest one, which gives lambda_max, are correlated.
+  void null_gradient() {
+    gerr_.assign(pc_, 0.0);
+    scan_.load(*s_.scan, q_.data(), s_.rows);
+    scanned_ = true;
+    double least = 0.0;
+    for (int jj = 0; jj < pc_; ++jj) {
+      g_[jj] = scan_.estimate(cols_[jj], center_[jj], scale_[jj], gerr_[jj]);
+      least = std::max(least, (std::fabs(g_[jj]) - gerr_[jj]) / pf_[jj]);
+    }
+    viol_.clear();
+    for (int jj = 0; jj < pc_; ++jj)
+      if (!((std::fabs(g_[jj]) + gerr_[jj]) / pf_[jj] < least)) viol_.push_back(jj);
+    correlate(viol_);
+    for (int jj : viol_) gerr_[jj] = 0.0;
   }
 
   bool sp() const { return s_.x.sparse(); }
@@ -567,11 +664,13 @@ class PathFitter {
   }
 
   const double* col_ptr(int jj) const {
+    if (lazy_) return made_.get(jj);  // a member of E_, or correlated before
     return xs_.get() + static_cast<std::size_t>(jj) * n_;
   }
 
   void add_to_E(int jj) {
     inE_[jj] = 1;
+    need(jj);
     E_.push_back(jj);
   }
 
@@ -587,7 +686,10 @@ class PathFitter {
       const int nd = std::min(4, m - k);
       const double* xn[4];
       double g[4];
-      for (int t = 0; t < nd; ++t) xn[t] = col_ptr(list[k + t]);
+      for (int t = 0; t < nd; ++t) {
+        need(list[k + t]);
+        xn[t] = col_ptr(list[k + t]);
+      }
       kn_.cd_sweep(q_.data(), w_.data(), 0, nullptr, nullptr, 0.0, nd, xn, n_, g,
                    nullptr, false);
       for (int t = 0; t < nd; ++t) g_[list[k + t]] = g[t];
@@ -694,6 +796,105 @@ class PathFitter {
       for (;;) {
         double dlx2 = 0.0;
         cycle(l1, l2, dlx2, pend);
+        npasses_ += 1.0;
+        if (npasses_ > s_.maxit) return false;
+        if (dlx2 < thr_) break;
+      }
+    }
+  }
+
+  const double* cross_row(std::size_t k) const { return cp_.get() + k * cpld_; }
+
+  // hal(): the weighted cross products of the members that joined E_ since the
+  // last call with every member. A member's are X'q for q = its weighted
+  // column, which hal_scan.h gives for whole coordinate sets at once.
+  void extend_cross() {
+    const std::size_t m = E_.size(), old = cpm_;
+    if (m == old) return;
+    if (m > cpld_) {
+      const std::size_t ld = std::min<std::size_t>(pc_, std::max<std::size_t>(2 * cpld_, m + 64));
+      std::shared_ptr<double> to(new_buffer(ld * ld), FreeBuffer());
+      for (std::size_t k = 0; k < old; ++k) std::copy_n(cross_row(k), old, to.get() + k * ld);
+      cp_ = to;
+      cpld_ = ld;
+    }
+    dvec q(n_);
+    for (std::size_t k = old; k < m; ++k) {
+      const double* x = col_ptr(E_[k]);
+      for (int i = 0; i < n_; ++i) q[i] = wn_[i] * x[i];
+      row_.load(*s_.scan, q.data(), s_.rows);
+      double* c = cp_.get() + k * cpld_;
+      double bound;
+      for (std::size_t t = 0; t <= k; ++t) {
+        const int jj = E_[t];
+        c[t] = row_.estimate(cols_[jj], center_[jj], scale_[jj], bound);
+      }
+      v_[E_[k]] = c[k];
+    }
+    for (std::size_t t = 0; t < m; ++t) {
+      double* c = cp_.get() + t * cpld_;
+      for (std::size_t k = std::max(old, t + 1); k < m; ++k) c[k] = cross_row(k)[t];
+    }
+    cpm_ = m;
+    ones_.assign(m, 1.0);
+  }
+
+  // One cycle of coordinate descent on the cross products over the members
+  // at_. grad_ is brought up to date after every fourth change; in between, a
+  // member's gradient is corrected for the changes still outstanding.
+  double cycle_cross(double l1, double l2) {
+    const int m = static_cast<int>(E_.size());
+    double dlx = 0.0, d[4];
+    const double* c[4];
+    int nu = 0;
+    auto apply = [&]() {
+      kn_.cd_sweep(grad_.data(), ones_.data(), nu, c, d, 0.0, 0, nullptr, m, nullptr, nullptr, false);
+      nu = 0;
+    };
+    for (int k : at_) {
+      const int jj = E_[k];
+      const double vj = v_[jj], bj = beta_[jj];
+      if (!(vj > 0.0)) continue;
+      double g = grad_[k];
+      for (int t = 0; t < nu; ++t) g -= d[t] * c[t][k];
+      const double bnew = update(jj, g + vj * bj, vj, l1, l2);
+      if (bnew == bj) continue;
+      beta_[jj] = bnew;
+      d[nu] = bnew - bj;
+      dlx = std::max(dlx, vj * d[nu] * d[nu]);
+      c[nu++] = cross_row(k);
+      if (nu == 4) apply();
+    }
+    if (nu > 0) apply();
+    return dlx;
+  }
+
+  // cd() on the cross products of E_. q_ is the residual at the coefficients
+  // on entry and is left alone: the caller recomputes it. With an intercept
+  // the columns are centred, so it stays at the mean of y.
+  bool cd_cross(double l1, double l2) {
+    const int m = static_cast<int>(E_.size());
+    extend_cross();
+    // the gradient from q_, free of the rounding errors of earlier updates
+    if (!scanned_) scan_.load(*s_.scan, q_.data(), s_.rows);
+    scanned_ = true;
+    grad_.resize(m);
+    double bound;
+    for (int k = 0; k < m; ++k) {
+      const int jj = E_[k];
+      grad_[k] = scan_.estimate(cols_[jj], center_[jj], scale_[jj], bound);
+    }
+    for (;;) {
+      at_.resize(m);
+      for (int k = 0; k < m; ++k) at_[k] = k;
+      const double dlx = cycle_cross(l1, l2);
+      npasses_ += 1.0;
+      if (npasses_ > s_.maxit) return false;
+      if (dlx < thr_) return true;
+      at_.clear();
+      for (int k = 0; k < m; ++k) if (beta_[E_[k]] != 0.0) at_.push_back(k);
+      for (;;) {
+        const double dlx2 = cycle_cross(l1, l2);
         npasses_ += 1.0;
         if (npasses_ > s_.maxit) return false;
         if (dlx2 < thr_) break;
@@ -885,6 +1086,49 @@ class PathFitter {
     return -2.0 * kn_.loglik(y_.data(), pr_.data(), wn_.data(), n_, kPmin);
   }
 
+  // hal(): kkt_violated() on estimates of the gradient (hal_scan.h). Only the
+  // columns that are not certain to satisfy their condition are correlated.
+  bool kkt_violated_scan(double l1) {
+    if (gerr_.empty()) gerr_.assign(pc_, 0.0);
+    scan_.load(*s_.scan, q_.data(), s_.rows);
+    scanned_ = true;
+    for (int pass = 0; pass < 2; ++pass) {
+      viol_.clear();
+      for (int jj = 0; jj < pc_; ++jj) {
+        if (inE_[jj] || (strong_[jj] != 0) != (pass == 0)) continue;
+        g_[jj] = scan_.estimate(cols_[jj], center_[jj], scale_[jj], gerr_[jj]);
+        if (!(std::fabs(g_[jj]) + gerr_[jj] < l1 * pf_[jj])) viol_.push_back(jj);
+      }
+      if (join_violators(l1)) return true;
+    }
+    return false;
+  }
+
+  // hal(): whether |g_[jj]| >= cut, from the estimate where that is certain. q_
+  // is still the residual the estimate was made from.
+  bool reaches(int jj, double cut) {
+    if (gerr_.empty() || gerr_[jj] == 0.0) return std::fabs(g_[jj]) >= cut;
+    if (std::fabs(g_[jj]) - gerr_[jj] > cut) return true;
+    if (std::fabs(g_[jj]) + gerr_[jj] < cut) return false;
+    correlate(std::vector<int>(1, jj));
+    gerr_[jj] = 0.0;
+    return std::fabs(g_[jj]) >= cut;
+  }
+
+  // Correlates the columns of viol_ and adds the violators to E.
+  bool join_violators(double l1) {
+    correlate(viol_);
+    bool viol = false;
+    for (int jj : viol_) {
+      if (s_.scan != nullptr) gerr_[jj] = 0.0;
+      if (!(std::fabs(g_[jj]) > l1 * pf_[jj])) continue;
+      add_to_E(jj);
+      strong_[jj] = 1;
+      viol = true;
+    }
+    return viol;
+  }
+
   // The KKT conditions at the current q, on the strong set first, then on
   // every other predictor. Violators join E; true when there are any.
   bool kkt_violated(double l1) {
@@ -892,15 +1136,7 @@ class PathFitter {
       viol_.clear();
       for (int jj = 0; jj < pc_; ++jj)
         if (!inE_[jj] && (strong_[jj] != 0) == (pass == 0)) viol_.push_back(jj);
-      correlate(viol_);
-      bool viol = false;
-      for (int jj : viol_) {
-        if (!(std::fabs(g_[jj]) > l1 * pf_[jj])) continue;
-        add_to_E(jj);
-        strong_[jj] = 1;
-        viol = true;
-      }
-      if (viol) return true;
+      if (join_violators(l1)) return true;
     }
     return false;
   }
@@ -995,6 +1231,7 @@ class PathFitter {
   // Squared-error residual wn * (y - eta) into q_, recomputed exactly from the
   // coefficients; returns the weighted mean squared error.
   double residual_gauss() {
+    scanned_ = false;
     double mse = 0.0;
     for (int i = 0; i < n_; ++i) {
       const double r = y_[i] - eta_[i];
@@ -1020,12 +1257,12 @@ class PathFitter {
     }
     const double cut = s_.alpha * (2.0 * lam - lam_prev);
     for (int jj = 0; jj < pc_; ++jj)
-      strong_[jj] = inE_[jj] || std::fabs(g_[jj]) >= cut * pf_[jj];
+      strong_[jj] = inE_[jj] || reaches(jj, cut * pf_[jj]);
     for (;;) {
-      if (!cd(l1, l2)) return false;
+      if (!(cross_ ? cd_cross(l1, l2) : cd(l1, l2))) return false;
       recompute_eta();
       mse = residual_gauss();
-      if (!kkt_violated(l1)) return true;
+      if (!(s_.scan != nullptr ? kkt_violated_scan(l1) : kkt_violated(l1))) return true;
     }
   }
 
@@ -1100,24 +1337,33 @@ class PathFitter {
     for (int jj = 0; jj < pc_; ++jj)
       if (pf_[jj] > 0.0) gmax = std::max(gmax, std::fabs(g_[jj]) / pf_[jj]);
     const double lmax = gmax / std::max(s_.alpha, kAlphaFloor);
-    const bool user = s_.ulam != nullptr;
-    const int nlam = user ? s_.nulam : s_.nlambda;
-    dvec lam(nlam);
-    if (user) {
-      for (int k = 0; k < nlam; ++k) lam[k] = s_.ulam[k];
+    const bool follows = s_.grid != nullptr && !s_.leads;
+    const bool user = s_.ulam != nullptr || follows;
+    dvec lam;
+    if (follows) {
+      const std::vector<double>& given = s_.grid->lambdas();
+      lam.assign(given.begin(), given.end());
+    } else if (user) {
+      lam.assign(s_.ulam, s_.ulam + s_.nulam);
     } else {
+      lam.resize(s_.nlambda);
       const double ratio = s_.ratio > 0.0 ? s_.ratio : ((n_ < s_.p) ? 1e-2 : 1e-4);
       lam[0] = lmax;
-      for (int k = 1; k < nlam; ++k)
-        lam[k] = lmax * std::pow(ratio, static_cast<double>(k) / (nlam - 1));
+      for (int k = 1; k < s_.nlambda; ++k)
+        lam[k] = lmax * std::pow(ratio, static_cast<double>(k) / (s_.nlambda - 1));
     }
+    const int nlam = static_cast<int>(lam.size());
+    if (s_.leads) s_.grid->publish(std::vector<double>(lam.begin(), lam.end()));
     // Ridge keeps every column in the solve; the strong rule never prunes it.
     if (gauss_ && s_.alpha <= 0.0)
       for (int jj = 0; jj < pc_; ++jj) if (!inE_[jj]) add_to_E(jj);
     std::vector<char> ever(pc_, 0);
     int n_ever = 0;
     double lam_prev = lmax;
+    bool ending = false;  // a fold that follows meets the stopping rule
     for (int k = 0; k < nlam; ++k) {
+      if (follows && s_.grid->past(k, ending)) break;
+      if (s_.leads) s_.grid->reach(k);
       if (!user && k == 0 && (!gauss_ || s_.alpha >= kAlphaFloor)) {
         // lambda_max: the null model (with the unpenalised predictors),
         // recorded without solving. For alpha below the floor the first
@@ -1146,14 +1392,15 @@ class PathFitter {
         break;
       }
       record(o, lam[k], dr);
-      if (!user && k + 1 >= kMnlam) {
+      ending = false;
+      if ((!user || (follows && s_.ulam == nullptr)) && k + 1 >= kMnlam) {
         // (each family by glmnet's rule; counts and survival look back over four steps)
         const bool flat = gauss_ ? dr - dr_prev < kFsml * dr
           : s_.fam == kPoisson ? dr - o.devratio[k - (kMnlam - 1)] < 10.0 * kFdev * dr
           : s_.fam == kCox ? dr - o.devratio[k - (kMnlam - 1)] < 100.0 * kFdev * dr
                                : dr - dr_prev < kFdev;
-        if (flat || dr > kDevmax) break;
-        if (s_.dfmax >= 0 && nz > s_.dfmax) break;
+        ending = flat || dr > kDevmax || (s_.dfmax >= 0 && nz > s_.dfmax);
+        if (ending && !user) break;
       }
       lam_prev = lam[k];
       dr_prev = dr;

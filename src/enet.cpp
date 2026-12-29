@@ -66,6 +66,7 @@
 // [[Rcpp::depends(RcppParallel)]]
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -146,6 +147,23 @@ struct PathWorker : public RcppParallel::Worker {
       } catch (...) {
         outs[t].status = kFailed;
       }
+    }
+  }
+};
+
+// hal(): the full-data path and the fold paths as one list of tasks. Each
+// thread takes the next task until none is left. So a fold path, which waits for
+// the lambdas of the full-data path, only starts once a thread has that one.
+struct HalPathWorker : public RcppParallel::Worker {
+  PathWorker& one;
+  std::vector<PathOut>& outs;
+  HalGrid& grid;
+  std::atomic<std::size_t> next{0};
+  HalPathWorker(PathWorker& w, std::vector<PathOut>& o, HalGrid& g) : one(w), outs(o), grid(g) {}
+  void operator()(std::size_t, std::size_t) {
+    for (std::size_t t; (t = next.fetch_add(1)) < outs.size();) {
+      one(t, t + 1);
+      if (t == 0) grid.finish(outs[0].status == kFailed ? 0 : outs[0].L);
     }
   }
 };
@@ -974,6 +992,22 @@ Rcpp::List enet_fit_cpp(SEXP x, Rcpp::NumericVector y, Rcpp::NumericVector w,
     specs[t].maxp = maxp >= 0 ? std::min(maxp, nt - 3) : nt - 3;
   }
 
+  // hal() hands over the nonzero cells of its dense design as an attribute.
+  ScanCols scan;
+  if (gauss && !shared && !X.sparse()) {
+    const SEXP cells = Rf_getAttrib(x, Rf_install("rr_hal_cells"));
+    if (TYPEOF(cells) == VECSXP && Rf_length(cells) == 3) {
+      const SEXP ci = VECTOR_ELT(cells, 0), cp = VECTOR_ELT(cells, 1), cx = VECTOR_ELT(cells, 2);
+      if (TYPEOF(ci) == INTSXP && TYPEOF(cp) == REALSXP && TYPEOF(cx) == REALSXP &&
+          Rf_xlength(cp) == static_cast<R_xlen_t>(p) + 1 && Rf_xlength(ci) == Rf_xlength(cx) &&
+          REAL(cp)[p] == static_cast<double>(Rf_xlength(ci))) {
+        scan.setup(n, p, REAL(cp), INTEGER(ci), REAL(cx));
+        hal_scan_sets(scan, Rf_getAttrib(x, Rf_install("rr_hal_sets")), n, p);
+        for (PathSpec& s : specs) s.scan = &scan;
+      }
+    }
+  }
+
   std::vector<PathOut> outs(multi ? 0 : K + 1);
   std::vector<MultiOut> mouts(multi ? K + 1 : 0);
   int workers = std::max(1, std::min(nthreads, K + 1));
@@ -1007,10 +1041,26 @@ Rcpp::List enet_fit_cpp(SEXP x, Rcpp::NumericVector y, Rcpp::NumericVector w,
       for (int k = 0; k < chunks; ++k)
         if (sfailed[k]) outs[0].status = kFailed;
     }
-    // Stage 1: the full-data path, on the calling thread.
-    if (outs[0].status == kOk) pw(0, 1);
+    // hal() on several threads: all paths side by side.
+    const bool beside = scan.n > 0 && K > 0 && workers > 1 && !in.flag("relax") &&
+      !in.flag("by.fraction");
+    HalGrid grid;
+    if (beside) {
+      for (PathSpec& s : specs) s.grid = &grid;
+      specs[0].leads = true;
+      HalPathWorker hw(pw, outs, grid);
+      RcppParallel::parallelFor(0, workers, hw, 1, workers);
+      const int kept = outs[0].status == kFailed ? 0 : outs[0].L;
+      for (int t = 1; t <= K; ++t) {
+        if (kept == 0) outs[t] = PathOut();
+        else outs[t].cut(kept);
+      }
+    } else if (outs[0].status == kOk) {
+      // Stage 1: the full-data path, on the calling thread.
+      pw(0, 1);
+    }
     const PathOut& m0 = outs[0];
-    if (m0.L > 0 && K > 0) {
+    if (!beside && m0.L > 0 && K > 0) {
       if (!in.flag("by.fraction")) {
         lamfull = m0.lambda;
         for (int t = 1; t <= K; ++t) {
