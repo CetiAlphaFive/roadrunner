@@ -33,7 +33,7 @@ Coefficients are always reported on the original scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9105</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -122,6 +122,8 @@ Coefficients are always reported on the original scale.</p>
 <span>  type.multinomial <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ungrouped"</span>, <span class="st">"grouped"</span><span class="op">)</span>,</span>
 <span>  standardize.response <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  cox.ties <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"efron"</span>, <span class="st">"breslow"</span><span class="op">)</span>,</span>
+<span>  squares <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  interactions <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  tune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
@@ -341,6 +343,13 @@ to unit variance for the fit. Coefficients are on the original scale.</p></dd>
 <code>"breslow"</code> (the default of glmnet 5.2).</p></dd>
 
 
+<dt id="arg-squares-interactions">squares, interactions<a class="anchor" aria-label="anchor" href="#arg-squares-interactions"></a></dt>
+<dd><p>Logical; add the square of every predictor, and the
+product of every pair of predictors, as further columns; see <em>Squares and
+interactions</em>. Both are <code>FALSE</code> by default. With <code>tune</code>, both are tried unless you
+set them; <code>FALSE</code> then keeps them out.</p></dd>
+
+
 <dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>
 <dd><p><code>TRUE</code>, the name of a search method or <code><a href="rr_tune_control.html">rr_tune_control()</a></code> to choose the
 settings you leave at their defaults by <code><a href="rr_tune.html">rr_tune()</a></code>; an argument you supply keeps your
@@ -416,6 +425,23 @@ with the share <code>gamma</code> of the penalised fit in a mix of the two linea
 predictors. The refits are solved directly rather than by coordinate
 descent (unless coefficients have limits), so they are exact also for
 strongly correlated predictors.</p>
+<p><strong>Squares and interactions.</strong> <code>squares = TRUE</code> adds the square of each
+predictor and <code>interactions = TRUE</code> the product of each pair, so that the
+model can bend and one effect can depend on another, while the penalty drops
+the terms that do not help. They are named <code>x1^2</code> and <code>x1:x2</code>. A predictor
+has its (weighted) mean subtracted first, except in a sparse <code>x</code>, so
+<code>x1^2</code> is the coefficient of \((x_1 - \bar x_1)^2\).
+Squares of two-valued columns and products of two levels of one factor are
+left out. An added column has twice the penalty of its predictors (the larger
+of the two), and is excluded with either of them; <code>lower.limits</code> and
+<code>upper.limits</code> do not apply to it. To set these for an added column, use its
+name. A <code>penalty.factor</code> that is a function gets the matrix with all columns.
+For prediction a value outside the range of the training data counts
+as the nearest end of that range in the added columns, because squares
+run away quickly; bounding what a flexible lasso may extrapolate is an idea taken
+from the hal9001 package (Hejazi, Coyle and van der Laan, 2020). With
+\(p\) predictors there are up to \(p(p-1)/2\) products, which takes time and
+memory when there are hundreds.</p>
 <p><strong>Choosing alpha.</strong> With several values of <code>alpha</code> each is cross-validated on
 the same folds and the fit with the best value of the measure is returned;
 <code>alpha.cv</code> holds the comparison.</p>
@@ -484,6 +510,9 @@ lasso-type problems. <em>Journal of the Royal Statistical Society B</em> 74(2),
 Regularization paths for Cox's proportional hazards model via coordinate
 descent. <em>Journal of Statistical Software</em> 39(5), 1-13.
 <a href="https://doi.org/10.18637/jss.v039.i05" class="external-link">doi:10.18637/jss.v039.i05</a></p>
+<p>Hejazi, N. S., Coyle, J. R. and van der Laan, M. J. (2020). hal9001: Scalable
+highly adaptive lasso regression in R. <em>Journal of Open Source Software</em>
+5(53), 2526. <a href="https://doi.org/10.21105/joss.02526" class="external-link">doi:10.21105/joss.02526</a></p>
 <p>Zou, H. (2006). The adaptive lasso and its oracle properties. <em>Journal of
 the American Statistical Association</em> 101(476), 1418-1429.
 <a href="https://doi.org/10.1198/016214506000000735" class="external-link">doi:10.1198/016214506000000735</a></p>

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9104</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9105</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,33 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9105" id="roadrunner-0009105">roadrunner 0.0.0.9105<a class="anchor" aria-label="anchor" href="#roadrunner-0009105"></a></h2>
+<div class="section level3">
+<h3 id="enet-with-squares-and-interactions-0-0-0-9105">
+<code>enet()</code> with squares and interactions<a class="anchor" aria-label="anchor" href="#enet-with-squares-and-interactions-0-0-0-9105"></a></h3>
+<ul><li>
+<strong><code>squares = TRUE</code> adds the square of every predictor to <code><a href="../reference/enet.html">enet()</a></code>, <code><a href="../reference/lasso.html">lasso()</a></code> and <code><a href="../reference/lasso.html">ridge()</a></code>, and <code>interactions = TRUE</code> the product of every pair.</strong> The penalty drops the ones that do not help. Both are off by default, so a plain fit still agrees with glmnet. <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> and the other methods handle the added columns by themselves.</li>
+<li>
+<strong><code>tune</code> tries both by default.</strong> <code>squares = FALSE</code> or <code>interactions = FALSE</code> turns one off. Each is used only for a loss at least 5% lower. Interactions are not tried when they would make more than 5,000 columns or 20 million values.</li>
+<li>The added columns have twice the penalty of the predictors, which lowered the error a little more on 452 datasets.</li>
+<li>Predictions hold the added columns to the range of the training data, an idea from the hal9001 package, which bounds its predictions. Without it, one dataset had 42 times the error of a plain fit.</li>
+</ul><p>Test errors against the default settings, better and worse by more than 5%, one thread:</p>
+<table class="table"><colgroup><col width="33%"><col width="33%"><col width="33%"></colgroup><thead><tr><th>datasets</th>
+<th>
+<code>tune</code>, now</th>
+<th>
+<code>tune</code>, 0.0.0.9104</th>
+</tr></thead><tbody><tr><td>98 not used in the design, mostly with several classes</td>
+<td>37 better, 4 worse, 1260 s</td>
+<td>15 better, 4 worse, 1258 s</td>
+</tr><tr><td>85 more, used in the design</td>
+<td>37 better, 3 worse, 204 s</td>
+<td>10 better, 0 worse, 46 s</td>
+</tr></tbody></table><p>The error was 13% lower than that of the defaults on the 98 and 17% lower on the 85 (0.0.0.9104: 7% and 6%).</p>
+<ul><li>Tuning <code><a href="../reference/enet.html">enet()</a></code> searches with <code>thresh = 1e-5</code>, and with three or more classes refits relaxed models only up to one coefficient per 10 rows (<code>maxp</code>), unless you set these yourself. This makes outcomes with several classes much faster.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9104" id="roadrunner-0009104">roadrunner 0.0.0.9104<a class="anchor" aria-label="anchor" href="#roadrunner-0009104"></a></h2>
 <div class="section level3">

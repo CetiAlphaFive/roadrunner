@@ -66,6 +66,8 @@ enet(
   type.multinomial = c("ungrouped", "grouped"),
   standardize.response = FALSE,
   cox.ties = c("efron", "breslow"),
+  squares = FALSE,
+  interactions = FALSE,
   tune = NULL,
   ...
 )
@@ -288,6 +290,13 @@ enet(
   [`survival::coxph()`](https://rdrr.io/pkg/survival/man/coxph.html)) or
   `"breslow"` (the default of glmnet 5.2).
 
+- squares, interactions:
+
+  Logical; add the square of every predictor, and the product of every
+  pair of predictors, as further columns; see *Squares and
+  interactions*. Both are `FALSE` by default. With `tune`, both are
+  tried unless you set them; `FALSE` then keeps them out.
+
 - tune:
 
   `TRUE`, the name of a search method or
@@ -386,6 +395,25 @@ linear predictors. The refits are solved directly rather than by
 coordinate descent (unless coefficients have limits), so they are exact
 also for strongly correlated predictors.
 
+**Squares and interactions.** `squares = TRUE` adds the square of each
+predictor and `interactions = TRUE` the product of each pair, so that
+the model can bend and one effect can depend on another, while the
+penalty drops the terms that do not help. They are named `x1^2` and
+`x1:x2`. A predictor has its (weighted) mean subtracted first, except in
+a sparse `x`, so `x1^2` is the coefficient of \\(x_1 - \bar x_1)^2\\.
+Squares of two-valued columns and products of two levels of one factor
+are left out. An added column has twice the penalty of its predictors
+(the larger of the two), and is excluded with either of them;
+`lower.limits` and `upper.limits` do not apply to it. To set these for
+an added column, use its name. A `penalty.factor` that is a function
+gets the matrix with all columns. For prediction a value outside the
+range of the training data counts as the nearest end of that range in
+the added columns, because squares run away quickly; bounding what a
+flexible lasso may extrapolate is an idea taken from the hal9001 package
+(Hejazi, Coyle and van der Laan, 2020). With \\p\\ predictors there are
+up to \\p(p-1)/2\\ products, which takes time and memory when there are
+hundreds.
+
 **Choosing alpha.** With several values of `alpha` each is
 cross-validated on the same folds and the fit with the best value of the
 measure is returned; `alpha.cv` holds the comparison.
@@ -464,6 +492,11 @@ Simon, N., Friedman, J., Hastie, T. and Tibshirani, R. (2011).
 Regularization paths for Cox's proportional hazards model via coordinate
 descent. *Journal of Statistical Software* 39(5), 1-13.
 [doi:10.18637/jss.v039.i05](https://doi.org/10.18637/jss.v039.i05)
+
+Hejazi, N. S., Coyle, J. R. and van der Laan, M. J. (2020). hal9001:
+Scalable highly adaptive lasso regression in R. *Journal of Open Source
+Software* 5(53), 2526.
+[doi:10.21105/joss.02526](https://doi.org/10.21105/joss.02526)
 
 Zou, H. (2006). The adaptive lasso and its oracle properties. *Journal
 of the American Statistical Association* 101(476), 1418-1429.

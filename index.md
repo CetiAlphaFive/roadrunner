@@ -347,6 +347,13 @@ lasso(mpg ~ ., data = mtcars, penalty.factor = c(wt = 0), upper.limits = 0, seed
 # choose alpha as well as lambda; refit the chosen variables without penalty
 enet(mpg ~ ., data = mtcars, alpha = c(0, 0.5, 1), relax = TRUE, seed = 1)
 
+# add the square of every predictor and the product of every pair
+enet(mpg ~ ., data = mtcars, squares = TRUE, interactions = TRUE, seed = 1)
+
+# tuning tries both by default, with alpha and the relaxed fit; FALSE turns one off
+enet(mpg ~ ., data = mtcars, tune = TRUE)
+enet(mpg ~ ., data = mtcars, tune = TRUE, interactions = FALSE)
+
 # three classes; survival times
 lasso(Species ~ ., data = iris, seed = 1)
 cx <- ridge(survival::Surv(time, status == 2) ~ age + sex + ph.ecog, data = survival::lung, seed = 1)
