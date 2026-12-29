@@ -23,6 +23,8 @@
 #include <cstddef>
 #include <vector>
 
+#include "rr_simd.h"
+
 namespace {
 
 // One coordinate set of one to three predictors. The outermost axis is swept
@@ -140,6 +142,16 @@ class HalSet {
     else ramps<3>(q, work, out);
   }
 
+  // Order 1: the set for the kernel ramp_sums4, and the scratch that needs.
+  bool ramp() const { return ramp_; }
+  rr_simd::RampGrid grid() const {
+    return {d_, na_, nb_, nc_, count, rows_at_.data(), row_.data(), cell_.data(), rest_.data(),
+            ga_.data(), gb_.data(), gc_.data(), knot_.data()};
+  }
+  std::size_t work4() const {
+    return (static_cast<std::size_t>(nb_) * 8 + 4) * nc_ * (std::size_t{1} << (d_ - 1));
+  }
+
   // Whether spread() is there and takes fewer operations than adding `hits`
   // dense columns: a vector operation handles four cells of a dense column, and
   // spread() takes about two for a row and a scalar one for a cell it adds to.
@@ -168,7 +180,7 @@ class HalSet {
   }
 
  private:
-  struct Knot { int a, b, c, r; };
+  using Knot = rr_simd::RampGrid::Knot;
   int d_ = 0, na_ = 1, nb_ = 1, nc_ = 1, rows_ = 0;
   bool ramp_ = false;
   std::vector<int> rows_at_, row_, cell_;  // rows by slab, and their cell in it

@@ -27,6 +27,15 @@
 
 namespace rr_simd {
 
+// A coordinate set of hal() with order 1: the fields of HalSet (hal_sums.h).
+struct RampGrid {
+  struct Knot { int a, b, c, r; };
+  int d, na, nb, nc, count;
+  const int *rows_at, *row, *cell;
+  const double *rest, *ga, *gb, *gc;
+  const Knot* knot;
+};
+
 struct Kernels {
   void (*gram)(const double* X, std::size_t ld, int p, const double* v,
                const double* y, int m, double* T, double* G, double* c);
@@ -55,6 +64,10 @@ struct Kernels {
   double (*bit_sweep)(double* q, int nu, const unsigned* xu, const int* cu,
                       const double* du, double d0, int nd, const unsigned* xn,
                       const int* cn, int n, double* g);  // hal_bits.h
+  // HalSet::sums() for nq <= 4 vectors: q[4 i + e], e < nq, gives
+  // out[4 j + e]; work holds HalSet::work4() values
+  void (*ramp_sums4)(const RampGrid& s, int nq, const double* q, double* work,
+                     double* out);
 };
 
 const Kernels& kernels();       // the build for this processor

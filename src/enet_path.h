@@ -890,6 +890,45 @@ class PathFitter {
 
   const double* cross_row(std::size_t k) const { return cp_.get() + k * cpld_; }
 
+  // extend_cross() from member k on, up to four members per pass over the
+  // coordinate sets `used`, all of order 1. Returns the first member not done.
+  std::size_t cross_by_four(std::size_t k, const std::vector<char>& used) {
+    const std::size_t m = E_.size();
+    const ScanCols& x = *s_.scan;
+    std::size_t size = 0;
+    for (std::size_t t = 0; t < used.size(); ++t)
+      if (used[t]) size = std::max(size, x.sets[t].work4());
+    std::vector<double> q(4 * static_cast<std::size_t>(x.n), 0.0), out(4 * x.set_of.size()),
+      work(size);
+    while (m - k > 1) {
+      const int r = static_cast<int>(std::min<std::size_t>(4, m - k));
+      const double* col[4];
+      double sum[4] = {0.0, 0.0, 0.0, 0.0};
+      for (int e = 0; e < 4; ++e) col[e] = col_ptr(E_[k + std::min(e, r - 1)]);
+      for (int i = 0; i < n_; ++i) {
+        double* z = q.data() + 4 * static_cast<std::size_t>(s_.rows[i]);
+        for (int e = 0; e < 4; ++e) {
+          z[e] = wn_[i] * col[e][i];
+          sum[e] += z[e];
+        }
+      }
+      for (std::size_t t = 0; t < used.size(); ++t)
+        if (used[t])
+          kn_.ramp_sums4(x.sets[t].grid(), r, q.data(), work.data(),
+                         out.data() + 4 * static_cast<std::size_t>(x.sets[t].first));
+      for (int e = 0; e < r; ++e, ++k) {
+        double* c = cp_.get() + k * cpld_;
+        for (std::size_t t = 0; t <= k; ++t) {
+          const int jj = E_[t];
+          c[t] = (out[4 * static_cast<std::size_t>(cols_[jj]) + e] - center_[jj] * sum[e]) /
+            scale_[jj];
+        }
+        v_[E_[k]] = c[k];
+      }
+    }
+    return k;
+  }
+
   // hal(): the weighted cross products of the members that joined E_ since the
   // last call with every member. A member's are X'q for q = its weighted
   // column, which hal_scan.h gives for whole coordinate sets at once.
@@ -903,8 +942,15 @@ class PathFitter {
       cp_ = to;
       cpld_ = ld;
     }
+    std::vector<char> used(s_.scan->sets.size(), 0);
+    bool four = true;
+    for (int jj : E_) {
+      const int t = s_.scan->set_of[cols_[jj]];
+      if (t < 0 || !s_.scan->sets[t].ramp()) four = false;
+      else used[t] = 1;
+    }
     dvec q(n_);
-    for (std::size_t k = old; k < m; ++k) {
+    for (std::size_t k = four ? cross_by_four(old, used) : old; k < m; ++k) {
       const double* x = col_ptr(E_[k]);
       for (int i = 0; i < n_; ++i) q[i] = wn_[i] * x[i];
       row_.load(*s_.scan, q.data(), s_.rows);

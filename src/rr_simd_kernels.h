@@ -689,10 +689,11 @@ static double loglik(const double* y, const double* pr, const double* w, int n,
 }
 
 #include "hal_bit_kernel.h"
+#include "hal_ramp_kernel.h"
 
 static const Kernels table = {gram, lincomb, tdots, hat, all_finite, cd_sweep,
                               lincomb_ptr, sum, moments, center_scale, sigmoid,
-                              newton, loglik, bit_sweep};
+                              newton, loglik, bit_sweep, ramp_sums4};
 
 #undef RR_INLINE
 #undef splat
