@@ -39,6 +39,9 @@ const int kGlm = 4;              // any other link and variance (enet_loss.h)
 const int kCovMax = 256;         // gaussian: most predictors solved on their cross products
 const double kCancel = 64.0;     // gaussian: largest mean square / variance taken from the sums
 const double kCancelSse = 1024.0;  // gaussian: largest squared terms / held-out squared error, same
+const double kCrossCost = 150.0;   // hal(): solve on cross products when X'q costs at most this
+                                   // many passes over a column,
+const int kCrossCols = 4;          // and there are at most this many columns per row
 const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Status codes returned per path.
@@ -189,6 +192,13 @@ class PathFitter {
   double npasses_ = 0.0;
   HalScan scan_;                     // hal(): estimates of the gradient, and per column
   dvec gerr_;                        // how far g_ may be from correlate()'s value
+  bool cross_ = false;               // hal(): solve on the cross products of E_
+  bool scanned_ = false;             // scan_ holds the current q_
+  HalScan row_;                      // the cross products of one member
+  std::shared_ptr<double> cp_;       // they, cpm_ members so far, cpld_ apart
+  std::size_t cpm_ = 0, cpld_ = 0;
+  dvec grad_, ones_;                 // per member of E_: gradient, one
+  std::vector<int> at_;              // the members being cycled, by place in E_
 
   // setup() for the gaussian family from the folds' shared cross products.
   // Returns false, with nothing set, when the path has to be set up from its
@@ -455,6 +465,12 @@ class PathFitter {
     correlate(all);
     cov_ = gauss_ && pc_ <= kCovMax && n_ >= pc_;
     if (cov_) form_gram();
+    // The cross products of a member of E cost one X'q, and an update on them
+    // is over the members instead of the rows: worth it when X'q is cheap and
+    // the members will not be many more than the rows. (alpha = 1: hal()'s.)
+    cross_ = s_.scan != nullptr && gauss_ && !cov_ && s_.alpha == 1.0 &&
+      static_cast<double>(pc_) <= static_cast<double>(kCrossCols) * n_ &&
+      s_.scan->cost() <= kCrossCost * n_;
     return true;
   }
 
@@ -705,6 +721,105 @@ class PathFitter {
     }
   }
 
+  const double* cross_row(std::size_t k) const { return cp_.get() + k * cpld_; }
+
+  // hal(): the weighted cross products of the members that joined E_ since the
+  // last call with every member. A member's are X'q for q = its weighted
+  // column, which hal_scan.h gives for whole coordinate sets at once.
+  void extend_cross() {
+    const std::size_t m = E_.size(), old = cpm_;
+    if (m == old) return;
+    if (m > cpld_) {
+      const std::size_t ld = std::min<std::size_t>(pc_, std::max<std::size_t>(2 * cpld_, m + 64));
+      std::shared_ptr<double> to(new_buffer(ld * ld), FreeBuffer());
+      for (std::size_t k = 0; k < old; ++k) std::copy_n(cross_row(k), old, to.get() + k * ld);
+      cp_ = to;
+      cpld_ = ld;
+    }
+    dvec q(n_);
+    for (std::size_t k = old; k < m; ++k) {
+      const double* x = col_ptr(E_[k]);
+      for (int i = 0; i < n_; ++i) q[i] = wn_[i] * x[i];
+      row_.load(*s_.scan, q.data(), s_.rows);
+      double* c = cp_.get() + k * cpld_;
+      double bound;
+      for (std::size_t t = 0; t <= k; ++t) {
+        const int jj = E_[t];
+        c[t] = row_.estimate(cols_[jj], center_[jj], scale_[jj], bound);
+      }
+      v_[E_[k]] = c[k];
+    }
+    for (std::size_t t = 0; t < m; ++t) {
+      double* c = cp_.get() + t * cpld_;
+      for (std::size_t k = std::max(old, t + 1); k < m; ++k) c[k] = cross_row(k)[t];
+    }
+    cpm_ = m;
+    ones_.assign(m, 1.0);
+  }
+
+  // One cycle of coordinate descent on the cross products over the members
+  // at_. grad_ is brought up to date after every fourth change; in between, a
+  // member's gradient is corrected for the changes still outstanding.
+  double cycle_cross(double l1, double l2) {
+    const int m = static_cast<int>(E_.size());
+    double dlx = 0.0, d[4];
+    const double* c[4];
+    int nu = 0;
+    auto apply = [&]() {
+      kn_.cd_sweep(grad_.data(), ones_.data(), nu, c, d, 0.0, 0, nullptr, m, nullptr, nullptr, false);
+      nu = 0;
+    };
+    for (int k : at_) {
+      const int jj = E_[k];
+      const double vj = v_[jj], bj = beta_[jj];
+      if (!(vj > 0.0)) continue;
+      double g = grad_[k];
+      for (int t = 0; t < nu; ++t) g -= d[t] * c[t][k];
+      const double bnew = update(jj, g + vj * bj, vj, l1, l2);
+      if (bnew == bj) continue;
+      beta_[jj] = bnew;
+      d[nu] = bnew - bj;
+      dlx = std::max(dlx, vj * d[nu] * d[nu]);
+      c[nu++] = cross_row(k);
+      if (nu == 4) apply();
+    }
+    if (nu > 0) apply();
+    return dlx;
+  }
+
+  // cd() on the cross products of E_. q_ is the residual at the coefficients
+  // on entry and is left alone: the caller recomputes it. With an intercept
+  // the columns are centred, so it stays at the mean of y.
+  bool cd_cross(double l1, double l2) {
+    const int m = static_cast<int>(E_.size());
+    extend_cross();
+    // the gradient from q_, free of the rounding errors of earlier updates
+    if (!scanned_) scan_.load(*s_.scan, q_.data(), s_.rows);
+    scanned_ = true;
+    grad_.resize(m);
+    double bound;
+    for (int k = 0; k < m; ++k) {
+      const int jj = E_[k];
+      grad_[k] = scan_.estimate(cols_[jj], center_[jj], scale_[jj], bound);
+    }
+    for (;;) {
+      at_.resize(m);
+      for (int k = 0; k < m; ++k) at_[k] = k;
+      const double dlx = cycle_cross(l1, l2);
+      npasses_ += 1.0;
+      if (npasses_ > s_.maxit) return false;
+      if (dlx < thr_) return true;
+      at_.clear();
+      for (int k = 0; k < m; ++k) if (beta_[E_[k]] != 0.0) at_.push_back(k);
+      for (;;) {
+        const double dlx2 = cycle_cross(l1, l2);
+        npasses_ += 1.0;
+        if (npasses_ > s_.maxit) return false;
+        if (dlx2 < thr_) break;
+      }
+    }
+  }
+
   // One cycle over the members of `list` for a sparse design, then the
   // intercept. The working residual is q_ + shift * w_, so that centring a
   // column costs nothing per row; sq is its sum.
@@ -894,6 +1009,7 @@ class PathFitter {
   bool kkt_violated_scan(double l1) {
     if (gerr_.empty()) gerr_.assign(pc_, 0.0);
     scan_.load(*s_.scan, q_.data(), s_.rows);
+    scanned_ = true;
     for (int pass = 0; pass < 2; ++pass) {
       viol_.clear();
       for (int jj = 0; jj < pc_; ++jj) {
@@ -1033,6 +1149,7 @@ class PathFitter {
   // Squared-error residual wn * (y - eta) into q_, recomputed exactly from the
   // coefficients; returns the weighted mean squared error.
   double residual_gauss() {
+    scanned_ = false;
     double mse = 0.0;
     for (int i = 0; i < n_; ++i) {
       const double r = y_[i] - eta_[i];
@@ -1060,7 +1177,7 @@ class PathFitter {
     for (int jj = 0; jj < pc_; ++jj)
       strong_[jj] = inE_[jj] || reaches(jj, cut * pf_[jj]);
     for (;;) {
-      if (!cd(l1, l2)) return false;
+      if (!(cross_ ? cd_cross(l1, l2) : cd(l1, l2))) return false;
       recompute_eta();
       mse = residual_gauss();
       if (!(s_.scan != nullptr ? kkt_violated_scan(l1) : kkt_violated(l1))) return true;

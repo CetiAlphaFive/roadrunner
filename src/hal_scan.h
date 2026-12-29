@@ -72,6 +72,15 @@ struct ScanCols {
 
   std::size_t from(int j) const { return static_cast<std::size_t>(ptr[j]); }
 
+  // The operations of X'q for every column, in units of one nonzero cell.
+  double cost() const {
+    double c = 0.0;
+    for (const HalSet& s : sets) c += s.cost();
+    for (std::size_t j = 0; j < set_of.size(); ++j)
+      if (set_of[j] < 0) c += static_cast<double>(from(static_cast<int>(j) + 1) - from(static_cast<int>(j)));
+    return c;
+  }
+
   double dot(int j, const double* q) const {
     const std::size_t lo = from(j), len = from(j + 1) - lo;
     if (!row16.empty()) return dot(row16.data() + lo, val ? val + lo : nullptr, len, q);
