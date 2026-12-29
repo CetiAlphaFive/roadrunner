@@ -48,6 +48,7 @@ const double kCrossCost = 150.0;   // hal(): solve on cross products when X'q co
                                    // many passes over a column,
 const int kCrossCols = 4;          // and there are at most this many columns per row
 const double kCrossBits = 800.0;   // or, against HalBits, columns^2 / rows is at most this
+const int kRebuild = 10;           // hal(): cd()'s residual is rebuilt at every tenth lambda
 const double kFsml = 1e-5;       // gaussian stop: relative change in R^2 below this
 
 // Status codes returned per path.
@@ -227,6 +228,8 @@ class PathFitter {
   std::vector<int> at_;              // the members being cycled, by place in E_
   HalInner inner_;                   // hal(): products of the nonzero members (hal_inner.h),
   std::vector<int> rank_;            // and the place of a column among them, or -1
+  int solves_ = 0;                   // hal(): lambdas solved so far, and
+  bool keep_ = false;                // whether cd() leaves its residual in q_
 
   // setup() for the gaussian family from the folds' shared cross products.
   // Returns false, with nothing set, when the path has to be set up from its
@@ -845,7 +848,8 @@ class PathFitter {
   // Coordinate descent on E for the current quadratic approximation: a full
   // cycle over E, then cycles over the nonzero coefficients until they
   // settle, then another full cycle, until a full cycle changes nothing. The
-  // caller recomputes q afterwards, so changes still pending are dropped.
+  // caller recomputes q afterwards, so changes still pending are dropped,
+  // unless keep_ is set.
   bool cd(double l1, double l2) {
     if (sp()) return cd_sparse(l1, l2);
     const int m = static_cast<int>(E_.size());
@@ -863,7 +867,14 @@ class PathFitter {
       cycle(l1, l2, dlx, pend);
       npasses_ += 1.0;
       if (npasses_ > s_.maxit) return false;
-      if (dlx < thr_) return true;
+      if (dlx < thr_) {
+        if (keep_ && bits_.on())
+          bits_.sweep(kn_, q_.data(), pend.nu, pend.at, pend.d, pend.d0, 0, nullptr, nullptr);
+        else if (keep_)
+          kn_.cd_sweep(q_.data(), w_.data(), pend.nu, pend.x, pend.d, pend.d0, 0, nullptr, n_,
+                       nullptr, nullptr, false);
+        return true;
+      }
       mask_.assign(nb, 0);
       for (int k = 0; k < m; ++k)
         if (beta_[E_[k]] != 0.0) mask_[k / 4] |= 1 << (k % 4);
@@ -1399,6 +1410,15 @@ class PathFitter {
     return mse;
   }
 
+  // hal(): the same from the residual cd() left in q_.
+  double residual_kept() {
+    scanned_ = false;
+    double mse = 0.0;
+    for (int i = 0; i < n_; ++i)
+      if (wn_[i] > 0.0) mse += q_[i] * q_[i] / wn_[i];
+    return mse;
+  }
+
   // Gaussian solve at one lambda: one coordinate-descent solve on E (the loss
   // is quadratic), then the combined-strategy KKT checks as above.
   bool solve_gauss(double lam, double lam_prev, double& mse) {
@@ -1416,10 +1436,16 @@ class PathFitter {
     const double cut = s_.alpha * (2.0 * lam - lam_prev);
     for (int jj = 0; jj < pc_; ++jj)
       strong_[jj] = inE_[jj] || reaches(jj, cut * pf_[jj]);
+    keep_ = lazy_ && exact_zeros_free() && !cross_ && ++solves_ % kRebuild != 0;
     for (;;) {
       if (!(cross_ ? cd_cross(l1, l2) : cd(l1, l2))) return false;
-      recompute_eta();
-      mse = residual_gauss();
+      // (the null model is rebuilt: the stopping rule reads the sign of its R^2)
+      if (keep_ && std::any_of(E_.begin(), E_.end(), [&](int jj) { return beta_[jj] != 0.0; })) {
+        mse = residual_kept();
+      } else {
+        recompute_eta();
+        mse = residual_gauss();
+      }
       if (!(s_.scan != nullptr ? kkt_violated_scan(l1) : kkt_violated(l1))) return true;
     }
   }
