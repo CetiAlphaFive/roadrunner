@@ -52,6 +52,9 @@ struct Kernels {
                  double lo, double* v, double* q);
   double (*loglik)(const double* y, const double* pr, const double* w, int n,
                    double lo);
+  double (*bit_sweep)(double* q, int nu, const unsigned* xu, const int* cu,
+                      const double* du, double d0, int nd, const unsigned* xn,
+                      const int* cn, int n, double* g);  // hal_bits.h
 };
 
 const Kernels& kernels();       // the build for this processor

@@ -20,6 +20,7 @@
 #include <Rcpp.h>
 
 #include "enet_loss.h"
+#include "hal_bits.h"
 #include "hal_cols.h"
 #include "hal_eta.h"
 #include "hal_paths.h"
@@ -216,6 +217,7 @@ class PathFitter {
   bool cross_ = false;               // hal(): solve on the cross products of E_
   bool scanned_ = false;             // scan_ holds the current q_
   HalEta sets_;                      // hal(): X b by coordinate sets
+  HalBits bits_;                     // hal(), indicators: the members of E_
   HalScan row_;                      // the cross products of one member
   std::shared_ptr<double> cp_;       // they, cpm_ members so far, cpld_ apart
   std::size_t cpm_ = 0, cpld_ = 0;
@@ -532,6 +534,9 @@ class PathFitter {
     cross_ = s_.scan != nullptr && gauss_ && !cov_ && s_.alpha == 1.0 &&
       static_cast<double>(pc_) <= static_cast<double>(kCrossCols) * n_ &&
       s_.scan->cost() <= kCrossCost * n_;
+    if (lazy_ && !cross_ && s_.scan->val == nullptr && exact_zeros_free() &&
+        std::equal(wn_.begin() + 1, wn_.end(), wn_.begin()))
+      bits_.setup(*s_.scan, s_.rows, wn_[0]);
     return true;
   }
 
@@ -551,6 +556,12 @@ class PathFitter {
       if (!((std::fabs(g_[jj]) + gerr_[jj]) / pf_[jj] < least)) viol_.push_back(jj);
     correlate(viol_);
     for (int jj : viol_) gerr_[jj] = 0.0;
+  }
+
+  // hal(): whether rounding may move the solution. A relaxed fit, dfmax and pmax
+  // can hang on whether a coefficient is zero to the last bit.
+  bool exact_zeros_free() const {
+    return s_.scan != nullptr && !s_.relax && s_.dfmax < 0 && s_.pmax < 0;
   }
 
   bool sp() const { return s_.x.sparse(); }
@@ -672,7 +683,8 @@ class PathFitter {
 
   void add_to_E(int jj) {
     inE_[jj] = 1;
-    need(jj);
+    if (bits_.on()) bits_.add(cols_[jj], center_[jj], scale_[jj]);
+    else need(jj);
     E_.push_back(jj);
   }
 
@@ -705,6 +717,7 @@ class PathFitter {
     const double* x[4];
     double d[4];
     double d0 = 0.0;
+    int at[4];  // their places in E_
   };
 
   // One cycle of coordinate descent over the members of E_ marked in mask_,
@@ -727,19 +740,25 @@ class PathFitter {
       if (!mask_[b]) continue;
       const int size = std::min(4, m - 4 * b);
       const bool fresh = csize_[b] != size;
-      int at[4], id[4], nd = 0;
+      int at[4], id[4], in[4], nd = 0;
       const double* xn[4];
       for (int t = 0; t < size; ++t) {
         if (!fresh && !(mask_[b] >> t & 1)) continue;
         at[nd] = t;
+        in[nd] = 4 * b + t;
         id[nd] = E_[4 * b + t];
         xn[nd] = col_ptr(id[nd]);
         ++nd;
       }
       double* C = C_.data() + static_cast<std::size_t>(b) * 16;
       double g[4];
-      kn_.cd_sweep(q, w, pend.nu, pend.x, pend.d, pend.d0, nd, xn, n_, g,
-                   fresh ? C : nullptr, false);
+      if (bits_.on()) {
+        bits_.sweep(kn_, q, pend.nu, pend.at, pend.d, pend.d0, nd, in, g);
+        if (fresh) bits_.cross(b, C);
+      } else {
+        kn_.cd_sweep(q, w, pend.nu, pend.x, pend.d, pend.d0, nd, xn, n_, g,
+                     fresh ? C : nullptr, false);
+      }
       pend.nu = 0;
       pend.d0 = 0.0;
       if (fresh) {
@@ -757,12 +776,15 @@ class PathFitter {
         dlx = std::max(dlx, vj * d * d);
         for (int h = k + 1; h < nd; ++h) g[h] -= d * C[4 * at[k] + at[h]];
         pend.x[pend.nu] = xn[k];
+        pend.at[pend.nu] = in[k];
         pend.d[pend.nu] = d;
         ++pend.nu;
       }
     }
     if (!s_.intercept) return;
-    const double s = kn_.cd_sweep(q, w, pend.nu, pend.x, pend.d, pend.d0, 0,
+    const double s = bits_.on()
+      ? bits_.sweep(kn_, q, pend.nu, pend.at, pend.d, pend.d0, 0, nullptr, nullptr)
+      : kn_.cd_sweep(q, w, pend.nu, pend.x, pend.d, pend.d0, 0,
                                   nullptr, n_, nullptr, nullptr, true);
     pend.nu = 0;
     pend.d0 = s / v0_;
@@ -992,17 +1014,23 @@ class PathFitter {
     std::vector<const double*> x;
     std::vector<double> b;
     double a0 = b0_;
-    // (a relaxed fit can hang on whether a coefficient is zero to the last bit)
-    const bool by_set = s_.scan != nullptr && !s_.relax;
+    const bool by_set = exact_zeros_free();
     if (by_set) {
       sets_.start(*s_.scan);
       for (int jj : E_) if (beta_[jj] != 0.0) sets_.count(cols_[jj]);
     }
+    int place = -1;
     for (int jj : E_) {
+      ++place;
       if (beta_[jj] == 0.0) continue;
       const double bx = beta_[jj] / scale_[jj];
       if (by_set && sets_.take(cols_[jj], bx)) {
         a0 -= center_[jj] * bx;
+        continue;
+      }
+      if (bits_.on()) {
+        a0 -= center_[jj] * bx;
+        bits_.take(place, bx);
         continue;
       }
       x.push_back(col_ptr(jj));
@@ -1011,6 +1039,7 @@ class PathFitter {
     kn_.lincomb_ptr(x.data(), b.data(), static_cast<int>(x.size()), a0, n_,
                     eta_.data());
     if (by_set) sets_.add(s_.rows, eta_.data());
+    if (bits_.on()) bits_.add_to(kn_, eta_.data());
   }
 
   // Newton (IRLS) loop on E. Converged when the Newton step moves no
@@ -1132,7 +1161,14 @@ class PathFitter {
 
   // Correlates the columns of viol_ and adds the violators to E.
   bool join_violators(double l1) {
-    correlate(viol_);
+    if (bits_.on()) {  // (no dense column for a certain violator)
+      std::vector<int> unsure;
+      for (int jj : viol_)
+        if (!(std::fabs(g_[jj]) - gerr_[jj] > l1 * pf_[jj])) unsure.push_back(jj);
+      correlate(unsure);
+    } else {
+      correlate(viol_);
+    }
     bool viol = false;
     for (int jj : viol_) {
       if (s_.scan != nullptr) gerr_[jj] = 0.0;
