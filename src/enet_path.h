@@ -20,6 +20,7 @@
 #include <Rcpp.h>
 
 #include "enet_loss.h"
+#include "hal_paths.h"
 #include "hal_scan.h"
 #include "rr_simd.h"
 
@@ -111,6 +112,8 @@ struct PathSpec {
   const FoldSums* sums = nullptr;  // gaussian: shared sums; `rows` is then empty
   int out = -1;                    // with sums: the fold left out (-1: none)
   const ScanCols* scan = nullptr;  // hal(), gaussian: the nonzero cells of x (hal_scan.h)
+  HalGrid* grid = nullptr;         // hal(): the paths run side by side (hal_paths.h),
+  bool leads = false;              // and this one, the full-data path, gives the lambdas
 };
 
 // One fitted path, coefficients on the original scale.
@@ -135,6 +138,20 @@ struct PathOut {
     while (!(lambda[j] >= s && s > lambda[j + 1])) ++j;
     lo = j;
     fr = (lambda[j] - s) / (lambda[j] - lambda[j + 1]);
+  }
+  // The path as it is when no more than `kept` lambdas are asked for (hal();
+  // no relaxed fits).
+  void cut(int kept) {
+    if (L < kept) return;
+    status = kOk;
+    status_at = 0;
+    L = kept;
+    lambda.resize(kept);
+    a0.resize(kept);
+    devratio.resize(kept);
+    beta.start.resize(kept + 1);
+    beta.idx.resize(beta.start[kept]);
+    beta.val.resize(beta.start[kept]);
   }
 };
 
@@ -1255,24 +1272,33 @@ class PathFitter {
     for (int jj = 0; jj < pc_; ++jj)
       if (pf_[jj] > 0.0) gmax = std::max(gmax, std::fabs(g_[jj]) / pf_[jj]);
     const double lmax = gmax / std::max(s_.alpha, kAlphaFloor);
-    const bool user = s_.ulam != nullptr;
-    const int nlam = user ? s_.nulam : s_.nlambda;
-    dvec lam(nlam);
-    if (user) {
-      for (int k = 0; k < nlam; ++k) lam[k] = s_.ulam[k];
+    const bool follows = s_.grid != nullptr && !s_.leads;
+    const bool user = s_.ulam != nullptr || follows;
+    dvec lam;
+    if (follows) {
+      const std::vector<double>& given = s_.grid->lambdas();
+      lam.assign(given.begin(), given.end());
+    } else if (user) {
+      lam.assign(s_.ulam, s_.ulam + s_.nulam);
     } else {
+      lam.resize(s_.nlambda);
       const double ratio = s_.ratio > 0.0 ? s_.ratio : ((n_ < s_.p) ? 1e-2 : 1e-4);
       lam[0] = lmax;
-      for (int k = 1; k < nlam; ++k)
-        lam[k] = lmax * std::pow(ratio, static_cast<double>(k) / (nlam - 1));
+      for (int k = 1; k < s_.nlambda; ++k)
+        lam[k] = lmax * std::pow(ratio, static_cast<double>(k) / (s_.nlambda - 1));
     }
+    const int nlam = static_cast<int>(lam.size());
+    if (s_.leads) s_.grid->publish(std::vector<double>(lam.begin(), lam.end()));
     // Ridge keeps every column in the solve; the strong rule never prunes it.
     if (gauss_ && s_.alpha <= 0.0)
       for (int jj = 0; jj < pc_; ++jj) if (!inE_[jj]) add_to_E(jj);
     std::vector<char> ever(pc_, 0);
     int n_ever = 0;
     double lam_prev = lmax;
+    bool ending = false;  // a fold that follows meets the stopping rule
     for (int k = 0; k < nlam; ++k) {
+      if (follows && s_.grid->past(k, ending)) break;
+      if (s_.leads) s_.grid->reach(k);
       if (!user && k == 0 && (!gauss_ || s_.alpha >= kAlphaFloor)) {
         // lambda_max: the null model (with the unpenalised predictors),
         // recorded without solving. For alpha below the floor the first
@@ -1301,14 +1327,15 @@ class PathFitter {
         break;
       }
       record(o, lam[k], dr);
-      if (!user && k + 1 >= kMnlam) {
+      ending = false;
+      if ((!user || (follows && s_.ulam == nullptr)) && k + 1 >= kMnlam) {
         // (each family by glmnet's rule; counts and survival look back over four steps)
         const bool flat = gauss_ ? dr - dr_prev < kFsml * dr
           : s_.fam == kPoisson ? dr - o.devratio[k - (kMnlam - 1)] < 10.0 * kFdev * dr
           : s_.fam == kCox ? dr - o.devratio[k - (kMnlam - 1)] < 100.0 * kFdev * dr
                                : dr - dr_prev < kFdev;
-        if (flat || dr > kDevmax) break;
-        if (s_.dfmax >= 0 && nz > s_.dfmax) break;
+        ending = flat || dr > kDevmax || (s_.dfmax >= 0 && nz > s_.dfmax);
+        if (ending && !user) break;
       }
       lam_prev = lam[k];
       dr_prev = dr;
