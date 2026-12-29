@@ -8,10 +8,14 @@
 // in compressed column form (slots i, p, x of a dgCMatrix).
 
 #include <Rcpp.h>
+#include <RcppParallel.h>
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
 #include <vector>
+#include "rr_fpenv.h"
+
+// [[Rcpp::depends(RcppParallel)]]
 
 namespace {
 
@@ -37,15 +41,20 @@ std::uint64_t hash_column(const std::vector<int>& rows, const std::vector<double
 
 }  // namespace
 
+#include "hal_basis.h"
+
 // x      n x p matrix of predictors (already shifted and scaled).
 // cols   one integer vector per coordinate set (1-based columns of x).
 // knots  one matrix per coordinate set, a knot per row.
 // order  0 or 1.
 // reduce drop columns that are all zero, columns that are constant 1 (order 0)
 //        and columns identical to an earlier one. FALSE when predicting.
+// nthreads  the result is the same for any number (src/hal_basis.h).
 // [[Rcpp::export]]
 Rcpp::List hal_design_cpp(const Rcpp::NumericMatrix& x, const Rcpp::List& cols,
-                          const Rcpp::List& knots, int order, bool reduce) {
+                          const Rcpp::List& knots, int order, bool reduce,
+                          int nthreads = 1) {
+  if (nthreads > 1) return hal_design_threads(x, cols, knots, order, reduce, nthreads);
   const int n = x.nrow();
   const bool binary = order == 0;
   const R_xlen_t nset = cols.size();
@@ -141,7 +150,8 @@ Rcpp::List hal_design_cpp(const Rcpp::NumericMatrix& x, const Rcpp::List& cols,
 // The same matrix, dense.
 // [[Rcpp::export]]
 Rcpp::NumericMatrix hal_dense_cpp(const Rcpp::IntegerVector& i, const Rcpp::NumericVector& p,
-                                  const Rcpp::NumericVector& x, int n) {
+                                  const Rcpp::NumericVector& x, int n, int nthreads = 1) {
+  if (nthreads > 1) return hal_dense_threads(i, p, x, n, nthreads);
   const R_xlen_t nc = p.size() - 1;
   Rcpp::NumericMatrix out(n, nc);
   for (R_xlen_t j = 0; j < nc; ++j) {

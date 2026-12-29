@@ -191,7 +191,8 @@ hal.default <- function(x, y, max_degree = NULL, smoothness = 1L, num_knots = NU
   if (cells > 4e9)
     stop("hal: the basis would have ", sum(vapply(kn$knots, nrow, 1L)), " columns for ", n,
          " rows, which is too large; lower max_degree or num_knots.", call. = FALSE)
-  des <- hal_design_cpp(x, kn$cols, kn$knots, smoothness, TRUE)
+  threads <- .hal_threads(nthreads)
+  des <- hal_design_cpp(x, kn$cols, kn$knots, smoothness, TRUE, threads)
   nb <- length(des$set)
   if (nb < 1L)
     stop("hal: no basis function varies on the data (is every predictor constant?).",
@@ -202,7 +203,7 @@ hal.default <- function(x, y, max_degree = NULL, smoothness = 1L, num_knots = NU
     cols = kn$cols[used],
     knots = lapply(used, function(t) kn$knots[[t]][des$knot[des$set == t], , drop = FALSE]))
   degree <- lengths(kn$cols)[des$set]
-  H <- .hal_matrix(des)
+  H <- .hal_matrix(des, nthreads = threads)
   # the nonzero cells and the coordinate sets, which the path fitter reads to check
   # columns (src/hal_scan.h)
   if (is.matrix(H)) {
@@ -225,6 +226,18 @@ hal.default <- function(x, y, max_degree = NULL, smoothness = 1L, num_knots = NU
     na.medians = na_medians, na.modes = na_modes, na.action = na.action, call = cl)
   class(out) <- "hal"
   out
+}
+
+# The threads for the basis, chosen as enet() chooses its own. An invalid
+# nthreads gives 1 here; enet() then reports it.
+.hal_threads <- function(nthreads) {
+  k <- suppressWarnings(as.integer(nthreads))
+  if (length(k) != 1L || is.na(k) || k < 0L) return(1L)
+  if (k == 0L) {
+    o <- getOption("roadrunner.nthreads", 0L)
+    if (!is.null(o) && o > 0L) k <- as.integer(o)
+  }
+  if (k == 0L) RcppParallel::defaultNumThreads() else k
 }
 
 # The number of knots per predictor for each degree.
@@ -278,7 +291,7 @@ hal.default <- function(x, y, max_degree = NULL, smoothness = 1L, num_knots = NU
 
 # The basis matrix from hal_design_cpp(): dense, or sparse when that is much
 # smaller and the Matrix package is there.
-.hal_matrix <- function(des, sparse = NULL) {
+.hal_matrix <- function(des, sparse = NULL, nthreads = 1L) {
   nb <- length(des$set)
   if (is.null(sparse)) {
     density <- length(des$x) / (as.numeric(des$n) * nb)
@@ -289,7 +302,7 @@ hal.default <- function(x, y, max_degree = NULL, smoothness = 1L, num_knots = NU
     if (as.numeric(des$n) * nb > 2^31 - 1)
       stop("hal: the basis matrix is too large; install the Matrix package, or lower ",
            "max_degree or num_knots.", call. = FALSE)
-    return(hal_dense_cpp(des$i, des$p, des$x, des$n))
+    return(hal_dense_cpp(des$i, des$p, des$x, des$n, nthreads))
   }
   if (length(des$x) > .Machine$integer.max)
     stop("hal: the basis matrix is too large; lower max_degree or num_knots.", call. = FALSE)

@@ -1138,8 +1138,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // hal_design_cpp
-Rcpp::List hal_design_cpp(const Rcpp::NumericMatrix& x, const Rcpp::List& cols, const Rcpp::List& knots, int order, bool reduce);
-RcppExport SEXP _roadrunner_hal_design_cpp(SEXP xSEXP, SEXP colsSEXP, SEXP knotsSEXP, SEXP orderSEXP, SEXP reduceSEXP) {
+Rcpp::List hal_design_cpp(const Rcpp::NumericMatrix& x, const Rcpp::List& cols, const Rcpp::List& knots, int order, bool reduce, int nthreads);
+RcppExport SEXP _roadrunner_hal_design_cpp(SEXP xSEXP, SEXP colsSEXP, SEXP knotsSEXP, SEXP orderSEXP, SEXP reduceSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1148,13 +1148,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const Rcpp::List& >::type knots(knotsSEXP);
     Rcpp::traits::input_parameter< int >::type order(orderSEXP);
     Rcpp::traits::input_parameter< bool >::type reduce(reduceSEXP);
-    rcpp_result_gen = Rcpp::wrap(hal_design_cpp(x, cols, knots, order, reduce));
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(hal_design_cpp(x, cols, knots, order, reduce, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
 // hal_dense_cpp
-Rcpp::NumericMatrix hal_dense_cpp(const Rcpp::IntegerVector& i, const Rcpp::NumericVector& p, const Rcpp::NumericVector& x, int n);
-RcppExport SEXP _roadrunner_hal_dense_cpp(SEXP iSEXP, SEXP pSEXP, SEXP xSEXP, SEXP nSEXP) {
+Rcpp::NumericMatrix hal_dense_cpp(const Rcpp::IntegerVector& i, const Rcpp::NumericVector& p, const Rcpp::NumericVector& x, int n, int nthreads);
+RcppExport SEXP _roadrunner_hal_dense_cpp(SEXP iSEXP, SEXP pSEXP, SEXP xSEXP, SEXP nSEXP, SEXP nthreadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1162,7 +1163,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type p(pSEXP);
     Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type x(xSEXP);
     Rcpp::traits::input_parameter< int >::type n(nSEXP);
-    rcpp_result_gen = Rcpp::wrap(hal_dense_cpp(i, p, x, n));
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(hal_dense_cpp(i, p, x, n, nthreads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1914,8 +1916,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_frf_cpp_harrell_c", (DL_FUNC) &_roadrunner_frf_cpp_harrell_c, 3},
     {"_roadrunner_frf_cpp_surv_grf_predict", (DL_FUNC) &_roadrunner_frf_cpp_surv_grf_predict, 15},
     {"_roadrunner_frf_cpp_w4_perm", (DL_FUNC) &_roadrunner_frf_cpp_w4_perm, 4},
-    {"_roadrunner_hal_design_cpp", (DL_FUNC) &_roadrunner_hal_design_cpp, 5},
-    {"_roadrunner_hal_dense_cpp", (DL_FUNC) &_roadrunner_hal_dense_cpp, 4},
+    {"_roadrunner_hal_design_cpp", (DL_FUNC) &_roadrunner_hal_design_cpp, 6},
+    {"_roadrunner_hal_dense_cpp", (DL_FUNC) &_roadrunner_hal_dense_cpp, 5},
     {"_roadrunner_krls_kernel_cpp", (DL_FUNC) &_roadrunner_krls_kernel_cpp, 4},
     {"_roadrunner_krls_kernel_pred_cpp", (DL_FUNC) &_roadrunner_krls_kernel_pred_cpp, 5},
     {"_roadrunner_krls_eig_cpp", (DL_FUNC) &_roadrunner_krls_eig_cpp, 2},
