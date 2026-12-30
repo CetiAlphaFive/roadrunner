@@ -17,6 +17,7 @@ accuracy work something fixed to check against.
 | Learner | Lean | What is covered | Tests |
 |---|---|---|---|
 | `ols()` | `RR/Ols/` | [README-ols.md](README-ols.md) | `tests/testthat/test-lean-ols.R` |
+| `enet()`, `ridge()`, `lasso()` | `RR/Enet/` | [README-enet.md](README-enet.md) | `tests/testthat/test-lean-enet.R` |
 
 ## Layout
 
