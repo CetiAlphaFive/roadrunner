@@ -39,7 +39,8 @@ fitted values (`fit`) and the weighted sum of squares (`wrss`).
 * Invariances: `normalP_smul`, `gain_smul`, `isBest_scale` (rescaling the
   residuals: an affine change of `y`), `gram_rowEquiv`, `xty_rowEquiv` (row
   order), `normalP_weightScale` (a common factor on the weights is a factor on
-  `lam`).
+  `lam`). Repeated rows, the loss path and the cross-product updates of the
+  right-hand sides are in `Weights.lean`.
 -/
 
 set_option linter.unusedSectionVars false
@@ -538,8 +539,9 @@ theorem gain_rowEquiv (e : ι' ≃ ι) (w : ι → F) (B : ι → κ → F) (u :
 
 /-- A common factor `c` on the weights is the same as dividing `lam` by `c`:
 `(c w, c lam)` and `(w, lam)` give the same fit. (`bgam()` rescales the
-weights to mean one and leaves `lam` alone, so only the relative sizes of the
-weights matter.) -/
+weights to mean one, so only their relative sizes matter; a `lambda_fixed` is
+applied to the rescaled weights, a calibrated `lam` follows them: see
+`repeated_rows` in `Weights.lean`.) -/
 theorem normalP_weightScale {c : F} (hc : c ≠ 0) (w : ι → F) (B : ι → κ → F)
     (P : Matrix κ κ F) (u : ι → F) (lam : F) (β : κ → F) :
     NormalP (fun i => c * w i) B P u (c * lam) β ↔ NormalP w B P u lam β := by

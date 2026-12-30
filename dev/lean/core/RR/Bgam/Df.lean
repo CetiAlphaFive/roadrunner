@@ -5,8 +5,10 @@ import RR.Bgam.Fit
 
 With `lambda_method = "df"` (the default), `.bgam_lambda_from_df()` chooses
 `lam_j` so that the effective degrees of freedom of the base-learner, the
-trace of its smoother matrix `B (B'B + lam P)⁻¹ B'` (unweighted), equal
-`df_target`. `bgam_pencil_cpp()` diagonalises `B'B` and `P` together once,
+trace of its smoother matrix `B (B'B + lam P)⁻¹ B'`, equal `df_target`. With
+observation weights the smoother is `B (B'WB + lam P)⁻¹ B'W` and `G = B'WB`
+takes the place of `B'B` below (`trace_smoother_weighted`, `df_weightScale`
+in `Weights.lean`). `bgam_pencil_cpp()` diagonalises `G` and `P` together once,
 after which the trace is `dfPencil mu lam = Σ mu / (mu + lam (1 - mu))`, and
 `uniroot()` searches `lam` in `[1e-6, 1e8]`.
 
@@ -33,7 +35,8 @@ variable {F : Type*} [Field F] [LinearOrder F] [IsStrictOrderedRing F]
 variable {ι κ : Type*} [Fintype ι] [Fintype κ]
 
 /-- The degrees of freedom as the code evaluates them, from the joint
-spectrum `mu` of `B'B` and `P` (`df_fn` in `.bgam_lambda_from_df()`). -/
+spectrum `mu` of `B'B` (`B'WB` with weights) and `P` (`df_fn` in
+`.bgam_lambda_from_df()`). -/
 def dfPencil (mu : κ → F) (lam : F) : F := ∑ k, mu k / (mu k + lam * (1 - mu k))
 
 /-- The unweighted Gram matrix is `B'B`. -/

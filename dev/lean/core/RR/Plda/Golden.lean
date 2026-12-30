@@ -1,6 +1,7 @@
 import RR.Plda.Basic
 import RR.Plda.Step
 import RR.Plda.Deflate
+import RR.Plda.Rank
 import RR.Plda.Classify
 
 /-!
@@ -28,6 +29,14 @@ require `plda()` and its engine to reproduce them.
   vector for `lambda = 0`; that nothing is left for a third vector
   (`ex4.nothing_left`); the scores and predicted classes of eight new rows
   with one and with two discriminant vectors.
+* `ex1`: three classes of 2, 8 and 8 rows, one predictor: the case where the
+  comparisons of the solver are equalities. Proved: the same quantities
+  (`A = (4)`, `d = 4`); that the only entry of `A b` equals the threshold at
+  `lambda = 2` (`ex1.at_threshold`) and the pass gives zero for every
+  `lambda ≥ 2` and either penalty (`ex1.zero`, `ex1.zero_fused`); that `B` has
+  rank at most one (`ex1.rank_le`), so that after the first vector nothing is
+  left (`ex1.nothing_left`, by the rank rule); that a zero second vector does
+  not change the scores (`ex1.score_eq`, `ex1.score2_eq`).
 * `tvA` … `tvD`: inputs and outputs of the fusion step (1-D total-variation
   denoising) with their certificates, and the fused-lasso signal approximation
   obtained by soft-thresholding the output.
@@ -234,6 +243,95 @@ theorem ex4.score2_eq :
 theorem ex4.pred1_ok : ∀ t, IsPred (ex4.sc1 t) (ex4.pred1 t) := by decide +kernel
 
 theorem ex4.pred2_ok : ∀ t, IsPred (ex4.sc2 t) (ex4.pred2 t) := by decide +kernel
+
+/-! ### Example `ex1` -/
+
+def ex1.X : Matrix (Fin 18) (Fin 1) ℚ := ![![5], ![3], ![2], ![0], ![2], ![0], ![2], ![0], ![2], ![0], ![(-1)], ![(-3)], ![(-1)], ![(-3)], ![(-1)], ![(-3)], ![(-1)], ![(-3)]]
+def ex1.y : Fin 18 → Fin 3 := ![0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2]
+def ex1.mean : Fin 1 → ℚ := ![0]
+def ex1.sd : Fin 1 → ℚ := ![1]
+def ex1.pi : Fin 3 → ℚ := ![1/9, 4/9, 4/9]
+def ex1.M : Fin 3 → Fin 1 → ℚ := ![![4], ![1], ![(-2)]]
+def ex1.A : Matrix (Fin 1) (Fin 1) ℚ := ![![4]]
+
+theorem ex1.mu_eq : mu ex1.X = ex1.mean := by decide +kernel
+
+theorem ex1.sd_ok : IsSd ex1.X ex1.y ex1.sd := by unfold IsSd; decide +kernel
+
+theorem ex1.prior_eq : propPrior ex1.y = ex1.pi := by decide +kernel
+
+theorem ex1.M_eq : stdMean ex1.X ex1.y ex1.sd = ex1.M := by decide +kernel
+
+theorem ex1.A_eq : between ex1.pi ex1.M = ex1.A := by decide +kernel
+
+theorem ex1.A_symm : ex1.Aᵀ = ex1.A := by decide +kernel
+
+theorem ex1.A_psd : ∀ v, 0 ≤ maha ex1.A v := fun v => by
+  rw [← ex1.A_eq]; exact maha_between_nonneg _ (by decide +kernel) _ v
+
+
+def ex1.d : ℚ := 4
+def ex1.v : Fin 1 → ℚ := ![1]
+def ex1.rt : Fin 3 → ℚ := ![1/3, 2/3, 2/3]
+def ex1.B : Matrix (Fin 3) (Fin 1) ℚ := ![![4/3], ![2/3], ![(-4/3)]]
+def ex1.D1 : Matrix (Fin 1) (Fin 1) ℚ := ![![1]]
+def ex1.D2 : Matrix (Fin 1) (Fin 2) ℚ := ![![1, 0]]
+def ex1.Xnew : Fin 6 → Fin 1 → ℚ := ![![5], ![3], ![5/2], ![1], ![(-1/2)], ![(-3)]]
+def ex1.sc : Fin 6 → Fin 3 → ℚ := ![![(-1/2), (-8), (-49/2)], ![(-1/2), (-2), (-25/2)], ![(-9/8), (-9/8), (-81/8)], ![(-9/2), 0, (-9/2)], ![(-81/8), (-9/8), (-9/8)], ![(-49/2), (-8), (-1/2)]]
+
+/-- The leading eigenpair: with one predictor the unit vector is `(1)`. -/
+theorem ex1.lead : IsLead ex1.A ex1.d ex1.v :=
+  ⟨by decide +kernel, by decide +kernel,
+    top_of_between (![0] : Fin 1 → ℚ) ![![0]] (by decide +kernel) (by decide +kernel)⟩
+
+theorem ex1.sign : SignOK ex1.v := by unfold SignOK; decide +kernel
+
+/-- At `lambda = 2` the entry of `A b` equals the threshold `d * lambda / 2`
+exactly: the comparison rounding used to decide. -/
+theorem ex1.at_threshold : (ex1.A *ᵥ ex1.v) 0 = ex1.d * 2 / 2 := by decide +kernel
+
+theorem ex1.pass_zero : softv (ex1.d * 2 / 2) (ex1.A *ᵥ ex1.v) = 0 := by decide +kernel
+
+/-- For `lambda ≥ 2` the pass ends at zero (the general theorem applied). -/
+theorem ex1.zero {lam : ℚ} (hlam : 2 ≤ lam) {b b' : Fin 1 → ℚ} (hb : b ⬝ᵥ b ≤ 1) :
+    IsStepL1 ex1.A ex1.d lam b b' ↔ b' = 0 :=
+  isStepL1_zero_of_two_le ex1.A_symm ex1.A_psd ex1.lead.top hlam hb
+
+/-- ... and with the fused penalty, whatever the pairs. -/
+theorem ex1.zero_fused {r : Type} [Fintype r] {lo hi : r → Fin 1} {lam lam2 : ℚ}
+    (hlam : 2 ≤ lam) (hlam2 : 0 ≤ lam2) {b b' : Fin 1 → ℚ} (hb : b ⬝ᵥ b ≤ 1)
+    (h : IsStep ex1.A lo hi ex1.d lam lam2 b b') : b' = 0 :=
+  isStep_zero_of_two_le ex1.A_symm ex1.A_psd ex1.lead.top hlam hlam2 hb h
+
+theorem ex1.rt_sq : ∀ g, ex1.rt g ^ 2 = ex1.pi g := by decide +kernel
+
+theorem ex1.B_eq : bmat ex1.rt ex1.M = ex1.B := by decide +kernel
+
+theorem ex1.BtB : ex1.Bᵀ * ex1.B = ex1.A := by decide +kernel
+
+/-- One predictor: `B` has rank at most one (it is also below the number of
+classes, `rank_bmat_lt_card`). -/
+theorem ex1.rank_le : ex1.B.rank ≤ 1 := by
+  rw [← ex1.B_eq]; exact rank_bmat_le_card _ _
+
+theorem ex1.rank_lt : ex1.B.rank < 3 := by
+  rw [← ex1.B_eq]
+  exact rank_bmat_lt_card ex1.rt ex1.pi ex1.rt_sq _ (by decide +kernel) (by decide +kernel)
+
+/-- After the first vector nothing is left, by the rank rule: a second
+discriminant vector is zero. -/
+theorem ex1.nothing_left : deflated ex1.B (fun _ : Unit => ex1.B *ᵥ ex1.v) = 0 :=
+  deflated_eq_zero_of_rank ex1.B (fun k l h => absurd rfl h) (fun _ => by decide +kernel)
+    (fun _ => ⟨ex1.v, rfl⟩) (by simpa using ex1.rank_le)
+
+theorem ex1.score_eq :
+    (fun t => score ex1.D1 ex1.M (fun _ => 0) (zscore ex1.mean ex1.sd (ex1.Xnew t))) = ex1.sc := by
+  decide +kernel
+
+/-- A zero second vector changes no score. -/
+theorem ex1.score2_eq :
+    (fun t => score ex1.D2 ex1.M (fun _ => 0) (zscore ex1.mean ex1.sd (ex1.Xnew t))) = ex1.sc := by
+  decide +kernel
 
 /-! ### Fusion step `tvA` -/
 

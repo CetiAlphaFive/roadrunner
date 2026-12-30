@@ -25,7 +25,9 @@ For every nuisance (outcome; treatment; the arm models `mu0`, `mu1`):
 * **Folds.** With `folds = K`, `build_folds()` shuffles the rows and deals the
   labels `1..K` round-robin along the shuffled order; with `cluster`, it does
   that to the distinct clusters and every row gets the fold of its cluster.
-  A `folds` vector of length `n` is used as given (any labels).
+  A `folds` vector of length `n` is used as given (any labels); given
+  together with `cluster` it must be constant within every cluster
+  (`RespectsClusters`), or `meep()` stops and names a cluster.
 * **Cross-fitting.** For fold `k` and each learner: fit on the rows outside
   fold `k` (arm models: those of them in the arm), with their responses and
   case weights; predict the rows of fold `k`. With fewer than two training
@@ -38,7 +40,9 @@ For every nuisance (outcome; treatment; the arm models `mu0`, `mu1`):
 * **Weights.** `"stack"`: minimise `Σ i, w i * (y i - Σ j, Z i j * β j)²` over
   `β ≥ 0` (no intercept; squared error also for binomial nuisances; rows with
   all learners present) by the Lawson-Hanson active-set loop of
-  `.meep_nnls()` with tolerance `1e-10`, then divide `β` by its sum; if the
+  `.meep_nnls()` with the relative tolerance `1e-10` (a learner enters
+  while its score exceeds `1e-10 * ‖z_j‖ * ‖y‖`; a coefficient counts as
+  positive above `1e-10 * ‖y‖ / ‖z_j‖`), then divide `β` by its sum; if the
   sum is zero, equal weights. `"average"`: equal weights over the learners
   that predicted anything. `"best"`: weight one on the first learner with the
   smallest loss.
@@ -59,12 +63,18 @@ For every nuisance (outcome; treatment; the arm models `mu0`, `mu1`):
 | `Learner ι D α P`, `Learner.Local` | a learner: training rows and data to a prediction function; "uses the data of its training rows only" | `spec$fit(X[tr, ], resp[tr], fam, weights[tr], hp)`, `spec$predict` |
 | `trainRows f rows k` | eligible rows outside fold `k` | `tr <- which(fold_id != k)`, `intersect(tr, arm_rows)` |
 | `oof`, `oofMat` | out-of-fold prediction of a row (`none` with fewer than two training rows); the matrix | the fold loop of `meep()`, `oof_matrix` |
-| `RespectsClusters cl f` | folds keep clusters together | `cluster` |
+| `RespectsClusters cl f` | folds keep clusters together | `cluster`; `.meep_check_fold_clusters()` for a fold vector |
+| `recallL` | a learner that hands back the data of its training rows (for `oof_cluster_leak`) | |
 | `tunedOof` | settings chosen on all rows, then used in every fold | `tune = "once"` |
 | `sanitize lim p` | `NA` beyond the limit | `abs_limit` |
 | `residual y yhat` | `y - yhat` | `y_resid`, `d_resid` |
 | `NonNeg`, `IsNNLS w Z y β`, `NNKKT` | the stacking problem, its solutions, its optimality conditions | `ensemble = "stack"`, `.meep_combine()` |
-| `SuppIn`, `LSOn`, `LHStop tol w Z y P β`, `stepBack` | zero outside the passive set; least squares on it; the state in which the loop stops; the step back | `.meep_nnls()` |
+| `SuppIn`, `LSOn`, `stepBack` | zero outside the passive set; least squares on it; the step back | `.meep_nnls()` |
+| `nz2 w Z j`, `ny2 w y` | `‖z_j‖² = Σ i, w i * Z i j ^ 2`, `‖y‖² = Σ i, w i * y i ^ 2` | `nrm^2` (the diagonal of `crossprod(A)`), `nb^2` |
+| `RelSmall tol w Z y β j` | the score of column `j` is at most `tol * ‖z_j‖ * ‖y‖` (written with squares, so over any ordered field) | `grad > tol_grad` fails |
+| `RelPos tol w Z y β j` | the coefficient of column `j` is above `tol * ‖y‖ / ‖z_j‖` | `z > tol_coef` |
+| `LHStopRel tol w Z y P β` | the state in which the loop stops: least squares on `P`, positive there, `RelSmall` elsewhere | the exit of the `while` loop |
+| `LHStop tol w Z y P β` | the same with an absolute `tol` (what the code did before; kept to state what was wrong with it) | |
 | `normalize`, `equalW`, `stackW A β` | divide by the sum; equal weights; the weights used | `wa / s`, the fallbacks of `.meep_combine()` |
 | `used`, `applyW row v` | learners used for a row; the ensemble prediction with renormalised weights | `.meep_apply_weights()` |
 | `averageW`, `IsBest perf j`, `bestW` | `"average"`; first learner with the smallest loss; all weight on it | `.meep_combine()`, `which.min` |
@@ -89,6 +99,8 @@ Cross-fitting (`Crossfit.lean`), for any fold assignment and any learners with `
 | `oof_honest` | **honesty of a column**: the out-of-fold prediction of row `i` does not change when the data of the rows of `i`'s fold (responses, predictors other than `i`'s own, weights, arm membership) are changed in any way; in particular it does not depend on `y i` |
 | `oofMat_honest` | the same for every column of the matrix |
 | `oof_honest_cluster` | with folds that keep clusters together, it does not depend on any row of `i`'s cluster |
+| `respectsClusters_iff` | folds keep clusters together exactly when no row has a row of its own cluster among the training rows of its fold: what `meep()` checks for a fold vector given with `cluster` |
+| `oof_cluster_leak` | the condition is needed: when two rows of a cluster are in different folds there is a `Local` learner whose out-of-fold prediction of one changes with the data of the other alone |
 | `tunedOof_honest`, `tuned_not_honest` | with `tune = "once"` this holds only as far as the chosen settings do not change; an explicit example where a row's response reaches its own out-of-fold prediction through the settings |
 | `oof_relabel`, `oof_rowEquiv`, `oof_equivariant` | fold labels do not matter; the order of the rows does not (for a learner that ignores it); a change of the data that a learner passes through to its predictions (units of the response) passes through to the matrix |
 | `sanitize_eq` | the guard does nothing to a prediction within the limit |
@@ -103,6 +115,9 @@ Stacking (`Stack.lean`)
 | `nnls_fit_unique` | all solutions have the same fitted values, also when the weights are not unique (two learners that agree) |
 | `nnls_gap`, `nnls_gap_tol` | any `β` is within `2 * (Σ β' j * score j - Σ β j * score j)` of any competitor `β'` |
 | `lh_stop_gap`, `lh_stop_isNNLS` | the state in which the loop stops (least squares on the passive set, positive there, no score above `tol` elsewhere) is within `2 * tol * Σ β' j` of every `β' ≥ 0`; exact for `tol = 0` |
+| `lh_stop_rel_gap`, `lh_stop_rel_gap_real`, `lh_stop_rel_isNNLS` | **the relative rule**: the state `LHStopRel` is within `2 * tol * ‖y‖ * Σ β' j * ‖z_j‖` of every `β' ≥ 0` (over any ordered field with bounds `c j ≥ ‖z_j‖`, `m ≥ ‖y‖`; over `ℝ` with the square roots); every term has the units of the objective; exact for `tol = 0` |
+| `relSmall_unit`, `relPos_unit`, `lhStopRel_unit`, `lhStopRel_scale` | **units do not matter**: with column `j` multiplied by `a j > 0` and the response by `b > 0`, `β` passes each test exactly when `b / a j * β j` does for the new data, with the same `tol` and passive set; so the set of states in which the loop may stop is equivariant, and for a common factor (the case of `meep()`) it is the same set |
+| `lh_enter_rel`, `wsum_mul_sq_le` | the two relative tests fit together: a column that fails `RelSmall` and enters has a coefficient that passes `RelPos` in the new least-squares solution (weighted Cauchy-Schwarz without square roots), so it is not thrown out again at once; false for an absolute tolerance |
 | `lsOn_min`, `lh_enter_pos` | the variable that enters (positive score) lowers the objective strictly and gets a positive coefficient in the new least-squares solution |
 | `stepBack_nonneg`, `stepBack_le` | the step back stays non-negative and does not raise the objective |
 | `nnls_le_nonneg`, `nnls_le_single`, `nnls_mse_le` | **before normalisation** the stack has an in-sample out-of-fold squared error no larger than every single learner, and than every non-negative combination |
@@ -132,6 +147,8 @@ Worked examples (`Golden.lean`, generated by `golden/meep.py`; learners of `Simp
 | `exE`, `stack_not_honest` | same out-of-fold matrix, response changed in one row: that row's stacked prediction changes |
 | `exF` | adding a constant to the response and to every prediction changes the weights |
 | `exG`, `exH`, `exI` | dealing folds; a row with a missing prediction; an isotonic regression (`isIso`) and calibrated values |
+| `exJ` | a problem and the same in units a million times smaller, `tol = 1e-10`: the solution `(1, 0)` is a stopping state of the relative rule in both (`stop`, `s.stop`), the zero vector in neither (`zero_not_stop`); with the absolute rule the zero vector is a stopping state in the small units and not in the original ones (`absolute_depends_on_units`) |
+| `exK` | six rows in three clusters: a fold vector that keeps them together (`good_respects`), one that does not (`bad_splits`), and the row that leaks (`bad_leak`) |
 
 ## What the theorems say about honesty
 
@@ -152,26 +169,48 @@ Three things are not covered by that, and the Lean states each:
 
 ## Findings
 
-Reported, not fixed (the two checks are marked `skip("known issue: ...")` in
-the test file):
+Two faults were found while writing this specification; both are fixed, and
+the checks that were skipped now run.
 
-1. **The stacking weights depend on the units of the response.**
-   `.meep_nnls()` compares the score with an absolute `tol = 1e-10`. For a
-   response of small scale the loop stops early or never starts:
-   `.meep_nnls(cbind(1:3, 1) * 1e-6, (1:3) * 1e-6)` returns `c(0, 0)`, the
-   exact solution is `c(1, 0)` (`isNNLS_scale`), and `meep()` then uses equal
-   weights. `lh_stop_gap` shows what the tolerance guarantees: an objective
-   within `2 * tol * Σ β'` of the optimum, which is no guarantee when the
-   objective itself is of order `1e-12`.
-2. **A `folds` vector is not checked against `cluster`.** The documentation
-   of `cluster` says each cluster lands in one fold; with a fold vector that
-   splits clusters `meep()` cross-fits across them without a warning, and
-   `oof_honest_cluster` does not apply.
+1. **The stacking weights depended on the units of the response** (fixed).
+   `.meep_nnls()` compared the score with an absolute `tol = 1e-10`. For a
+   response of small scale the loop stopped early or never started:
+   `.meep_nnls(cbind(1:3, 1) * 1e-6, (1:3) * 1e-6)` returned `c(0, 0)`, the
+   exact solution is `c(1, 0)` (`isNNLS_scale`), and `meep()` then used equal
+   weights (`exJ.absolute_depends_on_units`). Both tolerances are now
+   relative (`RelSmall`, `RelPos`). The set of stopping states is equivariant
+   (`lhStopRel_unit`), the bound on the distance from the optimum is in the
+   units of the objective (`lh_stop_rel_gap`), and the entering variable
+   passes the test of a coefficient (`lh_enter_rel`). Tested: a factor that is
+   a power of two multiplies the output of `.meep_nnls()` by `b / a` bit for
+   bit and leaves the weights of `.meep_combine()` identical; any other
+   factor to rounding; `meep()` with responses from `1e-12` to `1e9` times
+   the original (`test-lean-meep.R`, `test-bug-055-meep-stack-units.R`).
+   Results for data of order one: identical bit for bit on 18,077 of 18,077
+   random problems without nearly identical columns; with two columns that
+   differ by `1e-9` the weights are not determined and can come out
+   differently, with fitted values equal to `1.4e-7` and an objective within
+   `1e-10 * ‖y‖²`. Not scale-free and left alone: products of numbers below
+   about `1e-154` underflow in `crossprod()`; the guard `abs_limit` has a
+   floor of `1e6` in the units of the response.
+2. **A `folds` vector was not checked against `cluster`** (fixed). The
+   documentation of `cluster` says each cluster lands in one fold; with a
+   fold vector that split clusters `meep()` cross-fitted across them without
+   a warning, and `oof_honest_cluster` did not apply. `meep()` now checks
+   `RespectsClusters` (`.meep_check_fold_clusters()`, `respectsClusters_iff`)
+   and stops with the name of a split cluster; `oof_cluster_leak` shows the
+   condition cannot be dropped. A fold vector that keeps clusters together
+   is used as given, and `cluster` goes on to the tuning as before
+   (`test-bug-056-meep-folds-cluster.R`). Still open, not a fault of the
+   cross-fitting: without `tune.control`, the cross-validation that `bgam`
+   and `plda` run inside their own fit (on training rows only) does not know
+   the clusters; `rr_tune()` does. `?meep` says so.
 3. Not a bug, by design: **normalising the weights can make the stack worse
    in sample than the best single learner** (`normalised_can_be_worse`), and
    the weights are **not invariant to adding a constant** to the response
    (`exF.shift`), because the least-squares problem has neither an intercept
-   nor a sum-to-one constraint. The documentation claims neither property.
+   nor a sum-to-one constraint. `?meep` (section *What is honest, and the
+   stacking weights*) now says both, and what honesty does not cover.
 
 ## What is not proved, only tested
 
@@ -194,7 +233,11 @@ Lean does not read the R code. The link is `tests/testthat/test-lean-meep.R`:
   a fold changed), with clusters; that the stacked prediction does move; row
   order, fold labels, units; the optimality conditions, `LHStop`, the gap
   bounds and uniqueness of the fitted values at the output of
-  `.meep_nnls()` (also with identical columns); the entering variable and
+  `.meep_nnls()` (also with identical columns); `LHStopRel`, `RelPos` and
+  `lh_stop_rel_gap_real` at its output for problems in units from `1e-9` to
+  `1e9`, with a column of zeros, and with per-column factors; exact
+  equivariance for powers of two; the check of a fold vector against
+  clusters against `RespectsClusters` on random folds; the entering variable and
   the step back; the stack against every single learner; convexity of the
   ensemble prediction; integer weights against repeated rows; the
   calibration map is monotone and within bounds, and `isoreg`'s fit is no
@@ -207,8 +250,9 @@ Lean does not read the R code. The link is `tests/testthat/test-lean-meep.R`:
   the training rows only; not tested here), hyperparameter freezing.
 * How the shuffled order is drawn; that the Lawson-Hanson loop terminates,
   its iteration cap, the ridge and pseudo-inverse fallback for a singular
-  passive block, and floating-point rounding (the passive test is `> tol`,
-  not `> 0`).
+  passive block (it works on the system scaled to unit diagonal, so it does
+  not depend on units either; tested, not proved), and floating-point
+  rounding.
 * The pool-adjacent-violators algorithm of `isoreg` (only what it must
   return, `IsIso`), ties among the predictions in the calibration, the rule
   that calibration needs ten rows and both classes.

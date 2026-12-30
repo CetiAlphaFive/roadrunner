@@ -100,7 +100,8 @@
 #'   used internally (a value of `1` corresponds to one unit of
 #'   `sd(X[, k])`).
 #' @param lambda Optional ridge penalty.  If `NULL` (default), selected
-#'   by golden-section search on the LOO error.
+#'   by golden-section search on the LOO error. A supplied value is used as
+#'   given, also with `approx = "nystrom"`.
 #' @param derivative Logical.  If `TRUE` (default), compute pointwise
 #'   marginal effects and their average per variable.  Requires `vcov`.
 #' @param binary Logical.  If `TRUE` (default), columns of `X` with
@@ -110,18 +111,28 @@
 #' @param vcov Logical.  If `TRUE` (default), compute the coefficient
 #'   covariance and the variance of average marginal effects.
 #' @param weights Optional vector of observation weights (length `n`,
-#'   strictly positive). Internally normalised to mean 1. Implements
-#'   weighted KRLS via a `D K D` transform where `D = diag(sqrt(w))`.
-#'   `weights = rep(1, n)` is byte-identical to the unweighted path.
+#'   strictly positive). Internally normalised to mean 1, so their scale
+#'   does not matter. They are case weights: the columns of `X` and `y` are
+#'   centred and scaled by their weighted means and weighted standard
+#'   deviations, and the fit minimises the weighted squared error (weighted
+#'   KRLS via a `D K D` transform where `D = diag(sqrt(w))`). Whole-number
+#'   weights act as numbers of copies of the rows, up to a conversion of
+#'   `lambda` and `sigma`; see *Weights* in Details.
+#'   `weights = rep(1, n)` is byte-identical to the unweighted path, and so
+#'   are any equal weights up to rounding. Not available with
+#'   `approx = "nystrom"`.
 #' @param L,U Optional lower / upper bracket for the lambda search.  If
-#'   `NULL`, defaults follow `KRLS::krls()`.
+#'   `NULL`, defaults follow `KRLS::krls()`. With `approx = "nystrom"` they
+#'   bound its leave-one-out search in the same way.
 #' @param tol Tolerance for the lambda golden section.  Default `1e-6`
 #'   (fixed, independent of `n`; was `1e-3 * n` in earlier versions).
 #'   A fixed small tolerance gives 6-digit lambda precision regardless
-#'   of sample size.
+#'   of sample size. Also the tolerance of the search of
+#'   `approx = "nystrom"`.
 #' @param eigtrunc Optional eigenvalue truncation cutoff in `(0, 1]`.
 #'   When set, eigenvalues below `eigtrunc * max(d)` are dropped from
-#'   the solve.  `NULL` (default) keeps all eigenvalues.
+#'   the solve.  `NULL` (default) keeps all eigenvalues. Not available
+#'   with `approx = "nystrom"` (an error).
 #' @param lambda.method Lambda-selection rule. `"loo"` (default) uses
 #'   the closed-form leave-one-out golden-section search; `"cv"`
 #'   uses K-fold CV over a grid (`nfold > 0` required). `"gcv"` uses
@@ -129,8 +140,9 @@
 #'   Wahba 1979) using the same eigendecomposition; recommended when
 #'   `n` is large or LOO behaves unstably. `"mll"` (since v0.0.0.9049)
 #'   selects lambda by minimising the negative Type-II marginal log-
-#'   likelihood in the same eigenbasis. Incompatible with
-#'   `approx = "nystrom"`.
+#'   likelihood in the same eigenbasis. `approx = "nystrom"` chooses
+#'   lambda by leave-one-out error only: `"cv"`, `"gcv"` and `"mll"` give an
+#'   error with it.
 #' @param whichkernel Kernel choice. `"gaussian"` (default) preserves
 #'   the full back-compatible Gaussian RBF kernel. `"linear"` uses the
 #'   inner-product kernel `K_ij = x_i' x_j`. `"poly1"`, `"poly2"`,
@@ -285,8 +297,38 @@
 #' trials within 1% of the best, the one with the widest kernel is used: with little signal,
 #' a very narrow kernel scores as well as any while it reproduces the training rows.
 #'
+#' **Weights**
+#'
+#' With `weights`, write `w` for the weights divided by their mean. Each column
+#' of `X`, and `y`, is centred at its weighted mean `m = sum(w * x) / n` and
+#' divided by its weighted standard deviation
+#' `sqrt(sum(w * (x - m)^2) / (n - 1))`; the coefficients then minimise
+#' `sum(w * (ys - K c)^2) + lambda * sum(c * K c)` on the standardised data.
+#' Multiplying all weights by a constant changes nothing, and equal weights
+#' give the unweighted fit.
+#'
+#' Whole-number weights are numbers of copies. Let the data with row `i`
+#' repeated `weights[i]` times have `N` rows, and
+#' `kappa = N * (n - 1) / (n * (N - 1))`. The unweighted fit to the repeated
+#' data with `sigma = s` and `lambda = l` and the weighted fit to the distinct
+#' rows with `sigma = s * kappa` and `lambda = l * n / N` have the same
+#' predictions and marginal effects. (For `whichkernel = "linear"` and
+#' `"poly1"` to `"poly4"`, of degree `d`: `poly_c * kappa` and
+#' `lambda = l * n / N * kappa^d`.) The conversion is there because the weights
+#' are rescaled to mean one and both fits use the divisor `n - 1`, of their
+#' own number of rows, in the standard deviations. The default `sigma` and the
+#' leave-one-out choice of `lambda` count each row once, whatever its weight
+#' (the left-out unit is a row with its whole weight), so at the defaults the
+#' two fits agree only approximately.
+#'
+#' `Looe` is then `sd(y)` times the sum of `w[i]` times the squared
+#' leave-one-out residual of row `i` on the standardised scale, with `sd(y)`
+#' the weighted standard deviation. `R2` is computed without the weights.
+#' Fits with unequal `weights` made before v0.0.0.9107 standardised without
+#' the weights.
+#'
 #' @note
-#' At a fixed `(sigma, lambda)` fits remain byte-identical to all earlier
+#' At a fixed `(sigma, lambda)` unweighted fits remain byte-identical to all earlier
 #' versions of roadrunner KRLS.  The four defaults changed in v0.0.0.9040
 #' (`sigma`, `tol` and two of tuning) only affect results
 #' when those arguments are left at `NULL` / at their default.  Restore any
@@ -298,8 +340,10 @@
 #' `sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)`.
 #'
 #' `approx = "nystrom"` is currently incompatible with observation
-#' `weights` and with user-supplied lambda-search bracket `L`/`U`/`tol`.
-#' Both error with a clear message at fit time. `vcov = TRUE` is
+#' `weights`, with `eigtrunc` and with `lambda.method` other than `"loo"`.
+#' Each errors with a clear message at fit time. A supplied `lambda` is used
+#' as given, and `L`, `U`, `tol` bound and stop its leave-one-out search as
+#' on the exact route. `vcov = TRUE` is
 #' supported in the single-fit Nystrom path but the resulting `vcov`
 #' is for the m-length dual coefficients, not the n-length kernel
 #' coefficients. Phase 3 may extend these.
@@ -327,7 +371,9 @@
 #'   multiplied by `sd(y)`, so its units are `[y^2 / sd_y] = [y]`.  This
 #'   is preserved for downstream compatibility with code that consumed
 #'   `KRLS::krls()` output; it is **not** the LOO MSE in raw-`y`
-#'   squared units.
+#'   squared units. With `weights` each squared residual is multiplied by
+#'   its weight (rescaled to mean one) and `sd(y)` is the weighted standard
+#'   deviation; see *Weights* in Details.
 #'
 #' @references Hainmueller, J. and C. Hazlett (2014).  "Kernel
 #'   Regularized Least Squares: Reducing Misspecification Bias with a
@@ -520,6 +566,15 @@ krls.default <- function(X, y,
   if (lambda.method == "mll" && identical(approx, "nystrom")) {
     stop("krls: lambda.method = 'mll' is not supported with approx = 'nystrom'.",
          call. = FALSE)
+  }
+  if (identical(approx, "nystrom")) {
+    if (lambda.method == "cv")
+      stop("krls: lambda.method = 'cv' is not available with approx = 'nystrom' ",
+           "(its lambda is chosen by leave-one-out error, or supplied). ",
+           "Use lambda.method = 'loo' or approx = 'exact'.", call. = FALSE)
+    if (!is.null(eigtrunc))
+      stop("krls: eigtrunc is not available with approx = 'nystrom'. ",
+           "Use approx = 'exact'.", call. = FALSE)
   }
 
   ## --- Phase Q5 (v0.0.0.9050): logistic-loss compose-rule gates -----
@@ -765,7 +820,11 @@ krls.default <- function(X, y,
 
   ## --- standardise -------------------------------------------------
   X.init     <- X
-  X.init.sd  <- apply(X.init, 2L, sd)
+  ## With weights that are not all equal the means and standard deviations
+  ## are the weighted ones (.krls_wscale); otherwise mean() and sd() as before.
+  std_w <- if (!is.null(w_norm) && any(weights != weights[1L]))
+    .krls_wscale(X.init, y, w_norm)
+  X.init.sd  <- if (is.null(std_w)) apply(X.init, 2L, sd) else std_w$X_sds
   if (any(X.init.sd == 0)) {
     const <- which(X.init.sd == 0)
     stop("at least one column in X is a constant, please remove the constant(s): ",
@@ -778,10 +837,11 @@ krls.default <- function(X, y,
     y.init.sd   <- 1.0
     y.init.mean <- 0.0
   } else {
-    y.init.sd   <- apply(y.init, 2L, sd)
-    y.init.mean <- mean(y.init)
+    y.init.sd   <- if (is.null(std_w)) apply(y.init, 2L, sd) else std_w$y_sd
+    y.init.mean <- if (is.null(std_w)) mean(y.init) else std_w$y_mean
   }
-  Xs <- scale(X.init, center = TRUE, scale = X.init.sd)
+  Xs <- scale(X.init, center = if (is.null(std_w)) TRUE else std_w$X_means,
+              scale = X.init.sd)
   if (is_logistic) {
     ys <- as.numeric(y.init)
   } else {
@@ -893,6 +953,26 @@ krls.default <- function(X, y,
       tol = 1e-6, L0 = .Machine$double.eps,
       L_step = 10.0, U_start_from_n = TRUE
     )
+    ## A supplied `lambda` is used as given; `L`, `U`, `tol` replace the
+    ## bounds and the stopping tolerance of the leave-one-out search (as on
+    ## the exact route). With none of them the list is as before.
+    if (!is.null(lambda)) {
+      stopifnot(is.numeric(lambda), length(lambda) == 1, lambda > 0)
+      lambda_args_nys$lambda <- as.numeric(lambda)
+    } else {
+      if (!is.null(tol)) {
+        stopifnot(is.numeric(tol), length(tol) == 1, tol > 0)
+        lambda_args_nys$tol <- as.numeric(tol)
+      }
+      if (!is.null(L)) {
+        stopifnot(is.numeric(L), length(L) == 1, L >= 0)
+        lambda_args_nys$L <- as.numeric(L)
+      }
+      if (!is.null(U)) {
+        stopifnot(is.numeric(U), length(U) == 1, U > 0)
+        lambda_args_nys$U <- as.numeric(U)
+      }
+    }
 
     nys <- krls_nystrom_fit_cpp(
       Xs, Z_std, ys, sigma, lambda_args_nys,
@@ -980,9 +1060,11 @@ krls.default <- function(X, y,
       n = n, d = d, trace = trace, na.action = na.action,
       na.medians = na_medians, factor_info = factor_info,
       encoding_info = encoding_info, cl = cl,
-      y = y, nthreads = nthreads_eff
+      y = y, nthreads = nthreads_eff,
+      X.init.sd = X.init.sd
     )
     out$na.modes <- na_modes
+    if (!is.null(std_w)) out$std <- std_w
     ## Bagging (logistic) below the main return path; reuse same loop.
     n_boot <- as.integer(n.boot)
     if (is.na(n_boot) || n_boot < 0L) n_boot <- 0L
@@ -1307,7 +1389,11 @@ krls.default <- function(X, y,
   }
 
   Looe <- Le * as.numeric(y.init.sd)
-  R2   <- 1 - (var(as.numeric(y.init - yfitted)) / (as.numeric(y.init.sd)^2))
+  ## R2 stays the unweighted one: unweighted variance of the residuals over
+  ## the unweighted variance of y.
+  R2   <- 1 - (var(as.numeric(y.init - yfitted)) /
+               (if (is.null(std_w)) as.numeric(y.init.sd)^2
+                else stats::var(as.numeric(y.init))))
 
   # --- residual variance model (Phase 6) ---------------------------
   # Effective degrees of freedom for the smoother: trace of the hat
@@ -1376,6 +1462,9 @@ krls.default <- function(X, y,
   out$factor_info <- factor_info
   out$encoding_info <- encoding_info
   out$weights <- if (!is.null(w_norm)) w_norm else NULL
+  ## Weighted fits carry the means and standard deviations they were
+  ## standardised with; predict() uses them (.krls_scales).
+  if (!is.null(std_w)) out$std <- std_w
   if (!is.null(cv_diag)) out$cv <- cv_diag
   if (!is.null(varmod_info)) out$varmod <- varmod_info
 
@@ -1467,6 +1556,7 @@ krls.default <- function(X, y,
         sigma_vec = f_b$sigma_vec,
         lambda    = f_b$lambda
       )
+      if (!is.null(f_b$std)) boot_reps[[b]]$std <- f_b$std
     }
     out$boot <- list(replicates = boot_reps, n.boot = n_boot,
                      idx = idx_list)
@@ -1722,8 +1812,9 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   if (nrow(object$X) < 2L) {
     stop("object$X has fewer than 2 rows; sd cannot be recomputed")
   }
-  Xmeans <- colMeans(object$X)
-  Xsd    <- apply(object$X, 2L, sd)
+  sc     <- .krls_scales(object)
+  Xmeans <- sc$X_means
+  Xsd    <- sc$X_sds
   if (any(!is.finite(Xsd)) || any(Xsd == 0)) {
     stop("at least one stored X column has zero or non-finite sd; ",
          "object$X may have been mutated after fit")
@@ -1752,9 +1843,11 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   vcov.fit <- se.fit.out <- NULL
   need_se <- isTRUE(se.fit) || interval == "pint"
   if (need_se && !is_logistic_obj) {
-    vcov.c.raw  <- object$vcov.c * as.vector(1 / var(as.vector(object$y)))
+    vcov.c.raw  <- object$vcov.c *
+      (if (is.null(object$std)) as.vector(1 / var(as.vector(object$y)))
+       else 1 / sc$y_sd^2)
     vcov.fitted <- tcrossprod(Knew %*% vcov.c.raw, Knew)
-    sd_y2       <- as.numeric(apply(object$y, 2L, sd))^2
+    sd_y2       <- sc$y_sd^2
     vcov.fit    <- sd_y2 * vcov.fitted
     se.fit.out  <- matrix(sqrt(diag(vcov.fit)), ncol = 1L)
   } else if (need_se && is_logistic_obj) {
@@ -1766,8 +1859,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   }
   ## Phase Q5: skip y-standardisation un-do under logistic (yhat IS eta).
   if (!is_logistic_obj) {
-    sd_y_train <- as.numeric(apply(object$y, 2L, sd))
-    mean_y_train <- mean(object$y)
+    sd_y_train <- sc$y_sd
+    mean_y_train <- sc$y_mean
     yhat <- (yhat * sd_y_train) + mean_y_train
   }
 
@@ -1786,8 +1879,9 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       for (b in seq_along(reps)) {
         Rb <- reps[[b]]
         if (is.null(Rb)) next
-        Xmeans_b <- colMeans(Rb$X)
-        Xsd_b    <- apply(Rb$X, 2L, sd)
+        sc_b     <- .krls_scales(Rb)
+        Xmeans_b <- sc_b$X_means
+        Xsd_b    <- sc_b$X_sds
         # Skip replicates with degenerate X (zero sd).
         if (any(!is.finite(Xsd_b)) || any(Xsd_b == 0)) next
         Xs_b <- scale(Rb$X, center = Xmeans_b, scale = Xsd_b)
@@ -1803,8 +1897,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                       obj_kernel_type, obj_poly_c)
         yhat_b <- as.numeric(Kn_b %*% Rb$coeffs)
         if (!is_logistic_obj) {
-          sd_yb  <- as.numeric(apply(Rb$y, 2L, sd))
-          yhat_b <- yhat_b * sd_yb + mean(Rb$y)
+          sd_yb  <- sc_b$y_sd
+          yhat_b <- yhat_b * sd_yb + sc_b$y_mean
         } else {
           ## Bag on the LINK scale; sigmoid later for prob/response.
           yhat_b <- pmin(pmax(yhat_b, -30), 30)
@@ -1952,7 +2046,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   }
 
   w_tr_central <- if (!is.null(object$weights)) as.numeric(object$weights) else NULL
-  sd_y_central <- as.numeric(apply(object$y, 2L, sd))
+  sc_c <- .krls_scales(object)
+  sd_y_central <- sc_c$y_sd
   central_var <- one_var(Xs_mat, Xn_mat, V_obj, d_obj,
                           object$lambda, pred_sigma_vec,
                           w_tr_b = w_tr_central)
@@ -1967,13 +2062,14 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       ## we have Xs (training std space), Xn (newdata std space), and
       ## the central object$X_means / X_sds (via colMeans / apply on the
       ## stored object$X). Reconstruct raw newdata = Xn * Xsd + Xmeans.
-      Xmeans_c <- colMeans(object$X)
-      Xsd_c    <- apply(object$X, 2L, sd)
+      Xmeans_c <- sc_c$X_means
+      Xsd_c    <- sc_c$X_sds
       X_new_raw <- sweep(sweep(Xn_mat, 2L, Xsd_c, `*`), 2L, Xmeans_c, `+`)
       for (b in seq_along(reps)) {
         Rb <- reps[[b]]
-        Xmeans_b <- colMeans(Rb$X)
-        Xsd_b    <- apply(Rb$X, 2L, sd)
+        sc_b     <- .krls_scales(Rb)
+        Xmeans_b <- sc_b$X_means
+        Xsd_b    <- sc_b$X_sds
         if (any(!is.finite(Xsd_b)) || any(Xsd_b == 0)) next
         Xs_b <- matrix(scale(Rb$X, center = Xmeans_b, scale = Xsd_b),
                        nrow(Rb$X), ncol(Rb$X))
@@ -1996,7 +2092,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
         v_b <- one_var(Xs_b, Xn_b, eo_b$vectors, eo_b$values,
                         Rb$lambda, sig_b_vec, w_tr_b = w_b)
         if (isTRUE(unscale)) {
-          sd_yb <- as.numeric(apply(Rb$y, 2L, sd))
+          sd_yb <- sc_b$y_sd
           v_b <- v_b * (sd_yb^2)
         }
         acc <- acc + v_b
@@ -2036,6 +2132,32 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
     return(.rr_num_matrix(.rr_by_name(newdata, colnames(object$X), "krls"), "krls", "newdata"))
   }
   as.matrix(newdata)   # predict.krls_rr() matches the names of a matrix itself
+}
+
+## Weighted means and standard deviations for the standardisation, for
+## weights `w` with mean one: m = sum(w * x) / n and
+## s = sqrt(sum(w * (x - m)^2) / (n - 1)) (`wmean`, `wvar` in
+## dev/lean/core/RR/Krls/Weights.lean). They do not depend on the scale of the
+## weights and equal mean() and sd() for equal weights.
+.krls_wscale <- function(X, y, w) {
+  n <- nrow(X)
+  wstat <- function(v) {
+    m <- sum(w * v) / n
+    c(m, sqrt(sum(w * (v - m)^2) / (n - 1)))
+  }
+  sx <- apply(X, 2L, wstat)
+  sy <- wstat(as.numeric(y))
+  list(X_means = sx[1L, ], X_sds = sx[2L, ], y_mean = sy[1L], y_sd = sy[2L])
+}
+
+## The means and standard deviations a fit (or a bagging replicate) was
+## standardised with: stored for a weighted fit, recomputed from the stored
+## X and y otherwise.
+.krls_scales <- function(object) {
+  if (!is.null(object$std)) return(object$std)
+  list(X_means = colMeans(object$X), X_sds = apply(object$X, 2L, sd),
+       y_mean = if (!is.null(object$y)) mean(object$y),
+       y_sd = if (!is.null(object$y)) as.numeric(apply(object$y, 2L, sd)))
 }
 
 ## Fix 1: Scale-aware sigma default.
@@ -2235,7 +2357,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                      w_norm, ard_state,
                                      n, d, trace, na.action, na.medians,
                                      factor_info, encoding_info, cl, y,
-                                     nthreads = 1L) {
+                                     nthreads = 1L, X.init.sd = NULL) {
   yvec <- as.numeric(y.init)
   w_obs_pass <- if (!is.null(w_norm)) as.numeric(w_norm) else NULL
 
@@ -2465,7 +2587,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
     colnames(derivmat_s) <- colnames(X.init)
     ## Un-standardise X scale: divide by sd(X) since y is on link scale
     ## (no y.init.sd factor under logistic).
-    X.init.sd <- apply(X.init, 2L, sd)
+    if (is.null(X.init.sd)) X.init.sd <- apply(X.init, 2L, sd)
     scale_vec <- 1.0 / X.init.sd
     derivmat <- sweep(derivmat_s, 2L, scale_vec, "*")
     avgderiv <- matrix(colMeans(derivmat), nrow = 1L,
@@ -2615,6 +2737,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       lambda    = f_b$lambda,
       loss      = "logistic"
     )
+    if (!is.null(f_b$std)) boot_reps[[b]]$std <- f_b$std
   }
   out$boot <- list(replicates = boot_reps, n.boot = n_boot,
                    idx = idx_list)
@@ -2631,7 +2754,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   binidx <- which(apply(object$X, 2L, lu) == 2L)
   if (length(binidx) == 0L) return(object)
   X <- object$X[, binidx, drop = FALSE]
-  sd_y <- stats::sd(as.numeric(object$y))
+  sd_y <- if (is.null(object$std)) stats::sd(as.numeric(object$y)) else object$std$y_sd
   hi <- X == rep(apply(X, 2L, max), each = n)          # at the maximum
   diffs <- g <- matrix(NA_real_, n, length(binidx))
   # Gaussian kernel: moving row i to the other value multiplies K[i, j] by
@@ -2639,7 +2762,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   # one, so everything follows from two matrix products with K.
   e <- rep(Inf, length(binidx))
   if (identical(as.integer(object$kernel_type), 0L)) {
-    z <- apply(X, 2L, function(v) diff(range(v)) / stats::sd(v))
+    z <- if (is.null(object$std)) apply(X, 2L, function(v) diff(range(v)) / stats::sd(v))
+         else apply(X, 2L, function(v) diff(range(v))) / object$std$X_sds[binidx]
     e <- z^2 / object$sigma_vec[binidx]
   }
   fast <- which(e < 300)                               # exp(e) stays finite

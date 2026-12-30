@@ -1,3 +1,140 @@
+# roadrunner 0.0.0.9107
+
+## Fixes found by the Lean specifications
+
+`dev/lean/core` now holds a Lean specification of every learner (what is proved and what is only tested is in its
+`README` files; `tests/testthat/test-lean-*.R` tie the code to it). Writing them turned up the faults below. Each fix
+was made against the specification: the Lean definition and worked examples were settled first, then the code.
+
+- **`logreg()` now detects separation.** On quasi-separated data (a predictor that splits the classes apart from tied
+  rows, or a factor level in which every response is the same) the fit was returned as `converged = TRUE` without a
+  warning, with coefficients such as (-74.8, 18.7) and standard errors near 1e4, although no maximum-likelihood
+  estimate exists; with complete separation the same happened once `maxit` was large enough. The fit now has
+  `$separation` (`"none"`, `"complete"` or `"quasi"`) and gives one warning when it is not `"none"`. `"complete"`
+  means the returned coefficients classify every row, which proves that no estimate exists. `"quasi"` means the next
+  scoring step is still large and moves no row towards the wrong class beyond rounding; that is a numerical test, and
+  it cannot fire at an estimate, where the step is zero. Coefficients, standard errors, `converged` and every other
+  number are unchanged; a fit that reaches `maxit` on separated data gives one warning that says both. Bootstrap
+  replicates (`n.boot`) are not tested one by one.
+- **`?predict.logreg` named the wrong default.** It said `type = "response"` is the default; the code has always
+  defaulted to `"link"` (log-odds), as `predict.glm()` does. The documentation is corrected; the code is unchanged.
+  `?logreg` now also says that `$working.weights` are those of the last step taken, as in `glm()`.
+- **`plda()` with one predictor now gives zero at `lambda = 2`.** The documentation says that at the top of the
+  default grid every coefficient is zero and the largest class is predicted. With a single predictor (or one predictor
+  alone separating the classes) the quantity the solver compares with its threshold equals the threshold exactly, and
+  rounding decided: in 116 of 300 random data sets the coefficient came back as 1 and every class was predicted. For
+  `lambda >= 2` the discriminant vectors are now zero by rule, for both penalties, without running the solver. Fits
+  with `lambda < 2` are unchanged.
+- **`plda()` no longer repeats a direction when `K` is above the rank of the class means.** The class means span at
+  most `min(ncol(x), G - 1)` dimensions. A vector asked for beyond that should be zero, but rounding left a quantity
+  that is zero in exact arithmetic near 1e-31, and the extra vector repeated an earlier one: that direction was
+  counted twice in the distances and predictions changed (with one predictor, three classes and the default `K = 2`,
+  in 34 of 40 data sets). Such vectors are now zero columns of `discrim`: by rule beyond `min(ncol(x), G - 1)`, and
+  below that (constant or repeated predictors, classes with equal means) when the quantity is at most 1e-20 of its
+  value for the first vector plus an allowance for rounding in the centring. `$K` stays as asked. Fits with `K`
+  within the rank are identical bit for bit. Cross-validation over `K` no longer sees the repeated direction as a
+  different model, so on data with fewer predictors than `G - 1` the chosen `lambda` and `K` can change (in 41 of 132
+  such random problems; in those 41 the error on fresh data fell from 0.508 to 0.482 on average).
+- **`bgam()` with weights: the smoothing penalty is calibrated on the weighted data.** With the default
+  `lambda_method = "df"` the penalty of each base-learner was found from the unweighted matrix `B'B` also when the fit
+  had `weights`, although the steps use `B'WB`. `df_target` then was not the degrees of freedom of the smoother a
+  weighted fit applies (far fewer for a predictor the weights depend on), and whole-number weights did not give the fit
+  of the data with rows repeated. The calibration now uses `B'WB`, as `mboost` does: with `mboost`'s `df = trace(S)`
+  option, weighted fits of the two packages now agree to rounding with the same selection path (before: correlation
+  0.96 on data with precision weights). Whole-number weights now give the fit, the selection path and the loss path of
+  the repeated rows when `mstop` is given, and a bagged replicate is the fit on its bootstrap sample. Unweighted fits
+  are identical bit for bit; weighted fits with `lambda_method = "df"` change. On simulated data (40 data sets each,
+  error against the true function on fresh rows) with precision weights that depend on a predictor the error fell by
+  a factor of 2.4 (n = 200) and 5 (n = 1000) with `mstop` chosen by cross-validation; with frequency weights and with
+  inverse-probability weights it was unchanged within noise under cross-validation. At a fixed `mstop` the change can
+  go either way, because the fit moves along the path at a different pace: with inverse-probability weights the error
+  was 4 to 11% higher at `mstop = 100` and 2 to 9% lower at `mstop = 300` and `1000`. `lambda_method = "fixed"` is
+  unchanged: `lambda_fixed` applies to weights rescaled to mean one, as documented now.
+- **`bgam()` with weights: a linear base-learner is centred by the weighted mean.** A predictor in `unpenalized` (or a
+  near-constant one) enters as one column, the predictor minus its mean, without an intercept of its own. The mean was
+  the unweighted one also in a weighted fit, so each step along that column moved the weighted mean of the residuals,
+  and a fit made only of linear base-learners could not reach the weighted least-squares fit however long it ran (in
+  an example with strongly varying weights the fitted values were off by up to 8.8 and the weighted residual sum of
+  squares was 13 times that of `lm(weights = )`). The centre is now the weighted mean, stored in
+  `$base_learners[[j]]$center` and used by `predict()`. Unweighted fits are unchanged.
+- **`bgam()`: `$loss_path` is the weighted loss.** With `weights` it was still the unweighted mean squared error (or
+  mean deviance), which is not what the iterations minimise and could rise from one iteration to the next (6.46, 6.13,
+  6.54 in a small example with two heavy rows, where the weighted loss goes 0.59, 0.49, 0.38). It is now `sum(w * loss) / sum(w)`, which never increases; `summary()` and the loss panel
+  of `plot()` show it. Without weights it is unchanged, and nothing else in the fit depends on it.
+- **`bgam()`: a repeated predictor no longer wins a tie in long weighted runs.** Two identical predictors have equal
+  gains and the lower index is kept. In gaussian fits with weights and enough iterations for the engine to update its
+  right-hand sides through stored cross-products, the two copies were served by products rounded in different orders,
+  their gains differed in the last bits, and the second copy was sometimes kept: the selection path and the split of
+  the coefficients depended on `mstop`. The cross-products are now formed so that both copies get the same numbers.
+  Fitted values of weighted gaussian fits on that route change in the last bits (at most 4e-15 in 960 random fits,
+  with no change of the selection path unless a column is repeated); everything else is identical.
+- **`krls(approx = "nystrom")` no longer ignores `lambda`, `L`, `U`, `tol`, `lambda.method = "cv"` and `eigtrunc`.**
+  All six were dropped without a message: a supplied `lambda` was replaced by the searched one, and the documentation
+  said `L`/`U`/`tol` give an error, which they did not. A supplied `lambda` is now used as given (the fit is ridge
+  regression on the Nystrom features with that penalty, as specified), `L` and `U` bound the leave-one-out search and
+  `tol` stops it, as on the exact route, and `lambda.method = "cv"` and `eigtrunc`, which that route does not have,
+  are errors. Calls that supply none of them give the same fit bit for bit.
+- **`krls()` weights now enter the standardisation, so they are case weights.** With `weights`, the columns of `X`
+  and `y` were centred and scaled by their unweighted means and standard deviations, and only the squared error was
+  weighted. A fit with weights `c(3, 1, ...)` was therefore not the fit to the data with the first row repeated three
+  times, for any `lambda` and `sigma`. The means and standard
+  deviations are now the weighted ones (`sum(w * x) / n` and `sqrt(sum(w * (x - m)^2) / (n - 1))` for the weights
+  `w` rescaled to mean one), also for `loss = "logistic"`, bagging and `ard = "cheap"`. With whole-number weights the
+  fit now equals the fit to the repeated rows exactly once `lambda` and `sigma` are converted (`?krls`, *Weights*: the
+  weights are rescaled to mean one and both fits divide by their own `n - 1`); the default `sigma` and the
+  leave-one-out choice of `lambda` still count each row once. **Every fit with unequal weights changes**; unweighted
+  fits and fits with equal weights do not. A weighted fit stores its means and standard deviations in `$std`, which
+  `predict()` uses; fits saved by earlier versions predict as before. In simulations at the default settings the test
+  error fell where the weights are precision weights related to the predictors (by 5% to 21%); in the other settings
+  tried it moved by between 2% down and 5% up.
+- **`?krls` now says what `Looe` is with weights**: `sd(y)` times the sum over rows of the weight (rescaled to mean
+  one) times the squared leave-one-out residual of that row, with `sd(y)` the weighted standard deviation `y` is
+  standardised with. The formula is unchanged; its value changes with the standardisation above.
+- **`ares()` decides ties between candidate terms by rule, not by rounding.** The forward pass is documented to
+  prefer, among candidates that lower the residual sum of squares equally, the predictor that comes first, then the
+  smaller knot, then the earlier parent term. Candidates that are equal in exact arithmetic differ in their last
+  digits when computed, and the scores were compared as they were: with a predictor in the data twice in different
+  units (`x` and `0.3 * x + 0.1`) the first hinge went to the second copy in 20 of 40 data sets, and a response exactly
+  linear in a predictor got a hinge pair at an arbitrary knot instead of a linear term. A score now counts as tied
+  with the largest when it is within a relative band of it: `1e-9` between the knots of one predictor under one
+  parent, `1e-6` between the resulting candidates; within a band the rule above decides. The choice is "largest score
+  first, then the preferred candidate within its band", which does not depend on the order of evaluation, so fits
+  remain identical for any `nthreads`. The term chosen lowers the residual sum of squares by at least `1 - 1e-6`
+  times what the best candidate would (proved in Lean). Fits without such near ties are unchanged bit for bit: all of
+  1,464 fits compared with the previous build (random data with `degree` 1 to 3, weights, `fast.k` 20 and 0,
+  `auto.linpreds` on and off, binomial, and 22 R data sets). The backward pass was checked for the same fault and has
+  none in practice; it is unchanged.
+- **`ares()`: the fit can depend on the origin of a predictor, and the documentation now says so.** A comment in the
+  source said MARS does not change when a predictor is shifted. That is true for hinges and for `degree = 1`, but with
+  `auto.linpreds = TRUE` and `degree >= 2` a linear term is the predictor itself, measured from 0, and as part of an
+  interaction its products with other terms change with the origin (`earth` behaves the same way). Two ways of
+  removing the dependence were tried (measuring a linear factor in an interaction from the smallest value of its
+  predictor, or from its mean) and both fitted worse on a benchmark of 10 simulated and 17 real data sets (test error
+  8% and 6% higher on the simulated sets, about 1% on the real ones), so the code is unchanged. `?ares` (Details)
+  states when the origin matters; the Lean specification proves it by a worked example.
+- **`meep()`: the stacking weights no longer depend on the units of the response.** The non-negative least-squares
+  solver behind `ensemble = "stack"` compared each learner's score with a fixed `1e-10`. For a response in small units
+  every score is below that, the solver returned all zeros, and `meep()` fell back to equal weights: multiplying `y`
+  by `1e-6` changed the weights of one fit from (0.23, 0.77) to (0, 1). Both tolerances of the solver are now relative
+  (a learner enters while its score exceeds `1e-10 * ||z_j|| * ||y||`; a coefficient counts as positive above
+  `1e-10 * ||y|| / ||z_j||`), so multiplying the response and the predictions by a positive number leaves the weights
+  unchanged: bit for bit when the number is a power of two, to rounding otherwise. The same holds for the units of
+  `weights`. For a response of ordinary size the weights are as before: identical on all 18,077 random stacking
+  problems compared, except when two learners make nearly the same predictions (differing by about `1e-9`), where the
+  weights are not determined and the fitted values agree to `1.4e-7`.
+- **`meep()` checks a `folds` vector against `cluster`.** `cluster` is documented to keep each cluster in one fold, but
+  with a fold vector it was not looked at: `meep(X, y, folds = rep_len(1:3, 30), cluster = rep(1:10, each = 3))` put
+  every cluster in three folds without a word, so rows of a cluster trained the model that predicted the others. A
+  fold vector given together with `cluster` must now be constant within every cluster; otherwise `meep()` stops and
+  names a split cluster. Folds that keep clusters together are used as given, and `folds = K` with `cluster` is
+  unchanged.
+- **`?meep` says what is honest and what is not.** A new section states that each out-of-fold column is honest; that
+  `tune = "once"` chooses settings from all rows, so this no longer holds exactly; that the stacking weights, the
+  choice of `"best"` and the calibration are fitted on all rows, so a row's stacked prediction depends on its own
+  response through them; that dividing the stacking coefficients by their sum can leave the stack worse in sample than
+  the best single learner; and that the cross-validation `bgam` and `plda` run inside their own fit does not know the
+  clusters (the tuning by `rr_tune()` does). Documentation only.
+
 # roadrunner 0.0.0.9106
 
 ## New: `hal()`, the highly adaptive lasso, with a specification checked in Lean

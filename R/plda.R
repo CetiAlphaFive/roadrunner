@@ -21,7 +21,10 @@ plda <- function(x, ...) UseMethod("plda")
 #' @param y Factor (or coercible) class label of length `nrow(x)`.
 #' @param K Number of discriminant vectors (`<= G-1`). If supplied, `K` is
 #'   fixed; if `NULL` (default), `K` is chosen by cross-validation along with
-#'   `lambda`. When you supply `lambda`, `NULL` means `G-1`.
+#'   `lambda`. When you supply `lambda`, `NULL` means `G-1`. The class means
+#'   span at most `min(ncol(x), G-1)` dimensions (fewer when predictors are
+#'   constant or repeat each other); a vector asked for beyond that is zero
+#'   (a zero column of `discrim`) and changes no prediction.
 #' @param lambda Magnitude penalty. If you supply it, it is used as given; if `NULL`
 #'   (default), it is chosen by cross-validation.
 #' @param penalty `"L1"` (default) or `"fused"`.
@@ -30,8 +33,8 @@ plda <- function(x, ...) UseMethod("plda")
 #'   supplied.
 #' @param nfold CV folds.
 #' @param lambda_grid Optional CV grid. The default is 12 values, evenly
-#'   spaced on the log scale, from 0.02 to 2. At 2 every coefficient is zero
-#'   and the largest class is predicted.
+#'   spaced on the log scale, from 0.02 to 2. At 2 (and for any `lambda`
+#'   above it) every coefficient is zero and the largest class is predicted.
 #' @param maxit MM solver maximum iterations.
 #' @param tol MM solver convergence tolerance.
 #' @param na.action How missing predictor values are handled. `"impute"`
@@ -271,7 +274,9 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 # lambda by d, the leading eigenvalue of the between-class covariance, and
 # soft-thresholds d * v at d * lambda / 2, where v is a unit vector. So the
 # useful range is the same for all data, and at lambda = 2 the discriminant is
-# zero: the fit cross-validation should choose when no predictor helps.
+# zero: the fit cross-validation should choose when no predictor helps. (The
+# engine returns zero for lambda >= 2 by rule, without a pass: with one
+# predictor the comparison is an equality.)
 .plda_lambda_grid <- function(n = 12L) exp(seq(log(0.02), log(2), length.out = n))
 
 #' @keywords internal

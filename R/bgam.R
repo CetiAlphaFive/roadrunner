@@ -88,10 +88,16 @@
 #'   `rr_encode_factors()`. Default `NULL`.
 #' @param weights Optional strictly positive numeric weight vector of length
 #'   `nrow(x)`.  Weights scale the pseudo-residual sum of squares used to
-#'   fit and to select base-learners.
+#'   fit and to select base-learners, and every other statistic of the fit is
+#'   the weighted one: the starting value, the centre of a linear
+#'   base-learner, the Gram matrix `lambda_j` is calibrated on, `$loss_path`.
 #'   The cross-validation fits use the weights too,
 #'   and the held-out loss is a weighted mean.  Only the relative sizes of the
-#'   weights matter: they are rescaled to mean one.  Default `NULL` (unweighted).
+#'   weights matter: they are rescaled to mean one.  With
+#'   `lambda_method = "df"` and `mstop` given, whole-number weights give the
+#'   fit of the data with each row repeated that many times; with
+#'   `lambda_method = "fixed"` they do after `lambda_fixed` is divided by the
+#'   mean weight.  Default `NULL` (unweighted).
 #' @param family Response family: `"gaussian"` (default, squared-error loss)
 #'   or `"binomial"` (logistic / binomial deviance, binary response).
 #' @param nu Boosting shrinkage / learning rate.  Must be in `(0, 1]`.
@@ -121,14 +127,18 @@
 #' @param df_target Target effective degrees of freedom per base-learner,
 #'   i.e. `tr(S_j(lambda_j))`.  Must be `> 1`.  Default `4`.  The ridge
 #'   penalty `lambda_j` is calibrated per predictor via `stats::uniroot`.
+#'   With `weights`, `S_j` is the smoother of the weighted fit,
+#'   `B_j (B_j'WB_j + lambda_j P_j)^-1 B_j'W`.
 #' @param lambda_method `"df"` (default): calibrate `lambda_j` from
 #'   `df_target` per predictor.  `"fixed"`: supply `lambda_j` directly via
 #'   `lambda_fixed`.
 #' @param lambda_fixed Numeric scalar or length-p vector of lambda values.
-#'   Required when `lambda_method = "fixed"`; ignored otherwise.
+#'   Required when `lambda_method = "fixed"`; ignored otherwise.  With
+#'   `weights` it is applied to weights rescaled to mean one.
 #' @param unpenalized Optional character vector of predictor column names to
 #'   enter as linear (unpenalised, no-spline) base-learners.  Useful for
-#'   known-linear covariates or binary dummies.
+#'   known-linear covariates or binary dummies.  The column is centred by its
+#'   training mean (the weighted mean when `weights` are given).
 #' @param intercept If `TRUE` (default), initialise the additive predictor at
 #'   `mean(y)` (gaussian) or `logit(clamp(mean(y), 0.001, 0.999))` (binomial).
 #'   If `FALSE`, initialise at 0.
@@ -169,7 +179,10 @@
 #'     \item{`selection_frequency`}{Named numeric vector of length p; fraction
 #'       of iterations each predictor was selected.  Sums to 1.}
 #'     \item{`loss_path`}{Numeric vector of length `mstop`; training loss
-#'       (MSE or deviance) after each iteration.}
+#'       after each iteration: the mean squared error (gaussian) or the mean
+#'       binomial deviance of the training rows, weighted by `weights` when
+#'       they are given (`sum(w * loss) / sum(w)`).  This is the loss the
+#'       iterations minimise, and it never increases.}
 #'     \item{`mstop`}{Integer; iterations run (equals `mstop_opt` when
 #'       cross-validation chose it).}
 #'     \item{`cv`}{List with `$grid`, `$cv_loss`, `$mstop_opt` when
@@ -179,7 +192,7 @@
 #'     \item{`base_learners`}{List of p per-predictor lists, each containing
 #'       `$knots`, `$K`, `$degree`, `$dpen`, `$lambda`, `$range`, `$chol`,
 #'       `$B_train`, and for a linear base-learner `$center` (the training
-#'       mean of the predictor).}
+#'       mean of the predictor, weighted when `weights` are given).}
 #'   }
 #'   See also: `predict.bgam`, `print.bgam`, `summary.bgam`, `plot.bgam`.
 #'
@@ -441,8 +454,9 @@ bgam.default <- function(x, y,
       stop("bgam: weights must be strictly positive and finite.", call. = FALSE)
     weights <- as.numeric(weights)
   }
-  # The penalty of a base learner is set from its unweighted Gram matrix, so the
-  # fit uses weights with mean one: only their relative sizes matter.
+  # The fit uses weights with mean one: only their relative sizes matter. (With
+  # lambda_method = "df" the penalty is calibrated on the weighted Gram matrix
+  # and would follow any common factor; a lambda_fixed is taken on this scale.)
   weights_in <- weights
   if (!is.null(weights)) weights <- weights / mean(weights)
 
@@ -519,8 +533,12 @@ bgam.default <- function(x, y,
               ") is near-constant; switching to unpenalized linear ",
               "base-learner.", call. = FALSE)
       is_linear[j] <- TRUE
-      # Linear base-learner: single column (xj centred), no penalty
-      center_vec[j] <- mean(xj)
+      # Linear base-learner: single column (xj centred), no penalty. The centre
+      # is the mean the fit uses everywhere else: weighted when there are
+      # weights, so that the weighted mean of the column is zero and the
+      # starting value stays the intercept of the weighted fit.
+      center_vec[j] <- if (is.null(weights)) mean(xj) else
+        sum(weights * xj) / sum(weights)
       xj_c <- xj - center_vec[j]
       Bj <- matrix(xj_c, ncol = 1L)
       B_list[[j]]   <- Bj
@@ -558,7 +576,10 @@ bgam.default <- function(x, y,
 
   # ---- Lambda calibration -------------------------------------------------
   lambda_vec <- numeric(p)
-  BtB_list <- vector("list", p)   # B_j'B_j, where the calibration needs it
+  # B_j'B_j, or B_j'WB_j with weights, where the calibration needs it: the
+  # degrees of freedom are those of the smoother the steps apply, the trace of
+  # B_j (B_j'WB_j + lambda_j P_j)^{-1} B_j'W.
+  BtB_list <- vector("list", p)
 
   if (identical(lambda_method, "fixed")) {
     if (is.null(lambda_fixed))
@@ -579,7 +600,8 @@ bgam.default <- function(x, y,
         lambda_vec[j] <- 0
         next
       }
-      BtB_list[[j]] <- bgam_gram_cpp(band_list[[j]])
+      BtB_list[[j]] <- if (is.null(weights)) bgam_gram_cpp(band_list[[j]]) else
+        bgam_gram_cpp(band_list[[j]], weights)
       lambda_vec[j] <- .bgam_lambda_from_df(
         BtB_list[[j]], DtD_list[[j]], df_target
       )
@@ -590,10 +612,10 @@ bgam.default <- function(x, y,
   # For weighted gaussian fits, include prior weights in A_j = B_j'WB_j + lambda P_j.
   chol_list <- vector("list", p)
   for (j in seq_len(p)) {
-    G_j <- if (!is.null(weights)) {
-      bgam_gram_cpp(band_list[[j]], weights)
-    } else if (!is.null(BtB_list[[j]])) {
+    G_j <- if (!is.null(BtB_list[[j]])) {
       BtB_list[[j]]
+    } else if (!is.null(weights)) {
+      bgam_gram_cpp(band_list[[j]], weights)
     } else {
       bgam_gram_cpp(band_list[[j]])
     }
@@ -778,7 +800,9 @@ bgam.default <- function(x, y,
 #  .bgam_lambda_from_df
 #
 # Calibrates lambda_j such that tr(S_j(lambda)) = df_target, where
-# S_j(lambda) = B_j (B_j'B_j + lambda P_j)^{-1} B_j' is the hat matrix.
+# S_j(lambda) = B_j (B_j'B_j + lambda P_j)^{-1} B_j' is the hat matrix. With
+# observation weights BtB is B_j'WB_j and S_j has B_j'W on the right: the trace
+# is tr((BtB + lambda P_j)^{-1} BtB) either way.
 #
 # For df_target >= K_j: returns 0 (no penalty; unconstrained base-learner).
 # On uniroot failure: warns and returns lambda = 1.

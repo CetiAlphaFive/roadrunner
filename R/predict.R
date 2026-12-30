@@ -644,8 +644,9 @@ predict.ols <- function(object, newdata = NULL,
 #' @param newdata A numeric matrix or data frame of new predictors.
 #'   `NULL` (default) returns predictions for the training data.
 #' @param type Prediction scale.
-#'   - `"link"`: the linear predictor (log-odds).
-#'   - `"response"` (default): the fitted probability.
+#'   - `"link"` (default): the linear predictor (log-odds), as in
+#'     [stats::predict.glm()].
+#'   - `"response"`: the fitted probability.
 #'   - `"class"`: a hard 0/1 (or factor) label obtained by thresholding
 #'     the fitted probability at `threshold`.
 #' @param se.fit If `TRUE`, the returned object carries an `"se.fit"`

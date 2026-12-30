@@ -12,7 +12,8 @@ theorems are stated for the quantities the decisions are made from.
   multiplying `y` by `a` multiplies the residual by `a` (`perp_smul`) and every
   score by `a²` (`gain_smul_resid`, `gain1_smul_resid`, `scanGain_smul_resid`).
   A common positive factor changes neither the order of the candidates
-  (`better_red_scale`), nor the `auto.linpreds` decision (`useLinear_scale`),
+  (`better_red_scale`), nor which scores are within the tie band of the
+  largest (`band_scale`), nor the `auto.linpreds` decision (`useLinear_scale`),
   nor the GCV comparison (`gcv_smul`, `optLt_map_mul`), and scales `delInc`
   (`delInc_smul`).
 * Predictors. Under `x ↦ a x + b` with `a > 0` the candidate knots move the
@@ -31,11 +32,20 @@ theorems are stated for the quantities the decisions are made from.
 
 Not invariances. Shifting a predictor that enters through a linear factor: the
 linear term of `auto.linpreds` is the predictor itself, measured from 0
-(`Factor.lin 0`). Under the intercept or a hinge parent the shifted column
-spans the same space together with the parent, but as the parent of a further
-interaction it gives other columns, and other rows where the parent is zero,
-so with `degree ≥ 2` the fit can change with the origin of a predictor (the
-package test has an example). Rescaling without a shift is covered. A negative scale of a predictor swaps
+(`Factor.lin 0`). Under a parent that does not change with the shift (the
+intercept, a product of hinges) the shifted linear column is the old one plus
+a multiple of the parent's column (`Term.eval_lin_shift`), so the model spans
+the same space: with `degree = 1` shifts change nothing. But as the parent of
+a further term the linear term gives other columns after a shift
+(`Term.eval_lin_parent_shift`: the child changes by a multiple of the new
+factor alone, which need not be in the model), and other rows where the
+parent is zero (`lin_zero_rows_shift`), so with `auto.linpreds` and
+`degree ≥ 2` the fit can change with the origin of a predictor. This is
+proved by example: `shift_changes_fit` and `shift_changes_size` in
+`Golden.lean` (`exE`, `exF`). earth behaves the same way; measuring linear
+factors from the smallest value or the mean of the predictor would remove the
+dependence but fitted worse in the package's benchmark, so it is documented
+instead. Rescaling without a shift is covered. A negative scale of a predictor swaps
 the two hinges of a pair
 (`hingeP_affine_neg`) and leaves the span of a pair unchanged, but the candidate
 knots are chosen walking upwards (`knotLoop`) and ties go to the smaller knot,
@@ -89,6 +99,13 @@ theorem better_red_scale {p : ℕ} {c : K} (hc : 0 < c) (a b : Cand p K) :
   have h2 : c * a.red = c * b.red ↔ a.red = b.red :=
     ⟨fun h => mul_left_cancel₀ hc.ne' h, fun h => by rw [h]⟩
   simp only [h1, h2]
+
+/-- A common positive factor on the scores does not change which of them are
+within the tie band of the largest. -/
+theorem band_scale {c : K} (hc : 0 < c) (tol M red : K) :
+    tieFloor tol (c * M) ≤ c * red ↔ tieFloor tol M ≤ red := by
+  rw [tieFloor_mul hc.le]
+  exact ⟨fun h => le_of_mul_le_mul_left h hc, fun h => mul_le_mul_of_nonneg_left h hc.le⟩
 
 /-- The `auto.linpreds` rule only looks at ratios. -/
 theorem useLinear_scale {c : K} (hc : 0 < c) (autoLin boundary : Bool) (gl red rssS : K)
@@ -230,5 +247,59 @@ theorem knots_map {f : K → K} (hf : Function.Injective f) (xs : List K) (es ms
       rw [List.mem_range'_1] at this
       omega
   simp only [Function.comp_apply, getD_map xs hk']
+
+/-! ### The predictors: linear factors and shifts -/
+
+section linear
+
+variable {κ : Type*} [Fintype κ] [DecidableEq κ]
+
+/-- A term does not depend on a predictor it does not use. -/
+theorem Term.eval_update_unused (T : Term κ K) {v : κ} (hv : T v = .none) (x : κ → K) (c : K) :
+    T.eval (Function.update x v c) = T.eval x := by
+  unfold Term.eval
+  refine prod_congr rfl fun j _ => ?_
+  by_cases hj : j = v
+  · subst hj; rw [hv]; rfl
+  · rw [Function.update_of_ne hj]
+
+/-- Shifting predictor `v` by `b` changes the linear child of a term that does
+not use `v` by `b` times the term itself: with the parent in the model, the
+model spans the same space before and after the shift. This is why a shift
+changes nothing when linear terms have the intercept or hinges as parents. -/
+theorem Term.eval_lin_shift (T : Term κ K) {v : κ} (hv : T v = .none) (x : κ → K) (b : K) :
+    Term.eval (Function.update T v (.lin 0)) (Function.update x v (x v + b))
+      = Term.eval (Function.update T v (.lin 0)) x + b * T.eval x := by
+  rw [Term.eval_update T hv, Term.eval_update T hv, Term.eval_update_unused T hv]
+  simp only [Factor.eval, Function.update_self]; ring
+
+/-- As a parent the linear term is not shift-equivariant: after shifting
+predictor `v` by `b`, the child of the linear term on `v` with a further factor
+`f` on another predictor `u` changes by `b` times the term with the factor `f`
+alone. That term is in general not in the model, so the candidate columns span
+another space. -/
+theorem Term.eval_lin_parent_shift {v u : κ} (huv : u ≠ v) (f : Factor K) (x : κ → K) (b : K) :
+    Term.eval (Function.update (Function.update (Term.one : Term κ K) v (.lin 0)) u f)
+        (Function.update x v (x v + b))
+      = Term.eval (Function.update (Function.update (Term.one : Term κ K) v (.lin 0)) u f) x
+        + b * Term.eval (Function.update (Term.one : Term κ K) u f) x := by
+  have h1 : (Function.update (Term.one : Term κ K) v (.lin 0)) u = .none := by
+    rw [Function.update_of_ne huv]; rfl
+  have h2 : (Term.one : Term κ K) v = .none := rfl
+  have h3 : (Term.one : Term κ K) u = .none := rfl
+  rw [Term.eval_update _ h1, Term.eval_update _ h1, Term.eval_update _ h2, Term.eval_update _ h2,
+    Term.eval_update _ h3, Term.eval_one, Term.eval_one, Function.update_self,
+    Function.update_of_ne huv]
+  simp only [Factor.eval]; ring
+
+/-- The rows where a linear term is zero (which the knot scan leaves out when
+the term is a parent) are the rows with `x = 0`; after a shift by `b` they are
+the rows with `x = -b`: other rows. -/
+theorem lin_zero_rows_shift (x b : K) :
+    (Factor.lin (0 : K)).eval (x + b) = 0 ↔ x = -b := by
+  simp only [Factor.eval, sub_zero]
+  exact ⟨fun h => eq_neg_of_add_eq_zero_left h, fun h => by rw [h, neg_add_cancel]⟩
+
+end linear
 
 end RR.Ares

@@ -71,10 +71,16 @@ infinite values are an error, and so is a missing response.}
 
 \item{weights}{Optional strictly positive numeric weight vector of length
 \code{nrow(x)}.  Weights scale the pseudo-residual sum of squares used to
-fit and to select base-learners.
+fit and to select base-learners, and every other statistic of the fit is
+the weighted one: the starting value, the centre of a linear
+base-learner, the Gram matrix \code{lambda_j} is calibrated on, \verb{$loss_path}.
 The cross-validation fits use the weights too,
 and the held-out loss is a weighted mean.  Only the relative sizes of the
-weights matter: they are rescaled to mean one.  Default \code{NULL} (unweighted).}
+weights matter: they are rescaled to mean one.  With
+\code{lambda_method = "df"} and \code{mstop} given, whole-number weights give the
+fit of the data with each row repeated that many times; with
+\code{lambda_method = "fixed"} they do after \code{lambda_fixed} is divided by the
+mean weight.  Default \code{NULL} (unweighted).}
 
 \item{y}{Response vector of length \code{nrow(x)}.  For \code{family = "binomial"},
 must be binary: 0/1 numeric, \code{logical}, or a two-level \code{factor} (second
@@ -118,18 +124,22 @@ Eilers & Marx 1996).}
 
 \item{df_target}{Target effective degrees of freedom per base-learner,
 i.e. \code{tr(S_j(lambda_j))}.  Must be \verb{> 1}.  Default \code{4}.  The ridge
-penalty \code{lambda_j} is calibrated per predictor via \code{stats::uniroot}.}
+penalty \code{lambda_j} is calibrated per predictor via \code{stats::uniroot}.
+With \code{weights}, \code{S_j} is the smoother of the weighted fit,
+\verb{B_j (B_j'WB_j + lambda_j P_j)^-1 B_j'W}.}
 
 \item{lambda_method}{\code{"df"} (default): calibrate \code{lambda_j} from
 \code{df_target} per predictor.  \code{"fixed"}: supply \code{lambda_j} directly via
 \code{lambda_fixed}.}
 
 \item{lambda_fixed}{Numeric scalar or length-p vector of lambda values.
-Required when \code{lambda_method = "fixed"}; ignored otherwise.}
+Required when \code{lambda_method = "fixed"}; ignored otherwise.  With
+\code{weights} it is applied to weights rescaled to mean one.}
 
 \item{unpenalized}{Optional character vector of predictor column names to
 enter as linear (unpenalised, no-spline) base-learners.  Useful for
-known-linear covariates or binary dummies.}
+known-linear covariates or binary dummies.  The column is centred by its
+training mean (the weighted mean when \code{weights} are given).}
 
 \item{intercept}{If \code{TRUE} (default), initialise the additive predictor at
 \code{mean(y)} (gaussian) or \code{logit(clamp(mean(y), 0.001, 0.999))} (binomial).
@@ -185,7 +195,10 @@ predictor index selected at each iteration.}
 \item{\code{selection_frequency}}{Named numeric vector of length p; fraction
 of iterations each predictor was selected.  Sums to 1.}
 \item{\code{loss_path}}{Numeric vector of length \code{mstop}; training loss
-(MSE or deviance) after each iteration.}
+after each iteration: the mean squared error (gaussian) or the mean
+binomial deviance of the training rows, weighted by \code{weights} when
+they are given (\code{sum(w * loss) / sum(w)}).  This is the loss the
+iterations minimise, and it never increases.}
 \item{\code{mstop}}{Integer; iterations run (equals \code{mstop_opt} when
 cross-validation chose it).}
 \item{\code{cv}}{List with \verb{$grid}, \verb{$cv_loss}, \verb{$mstop_opt} when
@@ -195,7 +208,7 @@ cross-validation chose it).}
 \item{\code{base_learners}}{List of p per-predictor lists, each containing
 \verb{$knots}, \verb{$K}, \verb{$degree}, \verb{$dpen}, \verb{$lambda}, \verb{$range}, \verb{$chol},
 \verb{$B_train}, and for a linear base-learner \verb{$center} (the training
-mean of the predictor).}
+mean of the predictor, weighted when \code{weights} are given).}
 }
 See also: \code{predict.bgam}, \code{print.bgam}, \code{summary.bgam}, \code{plot.bgam}.
 }

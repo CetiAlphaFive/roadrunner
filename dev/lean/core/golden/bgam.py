@@ -100,7 +100,7 @@ def run(name, X, y, w, kinds, nknots, deg, dpen, lam, nu, mstop, family, newx):
     for j in range(p):
         xj = X[j]
         if kinds[j] == "linear":
-            c = sum(xj) / n
+            c = dot(w, xj) / sum(w)        # the weighted mean
             B = [[v - c] for v in xj]
             learners.append(dict(kind="linear", center=c, B=B, P=[[F(0)]], K=1,
                                  Bnew=[[v - c] for v in newx[j]]))
@@ -141,7 +141,8 @@ def run(name, X, y, w, kinds, nknots, deg, dpen, lam, nu, mstop, family, newx):
         if family == "gaussian":
             Fv = [f + nu * v for f, v in zip(Fv, mv(learners[best]["B"], betas[best]))]
             st["F"] = Fv
-            st["loss"] = sum((yi - fi) ** 2 for yi, fi in zip(y, Fv)) / n
+            # $loss_path: the weighted mean squared error
+            st["loss"] = sum(wi * (yi - fi) ** 2 for wi, yi, fi in zip(w, y, Fv)) / sum(w)
             st["wrss"] = sum(wi * (yi - fi) ** 2 for wi, yi, fi in zip(w, y, Fv))
         else:
             st["dF"] = [nu * v for v in mv(learners[best]["B"], betas[best])]
@@ -212,8 +213,10 @@ def dfn(name, n, m, M):
     L.append(wrap(f"def {name} : Fin {n} → Fin {m} → ℚ := {mat(M)}"))
 def ds(name, v):
     L.append(f"def {name} : ℚ := {q(v)}")
-def thm(name, stmt, proof="by decide +kernel"):
+def thm(name, stmt, proof="by decide +kernel", nowrap=False):
     L.append("")
+    if nowrap:             # a tactic block that must stay on one line
+        proof = proof.replace(" ", "\x00")
     body = wrap(f"{stmt} := {proof}", width=94, indent="  ")
     L.append(f"theorem {name} :\n" + "\n".join("    " + ln for ln in body.split("\n")))
 
@@ -262,8 +265,8 @@ def emit(e):
             thm(f"{nm}.pen{J}", f"penMatrix (rescale {kn} {nk} {deg}) {deg} {dpen} {l['K']} = {nm}.P{J}")
             thm(f"{nm}.psd{J}", f"RR.Krls.PSD {nm}.P{J}", f"{nm}.pen{J} ▸ penMatrix_psd _ _ _ _")
         else:
-            thm(f"{nm}.basis{J}", f"∀ i k, {nm}.B{J} i k = {nm}.x{J} i - (∑ r, {nm}.x{J} r) / {n}")
-            thm(f"{nm}.basisNew{J}", f"∀ i k, {nm}.Bnew{J} i k = {nm}.xnew{J} i - (∑ r, {nm}.x{J} r) / {n}")
+            thm(f"{nm}.basis{J}", f"∀ i k, {nm}.B{J} i k = {nm}.x{J} i - RR.Krls.wmean {nm}.w {nm}.x{J}", "by unfold RR.Krls.wmean; decide +kernel", nowrap=True)
+            thm(f"{nm}.basisNew{J}", f"∀ i k, {nm}.Bnew{J} i k = {nm}.xnew{J} i - RR.Krls.wmean {nm}.w {nm}.x{J}", "by unfold RR.Krls.wmean; decide +kernel", nowrap=True)
             thm(f"{nm}.psd{J}", f"RR.Krls.PSD {nm}.P{J}", f"⟨by decide +kernel, fun d => by simp [{nm}.P{J}, Matrix.mulVec, dotProduct]⟩")
     thm(f"{nm}.w_nonneg", f"∀ i, 0 ≤ {nm}.w i")
     thm(f"{nm}.w_mean", f"∑ i, {nm}.w i = {n}")
@@ -290,7 +293,14 @@ def emit(e):
         if e["family"] == "gaussian":
             prev = f"{nm}.F{m} i" if m > 0 else f"{nm}.F0"
             thm(f"{nm}.fitted{M}", f"∀ i, {nm}.F{M} i = {prev} + {nm}.nu * RR.Ols.fit {nm}.B{sel} {nm}.beta{M}_{sel} i")
-            thm(f"{nm}.loss{M}", f"(∑ i, ({nm}.y i - {nm}.F{M} i) ^ 2) / {n} = {q(st['loss'])}")
+            thm(f"{nm}.loss{M}", f"RR.Krls.wmean {nm}.w (fun i => ({nm}.y i - {nm}.F{M} i) ^ 2) = {q(st['loss'])}", "by unfold RR.Krls.wmean; decide +kernel", nowrap=True)
+            if m > 0:
+                # the cross-product route: B_k'Wu of this step from that of the last one
+                ps = e["steps"][m - 1]["sel"] + 1
+                for j, l in enumerate(e["learners"]):
+                    J = j + 1
+                    thm(f"{nm}.cross{M}_{J}", f"∀ a, xty {nm}.w {nm}.B{J} {nm}.u{M} a = xty {nm}.w {nm}.B{J} {nm}.u{m} a - {nm}.nu * (cross {nm}.w {nm}.B{J} {nm}.B{ps} *ᵥ {nm}.beta{m}_{ps}) a",
+                        f"fun a => by rw [show {nm}.u{M} = fun i => {nm}.u{m} i - {nm}.nu * RR.Ols.fit {nm}.B{ps} {nm}.beta{m}_{ps} i from by decide +kernel]; exact xty_cross_update _ _ _ _ _ _ a", nowrap=True)
             thm(f"{nm}.wrss{M}", f"∑ i, {nm}.w i * ({nm}.y i - {nm}.F{M} i) ^ 2 = {q(st['wrss'])}")
     # accumulated coefficients
     for j, l in enumerate(e["learners"]):
@@ -311,6 +321,7 @@ def emit(e):
 
 HEADER = '''import RR.Bgam.Fit
 import RR.Bgam.Df
+import RR.Bgam.Weights
 
 /-!
 # Worked `bgam()` examples with exact answers
@@ -324,8 +335,8 @@ observations (the fewest `bgam()` accepts).
   penalty, `lambda = (1, 1/2, 1)`, `nu = 1/2`, three steps. Predictors 1 and 3
   have equal gains in every step; the lower index is kept.
 * `exB`: gaussian with weights, a piecewise-linear spline with a first-order
-  penalty (`lambda = 2`) and an unpenalised linear base-learner, `nu = 1`, two
-  steps.
+  penalty (`lambda = 2`) and an unpenalised linear base-learner (centred by
+  the weighted mean of its predictor), `nu = 1`, two steps.
 * `exC`: `family = "binomial"`, the first step (`nu = 1/2`), where the
   probabilities are still the mean of `y`; later steps are not rational.
 
@@ -333,8 +344,11 @@ For each: the knots, the design matrices at the training rows and at new
 points (inside the range, below it and above it), the penalty matrices, and
 for every step the pseudo-residuals, the coefficients of every base-learner
 (with the penalised normal equations and optimality), the gains, the
-base-learner kept, the fitted values and the loss; then the stored
-coefficients and the predictions.
+base-learner kept, the fitted values and the loss (`$loss_path`: the weighted
+mean squared error); from the second step on also that the right-hand sides
+`B_k'Wu` are those of the step before less `nu` times the cross-product block
+times the coefficients just added (the `gram` route of the engine); then the
+stored coefficients and the predictions.
 
 The same numbers are in `tests/testthat/data/lean-bgam-golden.R`, and the
 package tests require the code to reproduce them. The file is generated by
@@ -347,6 +361,7 @@ set_option linter.style.longLine false
 namespace RR.Bgam
 
 open Finset Matrix
+open RR.Ols (xty)
 '''
 for e in (exA, exB, exC):
     emit(e)

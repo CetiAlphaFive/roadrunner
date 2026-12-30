@@ -29,10 +29,10 @@ real numbers.
    shrink a straight line.
 4. **lambda.** With `lambda_method = "fixed"` it is given. Otherwise `lambda_j`
    is found by `uniroot()` on `[1e-6, 1e8]` so that the trace of the smoother
-   matrix `B (B'B + lambda P)⁻¹ B'` equals `df_target`. The trace is that of
-   the *unweighted* matrix also when the fit has weights, and is evaluated as
-   `Σ mu / (mu + lambda (1 - mu))` from a joint diagonalisation of `B'B` and
-   `P`.
+   matrix equals `df_target`: `B (B'B + lambda P)⁻¹ B'`, and with weights the
+   smoother of the weighted fit, `B (B'WB + lambda P)⁻¹ B'W`. The trace is
+   evaluated as `Σ mu / (mu + lambda (1 - mu))` from a joint diagonalisation
+   of `B'B` (`B'WB`) and `P`.
 5. **Start.** `F = F0`: the (weighted) mean of `y` for gaussian, the logit of
    the (weighted) mean, clamped to `[0.001, 0.999]`, for binomial; 0 without
    intercept. Weights are rescaled to mean one.
@@ -42,10 +42,16 @@ real numbers.
    `u`: `β_j = (B_j' W B_j + lambda_j P_j)⁻¹ B_j' W u`, `W` the observation
    weights only. The one with the largest `2 β'r - β'Gβ` (`r = B'Wu`,
    `G = B'WB`) is kept, the lowest index on equal values, and
-   `coefficients_j += nu * β_j`, `F += nu * B_j β_j`.
+   `coefficients_j += nu * β_j`, `F += nu * B_j β_j`. For a long gaussian run
+   the engine does not recompute `r_k = B_k'Wu` from the residuals but
+   subtracts `nu * (B_k'WB_j) β_j` from it (stored blocks; refreshed from the
+   residuals every 50 steps).
 7. **Linear base-learners** (near-constant predictors and `unpenalized`): one
-   column, the predictor minus its unweighted training mean, penalty zero.
-8. **Prediction.** `F0 + Σ_j B_j(x_j) coefficients_j`; `1 / (1 + exp(-F))` on
+   column, the predictor minus its training mean (the weighted mean when
+   there are weights), penalty zero.
+8. **`$loss_path`**: after each step the weighted mean of the loss over the
+   training rows, `Σ w (y - F)² / Σ w` or `Σ w deviance / Σ w`.
+9. **Prediction.** `F0 + Σ_j B_j(x_j) coefficients_j`; `1 / (1 + exp(-F))` on
    the response scale for binomial.
 
 ## What is defined
@@ -65,10 +71,13 @@ real numbers.
 | `State`, `State.init`, `State.step`, `State.run`, `predict` | fitted values and accumulated coefficients; the update; the model | the update in `bgam_boost_core()`; `bgam_predict_cpp()` |
 | `binResid y F` | `4 (y - sigmoid F)` | the binomial pseudo-residuals |
 | `dfPencil mu lam` | `Σ mu / (mu + lam (1 - mu))` | `df_fn` in `.bgam_lambda_from_df()`, `bgam_pencil_cpp()` |
+| `cross w Bk Bj` | the block `B_k'WB_j`, each term `w * (B_k * B_j)` | `bgam_cross()`, read in both directions by `bgam_cross_update()` |
 
 `RR.Ols.gram`, `xty`, `fit`, `wrss` (for `B'WB`, `B'Wu`, `B β`, `Σ w (u - Bβ)²`),
-`RR.Krls.PSD`, `RR.Boost.logLoss`, `logLoss_upper`, `firstBest` and
-`RR.Enet.sigmoid` are reused from the earlier learners.
+`RR.Krls.PSD`, `wmean` (the weighted mean: starting value, centre of a linear
+base-learner, `$loss_path`), `fiberSum` (the number of copies of a row),
+`RR.Boost.logLoss`, `logLoss_upper`, `firstBest` and `RR.Enet.sigmoid` are
+reused from the earlier learners.
 
 ## What is proved
 
@@ -115,7 +124,23 @@ The base-learner fit and the boosting step (`Fit.lean`)
 | `normalP_of_exact`, `line_fit` | **a linear effect is not shrunk** (`dpen ≥ 2`): if the residuals are `a + b x i`, the spline base-learner of that predictor returns exactly the coefficients of that line, for every `lam` and every weights |
 | `normalP_smul`, `gain_smul` | an affine change `a y + c` of a gaussian response multiplies residuals, coefficients and fitted components by `a` and all gains by `a²`: same selections |
 | `gram_rowEquiv`, `xty_rowEquiv`, `normalP_rowEquiv`, `gain_rowEquiv` | the order of the rows does not matter |
-| `normalP_weightScale` | `(c w, c lam)` and `(w, lam)` give the same fit. Hence repeated rows equal integer weights only after `lam` is divided by the mean weight (the code rescales weights to mean one) |
+| `normalP_weightScale` | `(c w, c lam)` and `(w, lam)` give the same fit. Hence, for a *fixed* `lam`, repeated rows equal integer weights only after `lam` is divided by the mean weight (the code rescales weights to mean one) |
+
+Weights, the loss path and the cross-product route (`Weights.lean`)
+
+| Theorem | Statement |
+|---|---|
+| `gram_fiber`, `xty_fiber`, `normalP_fiber`, `gain_fiber` | a data set with repeated rows has the Gram matrix, right-hand side, base-learner fit and gain of the distinct rows weighted by their numbers of copies |
+| `gram_weightScale`, `gain_weightScale` | a common factor on the weights is that factor on the Gram matrix and on every gain (same base-learner kept, by `isBest_scale`) |
+| `df_weightScale` | `tr((cG + c lam P)⁻¹ cG) = tr((G + lam P)⁻¹ G)`: if `lam` has the target degrees of freedom for `G`, `c lam` has them for `cG` |
+| `trace_smoother_weighted` | `tr((B'WB + lam P)⁻¹ B'WB)` is the trace of the weighted smoother `B (B'WB + lam P)⁻¹ B'W` |
+| `repeated_rows` | **with `lambda_method = "df"`, integer weights are repeated rows**: for weights `c *` (number of copies), `c` the factor that brings them to mean one, the calibrated penalty is `c` times that of the repeated rows, the base-learner fits are the same and all gains differ by the factor `c`. So the two runs keep the same base-learners and store the same coefficients |
+| `centre_sum`, `linear_keeps_mean` | a linear base-learner centred by the weighted mean has weighted sum zero and does not move the weighted mean of the residuals (centred by the unweighted mean it does) |
+| `spline_keeps_mean` | neither does a spline base-learner (rows sum to one, constants are not penalised): the weighted mean of the residuals stays zero and the starting value stays the intercept of the weighted fit |
+| `sqLossPath_step_le`, `devPath_step_le` | **`$loss_path` never increases** (`0 ≤ nu ≤ 2`), for both families and any weights `≥ 0` |
+| `cross_transpose`, `cross_self` | the block of a pair in the other order is the transpose (the engine stores one of the two); `B_j'WB_j` is the Gram matrix |
+| `xty_cross_update`, `xty_cross_update_transpose` | **the cross-product route is exact**: after `u := u - c B_j β`, `B_k'Wu` is the old one less `c (B_k'WB_j) β`, read from either stored block |
+| `not_isBest_of_eq_of_lt` | of two base-learners with equal gains the higher index is never kept |
 
 The binomial family (`Logit.lean`)
 
@@ -141,7 +166,8 @@ Worked examples (`Golden.lean`, generated by `golden/bgam.py`), all with
   the third repeats the first, `nu = 1/2`, three steps (selected: 2, 2, 1; the
   third step is a tie between 1 and 3).
 * `exB`: gaussian with weights, a piecewise-linear spline (`dpen = 1`) and an
-  unpenalised linear base-learner, `nu = 1`, two steps (selected: 2, 1).
+  unpenalised linear base-learner centred by the weighted mean, `nu = 1`, two
+  steps (selected: 2, 1).
 * `exC`: binomial, the first step.
 * `exD`: `dfPencil` for a given spectrum, and uniqueness of `lam`.
 
@@ -149,12 +175,14 @@ For each of `exA` to `exC` Lean proves the knots, the design matrices at the
 training rows and at new points (inside, below and above the range), the
 penalty matrices, and for every step the residuals, the coefficients of every
 base-learner (normal equations and optimality), the gains, the selection
-(`IsBest` and `select`), the fitted values, the loss, the stored coefficients
-and the predictions.
+(`IsBest` and `select`), the fitted values, the loss (`$loss_path`, the
+weighted mean), from the second step on the right-hand sides by the
+cross-product update, the stored coefficients and the predictions.
 
 ## What the tests check (`tests/testthat/test-lean-bgam.R`)
 
-* `bgam()` and its engine reproduce the worked examples.
+* `bgam()` and its engine, on both routes (`gram = 0` and `gram = 1`),
+  reproduce the worked examples.
 * R copies of `bsp`, `spanIdx`, `basis`, `knots`, `dop`, `penMat` agree with
   `bgam_bspline_basis_cpp()` and `bgam_knot_penalty_cpp()` for degrees 1 to 5,
   every penalty order, points on knots, at both ends and outside.
@@ -163,9 +191,20 @@ and the predictions.
   weights, a linear base-learner, both families and calibrated `lambda`.
 * The proved properties hold numerically at the fit: rows summing to one, the
   reproduced and unpenalised line, the normal equations, the gap identity, the
-  exact loss drop, monotone weighted loss (also at `nu = 1`), predictions from
-  the stored coefficients, the invariances, the trace formula and the
-  calibration `tr(S) = df_target`.
+  exact loss drop, `$loss_path` equal to the weighted loss and never rising
+  (also at `nu = 1`), predictions from the stored coefficients, the
+  invariances, the trace formula and the calibration `tr(S) = df_target` for
+  the weighted smoother.
+* Integer weights against repeated rows: same calibrated penalty (up to the
+  factor), selection path, coefficients, loss path, for both families and with
+  a linear base-learner; a fixed `lambda` needs the factor.
+* A repeated predictor is never kept, on both routes, with and without
+  weights, in every position relative to the other predictors
+  (`test-bug-049`); further regression tests in `test-bug-050` (loss path),
+  `test-bug-051` (weighted degrees of freedom, repeated rows, a bagged
+  replicate is the fit on its bootstrap sample, agreement with
+  `mboost::gamboost(weights = )`), `test-bug-052` (weighted centre: a weighted
+  fit of linear base-learners converges to weighted least squares).
 
 ## Not proved, only tested
 
@@ -185,30 +224,58 @@ and the predictions.
 * The whole-run statements for the binomial family beyond one step: each step
   is covered by `logLoss_step_le`, the numbers of later steps are not rational.
 * Invariance of the fit under a reordering of the predictors when gains tie.
+* That identical predictors get bit-identical gains in floating point. On the
+  cross-product route this rests on `w * (a * b) == w * (b * a)` for doubles
+  (`bgam_cross()` multiplies the two basis values first) and on both
+  directions of a block being summed in the same order; tested, not proved.
+  Predictors that are equal only mathematically (one an affine map of the
+  other) have gains that agree to rounding, and rounding decides between them,
+  on either route.
+* That the two routes select alike when two gains differ by less than the
+  rounding of the updates. In 1920 random fits (with and without weights, tied
+  values, repeated columns; 150 steps) the two routes took the same path in
+  every one.
 
 ## Out of scope
 
 Cross-validation of `mstop` and its early-stop rule, bagging, `tune`, missing
 values and factor encoding, standard errors (`se.fit`), `plot`/`summary`,
-threading, the Cholesky retry with a ridge on the diagonal, the cross-product
-shortcut for the right-hand sides (`gram`), and floating-point rounding.
+threading, the Cholesky retry with a ridge on the diagonal, when the engine
+picks the cross-product route and its refresh every 50 steps, and
+floating-point rounding.
 
 ## Things to know about the code
 
-* **Ties and the cross-product route.** For long gaussian runs (when the band
-  widths of all base-learners add up to at most `mstop`) the engine updates
-  `B_j'Wu` through stored blocks `B_k'WB_j` instead of recomputing it. Two
-  identical predictors then get right-hand sides that differ in the last bits,
-  and the higher index can win what is an exact tie. The fitted values agree to
-  rounding; the selection path and the split of the coefficients between the
-  two do not. The test of this is skipped as a known issue.
-* **`$loss_path` ignores the weights**: it is the unweighted mean squared error
-  (or mean deviance) of the training rows, while the steps minimise the
-  weighted loss. With weights it can therefore go up from one step to the
-  next; the weighted loss cannot.
+* **Weights are frequencies, up to the scale of a fixed `lambda`.** The
+  weights are rescaled to mean one, and with `lambda_method = "df"` everything
+  follows the weights, so whole-number weights give the fit of the repeated
+  rows (`repeated_rows`; `mstop` given: cross-validation folds are drawn over
+  rows, so they differ). A `lambda_fixed` is applied to the mean-one weights:
+  there the same fit needs `lambda_fixed` divided by the mean weight. Not
+  weighted: the range that places the knots (the same for repeated rows), the
+  variances that decide whether a predictor is near-constant, and `sigma2`.
+* The cross-validation folds are fitted with the `lambda` calibrated on all
+  rows.
 * The penalty is the derivative-based one on clamped knots, although the
   documentation calls it a difference penalty; with `dpen = 1` a straight line
   *is* shrunk.
-* `lambda` is calibrated on the unweighted Gram matrix also when the fit has
-  weights, so `df_target` is the trace of the smoother of the unweighted
-  problem.
+
+## Faults found while writing this, now fixed
+
+* **A tie between identical predictors on the cross-product route.** With
+  weights the stored block `B_k'WB_j` was formed as `(w B_k) B_j`, so the block
+  read in the two directions rounded differently, two identical predictors got
+  right-hand sides that differed in the last bits, and the higher index could
+  win what is an exact tie (path and coefficients differed between the routes;
+  fitted values agreed to rounding). The block is now `w (B_k B_j)`, the same
+  number in both directions (`test-bug-049`).
+* **`$loss_path` ignored the weights** (unweighted mean squared error or
+  deviance), so it could rise from one step to the next. It is the weighted
+  mean now (`test-bug-050`).
+* **`lambda` was calibrated on the unweighted Gram matrix** also for a weighted
+  fit, so `df_target` was not the trace of the smoother the steps apply, and
+  integer weights were not repeated rows. The calibration uses `B'WB`
+  (`test-bug-051`); `mboost` does the same.
+* **A linear base-learner was centred by the unweighted mean** in a weighted
+  fit; a model of linear base-learners then could not reach the weighted
+  least-squares fit. The centre is the weighted mean (`test-bug-052`).

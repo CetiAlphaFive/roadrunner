@@ -72,6 +72,22 @@ def standardise(X, y):
     ys = [(v - my) / sy for v in y]
     return mu, s, my, sy, Xs, ys
 
+def standardise_w(X, y, w):
+    """With weights: weighted means, and standard deviations from the weights
+    rescaled to mean one with divisor n - 1 (`wmean`, `wvar` in Weights.lean)."""
+    n, p = len(X), len(X[0])
+    W = sum(w)
+    wm = lambda v: sum(w[i] * v[i] for i in range(n)) / W
+    wv = lambda v, m: sum(w[i] * (v[i] - m) ** 2 for i in range(n)) / W * n / (n - 1)
+    cols = [[X[i][k] for i in range(n)] for k in range(p)]
+    mu = [wm(c) for c in cols]
+    s = [isqrt_frac(wv(cols[k], mu[k])) for k in range(p)]
+    my = wm(y)
+    sy = isqrt_frac(wv(y, my))
+    Xs = [[(X[i][k] - mu[k]) / s[k] for k in range(p)] for i in range(n)]
+    ys = [(v - my) / sy for v in y]
+    return mu, s, my, sy, Xs, ys
+
 fr = lambda rows: [[F(v) for v in r] for r in rows]
 
 # ---- exA: a given kernel matrix, the eigen route -----------------------------
@@ -156,14 +172,17 @@ def ex_b():
 
 # ---- exC: krls(whichkernel = "linear", weights = ) ---------------------------
 def ex_c():
-    X = fr([[0, 1], [0, 1], [2, -1], [4, 0], [4, -1]])
-    y = [F(v) for v in (-1, 3, 6, 3, -1)]
-    wraw = [F(v) for v in (1, 3, 2, 2, 2)]
+    X = fr([[-3, -2], [-3, -2], [2, -2], [-1, -1], [3, 1]])
+    y = [F(v) for v in (-4, -2, 3, 1, 1)]
+    wraw = [F(v) for v in (1, 3, 2, 1, 3)]
     Xnew = fr([[1, 0], [3, 2]])
     n, p = 5, 2
     lam = F(1)
     w = [v / (sum(wraw) / n) for v in wraw]
-    mu, s, my, sy, Xs, ys = standardise(X, y)
+    mu, s, my, sy, Xs, ys = standardise_w(X, y, wraw)
+    # the scale of the weights does not matter, and unweighted scales differ
+    assert (mu, s, my, sy) == standardise_w(X, y, [7 * v for v in wraw])[:4]
+    assert mu != [sum(X[i][k] for i in range(n)) / n for k in range(p)]
     K = [[dot(Xs[i], Xs[j]) for j in range(n)] for i in range(n)]
     Hi = inv(madd(mm(diag(w), K), eye(n, lam)))
     c = mv(Hi, [w[i] * ys[i] for i in range(n)])
@@ -261,6 +280,7 @@ HEADER = r"""import RR.Krls.Basic
 import RR.Krls.Eigen
 import RR.Krls.Kernel
 import RR.Krls.Nystrom
+import RR.Krls.Weights
 
 /-!
 # Worked kernel regularised least squares examples with exact answers
@@ -280,7 +300,9 @@ Four small examples on the rationals.
   predictions on the original scale, `Looe`, marginal effects, posterior
   variances, covariance of the coefficients.
 * `exC`: `krls(X, y, whichkernel = "linear", weights = w, lambda = 1)` with two
-  identical rows: the weighted stationarity condition, optimality, the fit
+  identical rows: the weighted means and standard deviations the data are
+  standardised with (they differ from the unweighted ones), the whole fit
+  (`Fit`), the weighted stationarity condition, optimality, the fit
   without each observation and the weighted leave-one-out shortcut.
 * `exD`: the Nystrom algebra for given `C`, `U`, `D`: features, ridge
   coefficients, `α`, fitted values, and their agreement with kernel ridge on
@@ -383,16 +405,24 @@ thm("exB.trace_eq", f"(exB.K * exB.Gi).trace = {q(e['effdf'])}")
 # exC
 e = Cx; n = e["n"]
 L.append("\n/-! ### Example `exC` -/\n")
-df("exC.X", n, 2, e["X"]); dv("exC.y", n, e["y"]); dv("exC.w", n, e["w"])
+df("exC.X", n, 2, e["X"]); dv("exC.y", n, e["y"]); dv("exC.wraw", n, e["wraw"]); dv("exC.w", n, e["w"])
 dv("exC.μ", 2, e["mu"]); dv("exC.s", 2, e["s"]); ds("exC.my", e["my"]); ds("exC.sy", e["sy"])
 df("exC.Xs", n, 2, e["Xs"]); dv("exC.ys", n, e["ys"]); dm("exC.K", n, n, e["K"])
 ds("exC.lam", e["lam"]); dm("exC.Hi", n, n, e["Hi"]); dv("exC.c", n, e["c"])
 dv("exC.fitted", n, e["fitted"]); df("exC.looB", n, n, e["looB"]); dv("exC.loo", n, e["loo"])
 dv("exC.slope", 2, e["slope"]); df("exC.Xnew", 2, 2, e["Xnew"]); dv("exC.predNew", 2, e["pred"])
-thm("exC.mean_x", "∀ k, 5 * exC.μ k = ∑ i, exC.X i k")
-thm("exC.sd_x", "∀ k, 0 < exC.s k ∧ 4 * exC.s k ^ 2 = ∑ i, (exC.X i k - exC.μ k) ^ 2")
-thm("exC.mean_y", "5 * exC.my = ∑ i, exC.y i")
-thm("exC.sd_y", "0 < exC.sy ∧ 4 * exC.sy ^ 2 = ∑ i, (exC.y i - exC.my) ^ 2")
+thm("exC.w_eq", "wnorm exC.wraw = exC.w", "by unfold wnorm; decide +kernel")
+thm("exC.mean_x", "∀ k, exC.μ k = wmean exC.wraw fun i => exC.X i k", "by unfold wmean; decide +kernel")
+thm("exC.sd_x", "∀ k, 0 < exC.s k ∧ exC.s k ^ 2 = wvar exC.wraw fun i => exC.X i k",
+    "by unfold wvar wss wmean; decide +kernel")
+thm("exC.mean_y", "exC.my = wmean exC.wraw exC.y", "by unfold wmean; decide +kernel")
+thm("exC.sd_y", "0 < exC.sy ∧ exC.sy ^ 2 = wvar exC.wraw exC.y",
+    "by unfold wvar wss wmean; decide +kernel")
+thm("exC.mean_x_code", "∀ k, 5 * exC.μ k = ∑ i, exC.w i * exC.X i k")
+thm("exC.sd_x_code", "∀ k, 4 * exC.s k ^ 2 = ∑ i, exC.w i * (exC.X i k - exC.μ k) ^ 2")
+thm("exC.mean_y_code", "5 * exC.my = ∑ i, exC.w i * exC.y i")
+thm("exC.sd_y_code", "4 * exC.sy ^ 2 = ∑ i, exC.w i * (exC.y i - exC.my) ^ 2")
+thm("exC.unweighted_differs", "5 * exC.μ 0 ≠ ∑ i, exC.X i 0 ∧ 5 * exC.my ≠ ∑ i, exC.y i")
 thm("exC.w_pos", "(∀ i, 0 < exC.w i) ∧ ∑ i, exC.w i = 5")
 thm("exC.Xs_eq", "(fun i => stdX exC.μ exC.s (exC.X i)) = exC.Xs")
 thm("exC.ys_eq", "stdY exC.my exC.sy exC.y = exC.ys")
@@ -401,6 +431,8 @@ thm("exC.psd", "PSD exC.K", "exC.K_eq ▸ linK_psd exC.Xs")
 thm("exC.inv", "(Matrix.diagonal exC.w * exC.K + exC.lam • (1 : Matrix (Fin 5) (Fin 5) ℚ)) * exC.Hi = 1")
 thm("exC.coef_eq", "exC.Hi *ᵥ (fun i => exC.w i * exC.ys i) = exC.c")
 thm("exC.stat", "Stat exC.w exC.K exC.ys exC.lam exC.c", "by unfold Stat; decide +kernel")
+thm("exC.fit", "Fit linKer exC.wraw exC.X exC.y exC.lam exC.μ exC.s exC.my exC.sy exC.c",
+    "⟨exC.mean_x, exC.sd_x, exC.mean_y, exC.sd_y, by rw [exC.w_eq, exC.Xs_eq, exC.ys_eq, exC.K_eq]; exact exC.stat⟩")
 thm("exC.isMin", "IsMin exC.w exC.K exC.ys exC.lam exC.c",
     "isMin_of_stat exC.psd (fun i => (exC.w_pos.1 i).le) (by decide +kernel) exC.stat")
 thm("exC.fit_eq", "(fun i => pred linKer exC.μ exC.s exC.my exC.sy exC.Xs exC.c (exC.X i)) = exC.fitted")
@@ -480,6 +512,7 @@ rb = rlist("exB", [("x", rm(e["X"])), ("y", rv(e["y"])), ("newx", rm(e["Xnew"]))
 e = Cx
 rc = rlist("exC", [("x", rm(e["X"])), ("y", rv(e["y"])), ("weights", rv(e["wraw"])),
                    ("w", rv(e["w"])), ("newx", rm(e["Xnew"])), ("lambda", rq(e["lam"])),
+                   ("mu", rv(e["mu"])), ("s", rv(e["s"])), ("my", rq(e["my"])), ("sy", rq(e["sy"])),
                    ("K", rm(e["K"])), ("coef", rv(e["c"])), ("fitted", rv(e["fitted"])),
                    ("looB", rm(e["looB"])), ("loo", rv(e["loo"])), ("Le", rq(e["Le"])),
                    ("Looe", rq(e["Looe"])), ("slope", rv(e["slope"])), ("pred", rv(e["pred"])),

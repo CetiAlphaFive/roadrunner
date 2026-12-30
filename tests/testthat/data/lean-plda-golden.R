@@ -46,6 +46,18 @@ list(
     tie1 = c(FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
     tie2 = c(FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE)
   ),
+  ex1 = list(
+    x = matrix(c(5, 3, 2, 0, 2, 0, 2, 0, 2, 0, -1, -3, -1, -3, -1, -3, -1, -3), 18, 1, byrow = TRUE),
+    y = c(1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3),
+    mu = c(0),
+    sdw = c(1),
+    prior = c(1/9, 4/9, 4/9),
+    cmeans = matrix(c(4, 1, -2), 3, 1, byrow = TRUE),
+    between = matrix(c(4), 1, 1, byrow = TRUE),
+    d = 4,
+    newx = matrix(c(5, 3, 5/2, 1, -1/2, -3), 6, 1, byrow = TRUE),
+    score = matrix(c(-1/2, -8, -49/2, -1/2, -2, -25/2, -9/8, -9/8, -81/8, -9/2, 0, -9/2, -81/8, -9/8, -9/8, -49/2, -8, -1/2), 6, 3, byrow = TRUE)
+  ),
   tv = list(
     tvA = list(u = c(1, 3, 2, 6, 5, 0), lambda = 1, z = c(2, 5/2, 5/2, 9/2, 9/2, 1), t = c(1, 1/2, 1, -1/2, -1), lambda1 = 3/2, q = c(1/2, 1, 1, 3, 3, 0)),
     tvB = list(u = c(1, 3, 2, 6, 5, 0), lambda = 5/2, z = c(17/6, 17/6, 17/6, 3, 3, 5/2), t = c(11/15, 2/3, 1, -1/5, -1), lambda1 = 1, q = c(11/6, 11/6, 11/6, 2, 2, 3/2)),

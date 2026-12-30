@@ -9,7 +9,9 @@ The forward and backward pass are specified as the code runs them with every
 candidate rescored at every step (`fast.k = 0`); the default `fast.k = 20`
 gives the same fit whenever a step has at most 20 candidates (parent,
 predictor) that were not just created. Tolerances of the code ("this column is
-in the span of the model") are exact tests here.
+in the span of the model") are exact tests here. The tie bands of the candidate
+choice are part of the specification (`knotTol`, `tieTol` of `Params`; the code
+uses `1e-9` and `1e-6`).
 
 ## What is defined
 
@@ -23,7 +25,10 @@ in the span of the model") are exact tests here.
 | `gain`, `gain1` | drop in RSS from adding one column, `(c⊥·r)² / (c⊥·c⊥)` | `single_col_gain` |
 | `perpIp`, `gs2`, `scanGain`, `pairGain` | the pair score from five numbers, as the knot scan forms it | `KnotScanner::run` (`cp_perp_norm2`, …, `red_p + red_m`) |
 | `knotLoop`, `knotPos`, `knots`, `eligVals` | candidate knots of a (parent, predictor): `endspan`, `minspan`, distinct values, largest value only if alone | the knot loop of `KnotScanner::run` |
-| `Cand`, `better`, `firstBest` | scored candidate, the preference (larger drop, lower predictor, smaller knot, earlier parent), first best of a list | `Candidate`, `better()`, the reduction loops |
+| `Cand`, `better`, `firstBest` | scored candidate, the exact preference (larger drop, lower predictor, smaller knot, earlier parent), first best of a list | `Candidate`; the rule the code follows when no scores are close |
+| `tieFloor`, `maxRed`, `prefer`, `bandBest` | the rule with a tie band: among the candidates whose score is at least `M - tol |M|`, `M` the largest score, the one with the lower predictor, then the smaller knot, then the earlier parent | `tie_floor`, `preferred()`, the end of `KnotScanner::run` and the reduction loop of `mars_fit_cpp` |
+| `pairGroups`, `cands`, `pairWinners`, `choose` | the candidates of a step by (parent, predictor); all of them; the first stage (per pair, band `knotTol`: the smallest knot within the band); the choice of the step (among the winners, band `tieTol`) | `KnotScanner::run` (`kKnotTieTol`), the reduction loop (`kTieTol`) |
+| `Cand.rssAfter` | the residual sum of squares after adding the two columns of a candidate | |
 | `useLinear` | the `auto.linpreds` rule | `use_linear` in `mars_fit_cpp` |
 | `State`, `State.init`, `State.append`, `emit`, `cands`, `step`, `forward`, `forwardFit`, `nkCap`, `rssStart` | the forward pass | the forward loop of `mars_fit_cpp` |
 | `State.Valid` | `Q` orthogonal, spans the terms' columns, `r` is the residual of `y` | the invariant the code maintains |
@@ -65,6 +70,11 @@ Forward pass (`Forward.lean`)
 | Theorem | Statement |
 |---|---|
 | `firstBest_mem`, `firstBest_best`, `firstBest_first` | the selection returns a candidate nothing beats, the first among equals |
+| `bandBest_isSome`, `bandBest_mem`, `bandBest_floor`, `bandBest_pref` | the rule with a band is well defined: a non-empty list has a choice, it is in the list, its score is within the band of the largest, and no candidate in the band is preferred to it |
+| `bandBest_eq_some_iff`, `bandBest_perm`, `maxRed_perm` | these properties determine the choice, so it does not depend on the order in which candidates are scored (threads) |
+| `bandBest_eq_firstBest`, `separated_zero`, `firstBest_better_eq` | when scores are equal or further apart than the band (`Separated`), in particular with band 0, it is the exact rule |
+| `firstBest_flatten`, `twoStage_eq_flat`, `choose_eq_firstBest`, `choose_eq_firstBest_zero` | choosing per (parent, predictor) and then among the winners is the exact rule on all candidates, under the same condition at both stages |
+| `twoStage_red`, `cands_red_eq_rss`, `chosen_rss` | what the bands cost: the chosen pair lowers the residual sum of squares by at least `(1 - tieTol)(1 - knotTol)` times the drop of any candidate of the step |
 | `better_trans`, `not_better_trans`, `not_better_red` | the preference is a strict total order; the chosen candidate has the largest drop |
 | `knots_subset` | every candidate knot is a data value |
 | `init_valid`, `append_valid`, `step_valid`, `forward_valid`, `forwardFit_valid` | every state of the forward pass is `Valid` |
@@ -88,6 +98,10 @@ Invariances (`Invariance.lean`)
 |---|---|
 | `perp_add_span`, `gain_smul_resid`, `scanGain_smul_resid`, `better_red_scale`, `useLinear_scale`, `gcv_smul`, `optLt_map_mul`, `delInc_smul` | `y ↦ a y + b`: same residual direction, all scores times `a²`, same choices |
 | `sortAsc_map`, `knotPos_map`, `knots_map`, `gain_smul_col` | `x ↦ a x + b`, `a > 0`: the knots move along, scores stay |
+| `band_scale`, `tieFloor_mul` | the tie band is relative: a common factor on the scores changes nothing |
+| `Term.eval_lin_shift`, `Term.eval_update_unused` | a shift of a predictor changes its linear term under a parent that does not use it by a multiple of the parent: same span (so `degree = 1` fits do not depend on the origin) |
+| `Term.eval_lin_parent_shift`, `lin_zero_rows_shift` | as a parent the linear term is not equivariant: its child changes by a multiple of a term that need not be in the model, and the rows where it is zero are other rows |
+| `shift_changes_fit`, `shift_changes_size` (`Golden.lean`) | proved by example: with `auto.linpreds` and `degree = 2`, shifting the predictors changes the residual sum of squares of the forward pass and the size returned |
 | `ip_smul_weight`, `proj_smul_weight`, `gain_smul_weight`, `ip_rowEquiv`, `ip_sqrt` | scale of the weights, order of the rows, the `√w` route |
 
 Worked examples (`Golden.lean`, generated by `golden/ares.py`)
@@ -97,9 +111,11 @@ Worked examples (`Golden.lean`, generated by `golden/ares.py`)
 | `exA` | 10 rows, one predictor, additive, `auto.linpreds` off; later steps add one hinge because the mirror hinge is in the span |
 | `exB` | 12 rows, two predictors with ties, weights, `degree = 2`, penalty 3; two linear terms, one the product of both predictors |
 | `exC` | 11 rows, a numeric and a 0/1 predictor, `minspan = endspan = 2`, `nprune = 3`; stops on `thresh` |
+| `exD` | 12 rows, three predictors, the second is the first in other units: exact ties between candidates, decided by the rule; the copy never enters |
+| `exE`, `exF` | 10 rows, `degree = 2`, `auto.linpreds`; `exF` is `exE` with the predictors shifted by (2, 1): a linear term is the parent of a hinge pair, and the two fits differ |
 
 For each: every forward step (all scored candidates, the one chosen, the new
-state: `cands_k`, `best_k`, `step_k`), the whole forward pass (`forward`,
+state: `cands_k`, `best_k` (by `choose`, with the code's bands), `step_k`), the whole forward pass (`forward`,
 `valid`), every backward size (`inv_m`, `normal_m`, `rss_m`, `gcv_m`, `incs_m`,
 `choice_m`, `drop_m`, `rss_step_m`), the size returned (`pick`), optimality of
 its coefficients (`isOLS`) and predictions at new points (`pred_eq`).
@@ -116,7 +132,18 @@ Lean does not read the C++ or R code. The link is
   engine on random data with tied predictor values, 0/1 predictors, weights,
   `degree` 1 to 3 and all the controls, and reproduce the examples step by
   step (every candidate's score). The copies replace `= 0` by the code's
-  tolerances and "equal scores" by "equal to nine digits".
+  tolerances; the candidate choice is `choose` as defined, with the code's
+  bands.
+* Ties: a predictor in the data twice in different units enters through its
+  first column, for any number of threads (40 + 60 data sets, units up to
+  `1e5 x + 1e4`); a response exactly linear in a predictor gets the smallest
+  knot, or a linear term with `auto.linpreds`; the properties of `bandBest`
+  (membership, band, order of the list, agreement with the exact rule) on
+  random candidate lists (`test-lean-ares.R`, `test-bug-053-ares-tie-band.R`).
+* Shifts: fits with `degree = 1` or without `auto.linpreds` do not change
+  when predictors are shifted; `exE` / `exF` are reproduced and differ;
+  rescaling never changes a fit; earth depends on the origin in the same
+  situation (`test-bug-054-ares-shift-origin.R`).
 * The automatic `minspan` and `endspan` (formulas with logarithms) are copied
   in R and compared with `$minspan`, `$endspan`.
 * Numerical checks of the theorems: the hinge and running-sum identities, the
@@ -131,18 +158,46 @@ Lean does not read the C++ or R code. The link is
   `mars_fit_cpp` does: the backward pass is given in Lean as its rules
   (`backChoice`, `pickSize`), not as one function.
 
-Two checks are skipped as known issues (see the test file):
+## Found by this specification, and what was done
 
-* Exact ties. Scores that are equal in exact arithmetic (for example the same
-  predictor in two units) are compared in floating point, so rounding, not
-  the rule of `better`, decides.
-* Shifts. With `auto.linpreds` and `degree ≥ 2` the fit can depend on the
-  origin of a predictor: a linear term is the predictor measured from 0, and
-  as a parent its column and its non-zero rows change under a shift.
+* Exact ties (fixed). Scores that are equal in exact arithmetic (the same
+  predictor in two units; every knot of a response that is exactly linear)
+  were compared in floating point, so rounding, not the rule of `better`,
+  decided: the second copy of a predictor took the first hinge in 20 of 40
+  data sets. The choice is now `choose`: tie bands of `1e-9` between the knots
+  of one (parent, predictor) and `1e-6` between the winners, and the rule
+  within a band. The two sizes are measured: rounding moves equal scores of
+  one predictor in two units by up to a few `1e-7` of their size, and equal
+  scores of neighbouring knots by less than `1e-10`, while neighbouring knots
+  that are not tied are often within `1e-6` of each other once `n` is in the
+  thousands (one band of `1e-6` for both changed 21 of 1,464 unrelated fits;
+  the two bands changed none).
+* Shifts (documented, not changed). With `auto.linpreds` and `degree ≥ 2` the
+  fit depends on the origin of a predictor: a linear term is the predictor
+  measured from 0, and as a parent its column and its non-zero rows change
+  under a shift. A comment in `src/ares.cpp` said otherwise. earth behaves the
+  same way (its fit changed under a shift in 178 of 200 small data sets).
+  Measuring a linear factor inside an interaction from the smallest value of
+  its predictor (the hinge that `auto.linpreds` replaces) or from its mean
+  makes the fit independent of the origin, but on a benchmark of 10 simulated
+  and 17 real data sets with `degree` 2 and 3 both fitted worse than the
+  present rule (test error higher by 8% and 6% on the simulated sets, 1% on
+  the real ones, geometric mean), so the code is unchanged; the comment and
+  `?ares` now say precisely when the origin matters, and Lean proves it by
+  example (`shift_changes_fit`).
+* Looked at and left alone: the backward pass. Equal deletion increments or
+  equal GCV values would need a coincidence in the data; in 600 random fits
+  (rounded predictors, 0/1 and two-level columns, a predictor in two units,
+  weights) the two smallest increments were never closer than `7e-5`
+  relatively, nor the two best GCV values. The one place where rounding picks
+  is a response the model fits exactly (residual sum of squares zero up to
+  rounding, where the exact pass would have stopped): no band can help
+  there, and it is out of scope below.
 
 ## Out of scope
 
-* Floating-point rounding; the tolerances (`1e-10` of a column's squared
+* Floating-point rounding (that scores equal in exact arithmetic come out
+  within the tie bands is measured, not proved); the tolerances (`1e-10` of a column's squared
   length for "in the span", the absolute floors of the knot scan); the guard
   against a blown-up RSS; the `Units` rescaling of columns in extreme units.
 * The Fast-MARS cache (`fast.k`, `fast.beta`) when it skips candidates.
@@ -154,7 +209,8 @@ Two checks are skipped as known issues (see the test file):
   appended; dropping aliased columns is covered by `RR.Ols.isOLS_extend`.
 * `pmethod = "cv"`, bagging, variance models, tuning, factor encoding,
   missing values, the formula interface, the GLM fits themselves.
-* Things that are not invariances and are not claimed: mirroring a predictor
+* Things that are not invariances and are not claimed: shifting a predictor
+  when `auto.linpreds` is on and `degree ≥ 2` (see above); mirroring a predictor
   (the knots are chosen walking upwards and ties go to the smaller knot), and
   replacing repeated rows by weights (`endspan`, `minspan` and the `n` of GCV
   count rows).

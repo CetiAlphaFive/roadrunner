@@ -12,9 +12,9 @@
 #   - An intercept column is included by default (formula path via
 #     model.matrix; default path prepends a column of ones).
 #   - The fit minimises the binomial deviance by iteratively reweighted
-#     least squares (Fisher scoring). Non-convergence -- the classic
-#     symptom of (quasi-)perfect separation -- is reported with a warning
-#     rather than an error.
+#     least squares (Fisher scoring). Non-convergence and separation are
+#     reported with a warning rather than an error; separation is tested at
+#     the returned point and stored in `$separation`.
 #   - Determinism contract: bagging uses a serial bootstrap loop, so fits
 #     are byte-identical across thread counts. Any change that breaks this
 #     invariant is a bug.
@@ -43,9 +43,37 @@
 #' resamples; `predict()` then returns the bag-mean probability. Bagging
 #' is a serial loop and is byte-identical across thread counts.
 #'
-#' When the IRLS iteration fails to converge within `maxit` steps -- the
-#' usual signature of (quasi-)complete separation -- the fit is returned
-#' with `converged = FALSE` and a warning is emitted.
+#' When the IRLS iteration fails to converge within `maxit` steps the fit is
+#' returned with `converged = FALSE` and a warning is emitted.
+#'
+#' @section Separation:
+#' When a combination of the predictors splits the two classes (complete
+#' separation), or splits them apart from rows that lie exactly on the
+#' boundary (quasi-complete separation), no maximum-likelihood estimate
+#' exists: the deviance keeps falling as the coefficients grow. The iteration
+#' still stops, because the deviance changes less and less, and may report
+#' `converged = TRUE`; the coefficients and standard errors it returns are
+#' large numbers that depend on `maxit` and `tol`, not estimates. `logreg()`
+#' tests the point it returns, stores the result in `$separation` and gives
+#' one warning when it is not `"none"`:
+#' - `"complete"`: the returned coefficients put every training row on the
+#'   side of its own class. This proves that no estimate exists, so it cannot
+#'   be reported for data that have one.
+#' - `"quasi"`: the next scoring step would still change the linear predictor
+#'   of some row by 0.5 or more towards its own class, and would move no row
+#'   towards the wrong class by more than a millionth of that. This is a
+#'   numerical test with a tolerance, not a proof; at an estimate the step is
+#'   zero, so a fit that has converged to one is not flagged.
+#'
+#' The returned numbers are the same as without the test, and `converged`
+#' keeps its meaning (the stopping rule was met), as in [stats::glm()]. (The
+#' warning of `glm()`, "fitted probabilities numerically 0 or 1 occurred", is
+#' a looser sign of the same thing: it is also given for data with strong
+#' signal that have an estimate.)
+#' Remedies are to drop or merge the separating predictor or level, or a
+#' penalised fit ([enet()] with `family = "binomial"`). The bootstrap
+#' replicates of `n.boot` are not tested one by one; a resample can be
+#' separated when the full data are not.
 #'
 #' @param x A numeric matrix or data frame of predictors, or a model
 #'   formula when calling the formula method.
@@ -106,11 +134,14 @@
 #'   `coefficients`, `fitted.values` (probabilities), `linear.predictors`,
 #'   deviance and working `residuals`, `deviance`, `null.deviance`, `aic`,
 #'   `df.residual`, `df.null`, the classical variance-covariance matrix
-#'   `vcov`, the IRLS `iter` count and `converged` flag, the numerical
-#'   `rank`, `hatvalues`, `(X'WX)^-1` as `XtWXinv`, the design matrix `X`
+#'   `vcov`, the IRLS `iter` count and `converged` flag, `separation`
+#'   (`"none"`, `"complete"` or `"quasi"`, see the section on separation), the
+#'   numerical `rank`, `hatvalues`, `(X'WX)^-1` as `XtWXinv`, the design matrix `X`
 #'   and the (numeric 0/1) response `y`, echoed `weights`, the `call`,
 #'   (when requested) a `$boot` field, and `$aliased` (all `FALSE` unless
-#'   `singular.ok = TRUE` dropped columns).
+#'   `singular.ok = TRUE` dropped columns). `working.weights` are the weights
+#'   of the last scoring step taken, one step before the final probabilities
+#'   (as in [stats::glm()]); `hatvalues` and `vcov` use the final ones.
 #' @references
 #' McCullagh, P. and Nelder, J. A. (1989). *Generalized Linear Models*,
 #' 2nd ed. Chapman and Hall.
@@ -411,10 +442,33 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
   coef[kept] <- as.numeric(eng$coefficients)
   names(coef) <- colnames(x_all)
 
-  if (!isTRUE(eng$converged))
+  # ---- Separation ---------------------------------------------------------
+  # The engine tests the point it returns (logreg_separation in
+  # src/logistic.cpp; the rules are those of
+  # dev/lean/core/RR/Logreg/Separation.lean). One warning per fit: under
+  # separation it names the kind, and says so when the iteration limit was
+  # reached as well. `converged` keeps its meaning (the stopping rule was
+  # met), as in glm().
+  separation <- c("none", "complete", "quasi")[eng$separation + 1L]
+  not_conv <- if (!isTRUE(eng$converged))
+    paste0("IRLS did not converge in ", maxit, " iteration(s). ") else ""
+  if (separation == "complete") {
+    warning("logreg: ", not_conv, "complete separation: the returned ",
+            "coefficients put every row on the side of its own class, so no ",
+            "maximum-likelihood estimate exists. The coefficients and standard ",
+            "errors are not estimates; they grow with maxit.", call. = FALSE)
+  } else if (separation == "quasi") {
+    warning("logreg: ", not_conv, "quasi-complete separation suspected: the ",
+            "next scoring step still moves the linear predictor by 0.5 or more ",
+            "and moves no row towards the wrong class, so the coefficients are ",
+            "diverging and no maximum-likelihood estimate exists. The ",
+            "coefficients and standard errors are not estimates; they grow ",
+            "with maxit.", call. = FALSE)
+  } else if (!isTRUE(eng$converged)) {
     warning("logreg: IRLS did not converge in ", maxit, " iteration(s). ",
             "This often indicates (quasi-)perfect separation; ",
             "coefficient estimates may be unreliable.", call. = FALSE)
+  }
 
   # ---- Residuals ----------------------------------------------------------
   # Deviance residuals: sign(y - mu) * sqrt(unit deviance). Working
@@ -453,6 +507,7 @@ logreg.default <- function(x, y, weights = NULL, intercept = TRUE,
     rank              = rk,
     iter              = eng$iter,
     converged         = isTRUE(eng$converged),
+    separation        = separation,
     hatvalues         = as.numeric(eng$hatdiag),
     XtWXinv           = eng$XtWXinv,
     vcov              = eng$XtWXinv,

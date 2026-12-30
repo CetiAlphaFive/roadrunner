@@ -83,12 +83,21 @@ spec_first_best <- function(lt, l) {                                  # RR.Ares.
   for (c in l[-1L]) if (lt(c, b)) b <- c
   b
 }
-# RR.Ares.better. Two scores that are equal in exact arithmetic differ by rounding
-# here, so "equal" is "equal to nine digits" (`spec_tie`).
-spec_tie <- function(a, b) abs(a - b) <= 1e-9 * max(abs(a), abs(b))
-spec_better <- function(a, b)
-  (b$red < a$red && !spec_tie(a$red, b$red)) || (spec_tie(a$red, b$red) && (a$var < b$var ||
+spec_better <- function(a, b)                                         # RR.Ares.better
+  b$red < a$red || (a$red == b$red && (a$var < b$var ||
     (a$var == b$var && (a$cut < b$cut || (a$cut == b$cut && a$parent < b$parent)))))
+# The rule with a tie band (RR.Ares.tieFloor, maxRed, prefer, bandBest): among
+# the candidates whose score is within `tol` of the largest, the preferred one.
+spec_tie_floor <- function(tol, M) M - tol * abs(M)
+spec_max_red <- function(l) if (length(l)) max(vapply(l, function(c) c$red, 0)) else 0
+spec_prefer <- function(a, b)
+  a$var < b$var || (a$var == b$var && (a$cut < b$cut || (a$cut == b$cut && a$parent < b$parent)))
+spec_band_best <- function(tol, l) {
+  fl <- spec_tie_floor(tol, spec_max_red(l))
+  spec_first_best(spec_prefer, Filter(function(c) fl <= c$red, l))
+}
+spec_knot_tol <- 1e-9                                # kKnotTieTol of src/ares.cpp
+spec_tie_tol <- 1e-6                                 # kTieTol
 spec_knot_pos <- function(xs, es, ms) {                               # RR.Ares.knotPos (from 0)
   n <- length(xs)
   if (n < 2 * es + 3) return(integer(0))
@@ -116,15 +125,19 @@ spec_scan_pair <- function(w, X, S, m, v, es, ms) {                   # RR.Ares.
     red = spec_scan_gain(w, S$Q, S$r, par * spec_hinge_p(X[, v], t), par * spec_hinge_m(X[, v], t), tiny),
     var = v, cut = t, parent = m, boundary = t == ks[1L] || t == ks[length(ks)]))
 }
-spec_cands <- function(P, w, X, S) {                                  # RR.Ares.cands
+spec_pair_groups <- function(P, w, X, S) {                            # RR.Ares.pairGroups
   out <- list()
   for (m in seq_len(nrow(S$dirs))) {
     dg <- spec_degree(S$dirs[m, ])
     if (dg < P$degree) for (v in which(S$dirs[m, ] == 0))
-      out <- c(out, spec_scan_pair(w, X, S, m, v, if (dg >= 1) P$adjust * P$endspan else P$endspan, P$minspan))
+      out <- c(out, list(spec_scan_pair(w, X, S, m, v, if (dg >= 1) P$adjust * P$endspan else P$endspan, P$minspan)))
   }
   out
 }
+spec_cands <- function(P, w, X, S) do.call(c, c(list(list()), spec_pair_groups(P, w, X, S)))  # RR.Ares.cands
+spec_pair_winners <- function(P, w, X, S)                             # RR.Ares.pairWinners
+  Filter(Negate(is.null), lapply(spec_pair_groups(P, w, X, S), function(g) spec_band_best(P$knotTol, g)))
+spec_choose <- function(P, w, X, S) spec_band_best(P$tieTol, spec_pair_winners(P, w, X, S))  # RR.Ares.choose
 spec_append <- function(w, X, S, d, ct) {                             # RR.Ares.State.append
   c <- spec_col(X, d, ct)
   u <- spec_perp(w, S$Q, c)
@@ -145,7 +158,7 @@ spec_emit <- function(w, X, S, m, v, cut, lin) {                      # RR.Ares.
   spec_append(w, X, spec_append(w, X, S, a[[1L]], a[[2L]]), b[[1L]], b[[2L]])
 }
 spec_step <- function(P, w, X, rss0, S) {                             # RR.Ares.step
-  b <- spec_first_best(spec_better, spec_cands(P, w, X, S))
+  b <- spec_choose(P, w, X, S)
   if (is.null(b) || b$red <= 0) return(NULL)
   par <- spec_col(X, S$dirs[b$parent, ], S$cuts[b$parent, ])
   rss <- spec_ip(w, S$r, S$r)
@@ -237,7 +250,7 @@ spec_ares <- function(X, y, w = NULL, degree = 1L, nk = NULL, penalty = NULL, th
   P <- list(degree = degree, nk = spec_nk_cap(nk, n), thresh = thresh,
             minspan = if (minspan > 0) minspan else spec_auto_minspan(p, n),
             endspan = if (endspan > 0) endspan else spec_auto_endspan(p, n),
-            adjust = adjust, autoLin = auto_lin)
+            adjust = adjust, autoLin = auto_lin, knotTol = spec_knot_tol, tieTol = spec_tie_tol)
   S <- spec_forward(P, w, X, y)
   B <- spec_backward(w, X, y, S, penalty, nprune)
   sel <- B$sets[[B$size]]
@@ -357,22 +370,106 @@ test_that("the engine agrees with the R copies of the Lean definitions on random
 })
 
 test_that("exact ties between candidates go to the lower predictor index", {
-  skip("known issue: scores that are equal in exact arithmetic are compared in floating point, so rounding decides the tie instead of the rule of better() in src/ares.cpp")
-  set.seed(1)
-  x1 <- round(rnorm(30), 1)
-  X <- cbind(a = x1, b = 0.3 * x1 + 0.1)      # the same predictor in other units
-  y <- pmax(x1, 0) + rnorm(30, sd = 0.3)
-  m <- ares(X, y, fast.k = 0, nthreads = 1L, auto.linpreds = FALSE)
-  expect_equal(unname(which(m$dirs[2L, ] != 0)), 1L)
+  # bandBest: scores equal in exact arithmetic differ in their last digits in
+  # floating point; within the band the rule decides, not rounding
+  for (seed in 1:40) {
+    set.seed(seed)
+    x1 <- round(rnorm(30), 1)
+    X <- cbind(a = x1, b = 0.3 * x1 + 0.1)      # the same predictor in other units
+    y <- pmax(x1, 0) + rnorm(30, sd = 0.3)
+    for (nt in 1:2) {
+      m <- ares(X, y, fast.k = 0, nthreads = nt, auto.linpreds = FALSE)
+      expect_equal(unname(which(m$dirs[2L, ] != 0)), 1L)
+      expect_true(all(m$dirs[, 2L] == 0))       # degree 1: the copy never enters
+    }
+    s <- spec_ares(X, y, auto_lin = FALSE)
+    expect_same_fit(m, s)
+  }
 })
 
-test_that("shifting a predictor does not change the fit", {
-  skip("known issue: with auto.linpreds and degree >= 2 a linear term is the predictor itself, measured from 0; as the parent of an interaction its column, and the rows where it is zero, change when the predictor is shifted (src/ares.cpp says MARS is equivariant to shifts)")
-  d <- sim_ares(51L, 50L, 3L)
-  m <- fit_ares(d$X, d$y, d$w, degree = 2L, nk = 11L)
-  m2 <- fit_ares(sweep(d$X, 2L, c(-1, 3, 0.5), "+"), d$y, d$w, degree = 2L, nk = 11L)
-  expect_equal(unname(m2$dirs), unname(m$dirs))
-  expect_equal(unname(m2$fitted.values), unname(m$fitted.values), tolerance = 1e-7)
+test_that("exact ties between knots go to the smaller knot", {
+  # every knot fits an exactly linear response exactly: the first stage of the
+  # rule (pairWinners, band knotTol) takes the smallest, which is an outermost
+  # knot, so auto.linpreds enters the predictor as a linear term
+  for (seed in 1:20) {
+    set.seed(seed)
+    n <- c(30L, 200L, 2000L)[seed %% 3L + 1L]
+    x <- if (seed %% 2L) round(rnorm(n), 1) else 50 * rnorm(n) + 20
+    X <- cbind(x = x, z = rnorm(n))
+    m <- ares(X, 2 * x + 1, auto.linpreds = FALSE, fast.k = 0, nthreads = 1L)
+    expect_equal(unname(m$cuts[2L, 1L]), sort(x)[m$endspan + 1L])
+    m <- ares(X, 2 * x + 1, fast.k = 0, nthreads = 1L)
+    expect_equal(unname(m$dirs[2L, ]), c(2L, 0L))
+    expect_equal(unname(predict(m, rbind(c(100, 0), c(-100, 3)))), c(201, -199), tolerance = 1e-8)
+  }
+})
+
+test_that("the rule with a tie band has the properties proved for it", {
+  mk <- function(red, var, cut, parent) list(red = red, var = var, cut = cut, parent = parent, boundary = FALSE)
+  l <- list(mk(5, 3L, 0.2, 1L), mk(5 * (1 - 5e-7), 2L, 0.7, 1L), mk(5 * (1 - 2e-6), 1L, 0.1, 1L), mk(1, 1L, 0, 1L))
+  b <- spec_band_best(1e-6, l)
+  expect_identical(b, l[[2L]])                               # within the band: the lower predictor
+  expect_identical(spec_band_best(0, l), l[[1L]])            # no band: the largest score
+  expect_gte(b$red, spec_tie_floor(1e-6, spec_max_red(l)))   # bandBest_floor
+  set.seed(77)
+  for (i in 1:200) {
+    k <- sample(2:8, 1)
+    l <- lapply(seq_len(k), function(j) mk(sample(c(1, 2, 2 * (1 - 3e-7), 2 * (1 - 1e-4)), 1), sample(3L, 1), j / 10, sample(2L, 1)))
+    b <- spec_band_best(1e-6, l)
+    expect_true(any(vapply(l, identical, NA, b)))            # bandBest_mem
+    expect_gte(b$red, spec_tie_floor(1e-6, spec_max_red(l))) # bandBest_floor
+    expect_identical(spec_band_best(1e-6, l[sample(k)]), b)  # bandBest_perm
+    # bandBest_eq_firstBest: exactly tied or separated scores
+    l2 <- lapply(l, function(c) { c$red <- if (c$red >= 2 * (1 - 1e-6)) 2 else c$red; c })
+    expect_identical(spec_band_best(1e-6, l2), spec_first_best(spec_better, l2))
+    expect_identical(spec_band_best(0, l), spec_first_best(spec_better, l))   # separated_zero
+  }
+  # twoStage_eq_flat on a real step: the two stages give the exact rule when nothing is close
+  d <- sim_ares(61L, 40L, 3L, digits = 3L)
+  s <- spec_ares(d$X, d$y, d$w, degree = 2L, nk = 7L)
+  S <- spec_init(s$w, d$X, d$y)
+  expect_identical(spec_choose(s$P, s$w, d$X, S), spec_first_best(spec_better, spec_cands(s$P, s$w, d$X, S)))
+  # twoStage_red, chosen_rss: the chosen score is within the bands of every candidate's
+  b <- spec_choose(s$P, s$w, d$X, s$state)
+  reds <- vapply(spec_cands(s$P, s$w, d$X, s$state), function(c) c$red, 0)
+  expect_true(all((1 - spec_tie_tol) * (1 - spec_knot_tol) * reds <= b$red))
+})
+
+test_that("a shift of the predictors changes nothing without linear terms in interactions", {
+  # Term.eval_rescale, knots_map, Term.eval_lin_shift: with degree 1, or without
+  # auto.linpreds, the knots move along and the model spans the same space
+  for (cs in list(list(degree = 1L, al = TRUE), list(degree = 2L, al = FALSE), list(degree = 3L, al = FALSE))) {
+    d <- sim_ares(51L, 50L, 3L)
+    sh <- c(-1, 3, 0.5)
+    m <- fit_ares(d$X, d$y, d$w, degree = cs$degree, nk = 11L, auto.linpreds = cs$al)
+    m2 <- fit_ares(sweep(d$X, 2L, sh, "+"), d$y, d$w, degree = cs$degree, nk = 11L, auto.linpreds = cs$al)
+    expect_equal(unname(m2$dirs), unname(m$dirs))
+    hinge <- m$dirs == 1L | m$dirs == -1L
+    expect_equal(unname(m2$cuts)[hinge], unname(m$cuts + rep(sh, each = nrow(m$cuts)))[hinge], tolerance = 1e-12)
+    expect_equal(unname(m2$fitted.values), unname(m$fitted.values), tolerance = 1e-7)
+    expect_equal(m2$selected.terms, m$selected.terms)
+  }
+})
+
+test_that("with auto.linpreds and degree >= 2 the fit depends on the origin of a predictor", {
+  # Documented behaviour, proved by example in Lean (shift_changes_fit,
+  # shift_changes_size on exE and exF): a linear term is the predictor measured
+  # from 0, so its products with other terms, and the rows where it is zero,
+  # change when the predictor is shifted. earth does the same.
+  g <- golden()
+  expect_equal(g$exF$x, sweep(g$exE$x, 2L, c(2, 1), "+"))
+  expect_equal(g$exF$y, g$exE$y)
+  fit <- function(e) ares(e$x, e$y, degree = e$degree, nk = e$nk, penalty = e$penalty, thresh = e$thresh,
+                          minspan = e$minspan, endspan = e$endspan, adjust.endspan = e$adjust,
+                          auto.linpreds = e$auto_lin, nprune = e$nprune, fast.k = 0, nthreads = 1L)
+  mE <- fit(g$exE); mF <- fit(g$exF)
+  expect_true(any(mE$dirs == 2L & rowSums(mE$dirs != 0) >= 2L))    # a linear factor inside an interaction
+  expect_equal(length(mE$selected.terms), 2L)
+  expect_equal(length(mF$selected.terms), 3L)
+  expect_gt(abs(min(mE$rss.per.subset) - min(mF$rss.per.subset)), 0.5)
+  expect_gt(max(abs(mE$fitted.values - mF$fitted.values)), 0.1)
+  # the linear factor itself is unchanged by the shift: it is still x, from 0
+  expect_true(all(mF$cuts[mF$dirs == 2L] == 0))
 })
 
 # ---- 3. proved consequences, checked numerically -------------------------------

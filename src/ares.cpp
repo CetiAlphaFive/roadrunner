@@ -118,10 +118,18 @@ static void build_term_column(const double* x, int n, int p,
 // column in extreme units (metres as 1e-9, seconds since 1970) used to lose
 // its signal to rounding. Such columns are shifted and rescaled on the way in,
 // and knots, coefficients, RSS and GCV are put back on the way out, so the
-// caller only ever sees the original units. MARS is equivariant to both
-// changes. Columns in ordinary units are left alone (shift 0, scale 1), which
-// keeps their fits bit-identical. Scales are powers of two and shifts are
-// near the data, so a knot maps back to exactly the data value it came from.
+// caller only ever sees the original units. MARS is equivariant to the
+// rescaling, and to the shift as far as hinges go: the knots move along. It
+// is not equivariant to the shift for a linear term (Auto.linpreds) inside an
+// interaction: a linear term is the column measured from 0, so its products
+// with other terms, and the rows where it is zero (which the knot scan leaves
+// out when the term is a parent), depend on the origin. With auto.linpreds
+// and degree >= 2 the fit therefore depends on the origin of a predictor in
+// general (as in earth), and for a column centred here the linear term is the
+// column measured from `shift`, which is what `cuts` reports for it. Columns
+// in ordinary units are left alone (shift 0, scale 1), which keeps their fits
+// bit-identical. Scales are powers of two and shifts are near the data, so a
+// knot maps back to exactly the data value it came from.
 struct Units {
   std::vector<double> shift, scale;   // per column of x
   double y_shift = 0.0, y_scale = 1.0;
@@ -259,13 +267,38 @@ struct Candidate {
                                 // a linear basis here.
 };
 
-inline bool better(const Candidate& a, const Candidate& b) {
-  // Tie-break: largest rss_red wins; on tie, smallest var, then smallest cut,
-  // then smallest parent. Empirically aligns with earth on Friedman-1
-  // benchmark seeds; deviates from Friedman 1991 paper's literal first-found
-  // ordering, which would put parent ahead of var, but earth's behaviour wins
-  // here because earth is the parity target.
-  if (a.rss_red != b.rss_red) return a.rss_red > b.rss_red;
+// Ties. Candidates whose scores are equal in exact arithmetic (the same
+// predictor in two units, every knot of a response that is exactly linear)
+// come out of the scan differing in their last digits, so comparing the
+// scores as they are let rounding pick the winner. A score therefore counts
+// as tied with the largest one when it is within a relative tolerance of it,
+// and the choice among tied candidates is by rule. It is made in two stages:
+//   1. within a (parent, var): the smallest knot whose score is within
+//      kKnotTieTol of the largest score of that pair;
+//   2. among these, one per (parent, var): of those whose score is within
+//      kTieTol of the largest, the one `preferred()`: smallest var, then
+//      smallest cut, then smallest parent. (That order empirically aligns with
+//      earth on Friedman-1 benchmark seeds; it deviates from Friedman 1991's
+//      literal first-found ordering, which would put parent ahead of var.)
+// Each stage is "largest score first, then the first in the rule's order
+// within the band of it", so it does not depend on the order in which the
+// candidates were scored (or on the number of threads), and the chosen score
+// is at least (1 - kTieTol)(1 - kKnotTieTol) times the best one.
+// The sizes: rounding moves the scores of the same predictor in two units by
+// up to a few 1e-7 of their size (the running sums see different magnitudes),
+// while unrelated (parent, var) are almost never within 1e-6 of each other.
+// Neighbouring knots of one predictor, however, have nearly equal scores by
+// nature (a gap of 1e-6 is common once n is in the thousands), and their
+// exact ties (a response the model fits exactly) come out within 1e-10, so
+// the band for knots is much narrower.
+static const double kTieTol     = 1e-6;
+static const double kKnotTieTol = 1e-9;
+
+// Lowest score that is tied with the largest score `mx`.
+inline double tie_floor(double mx, double tol) { return mx - tol * std::fabs(mx); }
+
+// The choice among tied candidates: smallest var, then cut, then parent.
+inline bool preferred(const Candidate& a, const Candidate& b) {
   if (a.var     != b.var    ) return a.var     < b.var;
   if (a.cut     != b.cut    ) return a.cut     < b.cut;
   return a.parent < b.parent;
@@ -316,6 +349,7 @@ struct KnotScanner {
   std::vector<double>* scr_TQpx;
   std::vector<double>* scr_SQp;
   std::vector<double>* scr_SQpx;
+  std::vector<double>* scr_red;   // score of each candidate knot
   // output
   Candidate best;
 
@@ -419,6 +453,9 @@ struct KnotScanner {
     // and dividing by it gave a redundant hinge a large RSS reduction.
     const double tiny = std::max(1e-12, 1e-12 * T_ppxx);
     size_t kp_pos = 0;  // next index into knot_pos to score
+    std::vector<double>& knot_red = *scr_red;
+    knot_red.assign(knot_pos.size(), -1.0);   // -1: knot not scored
+    double max_red = -1.0;
 
     for (int k = 0; k < n_eli; ++k) {
       // If row k is a scoring knot, score using prefix sums *before* incorporating row k.
@@ -508,17 +545,8 @@ struct KnotScanner {
             red_m = cm_dot_r * cm_dot_r / cm_perp_norm2;
           }
           double red = red_p + red_m;
-          // Tie-break: prefer larger t on equal RSS reduction (paper §3.9
-          // descending-knot sweep, first-encountered wins). var_idx is fixed
-          // within this scanner so the var clause is dead code; kept for
-          // symmetry with `better()` if scanner is ever re-used cross-pair.
-          if (red > local_best.rss_red ||
-              (red == local_best.rss_red && xj[rk] < local_best.cut)) {
-            local_best.rss_red = red;
-            local_best.parent  = parent_idx;
-            local_best.var     = var_idx;
-            local_best.cut     = xj[rk];
-          }
+          knot_red[kp_pos] = red;
+          if (red > max_red) max_red = red;
         }
         ++kp_pos;
       }
@@ -556,11 +584,22 @@ struct KnotScanner {
         S_Qpx[q2] += Qiq * pxv2;
       }
     }
+    // The knot: the smallest one whose score is tied with the largest (see
+    // kKnotTieTol). Knots were scored in ascending order.
+    const double floor = tie_floor(max_red, kKnotTieTol);
+    for (size_t kp = 0; kp < knot_pos.size(); ++kp) {
+      if (!(knot_red[kp] >= 0.0) || !(knot_red[kp] >= floor)) continue;
+      local_best.rss_red = knot_red[kp];
+      local_best.parent  = parent_idx;
+      local_best.var     = var_idx;
+      local_best.cut     = xj[idx[knot_pos[kp]]];
+      break;
+    }
     if (local_best.parent >= 0) {
       local_best.is_boundary = (local_best.cut == leftmost_t ||
                                 local_best.cut == rightmost_t);
     }
-    if (better(local_best, best)) best = local_best;
+    best = local_best;
   }
 };
 
@@ -602,6 +641,7 @@ struct ForwardWorker : public RcppParallel::Worker {
     std::vector<double> sc_TQpx; sc_TQpx.reserve(Mq);
     std::vector<double> sc_SQp; sc_SQp.reserve(Mq);
     std::vector<double> sc_SQpx; sc_SQpx.reserve(Mq);
+    std::vector<double> sc_red; sc_red.reserve(n / 2 + 1);
     for (std::size_t i = begin; i < end; ++i) {
       int parent_local = (*pairs)[i].first;
       int var_idx     = (*pairs)[i].second;
@@ -613,7 +653,7 @@ struct ForwardWorker : public RcppParallel::Worker {
         var_sort_flat + size_t(var_idx) * n,
         n, Mq, QT_stride, minspan_user, es_pair, p,
         &sc_idx, &sc_knot_pos, &sc_TQp, &sc_TQpx, &sc_SQp, &sc_SQpx,
-        Candidate{}
+        &sc_red, Candidate{}
       };
       sc.run((*parent_global_idx)[parent_local], var_idx);
       (*out)[i] = sc.best;
@@ -1208,7 +1248,11 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     // forward to terminate with bad picks (R²-on-signal collapsing to ~0.35
     // at fast.k=20). Cached scores are kept solely to *prioritise* which
     // stale pairs get re-scored.
-    Candidate best;
+    //
+    // The choice (see kTieTol): the largest score of the step first, then,
+    // among the candidates tied with it, the preferred one. Serial and in a
+    // fixed order, so the result is the same for any number of threads.
+    double step_max = -1.0;
     for (size_t k = 0; k < rescore_idx.size(); ++k) {
       const Candidate& c = rescore_out[k];
       int parent_global = parent_global_idx[pairs[rescore_idx[k]].first];
@@ -1216,7 +1260,14 @@ List mars_fit_cpp(const NumericMatrix& x_in,
       int ci = parent_global * p + var_j;
       cache_cand[ci] = c;
       cache_age[ci] = 0;
-      if (better(c, best)) best = c;
+      if (c.parent >= 0 && c.rss_red > step_max) step_max = c.rss_red;
+    }
+    const double step_floor = tie_floor(step_max, kTieTol);
+    Candidate best;
+    for (size_t k = 0; k < rescore_idx.size(); ++k) {
+      const Candidate& c = rescore_out[k];
+      if (c.parent < 0 || !(c.rss_red >= step_floor)) continue;
+      if (best.parent < 0 || preferred(c, best)) best = c;
     }
     // Age the un-rescored stale pairs by 1 (they'll get picked into the
     // top-K rescore set sooner if their (discounted) cached score climbs).

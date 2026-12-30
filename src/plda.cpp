@@ -133,10 +133,14 @@ struct PldaPrep {
   std::vector<double> sdw;   // p: within-class sd (see plda_prep_cols for constants)
   std::vector<double> M;     // G x p by rows: class means of the standardised data
   std::vector<double> B;     // G x p by rows: M with row g times sqrt(n_g / n)
+  int present = 0;           // number of classes with at least one row
+  double round2 = 0.0;       // squared size of the rounding error of B (plda_prepare)
 
   void init(int G_, arma::uword p_) {
     G = G_;
     p = p_;
+    present = 0;
+    round2 = 0.0;
     mu.assign(p, 0.0);
     sdw.assign(p, 1.0);
     M.assign((std::size_t)G * p, 0.0);
@@ -241,6 +245,19 @@ static void plda_prepare(const arma::mat& x, const PldaRows& R, int G,
   } else {
     RcppParallel::parallelFor(0, x.n_cols, worker, /*grainSize=*/8, nthreads);
   }
+  for (int g = 0; g < G; ++g)
+    if (R.cnt[g] > 0.0) ++out.present;
+  // Centring a predictor at its mean loses about 1e-15 * n * |mean| (the same
+  // allowance as in plda_prep_cols), that is 1e-15 * n * |mean| / sd in an
+  // entry of M. The sum of the squares over the predictors bounds what this
+  // can add to an eigenvalue of B' B that is zero in exact arithmetic.
+  const double nr = (double)R.idx.size();
+  double r2 = 0.0;
+  for (arma::uword j = 0; j < out.p; ++j) {
+    const double e = 1e-15 * nr * std::fabs(out.mu[j]) / out.sdw[j];
+    r2 += e * e;
+  }
+  out.round2 = r2;
 }
 
 // ---------------------------------------------------------------------------
@@ -302,10 +319,14 @@ static inline void plda_Bx(const PldaPrep& S, const arma::vec& beta,
 // threshold). `ok` is set to false, and the loop left, if the criterion ever
 // decreases: a numerical breakdown, which the caller reports (never from
 // inside a worker thread).
+// d_out receives d, the largest eigenvalue of B' P B. When d is at most
+// d_floor the vector is zero: the caller passes 0 for the first vector and,
+// for a later one, the level below which d is rounding error (plda_solve).
 static arma::vec plda_discriminant(const PldaPrep& S,
                                    const std::vector<double>& Pmat,
                                    double lambda, double lambda2, int penalty,
-                                   int maxit, double tol, bool& ok) {
+                                   int maxit, double tol, bool& ok,
+                                   double d_floor, double& d_out) {
   const int G = S.G;
   const arma::uword p = S.p;
   // The starting direction and d: the leading left singular vector of
@@ -333,7 +354,8 @@ static arma::vec plda_discriminant(const PldaPrep& S,
     }
   }
   arma::vec beta(p, arma::fill::zeros);
-  if (!(d > 0.0)) return beta;   // no between-class variation left
+  d_out = d;
+  if (!(d > d_floor)) return beta;   // no between-class variation left
   {
     // Sign: the entry largest in size is positive (the first of them when
     // several are equal).
@@ -412,6 +434,10 @@ static arma::vec plda_discriminant(const PldaPrep& S,
   return beta;
 }
 
+// A later vector is zero when its d is at most this times the d of the first
+// vector (see plda_solve).
+static const double PLDA_RANK_TOL = 1e-20;
+
 // The K discriminant vectors (p x K) for one penalty value.
 static arma::mat plda_solve(const PldaPrep& S, int K, double lambda,
                             double lambda2, int penalty, int maxit, double tol,
@@ -419,9 +445,29 @@ static arma::mat plda_solve(const PldaPrep& S, int K, double lambda,
   const int G = S.G;
   const arma::uword p = S.p;
   arma::mat discrim(p, K, arma::fill::zeros);
+  // For lambda >= 2 every vector is zero: the threshold d * lambda / 2 is at
+  // least d, and no entry of B' P B beta (or of its fused version) exceeds d
+  // for beta of unit length. Where an entry equals d (one predictor, or one
+  // predictor alone separating the classes) the comparison would be decided
+  // by rounding, so the case is settled here. (With maxit = 0 no pass is
+  // made and the starting directions are returned, as before.)
+  if (lambda >= 2.0 && maxit >= 1) return discrim;
+  // B has rank at most min(p, number of classes present - 1): its rows,
+  // weighted by sqrt(n_g / n), add up to zero. Each vector found takes one
+  // dimension away, so vectors beyond the rank are zero. Below the rank, the
+  // class means can still lie in fewer dimensions (a constant or repeated
+  // predictor, classes with the same means); then d, zero in exact
+  // arithmetic, comes out as rounding error: of the order (1e-16)^2 times the
+  // d of the first vector, plus what the centring of the predictors loses
+  // (S.round2). A d up to PLDA_RANK_TOL times the first d plus S.round2 is
+  // treated as zero.
+  int rank_max = std::max(S.present - 1, 0);
+  if ((arma::uword)rank_max > p) rank_max = (int)p;
+  double d_first = 0.0;
   std::vector<double> Pmat((std::size_t)G * G);
   std::vector<double> z(G);
   for (int k = 0; k < K; ++k) {
+    if (k >= rank_max) break;
     std::fill(Pmat.begin(), Pmat.end(), 0.0);
     for (int g = 0; g < G; ++g) Pmat[(std::size_t)g * G + g] = 1.0;
     if (k > 0) {
@@ -443,8 +489,13 @@ static arma::mat plda_solve(const PldaPrep& S, int K, double lambda,
             Pmat[(std::size_t)h * G + g] -= u[g] * u[h] / nn;
       }
     }
+    double d = 0.0;
     discrim.col(k) = plda_discriminant(S, Pmat, lambda, lambda2, penalty,
-                                       maxit, tol, ok);
+                                       maxit, tol, ok,
+                                       (k == 0) ? 0.0
+                                                : PLDA_RANK_TOL * d_first + S.round2,
+                                       d);
+    if (k == 0) d_first = d;
   }
   return discrim;
 }

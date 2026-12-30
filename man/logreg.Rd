@@ -112,11 +112,14 @@ An object of class \code{"logreg"}: a list with the fitted
 \code{coefficients}, \code{fitted.values} (probabilities), \code{linear.predictors},
 deviance and working \code{residuals}, \code{deviance}, \code{null.deviance}, \code{aic},
 \code{df.residual}, \code{df.null}, the classical variance-covariance matrix
-\code{vcov}, the IRLS \code{iter} count and \code{converged} flag, the numerical
-\code{rank}, \code{hatvalues}, \verb{(X'WX)^-1} as \code{XtWXinv}, the design matrix \code{X}
+\code{vcov}, the IRLS \code{iter} count and \code{converged} flag, \code{separation}
+(\code{"none"}, \code{"complete"} or \code{"quasi"}, see the section on separation), the
+numerical \code{rank}, \code{hatvalues}, \verb{(X'WX)^-1} as \code{XtWXinv}, the design matrix \code{X}
 and the (numeric 0/1) response \code{y}, echoed \code{weights}, the \code{call},
 (when requested) a \verb{$boot} field, and \verb{$aliased} (all \code{FALSE} unless
-\code{singular.ok = TRUE} dropped columns).
+\code{singular.ok = TRUE} dropped columns). \code{working.weights} are the weights
+of the last scoring step taken, one step before the final probabilities
+(as in \code{\link[stats:glm]{stats::glm()}}); \code{hatvalues} and \code{vcov} use the final ones.
 }
 \description{
 Fits a binary logistic regression model by iteratively reweighted least
@@ -138,10 +141,42 @@ Optional bagging (\code{n.boot > 0}) refits the model on bootstrap-weight
 resamples; \code{predict()} then returns the bag-mean probability. Bagging
 is a serial loop and is byte-identical across thread counts.
 
-When the IRLS iteration fails to converge within \code{maxit} steps -- the
-usual signature of (quasi-)complete separation -- the fit is returned
-with \code{converged = FALSE} and a warning is emitted.
+When the IRLS iteration fails to converge within \code{maxit} steps the fit is
+returned with \code{converged = FALSE} and a warning is emitted.
 }
+\section{Separation}{
+
+When a combination of the predictors splits the two classes (complete
+separation), or splits them apart from rows that lie exactly on the
+boundary (quasi-complete separation), no maximum-likelihood estimate
+exists: the deviance keeps falling as the coefficients grow. The iteration
+still stops, because the deviance changes less and less, and may report
+\code{converged = TRUE}; the coefficients and standard errors it returns are
+large numbers that depend on \code{maxit} and \code{tol}, not estimates. \code{logreg()}
+tests the point it returns, stores the result in \verb{$separation} and gives
+one warning when it is not \code{"none"}:
+\itemize{
+\item \code{"complete"}: the returned coefficients put every training row on the
+side of its own class. This proves that no estimate exists, so it cannot
+be reported for data that have one.
+\item \code{"quasi"}: the next scoring step would still change the linear predictor
+of some row by 0.5 or more towards its own class, and would move no row
+towards the wrong class by more than a millionth of that. This is a
+numerical test with a tolerance, not a proof; at an estimate the step is
+zero, so a fit that has converged to one is not flagged.
+}
+
+The returned numbers are the same as without the test, and \code{converged}
+keeps its meaning (the stopping rule was met), as in \code{\link[stats:glm]{stats::glm()}}. (The
+warning of \code{glm()}, "fitted probabilities numerically 0 or 1 occurred", is
+a looser sign of the same thing: it is also given for data with strong
+signal that have an estimate.)
+Remedies are to drop or merge the separating predictor or level, or a
+penalised fit (\code{\link[=enet]{enet()}} with \code{family = "binomial"}). The bootstrap
+replicates of \code{n.boot} are not tested one by one; a resample can be
+separated when the full data are not.
+}
+
 \examples{
 df <- data.frame(y = as.integer(mtcars$am), mtcars[c("wt", "hp")])
 fit <- logreg(y ~ wt + hp, data = df)

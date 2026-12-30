@@ -6,7 +6,8 @@
 //   logreg_fit_cpp  -- IRLS / Fisher scoring solve. Returns coefficients,
 //                      fitted probabilities, linear predictor, IRLS working
 //                      weights, deviance, null deviance, iteration count,
-//                      a convergence flag, (X'WX)^-1, and the hat-diagonal.
+//                      a convergence flag, (X'WX)^-1, the hat-diagonal, and
+//                      a separation code (see logreg_separation).
 //                      Non-convergence (e.g. perfect separation) is NOT an
 //                      error -- it returns converged = false and the R side
 //                      warns.
@@ -73,6 +74,69 @@ inline double dev_resid_sq(double yi, double mui, double wi) {
   if (yi > 0.0)        term += yi * std::log(yi / mui);
   if (yi < 1.0)        term += (1.0 - yi) * std::log((1.0 - yi) / (1.0 - mui));
   return 2.0 * wi * term;
+}
+
+// Is the returned point of a fit a sign of separation? eta and mu are the
+// linear predictor and the probabilities at the returned coefficients, A the
+// inverse information there. 0 = no, 1 = complete, 2 = quasi-complete
+// suspected. The rules are those of dev/lean/core/RR/Logreg/Separation.lean.
+//
+// 1: every row has (2 y - 1) * eta > 0, that is, the returned coefficients
+//    are themselves a completely separating direction. Then no
+//    maximum-likelihood estimate exists (not_isMLE_of_completeSep), so this
+//    cannot hold for data that have one.
+// 2: with d = A X'(w .* (y - mu)) the next scoring step from the returned
+//    point and m = (2 y - 1) .* (X d): max(m) >= 0.5 and
+//    min(m) >= -1e-6 * max(m) (SepRule). The step is still large and moves no
+//    row towards the wrong class. With 0 in place of 1e-6 this would be the
+//    definition of quasi-complete separation, but rounding leaves the rows on
+//    the separating hyperplane with tiny margins of either sign, so a
+//    tolerance is needed and the rule is a heuristic
+//    (sepRule_not_certificate). At an estimate the step is zero and the rule
+//    cannot hold (not_sepRule_newton_of_isMLE).
+//
+// The scoring route gets the step from its last factorisation and the
+// margins from the pass that forms the hat diagonal (logreg_fit_cpp); the QR
+// route calls logreg_separation. A row's margin is a sum over the columns in
+// order and the extremes do not depend on the order of the rows, so the code
+// is the same for every thread count.
+inline int logreg_sep_code(bool complete, double lo, double hi) {
+  if (complete) return 1;
+  return (std::isfinite(hi) && hi >= 0.5 && lo >= -1e-6 * hi) ? 2 : 0;
+}
+
+int logreg_separation(const arma::mat& X, const arma::vec& y,
+                      const arma::vec& w, const arma::vec& eta,
+                      const arma::vec& mu, const arma::mat& A) {
+  const arma::uword n = X.n_rows, p = X.n_cols;
+  bool complete = true;
+  for (arma::uword i = 0; i < n && complete; ++i)
+    complete = (2.0 * y[i] - 1.0) * eta[i] > 0.0;
+  if (complete) return 1;
+
+  arma::vec r(n), f(n, arma::fill::zeros);
+  for (arma::uword i = 0; i < n; ++i) r[i] = w[i] * (y[i] - mu[i]);
+  std::vector<double> g(p), d(p, 0.0);
+  for (arma::uword j = 0; j < p; ++j) {
+    const double* xj = X.colptr(j);
+    double sum = 0.0;
+    for (arma::uword i = 0; i < n; ++i) sum += xj[i] * r[i];
+    g[j] = sum;
+  }
+  for (arma::uword j = 0; j < p; ++j)
+    for (arma::uword k = 0; k < p; ++k) d[j] += A(j, k) * g[k];
+  for (arma::uword j = 0; j < p; ++j) {
+    const double* xj = X.colptr(j);
+    const double dj = d[j];
+    for (arma::uword i = 0; i < n; ++i) f[i] += dj * xj[i];
+  }
+  double lo = arma::datum::inf, hi = -arma::datum::inf;
+  for (arma::uword i = 0; i < n; ++i) {
+    const double m = (2.0 * y[i] - 1.0) * f[i];
+    if (!(m >= lo)) lo = m;      // a NaN ends up in lo
+    if (m > hi) hi = m;
+  }
+  return logreg_sep_code(false, lo, hi);
 }
 
 }  // namespace
@@ -235,6 +299,7 @@ namespace {
 struct LogregFit {
   std::vector<double> beta;   // coefficients
   std::vector<double> L;      // Cholesky factor of X'WX at the final fit
+  std::vector<double> step;   // the next scoring step from the final fit
   arma::vec eta, mu;          // linear predictor and probabilities
   arma::vec Wirls;            // working weights of the last iteration
   arma::vec Wfin;             // working weights at the final probabilities
@@ -390,8 +455,13 @@ bool logreg_scoring(const arma::mat& X, const arma::vec& y, const arma::vec& w,
   }
   if (iter > maxit) iter = maxit;
 
-  // X'WX at the final probabilities, for (X'WX)^-1 and the hat diagonal.
-  if (ok) ok = factor(Wfin, false);
+  // X'WX at the final probabilities, for (X'WX)^-1 and the hat diagonal,
+  // and the score there, for the step the separation rule looks at.
+  if (ok) ok = factor(Wfin, true);
+  if (ok) {
+    rr_chol_solve(L.data(), P, delta.data());
+    F.step = delta;
+  }
   return ok;
 }
 
@@ -416,8 +486,13 @@ Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y,
   const int P = (int)p;
   const std::size_t PP = (std::size_t)P * P;
   LogregFit F;
-  if (!logreg_scoring(X, y, w, maxit, tol, has_intercept, nthreads, F))
-    return logreg_fit_qr(X, y, w, maxit, tol, has_intercept);
+  if (!logreg_scoring(X, y, w, maxit, tol, has_intercept, nthreads, F)) {
+    Rcpp::List f = logreg_fit_qr(X, y, w, maxit, tol, has_intercept);
+    f["separation"] = logreg_separation(
+      X, y, w, Rcpp::as<arma::vec>(f["eta"]), Rcpp::as<arma::vec>(f["fitted"]),
+      Rcpp::as<arma::mat>(f["XtWXinv"]));
+    return f;
+  }
   const std::vector<double>& beta = F.beta;
   const std::vector<double>& L = F.L;
   const arma::vec& eta = F.eta;
@@ -430,18 +505,29 @@ Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y,
   const RowData d = rr_row_data(X, Wfin, Wfin);
 
   // Hat diagonal h_i = W_i |L^-1 x_i|^2 (forward substitution, a column at
-  // a time, over blocks of rows).
+  // a time, over blocks of rows). The same pass gives what the separation
+  // rules need (see logreg_separation): whether every row is on its own side
+  // at the fit, and the extremes of the margins along the next step.
   arma::vec hatdiag(n);
+  const std::vector<double>& step = F.step;
+  std::vector<double> sep_lo(d.nchunk, arma::datum::inf),
+    sep_hi(d.nchunk, -arma::datum::inf);
+  std::vector<unsigned char> sep_all(d.nchunk, 1);
   rr_for_chunks(d, nthreads, [&](int c) {
-    std::vector<double> h(d.block), Z((std::size_t)d.block * P);
+    std::vector<double> h(d.block), Z((std::size_t)d.block * P), fs(d.block);
     const int r1 = d.chunk_begin(c + 1);
+    double lo = arma::datum::inf, hi = -arma::datum::inf;
+    bool all = true;
     for (int b0 = d.chunk_begin(c); b0 < r1; b0 += d.block) {
       const int m = std::min(d.block, r1 - b0);
       std::fill(h.begin(), h.begin() + m, 0.0);
+      std::fill(fs.begin(), fs.begin() + m, 0.0);
       for (int j = 0; j < P; ++j) {
         const double* xj = d.col(j) + b0;
         double* zj = Z.data() + (std::size_t)j * d.block;
         const double* Lj = L.data() + (std::size_t)j * P;
+        const double sj = step[j];
+        for (int i = 0; i < m; ++i) fs[i] += sj * xj[i];
         for (int i = 0; i < m; ++i) zj[i] = xj[i];
         for (int k = 0; k < j; ++k) {
           const double ljk = Lj[k];
@@ -455,8 +541,25 @@ Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y,
         }
       }
       for (int i = 0; i < m; ++i) hatdiag[b0 + i] = Wfin[b0 + i] * h[i];
+      for (int i = 0; i < m; ++i) {
+        const double sgn = 2.0 * y[b0 + i] - 1.0;
+        const double mi = sgn * fs[i];
+        if (!(mi >= lo)) lo = mi;      // a NaN ends up in lo
+        if (mi > hi) hi = mi;
+        if (!(sgn * eta[b0 + i] > 0.0)) all = false;
+      }
     }
+    sep_lo[c] = lo;
+    sep_hi[c] = hi;
+    sep_all[c] = all;
   });
+  double sep_min = arma::datum::inf, sep_max = -arma::datum::inf;
+  bool sep_complete = true;
+  for (int c = 0; c < d.nchunk; ++c) {
+    if (!(sep_lo[c] >= sep_min)) sep_min = sep_lo[c];
+    if (sep_hi[c] > sep_max) sep_max = sep_hi[c];
+    if (!sep_all[c]) sep_complete = false;
+  }
 
   // (X'WX)^-1 = L^-T L^-1.
   std::vector<double> Linv(PP, 0.0);
@@ -489,7 +592,9 @@ Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y,
     Rcpp::Named("iter")          = iter,
     Rcpp::Named("converged")     = converged,
     Rcpp::Named("XtWXinv")       = XtWXinv,
-    Rcpp::Named("hatdiag")       = hatdiag);
+    Rcpp::Named("hatdiag")       = hatdiag,
+    Rcpp::Named("separation")    =
+      logreg_sep_code(sep_complete, sep_min, sep_max));
 }
 
 // ---------------------------------------------------------------------------

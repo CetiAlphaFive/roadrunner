@@ -76,6 +76,22 @@ sp_lhStop <- function(tol, w, Z, y, P, b, eps) {
   s <- sp_score(w, Z, y, b)
   all(b[!P] == 0) && all(b[P] > 0) && all(abs(s[P]) <= eps) && all(s[!P] <= tol)
 }
+# the relative rule of .meep_nnls(): nz2, ny2, RelSmall, RelPos, LHStopRel
+sp_nz2 <- function(w, Z) colSums(w * Z^2)                                        # nz2
+sp_ny2 <- function(w, y) sum(w * y^2)                                            # ny2
+sp_relSmall <- function(tol, w, Z, y, b) {                                       # RelSmall
+  s <- sp_score(w, Z, y, b)
+  s <= 0 | s^2 <= tol^2 * (sp_nz2(w, Z) * sp_ny2(w, y))
+}
+sp_relPos <- function(tol, w, Z, y, b)                                           # RelPos
+  b > 0 & tol^2 * sp_ny2(w, y) < b^2 * sp_nz2(w, Z)
+# eps: rounding allowed in "the score is zero on the passive set", relative as well
+sp_lhStopRel <- function(tol, w, Z, y, P, b, eps) {                              # LHStopRel
+  s <- sp_score(w, Z, y, b)
+  all(b[!P] == 0) && all(b[P] > 0) &&
+    all(abs(s[P]) <= eps * sqrt(sp_nz2(w, Z)[P] * sp_ny2(w, y))) &&
+    all(sp_relSmall(tol, w, Z, y, b)[!P])
+}
 # the solution by trying every passive set (LSOn + LHStop with tolerance zero)
 sp_nnls <- function(w, Z, y, eps = 1e-9) {
   p <- ncol(Z)
@@ -387,7 +403,7 @@ test_that("a change of units passes through (oof_equivariant, isNNLS_scale); a s
 })
 
 # =============================================================================
-test_that(".meep_nnls() stops in the state `LHStop`, which is optimal (isNNLS_iff_kkt, lh_stop_gap)", {
+test_that(".meep_nnls() stops in an optimal state (isNNLS_iff_kkt, lh_stop_gap; data of order one)", {
   set.seed(31)
   for (r in 1:40) {
     n <- sample(4:12, 1); p <- sample(1:4, 1)
@@ -399,7 +415,7 @@ test_that(".meep_nnls() stops in the state `LHStop`, which is optimal (isNNLS_if
     b <- m_nnls(Z * sqrt(w), y * sqrt(w))
     s <- sp_score(w, Z, y, b)
     expect_true(all(b >= 0))
-    # NNKKT up to the tolerance of the loop (1e-10) and rounding
+    # NNKKT up to the tolerance of the loop (1e-10 * ||z_j|| * ||y||) and rounding
     expect_true(sp_kkt(w, Z, y, b, 1e-7), info = r)
     # the stopping state: passive set = the positive weights
     expect_true(sp_lhStop(1e-7, w, Z, y, b > 0, b, 1e-7), info = r)
@@ -575,23 +591,142 @@ test_that("binomial nuisances: the deviance, clipping, calibration (calibrate_mo
 })
 
 # =============================================================================
-# Findings: behaviour that differs from the specification or the documentation.
-test_that("known issue: the stacking weights depend on the units of the response", {
+# The relative stopping rule (was a finding: the weights depended on the units)
+test_that("golden exJ: the relative stopping rule in two units (exJ.stop, exJ.s.stop)", {
+  g <- golden()$exJ
+  w <- g$w
+  Zs <- g$scale * g$Z; ys <- g$scale * g$y
+  expect_equal(m_nnls(g$Z, g$y), g$beta, tolerance = 1e-12)
+  expect_equal(m_nnls(Zs, ys), g$beta, tolerance = 1e-12)
+  P <- g$beta > 0
+  # exJ.stop, exJ.s.stop, exJ.zero_not_stop, exJ.relPos with the R copies
+  expect_true(sp_lhStopRel(g$tol, w, g$Z, g$y, P, g$beta, 1e-12))
+  expect_true(sp_lhStopRel(g$tol, w, Zs, ys, P, g$beta, 1e-12))
+  expect_false(sp_lhStopRel(g$tol, w, g$Z, g$y, c(FALSE, FALSE), c(0, 0), 1e-12))
+  expect_false(sp_lhStopRel(g$tol, w, Zs, ys, c(FALSE, FALSE), c(0, 0), 1e-12))
+  expect_true(sp_relPos(g$tol, w, g$Z, g$y, g$beta)[1])
+  expect_true(sp_relPos(g$tol, w, Zs, ys, g$beta)[1])
+  # exJ.absolute_depends_on_units: the absolute rule accepts zero in the small units only
+  expect_true(sp_lhStop(g$tol, w, Zs, ys, c(FALSE, FALSE), c(0, 0), 0))
+  expect_false(sp_lhStop(g$tol, w, g$Z, g$y, c(FALSE, FALSE), c(0, 0), 0))
+  # and through .meep_combine()
+  for (sc in c(1, g$scale, 1e8))
+    expect_equal(unname(m_combine(sc * g$Z, sc * g$y, "stack", NULL, c(1, 1))), g$v, tolerance = 1e-12)
+})
+
+test_that(".meep_nnls() stops in `LHStopRel` and is equivariant (lhStopRel_unit, lh_stop_rel_gap, lh_enter_rel)", {
+  set.seed(71)
+  tol <- 1e-10
+  for (r in 1:60) {
+    n <- sample(4:40, 1); p <- sample(1:5, 1)
+    f <- rnorm(n)
+    Z <- sapply(seq_len(p), function(j) runif(1, -0.5, 1.5) * f + rnorm(n, sd = runif(1, 0.1, 2)))
+    if (r %% 4 == 0 && p > 1) Z[, p] <- Z[, 1]
+    if (r %% 7 == 0) Z[, 1] <- 0                       # a column of zeros never enters
+    y <- f + rnorm(n)
+    w <- if (r %% 2) rep(1, n) else runif(n, 0.2, 3)
+    unit <- 10^sample(-9:9, 1)                         # the units of the problem
+    A <- unit * Z * sqrt(w); bb <- unit * y * sqrt(w)
+    b <- m_nnls(A, bb)
+    P <- b > 0
+    # the stopping state, in the units of the problem (rounding: 1e-9 relative)
+    expect_true(sp_lhStopRel(tol + 1e-12, w, unit * Z, unit * y, P, b, 1e-9), info = r)
+    if (r %% 7 == 0) expect_identical(b[1], 0)
+    # RelPos for the passive coefficients (lh_enter_rel; the inner loop keeps only such)
+    expect_true(all(sp_relPos(tol, w, unit * Z, unit * y, b)[P]), info = r)
+    # lh_stop_rel_gap_real against random competitors
+    s <- sp_score(w, unit * Z, unit * y, b)
+    for (q in 1:5) {
+      b2 <- pmax(b + rnorm(p, sd = 0.5), 0) * rbinom(p, 1, 0.8)
+      bound <- 2 * tol * sqrt(sp_ny2(w, unit * y)) * sum(b2 * sqrt(sp_nz2(w, unit * Z)))
+      slack <- 1e-9 * sp_ny2(w, unit * y)
+      expect_lte(sp_wrss(w, unit * Z, unit * y, b), sp_wrss(w, unit * Z, unit * y, b2) + bound + slack)
+    }
+    # lhStopRel_unit with powers of two: the solution is multiplied by b / a exactly
+    for (q in 1:3) {
+      a <- 2^sample(-40:40, 1); c2 <- 2^sample(-40:40, 1)
+      expect_identical(m_nnls(a * A, c2 * bb), (c2 / a) * b, info = r)
+    }
+    # ... and to rounding for any other factors (unless two columns agree: then the weights
+    # are not determined, the fitted values are)
+    a <- exp(runif(1, -15, 15)); c2 <- exp(runif(1, -15, 15))
+    b3 <- m_nnls(a * A, c2 * bb)
+    expect_equal(sp_fit(Z, b3) * a / c2, sp_fit(Z, b), tolerance = 1e-7, info = r)
+    if (!(r %% 4 == 0 && p > 1)) expect_equal(b3 * a / c2, b, tolerance = 1e-7, info = r)
+    # per-column factors (lhStopRel_unit with a j): the scaled solution is a stopping state
+    aj <- 2^sample(-10:10, p, replace = TRUE)
+    b4 <- m_nnls(sweep(A, 2, aj, "*"), bb)
+    expect_true(sp_lhStopRel(tol + 1e-12, w, unit * Z, unit * y, b4 > 0, b4 * aj, 1e-9), info = r)
+  }
+})
+
+test_that("the stacking weights do not depend on the units of the response (lhStopRel_scale)", {
   d <- rdata(30, 61)
   fit <- run(d$X, d$y, folds = d$f)
   small <- run(d$X, 1e-6 * d$y, folds = d$f)
   # the columns scale as they should
   expect_equal(small$oof_matrix$outcome, 1e-6 * fit$oof_matrix$outcome, tolerance = 1e-9)
-  skip("known issue: .meep_nnls() compares the score with an absolute 1e-10, so for a small-scale response it returns all zeros and meep() falls back to equal weights")
   expect_equal(small$ensemble_weights$outcome, fit$ensemble_weights$outcome, tolerance = 1e-6)
+  expect_gt(diff(range(fit$ensemble_weights$outcome)), 0.01)   # not the equal-weight fallback
+  expect_equal(small$y_hat_oof, 1e-6 * fit$y_hat_oof, tolerance = 1e-6)
+  for (u in c(1e-12, 1e-3, 1e5, 1e9)) {
+    other <- run(d$X, u * d$y, folds = d$f)
+    expect_equal(other$ensemble_weights$outcome, fit$ensemble_weights$outcome, tolerance = 1e-6, info = u)
+  }
+  # from the out-of-fold matrix on, a power of two changes nothing at all, also with weights
+  Z <- fit$oof_matrix$outcome
+  w <- runif(30, 0.5, 2)
+  for (k in c(-30, -7, 12, 40)) for (ww in list(NULL, w)) {
+    v <- m_combine(Z, d$y, "stack", ww, c(1, 1, 1))
+    expect_identical(m_combine(2^k * Z, 2^k * d$y, "stack", ww, c(1, 1, 1)), v)
+    # a change of units of the case weights
+    if (!is.null(ww)) expect_identical(m_combine(Z, d$y, "stack", 4 * ww, c(1, 1, 1)), v)
+  }
 })
 
-test_that("known issue: a fold vector is not checked against `cluster`", {
+# =============================================================================
+# A fold vector given together with `cluster` (was a finding: no check at all)
+test_that("golden exK: a fold vector must keep clusters together (RespectsClusters)", {
+  g <- golden()$exK
+  sp_respects <- function(cl, f)                       # RespectsClusters
+    all(outer(seq_along(cl), seq_along(cl), function(i, j) cl[i] != cl[j] | f[i] == f[j]))
+  expect_true(sp_respects(g$cluster, g$good))          # exK.good_respects
+  expect_false(sp_respects(g$cluster, g$bad))          # exK.bad_splits
+  chk <- roadrunner:::.meep_check_fold_clusters
+  expect_true(chk(as.integer(g$good), g$cluster))
+  expect_error(chk(as.integer(g$bad), g$cluster), "puts cluster '1' in more than one fold \\(folds 1, 2\\)")
+  # respectsClusters_iff: the check agrees with the definition on random folds and clusters
+  set.seed(72)
+  for (r in 1:200) {
+    n <- sample(4:14, 1)
+    cl <- sample(letters[1:sample(2:5, 1)], n, replace = TRUE)
+    f <- if (r %% 2) sample(1:3, n, replace = TRUE) else match(cl, unique(cl)) %% 2L + 1L
+    ok <- !inherits(try(chk(as.integer(f), cl), silent = TRUE), "try-error")
+    expect_identical(ok, sp_respects(cl, f), info = r)
+    # the definition by training rows: no row of the own cluster trains the model
+    leak <- any(vapply(seq_len(n), function(i)
+      any(cl[sp_trainRows(f, seq_len(n), f[i])] == cl[i]), NA))
+    expect_identical(!leak, sp_respects(cl, f), info = r)
+  }
+})
+
+test_that("meep() stops when a fold vector splits a cluster, and is honest when it does not", {
   d <- rdata(30, 62)
   cl <- rep(1:10, each = 3)
   f <- rep_len(1:3, 30)                                # splits every cluster over three folds
-  fit <- run(d$X, d$y, folds = f, cluster = cl)
-  expect_identical(fit$folds, as.integer(f))
-  skip("known issue: with a `folds` vector, `cluster` is ignored in cross-fitting (no error or warning), although its documentation says each cluster lands in one fold")
+  expect_error(run(d$X, d$y, folds = f, cluster = cl),
+               "puts cluster '1' in more than one fold \\(folds 1, 2, 3\\); 9 more clusters are split")
+  expect_error(run(d$X, d$y, folds = f, cluster = cl[-1]), "`cluster` must have length")
+  # folds that keep the clusters together are used as given
+  f2 <- rep(c(3L, 1L, 2L, 1L, 3L, 2L, 2L, 1L, 3L, 1L), each = 3)
+  fit <- run(d$X, d$y, folds = f2, cluster = cl)
+  expect_identical(fit$folds, f2)
+  expect_identical(fit$cluster, cl)
   expect_true(all(tapply(fit$folds, cl, function(v) length(unique(v))) == 1))
+  expect_equal(fit$oof_matrix, run(d$X, d$y, folds = f2)$oof_matrix)   # the cluster changes nothing else here
+  # oof_honest_cluster with the user's folds: nothing of a row's cluster matters
+  i <- 7; mates <- which(cl == cl[i])
+  y2 <- d$y; y2[mates] <- y2[mates] + 50
+  fit2 <- run(d$X, y2, folds = f2, cluster = cl)
+  expect_equal(fit2$oof_matrix$outcome[i, ], fit$oof_matrix$outcome[i, ], tolerance = 1e-12)
 })

@@ -7,8 +7,8 @@
 //   bgam_diff_penalty_cpp   -- difference penalty matrix P = D'D.
 //   bgam_knot_penalty_cpp   -- the same for clamped or uneven knots.
 //   bgam_gram_cpp           -- B_j'B_j or B_j'WB_j.
-//   bgam_pencil_cpp         -- joint spectrum of B_j'B_j and P_j (calibration
-//                              of lambda_j).
+//   bgam_pencil_cpp         -- joint spectrum of B_j'B_j (B_j'WB_j with
+//                              weights) and P_j (calibration of lambda_j).
 //   bgam_prefactor_cpp      -- Cholesky of A_j = B_j'WB_j + lambda_j P_j
 //                              (stored with the fit, used for standard errors).
 //   bgam_boost_cpp          -- one boosting run.
@@ -784,6 +784,16 @@ struct BgamScan : public RcppParallel::Worker {
 
 // C = B_k'WB_j (K_k x K_j, row-major), for two bases over the same rows.
 // w may be null for unit weights.
+//
+// Each term is w_i * (B_k[i,a] * B_j[i,c]), the weight last: the product of
+// the two basis values does not depend on their order, so entry (a, c) of
+// block (k, j) and entry (c, a) of block (j, k) are the same number to the
+// last bit. bgam_cross_update() reads a block stored for k >= j in both
+// directions, and two identical predictors must get identical right-hand
+// sides whichever direction serves them: their gains are then equal and the
+// tie goes to the lower index, as on the route without cross-products. (With
+// (w_i * B_k[i,a]) * B_j[i,c] the two directions round differently under
+// weights and the higher index could win the tie.)
 static void bgam_cross(const BgamBasis& bk, const BgamBasis& bj,
                        const double* w, double* C) {
   const int n = bk.n, Wk = bk.W, Wj = bj.W, Kj = bj.K;
@@ -791,12 +801,20 @@ static void bgam_cross(const BgamBasis& bk, const BgamBasis& bj,
   for (int i = 0; i < n; ++i) {
     const double* vk = bk.val.data() + (std::size_t)i * Wk;
     const double* vj = bj.val.data() + (std::size_t)i * Wj;
-    const double wi = w ? w[i] : 1.0;
     double* Ci = C + (std::size_t)bk.off[i] * Kj + bj.off[i];
-    for (int a = 0; a < Wk; ++a) {
-      const double wa = wi * vk[a];
-      double* Ca = Ci + (std::size_t)a * Kj;
-      for (int c = 0; c < Wj; ++c) Ca[c] += wa * vj[c];
+    if (w) {
+      const double wi = w[i];
+      for (int a = 0; a < Wk; ++a) {
+        const double va = vk[a];
+        double* Ca = Ci + (std::size_t)a * Kj;
+        for (int c = 0; c < Wj; ++c) Ca[c] += wi * (va * vj[c]);
+      }
+    } else {
+      for (int a = 0; a < Wk; ++a) {
+        const double va = vk[a];
+        double* Ca = Ci + (std::size_t)a * Kj;
+        for (int c = 0; c < Wj; ++c) Ca[c] += va * vj[c];
+      }
     }
   }
 }
@@ -905,6 +923,14 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
   if (weighted)
     for (int i = 0; i < n; ++i) gbuf[i] = pb.wp[i] * u[i];
 
+  // The training loss of a step is the weighted mean the steps minimise:
+  // sum(w * loss_i) / sum(w). Without weights it is the plain mean.
+  double sum_w = (double)n;
+  if (weighted) {
+    sum_w = 0.0;
+    for (int i = 0; i < n; ++i) sum_w += pb.wp[i];
+  }
+
   // G_j and the factor of G_j + lambda_j P_j do not change.
   std::vector<std::vector<double>> Gfix(p), Lfix(p);
   {
@@ -1006,12 +1032,20 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
 
     if (pb.family == 0) {
       double ss = 0.0;
-      for (int i = 0; i < n; ++i) {
-        const double ui = pb.y[i] - F[i];
-        u[i] = ui;
-        ss += ui * ui;
+      if (weighted) {
+        for (int i = 0; i < n; ++i) {
+          const double ui = pb.y[i] - F[i];
+          u[i] = ui;
+          ss += pb.wp[i] * (ui * ui);
+        }
+      } else {
+        for (int i = 0; i < n; ++i) {
+          const double ui = pb.y[i] - F[i];
+          u[i] = ui;
+          ss += ui * ui;
+        }
       }
-      out.loss[m] = ss / n;
+      out.loss[m] = ss / sum_w;
       if (use_gram) {
         if ((m + 1) % BGAM_GRAM_REFRESH == 0) {
           if (weighted)
@@ -1033,9 +1067,10 @@ static void bgam_boost_core(const BgamProblem& pb, BgamRun& out) {
         u[i] = 4.0 * (pb.y[i] - mu_i);
         if (weighted) gbuf[i] = pb.wp[i] * u[i];
         const double mu_d = std::max(1e-10, std::min(1.0 - 1e-10, mu_i));
-        dev -= 2.0 * (pb.y[i] > 0.5 ? std::log(mu_d) : std::log(1.0 - mu_d));
+        const double d_i = 2.0 * (pb.y[i] > 0.5 ? std::log(mu_d) : std::log(1.0 - mu_d));
+        dev -= weighted ? pb.wp[i] * d_i : d_i;
       }
-      out.loss[m] = dev / n;
+      out.loss[m] = dev / sum_w;
     }
 
     // ---- Held-out loss at the grid points ---------------------------------
@@ -1197,8 +1232,8 @@ Rcpp::NumericMatrix bgam_gram_cpp(
 // ============================================================================
 // bgam_pencil_cpp
 //
-// Joint spectrum of G = B'B and the penalty P, for the calibration of lambda
-// from the target degrees of freedom. With S = G + P = L L' and mu the
+// Joint spectrum of G = B'B (B'WB for a weighted fit) and the penalty P, for
+// the calibration of lambda from the target degrees of freedom. With S = G + P = L L' and mu the
 // eigenvalues of L^{-1} G L^{-T} (all in [0, 1]),
 //
 //   tr((G + lambda P)^{-1} G) = sum_i mu_i / (mu_i + lambda (1 - mu_i)),
@@ -1312,13 +1347,16 @@ Rcpp::NumericVector bgam_pencil_cpp(
 // gram: gaussian only. 1 = update the right-hand sides B_j'Wu through the
 // stored cross-products B_k'WB_j, 0 = recompute them from the residuals in
 // every step, -1 = whichever is cheaper for this problem. The two give the
-// same fit up to rounding.
+// same fit up to rounding, and identical predictors get identical gains on
+// both (see bgam_cross).
 //
 // Returns a List with:
 //   $selection_path  -- integer vector of length mstop (0-based j* per step)
 //   $fitted          -- n-vector F after mstop steps
 //   $beta_list       -- list of p accumulated (nu-scaled) beta vectors
-//   $loss_path       -- numeric vector (length mstop): MSE or deviance/n
+//   $loss_path       -- numeric vector (length mstop): the mean squared error
+//                       or mean deviance of the training rows after each step,
+//                       weighted by w_prior when it is given
 // ============================================================================
 
 // [[Rcpp::export]]

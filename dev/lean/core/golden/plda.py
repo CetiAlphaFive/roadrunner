@@ -180,6 +180,29 @@ for nm in ("score1", "score2"):
     ex4["pred" + nm[-1]] = [argmax_first(s) for s in ex4[nm]]
     ex4["tie" + nm[-1]] = [is_tie(s) for s in ex4[nm]]
 
+# ---- ex1: one predictor, three classes of 2, 8 and 8 rows ---------------------
+# The case where the comparisons of the solver are equalities: at lambda = 2
+# the only entry of A b equals the threshold d, and the between-class matrix
+# has rank one, so nothing is left for a second vector.
+m1c = [4, 1, -2]
+X1 = fr([[m1c[0] + s] for s in (1, -1)] + [[m1c[g] + s] for g in (1, 2) for s in (1, -1) * 4])
+y1 = [0, 0] + [1] * 8 + [2] * 8
+ex1 = prep(X1, y1, 3, [F(1)])
+ex1["X"], ex1["y"] = X1, y1
+assert ex1["mu"] == [0] and ex1["M"] == [[4], [1], [-2]] and ex1["A"] == [[4]]
+ex1["d"] = F(4)
+ex1["v"] = [F(1)]
+ex1["rt"] = [F(1, 3), F(2, 3), F(2, 3)]
+assert all(r * r == q for r, q in zip(ex1["rt"], ex1["pi"]))
+ex1["B"] = [[r * v for v in row] for r, row in zip(ex1["rt"], ex1["M"])]
+assert mv(ex1["A"], ex1["v"]) == [ex1["d"]]                      # |A b| = d exactly
+assert soft(ex1["d"] * 2 / 2, mv(ex1["A"], ex1["v"])[0]) == 0
+ex1["Xnew"] = fr([[5], [3], [F(5, 2)], [1], [F(-1, 2)], [-3]])
+ex1["D1"] = [[F(1)]]
+ex1["D2"] = [[F(1), F(0)]]
+ex1["score"] = scores(ex1["D1"], ex1["M"], ex1["mu"], ex1["sd"], ex1["Xnew"])
+assert ex1["score"] == scores(ex1["D2"], ex1["M"], ex1["mu"], ex1["sd"], ex1["Xnew"])
+
 # ---- fusion step examples ------------------------------------------------------
 TV = []
 for name, u, lam, lam1 in [("tvA", [1, 3, 2, 6, 5, 0], F(1), F(3, 2)),
@@ -202,6 +225,7 @@ ivec = lambda xs: "![" + ", ".join(str(v) for v in xs) + "]"
 HEADER = r"""import RR.Plda.Basic
 import RR.Plda.Step
 import RR.Plda.Deflate
+import RR.Plda.Rank
 import RR.Plda.Classify
 
 /-!
@@ -229,6 +253,14 @@ require `plda()` and its engine to reproduce them.
   vector for `lambda = 0`; that nothing is left for a third vector
   (`ex4.nothing_left`); the scores and predicted classes of eight new rows
   with one and with two discriminant vectors.
+* `ex1`: three classes of 2, 8 and 8 rows, one predictor: the case where the
+  comparisons of the solver are equalities. Proved: the same quantities
+  (`A = (4)`, `d = 4`); that the only entry of `A b` equals the threshold at
+  `lambda = 2` (`ex1.at_threshold`) and the pass gives zero for every
+  `lambda ≥ 2` and either penalty (`ex1.zero`, `ex1.zero_fused`); that `B` has
+  rank at most one (`ex1.rank_le`), so that after the first vector nothing is
+  left (`ex1.nothing_left`, by the rank rule); that a zero second vector does
+  not change the scores (`ex1.score_eq`, `ex1.score2_eq`).
 * `tvA` … `tvD`: inputs and outputs of the fusion step (1-D total-variation
   denoising) with their certificates, and the fused-lasso signal approximation
   obtained by soft-thresholding the output.
@@ -429,6 +461,75 @@ theorem ex4.pred2_ok : ∀ t, IsPred (ex4.sc2 t) (ex4.pred2 t) := by decide +ker
 """)
     return "\n".join(L)
 
+def lean_ex1(e):
+    T = len(e["Xnew"])
+    L = common("ex1", e, 18, 1, 3)
+    L.append(f"""
+def ex1.d : ℚ := {q_(e['d'])}
+def ex1.v : Fin 1 → ℚ := {vec(e['v'])}
+def ex1.rt : Fin 3 → ℚ := {vec(e['rt'])}
+def ex1.B : Matrix (Fin 3) (Fin 1) ℚ := {mat(e['B'])}
+def ex1.D1 : Matrix (Fin 1) (Fin 1) ℚ := {mat(e['D1'])}
+def ex1.D2 : Matrix (Fin 1) (Fin 2) ℚ := {mat(e['D2'])}
+def ex1.Xnew : Fin {T} → Fin 1 → ℚ := {mat(e['Xnew'])}
+def ex1.sc : Fin {T} → Fin 3 → ℚ := {mat(e['score'])}
+
+/-- The leading eigenpair: with one predictor the unit vector is `(1)`. -/
+theorem ex1.lead : IsLead ex1.A ex1.d ex1.v :=
+  ⟨by decide +kernel, by decide +kernel,
+    top_of_between (![0] : Fin 1 → ℚ) ![![0]] (by decide +kernel) (by decide +kernel)⟩
+
+theorem ex1.sign : SignOK ex1.v := by unfold SignOK; decide +kernel
+
+/-- At `lambda = 2` the entry of `A b` equals the threshold `d * lambda / 2`
+exactly: the comparison rounding used to decide. -/
+theorem ex1.at_threshold : (ex1.A *ᵥ ex1.v) 0 = ex1.d * 2 / 2 := by decide +kernel
+
+theorem ex1.pass_zero : softv (ex1.d * 2 / 2) (ex1.A *ᵥ ex1.v) = 0 := by decide +kernel
+
+/-- For `lambda ≥ 2` the pass ends at zero (the general theorem applied). -/
+theorem ex1.zero {{lam : ℚ}} (hlam : 2 ≤ lam) {{b b' : Fin 1 → ℚ}} (hb : b ⬝ᵥ b ≤ 1) :
+    IsStepL1 ex1.A ex1.d lam b b' ↔ b' = 0 :=
+  isStepL1_zero_of_two_le ex1.A_symm ex1.A_psd ex1.lead.top hlam hb
+
+/-- ... and with the fused penalty, whatever the pairs. -/
+theorem ex1.zero_fused {{r : Type}} [Fintype r] {{lo hi : r → Fin 1}} {{lam lam2 : ℚ}}
+    (hlam : 2 ≤ lam) (hlam2 : 0 ≤ lam2) {{b b' : Fin 1 → ℚ}} (hb : b ⬝ᵥ b ≤ 1)
+    (h : IsStep ex1.A lo hi ex1.d lam lam2 b b') : b' = 0 :=
+  isStep_zero_of_two_le ex1.A_symm ex1.A_psd ex1.lead.top hlam hlam2 hb h
+
+theorem ex1.rt_sq : ∀ g, ex1.rt g ^ 2 = ex1.pi g := by decide +kernel
+
+theorem ex1.B_eq : bmat ex1.rt ex1.M = ex1.B := by decide +kernel
+
+theorem ex1.BtB : ex1.Bᵀ * ex1.B = ex1.A := by decide +kernel
+
+/-- One predictor: `B` has rank at most one (it is also below the number of
+classes, `rank_bmat_lt_card`). -/
+theorem ex1.rank_le : ex1.B.rank ≤ 1 := by
+  rw [← ex1.B_eq]; exact rank_bmat_le_card _ _
+
+theorem ex1.rank_lt : ex1.B.rank < 3 := by
+  rw [← ex1.B_eq]
+  exact rank_bmat_lt_card ex1.rt ex1.pi ex1.rt_sq _ (by decide +kernel) (by decide +kernel)
+
+/-- After the first vector nothing is left, by the rank rule: a second
+discriminant vector is zero. -/
+theorem ex1.nothing_left : deflated ex1.B (fun _ : Unit => ex1.B *ᵥ ex1.v) = 0 :=
+  deflated_eq_zero_of_rank ex1.B (fun k l h => absurd rfl h) (fun _ => by decide +kernel)
+    (fun _ => ⟨ex1.v, rfl⟩) (by simpa using ex1.rank_le)
+
+theorem ex1.score_eq :
+    (fun t => score ex1.D1 ex1.M (fun _ => 0) (zscore ex1.mean ex1.sd (ex1.Xnew t))) = ex1.sc := by
+  decide +kernel
+
+/-- A zero second vector changes no score. -/
+theorem ex1.score2_eq :
+    (fun t => score ex1.D2 ex1.M (fun _ => 0) (zscore ex1.mean ex1.sd (ex1.Xnew t))) = ex1.sc := by
+  decide +kernel
+""")
+    return "\n".join(L)
+
 def lean_tv(e):
     nm, N = e["name"], len(e["u"])
     return f"""/-! ### Fusion step `{nm}` -/
@@ -451,7 +552,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 core = os.path.dirname(here)
 os.makedirs(os.path.join(core, "RR", "Plda"), exist_ok=True)
 with open(os.path.join(core, "RR", "Plda", "Golden.lean"), "w") as f:
-    f.write(HEADER + lean_ex2(ex2) + "\n" + lean_ex4(ex4) + "\n" +
+    f.write(HEADER + lean_ex2(ex2) + "\n" + lean_ex4(ex4) + "\n" + lean_ex1(ex1) + "\n" +
             "\n".join(lean_tv(e) for e in TV) + "\nend RR.Plda\n")
 
 rv = lambda xs: "c(" + ", ".join(q_(F(v)) for v in xs) + ")"
@@ -481,6 +582,9 @@ R += [f"    v1 = {rv(ex4['v1'])},", f"    v2 = {rv(ex4['v2'])},", f"    d1 = {q_
       f"    score2 = {rm(ex4['score2'])},", f"    pred1 = {ri(ex4['pred1'])},",
       f"    pred2 = {ri(ex4['pred2'])},", f"    tie1 = {rb(ex4['tie1'])},",
       f"    tie2 = {rb(ex4['tie2'])}", "  ),"]
+R.append("  ex1 = list(")
+R += rcommon(ex1)
+R += [f"    d = {q_(ex1['d'])},", f"    newx = {rm(ex1['Xnew'])},", f"    score = {rm(ex1['score'])}", "  ),"]
 R.append("  tv = list(")
 for k, e in enumerate(TV):
     R.append(f"    {e['name']} = list(u = {rv(e['u'])}, lambda = {q_(e['lam'])}, z = {rv(e['z'])}, "

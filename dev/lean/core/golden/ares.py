@@ -75,6 +75,20 @@ def better(a, b):
         a["var"] < b["var"] or (a["var"] == b["var"] and (
             a["cut"] < b["cut"] or (a["cut"] == b["cut"] and a["parent"] < b["parent"])))))
 
+def tie_floor(tol, M):
+    return M - tol * abs(M)
+
+def max_red(l):
+    return max(c["red"] for c in l) if l else F(0)
+
+def prefer(a, b):
+    return a["var"] < b["var"] or (a["var"] == b["var"] and (
+        a["cut"] < b["cut"] or (a["cut"] == b["cut"] and a["parent"] < b["parent"])))
+
+def band_best(tol, l):
+    fl = tie_floor(tol, max_red(l))
+    return first_best(prefer, [c for c in l if fl <= c["red"]])
+
 def knot_pos(xs, es, ms):
     if len(xs) < 2 * es + 3:
         return []
@@ -104,15 +118,22 @@ def scan_pair(w, X, S, m, T, v, es, ms):
                                [pv * max(F(0), t - x[v]) for pv, x in zip(par, X)]),
                  var=v, cut=t, parent=m, boundary=(t == ks[0] or t == ks[-1])) for t in ks]
 
-def cands(P, w, X, S):
+def pair_groups(P, w, X, S):
     out = []
     for m, T in enumerate(S["terms"]):
         if degree(T) < P["degree"]:
             for v in range(len(T)):
                 if T[v][0] == "none":
                     es = P["adjust"] * P["endspan"] if degree(T) >= 1 else P["endspan"]
-                    out += scan_pair(w, X, S, m, T, v, es, P["minspan"])
+                    out.append(scan_pair(w, X, S, m, T, v, es, P["minspan"]))
     return out
+
+cands = lambda P, w, X, S: [c for g in pair_groups(P, w, X, S) for c in g]
+
+def pair_winners(P, w, X, S):
+    return [band_best(P["knotTol"], g) for g in pair_groups(P, w, X, S) if g]
+
+choose = lambda P, w, X, S: band_best(P["tieTol"], pair_winners(P, w, X, S))
 
 def append(w, X, S, T):
     u = perp(w, S["Q"], col(X, T))
@@ -123,6 +144,8 @@ def append(w, X, S, T):
     return dict(terms=S["terms"] + [T], Q=S["Q"] + [u], r=[ri - a * ui for ri, ui in zip(S["r"], u)])
 
 LIN_TOL = F(1, 10 ** 9)
+KNOT_TOL = F(1, 10 ** 9)    # kKnotTieTol of src/ares.cpp
+TIE_TOL = F(1, 10 ** 6)     # kTieTol
 
 def use_linear(auto_lin, boundary, gl, red, rss, n, M):
     return (auto_lin and boundary and gl > 0 and
@@ -135,9 +158,10 @@ def emit(w, X, S, T, v, cut, linear):
 
 def step(P, w, X, rss0, S, info=None):
     cs = cands(P, w, X, S)
-    b = first_best(better, cs)
+    b = choose(P, w, X, S)
     if info is not None:
-        info.update(cands=cs, best=b)
+        info.update(cands=cs, best=b, groups=pair_groups(P, w, X, S),
+                    winners=pair_winners(P, w, X, S), exact=first_best(better, cs))
     if b is None or b["red"] <= 0:
         return None
     T = S["terms"][b["parent"]]
@@ -247,6 +271,8 @@ def backward(w, X, y, terms, pen, nprune):
 # ---- the examples -----------------------------------------------------------
 fr = lambda xs: [F(v) for v in xs]
 rows = lambda xs: [fr(r) for r in xs]
+SHIFT_X = [[0, 1], [3, 0], [2, 0], [0, 0], [0, 2], [2, 3], [3, 1], [0, 2], [0, 1], [1, 1]]
+SHIFT = [2, 1]
 EX = [
     dict(name="exA",
          note="10 rows, one predictor, additive, `auto.linpreds` off, no weights. The second "
@@ -278,6 +304,37 @@ EX = [
          P=dict(degree=1, nk=9, thresh=F(1, 1000), minspan=2, endspan=2, adjust=2, autoLin=True),
          pen=F(2), nprune=3,
          Xnew=rows([[7, 1], [F(1, 2), 0], [-1, 2]])),
+    dict(name="exD",
+         note="Exact ties. 12 rows, three predictors, the second is the first in other units "
+              "(`2 x + 1`), `auto.linpreds` off. Every candidate on the second predictor has "
+              "exactly the score of one on the first; the rule gives the step to the first "
+              "predictor (steps 1 and 3), and the copy never enters.",
+         X=rows([[5, 11, 1], [1, 3, 1], [5, 11, 2], [0, 1, 2], [3, 7, 0], [5, 11, 0], [5, 11, 2],
+                 [2, 5, 3], [4, 9, 0], [2, 5, 1], [1, 3, 2], [4, 9, 2]]),
+         y=fr([5, 9, 3, 6, 8, 6, 2, 7, 4, 9, 5, 3]), w=None,
+         P=dict(degree=1, nk=7, thresh=F(1, 1000), minspan=1, endspan=1, adjust=2, autoLin=False),
+         pen=F(2), nprune=7,
+         Xnew=rows([[1, 3, 1], [7, 15, 4], [F(-1, 2), 0, 2]])),
+    dict(name="exE",
+         note="The origin of a predictor matters (first half). 10 rows, two predictors, "
+              "`degree = 2`, `adjust.endspan = 1`, `auto.linpreds` on. The second predictor "
+              "enters as a linear term and then is the parent of a hinge pair on the first.",
+         X=rows(SHIFT_X),
+         y=fr([0, 1, 1, 0, 2, 8, 5, 1, 0, 1]), w=None,
+         P=dict(degree=2, nk=5, thresh=F(1, 1000), minspan=1, endspan=1, adjust=1, autoLin=True),
+         pen=F(3), nprune=5,
+         Xnew=rows([[1, 1], [4, 2], [F(1, 2), 3]])),
+    dict(name="exF",
+         note="The origin of a predictor matters (second half): the data of `exE` with 2 added "
+              "to the first predictor and 1 to the second. The linear term is the predictor "
+              "measured from 0, so the products with it are other columns, and the fit is "
+              "another one: the forward pass ends with another residual sum of squares, and "
+              "the size returned is 3 instead of 2 (`shift_changes_fit`).",
+         X=rows([[a + SHIFT[0], b + SHIFT[1]] for a, b in SHIFT_X]),
+         y=fr([0, 1, 1, 0, 2, 8, 5, 1, 0, 1]), w=None,
+         P=dict(degree=2, nk=5, thresh=F(1, 1000), minspan=1, endspan=1, adjust=1, autoLin=True),
+         pen=F(3), nprune=5,
+         Xnew=rows([[3, 2], [6, 3], [F(5, 2), 4]])),
 ]
 
 def margin(a, b):
@@ -289,7 +346,7 @@ def solve(e):
     n, p = len(e["X"]), len(e["X"][0])
     raw = e["w"] if e["w"] is not None else [F(1)] * n
     w = [v * n / sum(raw) for v in raw]         # ares() rescales the weights to mean 1
-    P = dict(e["P"])
+    P = dict(e["P"], knotTol=KNOT_TOL, tieTol=TIE_TOL)
     P["nk"] = nk_cap(P["nk"], n)
     states, steps = forward(P, w, e["X"], e["y"])
     path, best = backward(w, e["X"], e["y"], states[-1]["terms"], e["pen"], e["nprune"])
@@ -298,11 +355,18 @@ def solve(e):
     sel_terms = [terms[t] for t in sel["cur"]]
     pred = [sum(term_eval(T, x) * b for T, b in zip(sel_terms, sel["beta"])) for x in e["Xnew"]]
     # every comparison the floating-point code makes must be far from a tie
-    gaps = []
+    # (scores that decide a step are either exactly equal, where the rule decides,
+    # or far apart)
+    gaps, ties = [], 0
     for s in steps:
-        reds = sorted((c["red"] for c in s["cands"]), reverse=True)
-        if len(reds) > 1:
-            gaps.append(margin(reds[0], reds[1]))
+        if s["best"] is None:
+            continue
+        assert s["best"] == s["exact"], "the band rule and the exact rule differ"
+        grp = next(g for g in s["groups"] if s["best"] in g)
+        for l in (grp, s["winners"]):
+            M = max_red(l)
+            ties += sum(c["red"] == M for c in l) > 1
+            gaps += [margin(M, c["red"]) for c in l if c["red"] != M]
     for q in path:
         srt = sorted(q["incs"])
         if len(srt) > 1:
@@ -310,7 +374,7 @@ def solve(e):
     g = sorted(q["gcv"] for q in path if q["gcv"] is not None)
     gaps.append(margin(g[0], g[1]))
     e.update(n=n, p=p, wn=w, Pn=P, states=states, steps=steps, path=path, best=best, sel=sel,
-             sel_terms=sel_terms, pred=pred, rss0=rss_start(w, e["y"]), gap=min(gaps))
+             sel_terms=sel_terms, pred=pred, rss0=rss_start(w, e["y"]), gap=min(gaps), ties=ties)
     return e
 
 # ---- output -----------------------------------------------------------------
@@ -336,12 +400,13 @@ HEADER = r"""import RR.Ares.Backward
 /-!
 # Worked MARS fits with exact answers
 
-Three small data sets on the rationals. For each one this file proves, from
+Six small data sets on the rationals. For each one this file proves, from
 the definitions of `Forward.lean` and `Backward.lean`:
 
 * the starting state and residual sum of squares (`init`, `rssStart`);
 * for every forward step the full list of scored candidates (`cands_k`), the
-  one chosen (`best_k`) and the state after the step with whether the pass
+  one chosen by the rule with its tie bands (`best_k`, with the code's `1e-9`
+  and `1e-6`) and the state after the step with whether the pass
   goes on (`step_k`), hence the result of the whole forward pass (`forward`),
   which is a valid least-squares state (`valid`);
 * for every size of the backward pass: `(X'WX)⁻¹` on the surviving terms
@@ -357,7 +422,11 @@ the definitions of `Forward.lean` and `Backward.lean`:
 Rows, predictors and terms are numbered from 0 here. The weights are the ones
 the engine sees: rescaled to mean 1. The same numbers are in
 `tests/testthat/data/lean-ares-golden.R`, and the package tests require
-`ares()` to reproduce them. The file is generated by
+`ares()` to reproduce them. `exD` has exact ties between candidates (a
+predictor and a copy of it in other units). `exE` and `exF` are the same data
+up to a shift of the predictors and have different fits
+(`shift_changes_fit`): with `auto.linpreds` and `degree ≥ 2` the fit depends
+on the origin of a predictor. The file is generated by
 `dev/lean/core/golden/ares.py`; do not edit it by hand.
 -/
 
@@ -374,7 +443,8 @@ def lean_example(e):
     d("y", f"Fin {n} → ℚ", vec(e["y"]))
     d("w", f"Fin {n} → ℚ", vec(e["wn"]))
     d("P", "Params ℚ", f"⟨{P['degree']}, {P['nk']}, {q(P['thresh'])}, {P['minspan']}, "
-      f"{P['endspan']}, {P['adjust']}, {'true' if P['autoLin'] else 'false'}⟩")
+      f"{P['endspan']}, {P['adjust']}, {'true' if P['autoLin'] else 'false'}, "
+      f"{q(P['knotTol'])}, {q(P['tieTol'])}⟩")
     d("rss0", "ℚ", q(e["rss0"]))
     for k, S in enumerate(e["states"]):
         d(f"S{k}", f"State {n} {p} ℚ", "\n  " + state(S))
@@ -388,8 +458,7 @@ def lean_example(e):
         t(f"cands_{k}", f"cands {a} {nm}.S{k-1} =\n      ([" + ",\n        ".join(cand(c) for c in s["cands"])
           + f"] : List (Cand {p} ℚ))")
         if s["best"] is not None:
-            t(f"best_{k}", f"firstBest better (cands {a} {nm}.S{k-1}) = some {cand(s['best'])}",
-              f"by\n  rw [{nm}.cands_{k}]; decide +kernel")
+            t(f"best_{k}", f"choose {a} {nm}.S{k-1} = some {cand(s['best'])}")
         hl = "(by decide)"
         if s["res"] is None:
             t(f"step_{k}", f"step {a} {nm}.rss0 {nm}.S{k-1} = none")
@@ -445,6 +514,48 @@ def lean_example(e):
     t("pred_eq", f"Ols.fit (designF {nm}.Xnew {nm}.ts{m}) {nm}.β{m} = {nm}.pred")
     return "\n".join(L) + "\n"
 
+def shift_theorem():
+    """exE and exF: the same problem up to a shift of the predictors, with other fits."""
+    e, f = (next(x for x in EX if x["name"] == nm) for nm in ("exE", "exF"))
+    le, lf = len(e["states"]) - 1, len(f["states"]) - 1
+    re_, rf = (ip(x["wn"], x["states"][-1]["r"], x["states"][-1]["r"]) for x in (e, f))
+    assert re_ != rf and e["best"][0] != f["best"][0]
+    sh = vec(fr(SHIFT))
+    n, p = e["n"], e["p"]
+    return f"""
+/-! ### The fit depends on the origin of a predictor
+
+`exF` is `exE` with constants added to the predictors. The linear term of
+`auto.linpreds` is the predictor itself, measured from 0; in an interaction
+its products are other columns after a shift, and the rows where it is zero
+are other rows. Without linear terms in interactions (`degree = 1`, or
+`auto.linpreds` off) a shift moves the knots along and changes nothing
+(`Term.eval_rescale`, `knots_map`, `Term.eval_lin_shift`). -/
+
+theorem exF.shifted : exF.X = fun i j => exE.X i j + ({sh} : Fin {p} → ℚ) j := by decide +kernel
+
+/-- Shifting the predictors changes the fit: the forward pass on the shifted
+data ends with a different residual sum of squares. -/
+theorem shift_changes_fit :
+    ∃ (X : Fin {n} → Fin {p} → ℚ) (b : Fin {p} → ℚ) (y w : Fin {n} → ℚ) (P : Params ℚ),
+      (∀ i, 0 < w i) ∧ P.degree = 2 ∧ P.autoLin = true ∧
+      ip w (forwardFit P w X y).r (forwardFit P w X y).r
+        ≠ ip w (forwardFit P w (fun i j => X i j + b j) y).r
+            (forwardFit P w (fun i j => X i j + b j) y).r := by
+  refine ⟨exE.X, {sh}, exE.y, exE.w, exE.P, exE.w_pos, rfl, rfl, ?_⟩
+  rw [← exF.shifted, exE.forward,
+    show forwardFit exE.P exE.w exF.X exE.y = exF.S{lf} from exF.forward]
+  decide +kernel
+
+/-- The sizes returned differ as well: {e['best'][0]} terms and {f['best'][0]} terms. -/
+theorem shift_changes_size :
+    (pickSize (gcvCap {e['nprune']} {len(e['states'][-1]['terms'])}) {len(e['states'][-1]['terms'])}
+        ([{", ".join(f"({len(qd['cur'])}, {opt(qd['gcv'])})" for qd in e["path"])}] : List (ℕ × Option ℚ))).1
+      ≠ (pickSize (gcvCap {f['nprune']} {len(f['states'][-1]['terms'])}) {len(f['states'][-1]['terms'])}
+        ([{", ".join(f"({len(qd['cur'])}, {opt(qd['gcv'])})" for qd in f["path"])}] : List (ℕ × Option ℚ))).1 := by
+  rw [exE.pick, exF.pick]; decide
+"""
+
 rq = lambda v: "Inf" if v is None else q(v)
 rvec = lambda xs: "c(" + ", ".join(rq(v) for v in xs) + ")"
 rmat = lambda M: f"matrix({rvec([v for r in M for v in r])}, {len(M)}, {len(M[0])}, byrow = TRUE)"
@@ -487,7 +598,7 @@ if __name__ == "__main__":
         assert e["gap"] > F(1, 1000), (e["name"], float(e["gap"]))
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "..", "RR", "Ares", "Golden.lean"), "w") as f:
-        f.write(HEADER + "\n".join(lean_example(e) for e in EX) + "\nend RR.Ares\n")
+        f.write(HEADER + "\n".join(lean_example(e) for e in EX) + shift_theorem() + "\nend RR.Ares\n")
     with open(os.path.join(here, "..", "..", "..", "..", "tests", "testthat", "data",
                            "lean-ares-golden.R"), "w") as f:
         f.write("# Generated by dev/lean/core/golden/ares.py; the same numbers are proved in\n"
