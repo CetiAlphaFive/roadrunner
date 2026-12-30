@@ -39,6 +39,7 @@ expect_same_fit <- function(b, info) {
 shapes <- list(
   # at most four columns per row: descent on the cross products
   list("cross products, ramps", 400, 3, 1, 2, c(40, 20)),
+  list("cross products, ramps of three", 400, 3, 1, 3, c(20, 8, 5)),
   # columns^2 / rows at most 800 with indicators: the same
   list("cross products, indicators", 400, 3, 0, 2, c(20, 10)),
   # above that: descent on bits, X b by coordinate set or from the bits
