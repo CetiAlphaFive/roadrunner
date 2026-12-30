@@ -357,6 +357,18 @@ identical for any number of threads.
 
   Assess an `enet` fit on new data
 
+## Highly adaptive lasso: hal()
+
+A lasso over indicator or ramp basis functions with knots at the data
+(Benkeser & van der Laan 2016), fitted by enet(); specified and partly
+proved in Lean (dev/lean/hal).
+
+- [`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md)
+  : Highly adaptive lasso
+- [`predict(`*`<hal>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.hal.md)
+  [`coef(`*`<hal>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.hal.md)
+  : Predictions from a highly adaptive lasso fit
+
 ## Classification tree: cart()
 
 A single CART classification tree (Gini, pruning at cp) with native

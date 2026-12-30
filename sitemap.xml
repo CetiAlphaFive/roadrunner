@@ -25,6 +25,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/get_forest_weights.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/get_landmarks.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/get_tree.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/hal.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/holdoutRF.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/hshrink.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/importance.html</loc></url>
@@ -59,6 +60,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.enet.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.ferns.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.frf.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.hal.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.lda_rr.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.logreg.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.meep.html</loc></url>

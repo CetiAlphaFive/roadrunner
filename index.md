@@ -36,6 +36,10 @@ with thin, base-R-style interfaces. For the moment, thirteen algorithms:
   – Penalised regression with a cross-validated penalty, for continuous,
   binary, count, multi-class, survival and multi-response outcomes and
   any [`glm()`](https://rdrr.io/r/stats/glm.html) family.
+- **[`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md)**
+  – The highly adaptive lasso, built on
+  [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),
+  with a machine-checked specification.
 - **[`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)**
   – A single classification tree (CART).
 - **[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)**
@@ -359,6 +363,33 @@ lasso(Species ~ ., data = iris, seed = 1)
 cx <- ridge(survival::Surv(time, status == 2) ~ age + sex + ph.ecog, data = survival::lung, seed = 1)
 predict(cx, survival::lung[1:3, ], type = "survival", times = c(180, 365))
 ```
+
+### Highly adaptive lasso: `hal()`
+
+[`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md)
+fits a lasso over indicator or ramp functions of the predictors and
+their interactions, with knots taken from the data (Benkeser and van der
+Laan 2016), the method of the `hal9001` package. The lasso is
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),
+so the penalty is cross-validated in the same call and the outcome can
+be continuous, binary or counts.
+
+``` r
+
+set.seed(1)
+x <- matrix(runif(600), 200, 3)
+y <- sin(2 * pi * x[, 1]) + x[, 2] * x[, 3] + rnorm(200, sd = 0.1)
+fit <- hal(x, y, seed = 1)
+predict(fit, x[1:3, ])
+coef(fit)      # the basis functions that were kept, knots in the units of the data
+```
+
+The basis, the lasso problem and the conditions for its optimum are also
+written in the Lean proof assistant, with machine-checked proofs, in
+`dev/lean/hal`. The tests require
+[`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md)
+to reproduce worked examples whose answers are proved there.
+`dev/lean/hal/README.md` lists what is proved and what is only tested.
 
 ### Bayesian additive regression trees via `bart()`
 

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9105</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9106</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,57 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9106" id="roadrunner-0009106">roadrunner 0.0.0.9106<a class="anchor" aria-label="anchor" href="#roadrunner-0009106"></a></h2>
+<div class="section level3">
+<h3 id="new-hal-the-highly-adaptive-lasso-with-a-specification-checked-in-lean-0-0-0-9106">New: <code>hal()</code>, the highly adaptive lasso, with a specification checked in Lean<a class="anchor" aria-label="anchor" href="#new-hal-the-highly-adaptive-lasso-with-a-specification-checked-in-lean-0-0-0-9106"></a></h3>
+<ul><li><p><strong><code><a href="../reference/hal.html">hal()</a></code></strong> fits a lasso over indicator (<code>smoothness = 0</code>) or ramp (<code>smoothness = 1</code>, the default) functions of the predictors and their interactions, with knots taken from the data (Benkeser and van der Laan 2016). It is the method of the <code>hal9001</code> package, which left CRAN in December 2026. The basis is built in C++ and the lasso is <code><a href="../reference/enet.html">enet()</a></code>, so the penalty is cross-validated in the same call and the outcome can be continuous, binary or counts. <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> and <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> are provided; <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> names the basis functions that were kept, with knots in the units of the data.</p></li>
+<li><p><strong>Rescaled predictors.</strong> With <code>smoothness = 1</code> the basis depends on the units of the predictors, which <code>hal9001</code> leaves as they are. <code><a href="../reference/hal.html">hal()</a></code> divides each predictor by <code>sqrt(12)</code> times its standard deviation first (<code>scale = TRUE</code>). On 90 real regression datasets (up to 400 training rows and 8 columns) the test error was more than 5% lower than <code>hal9001</code>’s in 64 and more than 5% higher in 4, in about a third of the time on one thread. The rule was chosen on these same datasets from four candidates, so expect a little less elsewhere.</p></li>
+<li><p><strong>A formal specification.</strong> <code>dev/lean/hal</code> defines the basis, the lasso problem and the HAL fit in the Lean proof assistant, and proves: the KKT conditions are sufficient for the optimum; a bound on the distance from the optimum when they hold only approximately; the soft-threshold update is the exact minimiser in one coefficient, and a fixed point of coordinate descent is a global optimum; leaving out duplicate columns loses nothing; zero-order HAL does not depend on units and first-order HAL only through a penalty weight; with one predictor the zero-order basis reproduces any values on the data with penalty equal to their total variation. Three worked examples have their basis matrix, optimal coefficients and predictions proved exactly.</p></li>
+<li><p><strong>What ties the code to the proofs is testing, not proof.</strong> <code>tests/testthat/test-hal.R</code> requires <code><a href="../reference/hal.html">hal()</a></code> to reproduce the three proved examples, the C++ basis matrix to equal a line-by-line copy of the Lean definition entry for entry, and the error terms of the approximate-KKT theorem to be tiny at the fit. The proofs are for squared error; rounding, the choice of knots, cross-validation and the other outcome types are not covered by them.</p></li>
+<li>
+<p><strong>Speed.</strong> After the first version, <code><a href="../reference/hal.html">hal()</a></code> was made about 5 times as fast (geometric mean over the 16 timings below), and uses less memory. Predictions agree with the first version to about 3e-13, and do not depend on the number of threads. Seconds for one call before and after, simulated data, median of 3 runs on an Intel i7-10700K:</p>
+<table class="table"><colgroup><col width="25%"><col width="25%"><col width="25%"><col width="25%"></colgroup><thead><tr><th>rows x predictors, <code>max_degree</code>
+</th>
+<th><code>smoothness</code></th>
+<th>1 thread</th>
+<th>8 threads</th>
+</tr></thead><tbody><tr><td>500 x 4, 3</td>
+<td>1</td>
+<td>1.01, now 0.62</td>
+<td>0.61, now 0.14</td>
+</tr><tr><td>500 x 4, 3</td>
+<td>0</td>
+<td>1.17, now 0.78</td>
+<td>0.74, now 0.18</td>
+</tr><tr><td>1000 x 6, 3</td>
+<td>1</td>
+<td>9.12, now 2.51</td>
+<td>6.79, now 0.99</td>
+</tr><tr><td>1000 x 6, 3</td>
+<td>0</td>
+<td>10.55, now 3.45</td>
+<td>7.96, now 0.85</td>
+</tr><tr><td>2000 x 8, 2</td>
+<td>1</td>
+<td>15.38, now 4.11</td>
+<td>11.82, now 2.17</td>
+</tr><tr><td>2000 x 8, 2</td>
+<td>0</td>
+<td>39.60, now 8.83</td>
+<td>30.68, now 2.31</td>
+</tr><tr><td>5000 x 5, 2</td>
+<td>1</td>
+<td>13.97, now 2.21</td>
+<td>9.37, now 0.78</td>
+</tr><tr><td>5000 x 5, 2</td>
+<td>0</td>
+<td>200.51, now 40.92</td>
+<td>143.42, now 8.75</td>
+</tr></tbody></table></li>
+<li><p>Not yet there: tuning through <code><a href="../reference/rr_tune.html">rr_tune()</a></code>, use as a <code><a href="../reference/meep.html">meep()</a></code> learner, smoothness above 1, and sparse input.</p></li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9105" id="roadrunner-0009105">roadrunner 0.0.0.9105<a class="anchor" aria-label="anchor" href="#roadrunner-0009105"></a></h2>
 <div class="section level3">
@@ -503,7 +554,7 @@
 <div class="section level3">
 <h3 id="new-0-0-0-9094">New<a class="anchor" aria-label="anchor" href="#new-0-0-0-9094"></a></h3>
 <ul><li>
-<code>enet(family = "gaussian")</code> fits the elastic net for a continuous outcome, in C++ like the binomial path, with glmnet’s gaussian conventions: weights rescaled to sum one, standardised predictors, an unpenalised intercept, <code>lambda_max</code> from the gradient at the weighted mean, a log-linear sequence of 100 values to <code>lambda_max</code> times 1e-4 (1e-2 with more columns than rows) with warm starts and the strong rule, and the path stopped once the gain in R^2 is below 1e-5 of R^2 (after five values) or R^2 passes 0.999. Cross-validation follows <code>cv.glmnet(lambda = fit$lambda)</code>: the full-data path first, then the training folds on exactly those lambdas, scored by the weighted squared error (<code>cvm</code>, <code>cvsd</code>, <code>lambda.min</code>, <code>lambda.1se</code>). On the scale of <code>y</code> the penalty is <code>lambda * (alpha * |b|_1 + (1 - alpha) / (2 sd(y)) * |b|_2^2)</code>, which is what glmnet minimises after it scales <code>y</code>. At <code>alpha = 0</code> the first lambda is solved exactly, not recorded as the null model; glmnet’s own first ridge solution is essentially null (its coefficients are near 1e-36 against about 2e-3 here), so path comparisons with glmnet skip index 1 at <code>alpha = 0</code>. <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> returns the linear predictor for <code>type = "response"</code> and <code>"link"</code>; <code>print</code>, <code>summary</code>, <code>dev.ratio</code> (R^2) and <code>nulldev</code> follow the gaussian wording. With the same <code>foldid</code> and <code>thresh = 1e-14</code> it matches <code><a href="https://glmnet.stanford.edu/reference/glmnet.html" class="external-link">glmnet::glmnet()</a></code> and <code>cv.glmnet()</code> to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients (path lengths and lambdas agree exactly) for <code>alpha</code> in 0, 0.5, 1, with and without weights, without an intercept and without standardising. Results are identical for any <code>nthreads</code>. Binomial results are unchanged (identical to 0.0.0.9093 on the fits compared, with <code>MKL_CBWR=COMPATIBLE</code>); the fit gains a <code>family</code> element, and an object fitted before this version is treated as binomial. A numeric <code>y</code> that is not 0/1 now gets a message pointing to <code>family = "gaussian"</code>.</li>
+<code>enet(family = "gaussian")</code> fits the elastic net for a continuous outcome, in C++ like the binomial path, with glmnet’s gaussian conventions: weights rescaled to sum one, standardised predictors, an unpenalised intercept, <code>lambda_max</code> from the gradient at the weighted mean, a log-linear sequence of 100 values to <code>lambda_max</code> times 1e-4 (1e-2 with more columns than rows) with warm starts and the strong rule, and the path stopped once the gain in R^2 is below 1e-5 of R^2 (after five values) or R^2 passes 0.999. Cross-validation follows <code>cv.glmnet(lambda = fit$lambda)</code>: the full-data path first, then the training folds on exactly those lambdas, scored by the weighted squared error (<code>cvm</code>, <code>cvsd</code>, <code>lambda.min</code>, <code>lambda.1se</code>). On the scale of <code>y</code> the penalty is <code>lambda * (alpha * |b|_1 + (1 - alpha) / (2 sd(y)) * |b|_2^2)</code>, which is what glmnet minimises after it scales <code>y</code>. At <code>alpha = 0</code> the first lambda is solved exactly, not recorded as the null model; glmnet’s own first ridge solution is essentially null (its coefficients are near 1e-36 against about 2e-3 here), so path comparisons with glmnet skip index 1 at <code>alpha = 0</code>. <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> returns the linear predictor for <code>type = "response"</code> and <code>"link"</code>; <code>print</code>, <code>summary</code>, <code>dev.ratio</code> (R^2) and <code>nulldev</code> follow the gaussian wording. With the same <code>foldid</code> and <code>thresh = 1e-14</code> it matches <code><a href="https://rdrr.io/pkg/glmnet/man/glmnet.html" class="external-link">glmnet::glmnet()</a></code> and <code>cv.glmnet()</code> to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients (path lengths and lambdas agree exactly) for <code>alpha</code> in 0, 0.5, 1, with and without weights, without an intercept and without standardising. Results are identical for any <code>nthreads</code>. Binomial results are unchanged (identical to 0.0.0.9093 on the fits compared, with <code>MKL_CBWR=COMPATIBLE</code>); the fit gains a <code>family</code> element, and an object fitted before this version is treated as binomial. A numeric <code>y</code> that is not 0/1 now gets a message pointing to <code>family = "gaussian"</code>.</li>
 <li>
 <code><a href="../reference/meep.html">meep()</a></code> learner names <code>"lasso"</code> and <code>"ridge"</code> are <code>enet</code> with <code>alpha</code> fixed at 1 and 0, so one stack can hold a lasso and a ridge (a stack column is keyed by learner name, so one <code>enet</code> could not appear twice); <code>"enet"</code> stays (alpha 0.5 or <code>enet_args$alpha</code>). All three serve gaussian and binary nuisances, take weights, share <code>enet_args</code> (<code>alpha</code> is owned by the name for lasso and ridge) and are listed by <code><a href="../reference/meep_learners.html">meep_learners()</a></code> (15 rows now). They pass through <code>UtopiaPlanitia::dr_learner(learners = ...)</code> unchanged. <code>enet</code> used to be binomial-only, so a gaussian nuisance skipped it at weight 0.</li>
 <li>
