@@ -13,7 +13,7 @@ minimising the GCV criterion (or a K-fold CV criterion if requested)."></head><b
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9108</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -137,7 +137,10 @@ scales with <code>ncol(x)</code>: <code>min(200, max(20, 2 * ncol(x))) + 1</code
 
 <dt id="arg-thresh">thresh<a class="anchor" aria-label="anchor" href="#arg-thresh"></a></dt>
 <dd><p>Forward-pass early-stop threshold on relative RSS
-improvement. Default <code>0.001</code>.</p></dd>
+improvement. Default <code>0.001</code>. The step whose improvement is below it is
+the last one; its terms are kept for the backward pass. The forward pass
+also stops at <code>nk</code> terms, when no candidate improves the fit, and when
+the response is fitted exactly (see Details).</p></dd>
 
 
 <dt id="arg-minspan">minspan<a class="anchor" aria-label="anchor" href="#arg-minspan"></a></dt>
@@ -354,6 +357,17 @@ twice in different units enters through its first column, and a response
 that is exactly linear in a predictor gets a linear term. The term chosen
 lowers the residual sum of squares by at least <code>1 - 1e-6</code> times what the
 best candidate would.</p>
+<p>A response that the model reproduces is treated as fitted exactly: a sum
+of squares of at most <code>1e-14</code> times the total sum of squares of <code>y</code> about
+its (weighted) mean counts as zero. The forward pass stops when the
+residual sum of squares is that small, a candidate that lowers it by no
+more than that is no improvement, and when several sizes of the backward
+pass fit exactly the smallest of them is returned rather than the one whose
+GCV happens to be smallest in the last digit. So <code>y = a + b * x</code> gives the
+intercept and one linear term (one hinge pair with
+<code>auto.linpreds = FALSE</code>), and an exact hinge function gives that hinge,
+whatever the order of the rows. Fits of responses that are not reproduced
+are not affected.</p>
 <p>Changing the units of a predictor (<code>a * x + b</code> with <code>a &gt; 0</code>) moves the
 knots along and leaves the fitted values unchanged, with one exception:
 with <code>auto.linpreds = TRUE</code> and <code>degree &gt;= 2</code> the fit can depend on the

@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9108</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -273,9 +273,21 @@ every cluster, and <code>meep()</code> stops, naming a cluster, when it is not
 (otherwise rows of a cluster would train the model that predicts the
 others). The clusters are also passed to the tuning by <code><a href="rr_tune.html">rr_tune()</a></code>
 (<code>ares</code> and <code>krls</code> by default, every tuned learner with <code>tune.control</code>),
-which keeps them together in its own folds; the cross-validation that
-<code>bgam</code> and <code>plda</code> run inside their own fit when no <code>tune.control</code> is
-given does not know about them.</p></dd>
+which keeps them together in its own folds, and to the cross-validation
+that <code>bgam</code>, <code>plda</code>, <code>enet</code>, <code>lasso</code> and <code>ridge</code> run inside their own fit
+(of <code>mstop</code>, of <code>lambda</code> and <code>K</code>, of <code>lambda</code>): there too whole clusters
+are dealt into the folds, among the rows the learner is fitted on, in
+every fold, for <code>tune = "once"</code> and in the fits that <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> uses.
+<code>krls</code> chooses its <code>lambda</code> by leaving whole clusters out instead of
+single rows (its <code>cluster</code> argument), in the same fits and in those that
+<code><a href="rr_tune.html">rr_tune()</a></code> makes for it; not for a binomial nuisance (its logistic
+loss chooses <code>lambda</code> by a leave-one-out deviance over the rows, unless
+<code>krls_args</code> has <code>lambda.method = "cv"</code>), nor with <code>lambda.method = "gcv"</code>
+or <code>"mll"</code> in <code>krls_args</code>.
+A learner's own <code>cluster</code> or <code>foldid</code> in its <code>*_args</code> is not needed. With
+too few clusters among the rows of a fit for that (fewer than two, three
+for <code>enet</code>), or when <code>plda</code> would have to validate on every row of a
+class, that learner fails there and is reported in <code>fold_failures</code>.</p></dd>
 
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
@@ -507,7 +519,8 @@ rows of that fold only. Purist option; slower.</p></li>
 default arguments (plus anything passed via <code>ares_args</code> / <code>krls_args</code>).
 Nothing is tuned; <code>bgam</code> runs <code>mstop_max</code> (300) steps unless <code>bgam_args</code> has <code>mstop</code>.</p></li>
 </ul><p>By default <code>ares</code> and <code>krls</code> are tuned by <code><a href="rr_tune.html">rr_tune()</a></code>, and <code>bgam</code> and <code>plda</code> choose <code>mstop</code>
-and <code>lambda</code> by cross-validation, as they do on their own; the others are not tuned.
+and <code>lambda</code> by cross-validation, as they do on their own (with <code>cluster</code>, in folds of whole
+clusters); the others are not tuned.
 With <code>tune.control</code> every learner that has settings is tuned by <code><a href="rr_tune.html">rr_tune()</a></code>, also
 <code>frf</code>, <code>bart</code>, <code>boosted_trees</code> and <code>enet</code>: once per family of nuisance on all rows
 (<code>"once"</code>), or separately in every fold (<code>"per_fold"</code>). Arguments in a learner's <code>*_args</code>

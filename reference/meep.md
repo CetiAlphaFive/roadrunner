@@ -228,9 +228,24 @@ meep(
   others). The clusters are also passed to the tuning by
   [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
   (`ares` and `krls` by default, every tuned learner with
-  `tune.control`), which keeps them together in its own folds; the
-  cross-validation that `bgam` and `plda` run inside their own fit when
-  no `tune.control` is given does not know about them.
+  `tune.control`), which keeps them together in its own folds, and to
+  the cross-validation that `bgam`, `plda`, `enet`, `lasso` and `ridge`
+  run inside their own fit (of `mstop`, of `lambda` and `K`, of
+  `lambda`): there too whole clusters are dealt into the folds, among
+  the rows the learner is fitted on, in every fold, for `tune = "once"`
+  and in the fits that
+  [`predict()`](https://rdrr.io/r/stats/predict.html) uses. `krls`
+  chooses its `lambda` by leaving whole clusters out instead of single
+  rows (its `cluster` argument), in the same fits and in those that
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  makes for it; not for a binomial nuisance (its logistic loss chooses
+  `lambda` by a leave-one-out deviance over the rows, unless `krls_args`
+  has `lambda.method = "cv"`), nor with `lambda.method = "gcv"` or
+  `"mll"` in `krls_args`. A learner's own `cluster` or `foldid` in its
+  `*_args` is not needed. With too few clusters among the rows of a fit
+  for that (fewer than two, three for `enet`), or when `plda` would have
+  to validate on every row of a class, that learner fails there and is
+  reported in `fold_failures`.
 
 - weights:
 
@@ -490,8 +505,9 @@ fold failure.
 By default `ares` and `krls` are tuned by
 [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md),
 and `bgam` and `plda` choose `mstop` and `lambda` by cross-validation,
-as they do on their own; the others are not tuned. With `tune.control`
-every learner that has settings is tuned by
+as they do on their own (with `cluster`, in folds of whole clusters);
+the others are not tuned. With `tune.control` every learner that has
+settings is tuned by
 [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md),
 also `frf`, `bart`, `boosted_trees` and `enet`: once per family of
 nuisance on all rows (`"once"`), or separately in every fold

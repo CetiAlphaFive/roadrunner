@@ -1,5 +1,157 @@
 # Changelog
 
+## roadrunner 0.0.0.9108
+
+### Three more fixes from the Lean specifications
+
+The items left open in 0.0.0.9107. As before, the Lean definition and
+worked examples were settled first, then the code.
+
+- **[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  with `cluster`: the cross-validation inside `bgam`, `plda` and `enet`
+  now keeps clusters whole.**
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  kept every cluster in one of its own folds, but
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
+  (choosing `mstop`),
+  [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
+  (choosing `lambda` and `K`) and
+  [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+  / `lasso` / `ridge` (choosing `lambda`) then drew the folds of their
+  own cross-validation over the rows they were given, so rows of one
+  cluster sat on both sides of an inner fold. The out-of-fold
+  predictions stayed honest, but with dependent rows in a cluster the
+  inner held-out loss was too low and the most flexible setting won
+  (with exact copies in a cluster `bgam` always ran to `mstop_max`).
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  now hands the clusters of the rows of every fit (each fold,
+  `tune = "once"` on all rows, the final and
+  [`predict()`](https://rdrr.io/r/stats/predict.html) fits) to these
+  learners, which deal whole clusters into their folds with the
+  construction of
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)’s
+  own folds. Results of
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  change only when `cluster` is given and one of these learners is used;
+  without `cluster` they are identical. In a simulation with clusters of
+  near-copies the squared error on new clusters fell from 0.76 to 0.67
+  for `bgam` and the Brier score from 0.226 to 0.212 for `plda`; with
+  loosely related rows in a cluster the differences were within noise
+  for `bgam` and smaller for `plda`. A learner that cannot be validated
+  this way in some fit (fewer than two clusters among its rows, three
+  for `enet`; for `plda`, a fold holding every row of a class) fails
+  there and is listed in `fold_failures`.
+- **[`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
+  and
+  [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
+  have a `cluster` argument.** With it the folds of their
+  cross-validation are dealt over whole clusters (equally many per fold,
+  up to one; every cluster a fold when there are fewer clusters than
+  `nfold`) and returned in `$cv$foldid`. They are not stratified by
+  class;
+  [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
+  stops when a fold would hold every row of a class. `cluster = NULL`
+  (the default) gives the same folds and the same fit as before, bit for
+  bit. With `tune`, give the clusters to
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  instead (an error says so); in
+  [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md)
+  give `cluster` or `foldid`, not both.
+- **[`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
+  has a `cluster` argument: `lambda` is chosen by leaving whole clusters
+  out.**
+  [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
+  chooses `lambda` by its leave-one-out error, computed without
+  refitting. With dependent rows in a cluster (repeated measurements,
+  copies) the other rows of a cluster inform the held-out prediction of
+  each row, the error is too low and too small a `lambda` is chosen;
+  inside `meep(cluster = )` this was the leak just closed for `bgam`,
+  `plda` and `enet`. With `cluster` every row is predicted by the fit
+  without its whole cluster, again without refitting: for the rows `B`
+  of a cluster the residuals are `(G^-1[B, B])^-1 c[B]`, with
+  `G = K + lambda I` and `c` the coefficients (proved in Lean, with the
+  weighted form and the form of the Nystrom route; the leave-one-out
+  formula is the cluster of one row). `Looe` is then the
+  leave-cluster-out sum. It works with `weights`, `approx = "nystrom"`
+  and `ard = "cheap"`; `lambda.method = "cv"` deals whole clusters into
+  its folds; `"gcv"` and `"mll"`, which leave no rows out, and the
+  logistic loss with `lambda.method = "loo"` give an error with
+  `cluster`; fewer than two clusters is an error.
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  passes the clusters of the rows of every fit, and
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  hands them to every `krls` fit it makes (before, it used them only for
+  the folds of the search for the kernel width). `cluster = NULL` (the
+  default), and one row per cluster, give the same fit as before, bit
+  for bit; results of
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  and
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  change only with clusters and `krls`. In a simulation with 40 clusters
+  of 5 near-copies and a shared cluster effect, the root mean squared
+  error on new clusters fell from 1.13 to 0.76
+  ([`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
+  alone) and from 0.88 to 0.77 (tuned by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md));
+  with loosely related rows in a cluster from 0.72 to 0.67 and from 0.87
+  to 0.69; without a cluster effect the differences were within noise
+  (0.359 and 0.360). One evaluation of the loss costs about
+  `n * sum(size^2)` operations over the clusters instead of `n^2`: at
+  `n = 1500` a fit without `vcov` and `derivative` took 0.73 s without
+  clusters, 1.08 s with clusters of 5, 4.8 s with clusters of 100 and 33
+  s with two clusters of 750. Not covered: a binomial nuisance in
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md),
+  for which `krls` uses the logistic loss and still chooses `lambda`
+  over the rows (set `lambda.method = "cv"` in `krls_args` for folds of
+  whole clusters).
+- **`krls(approx = "nystrom")` no longer ignores `n.boot`, `varmod`,
+  `trace` or `derivative`.** The Nystrom route returned before these
+  were looked at. `n.boot` now bags Nystrom fits: every replicate is the
+  fit to a bootstrap sample of the rows with the `sigma`, `lambda` and
+  landmarks of the central fit (the landmarks are not drawn again, so
+  `landmark_seed` fixes them and `seed.cv` the samples), and
+  [`predict()`](https://rdrr.io/r/stats/predict.html) averages them as
+  on the exact route. `varmod = "const"` gives the residual standard
+  deviation for `predict(interval = "pint")`, and
+  `predict(se.fit = TRUE)` returns standard errors from `vcov_alpha`
+  (both gave an error that named the wrong missing piece). `trace > 1`
+  prints the chosen `lambda`. The route has no marginal effects:
+  `derivative = TRUE` given explicitly is now an error, and left at its
+  default it is documented as unused there. In
+  [`predict()`](https://rdrr.io/r/stats/predict.html) on a Nystrom fit,
+  `type = "class"` returned the numeric prediction and the column names
+  of a `newdata` matrix were not looked at (columns in another order
+  gave wrong predictions without a message); both now behave as on the
+  exact route. The fit has `Looe`, as documented. Fits and predictions
+  of calls that use none of these are identical to before; `Looe` is one
+  more element of the fit.
+- **[`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
+  no longer adds or keeps a term on a response it already fits
+  exactly.** When the model reproduces the response (`y` exactly linear
+  in a predictor, an exact hinge function, very few rows), the residual
+  sum of squares is rounding error, around `1e-30` of the total, and it
+  was tested against zero as it came out. The forward pass added one
+  more term or pair, because some candidate “lowered” `4e-29` to
+  `3.9e-29`, and the backward pass chose among the sizes that fit
+  exactly by GCV values that differ in the last digit: `y = 1 + x / 2`
+  on 8 rows came back as intercept, `x` and a hinge at 4, and the terms
+  could change with the order of the rows. A sum of squares now counts
+  as zero when it is at most `1e-14` of the total sum of squares of `y`
+  about its mean (rounding stayed below `1e-17` and the smallest
+  residual sum of squares with anything left to fit was `6e-13` in 400
+  test fits): the forward pass stops there, a candidate that lowers the
+  residual sum of squares by no more than that is not added, and of the
+  sizes that fit exactly the smallest is returned. `y = a + b * x` gives
+  one linear term (one hinge pair with `auto.linpreds = FALSE`) and an
+  exact hinge gives that hinge, for any order of the rows and number of
+  threads; where the knots coincide these are the terms of `earth`. Fits
+  of responses that are not reproduced are unchanged: 2,335 of 2,336
+  comparison fits are bit-identical. The one that differs is a 0/1
+  response on a predictor with 19 distinct values (`cars`), where the
+  forward pass had added a twelfth term whose improvement was `1e-16` of
+  the total; it has the same selected terms and coefficients.
+  `rss.per.subset` and `gcv.per.subset` are reported as computed.
+
 ## roadrunner 0.0.0.9107
 
 ### Fixes found by the Lean specifications

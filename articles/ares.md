@@ -120,10 +120,10 @@ fit_t$tuning$best
 #> [1] 1
 #> 
 #> $penalty
-#> [1] 1
+#> [1] 2
 #> 
 #> $nk
-#> [1] 10
+#> [1] 21
 ```
 
 [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)

@@ -15,7 +15,7 @@ the original (X, y) scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9108</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -105,6 +105,7 @@ the original <code>(X, y)</code> scale.</p>
 <span>  nthreads <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  print.level <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  tune <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -178,14 +179,17 @@ given, also with <code>approx = "nystrom"</code>.</p></dd>
 
 <dt id="arg-derivative">derivative<a class="anchor" aria-label="anchor" href="#arg-derivative"></a></dt>
 <dd><p>Logical.  If <code>TRUE</code> (default), compute pointwise
-marginal effects and their average per variable.  Requires <code>vcov</code>.</p></dd>
+marginal effects and their average per variable.  Requires <code>vcov</code>.
+<code>approx = "nystrom"</code> has no marginal effects: left at its default the
+argument is not used there (the fit has no <code>derivatives</code>), and
+<code>derivative = TRUE</code> given explicitly is an error.</p></dd>
 
 
 <dt id="arg-binary">binary<a class="anchor" aria-label="anchor" href="#arg-binary"></a></dt>
 <dd><p>Logical.  If <code>TRUE</code> (default), columns of <code>X</code> with
 exactly two unique values are treated as binary and their marginal
 effects are replaced by predicted-Y first differences (matches
-<code><a href="https://rdrr.io/pkg/KRLS/man/fdskrls.html" class="external-link">KRLS::fdskrls</a></code>).</p></dd>
+<code><a href="https://rdrr.io/pkg/KRLS/man/fdskrls.html" class="external-link">KRLS::fdskrls</a></code>). Used only when marginal effects are computed.</p></dd>
 
 
 <dt id="arg-vcov">vcov<a class="anchor" aria-label="anchor" href="#arg-vcov"></a></dt>
@@ -262,7 +266,9 @@ stratified on <code>y</code>.</p></dd>
 
 
 <dt id="arg-seed-cv">seed.cv<a class="anchor" aria-label="anchor" href="#arg-seed-cv"></a></dt>
-<dd><p>Optional integer seed for the CV fold partition.</p></dd>
+<dd><p>Optional integer seed for the CV fold partition, and for
+the bootstrap samples of <code>n.boot</code>. R's random-number stream is left as
+it was.</p></dd>
 
 
 <dt id="arg-cv-se">cv.1se<a class="anchor" aria-label="anchor" href="#arg-cv-se"></a></dt>
@@ -282,13 +288,19 @@ the other three are ignored.</p></dd>
 <dd><p>Residual variance model used to construct prediction
 intervals via <code>predict(..., interval = "pint")</code>. <code>"none"</code>
 (default) disables PIs; <code>"const"</code> uses a homoscedastic
-<code>sigma_hat</code> estimated from the training residuals.</p></dd>
+<code>sigma_hat</code> estimated from the training residuals: the square root of
+their sum of squares over <code>n</code> minus the effective degrees of freedom
+(<code>Neffective</code>). Also with <code>approx = "nystrom"</code>.</p></dd>
 
 
 <dt id="arg-n-boot">n.boot<a class="anchor" aria-label="anchor" href="#arg-n-boot"></a></dt>
 <dd><p>Number of bootstrap replicates for bagging. <code>0</code>
 (default) disables bagging. When <code>n.boot &gt; 0</code>, prediction
-averages across <code>n.boot</code> replicate fits.</p></dd>
+averages the fit and <code>n.boot</code> replicate fits, each to a bootstrap sample
+of the rows (drawn with <code>seed.cv</code>) with the <code>sigma</code> and <code>lambda</code> of the
+fit. With <code>approx = "nystrom"</code> every replicate is a Nystrom fit on the
+landmarks of the central fit (the same points; they are not drawn
+again), so <code>landmark_seed</code> fixes the landmarks and <code>seed.cv</code> the samples.</p></dd>
 
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
@@ -427,7 +439,8 @@ at fit / predict time.</p></dd>
 <dt id="arg-trace">trace<a class="anchor" aria-label="anchor" href="#arg-trace"></a></dt>
 <dd><p>Integer. <code>0</code> is silent, <code>&gt; 0</code> enables progress
 diagnostics (currently: prints chosen lambda when <code>&gt; 1</code>,
-golden-section progress when <code>&gt; 2</code>). Replaces <code>print.level</code>.</p></dd>
+golden-section progress when <code>&gt; 2</code>, the latter on the exact route
+only). Replaces <code>print.level</code>.</p></dd>
 
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
@@ -446,6 +459,27 @@ settings you leave at their defaults by <code><a href="rr_tune.html">rr_tune()</
 value. The search is returned in <code>$tuning</code>. <code>NULL</code> (default): no tuning.</p></dd>
 
 
+<dt id="arg-cluster">cluster<a class="anchor" aria-label="anchor" href="#arg-cluster"></a></dt>
+<dd><p>Optional vector that names a cluster for each row (no
+missing values; with <code>subset</code>, one value per row of <code>X</code>, like <code>weights</code>).
+<code>lambda</code> is then chosen by the leave-cluster-out error instead of the
+leave-one-out error: every row is predicted by the fit without all rows
+of its cluster. Use it when rows of a cluster are dependent (repeated
+measurements, duplicated rows): the other rows of its cluster otherwise
+inform the held-out prediction of a row, the error is too low and too
+small a <code>lambda</code> is chosen. No refit is made; see <em>Clusters</em> in Details
+for the formula and its cost. <code>Looe</code> is then the leave-cluster-out sum.
+With <code>lambda.method = "cv"</code> whole clusters are dealt into the folds
+(also for <code>loss = "logistic"</code>, where this is the only use of <code>cluster</code>);
+<code>"gcv"</code> and <code>"mll"</code> leave no rows out and give an error with it.
+Available with <code>weights</code>, <code>approx = "nystrom"</code> and <code>ard = "cheap"</code>. At
+least two clusters are needed; one row per cluster is the default
+behaviour exactly. With <code>tune</code> the clusters are given to <code><a href="rr_tune.html">rr_tune()</a></code>,
+which keeps them together in its folds and hands every fit the clusters
+of its rows. <code>NULL</code> (default): rows are left out one at a time.
+<code><a href="meep.html">meep()</a></code> passes its <code>cluster</code> here.</p></dd>
+
+
 <dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
 <dd><p>A fitted <code>"krls"</code> object.</p></dd>
 
@@ -453,13 +487,16 @@ value. The search is returned in <code>$tuning</code>. <code>NULL</code> (defaul
 <dt id="arg-newdata">newdata<a class="anchor" aria-label="anchor" href="#arg-newdata"></a></dt>
 <dd><p>A numeric matrix or data frame with the same columns
 as the training <code>X</code> (or matching the training formula).  <code>NULL</code>
-returns <code>object$fitted</code>.</p></dd>
+returns <code>object$fitted</code>. A matrix with column names must have the
+training names; its columns are put in the training order.</p></dd>
 
 
 <dt id="arg-se-fit">se.fit<a class="anchor" aria-label="anchor" href="#arg-se-fit"></a></dt>
 <dd><p>Logical.  If <code>TRUE</code>, return pointwise standard errors
 of the predictions.  Requires the fit was created with
-<code>vcov = TRUE</code>.</p></dd>
+<code>vcov = TRUE</code>. For a fit with <code>approx = "nystrom"</code> they come from
+<code>vcov_alpha</code>, the covariance of its coefficients:
+<code>sd(y)^2 k(x, Z) vcov_alpha k(Z, x)</code> with <code>Z</code> the landmarks.</p></dd>
 
 
 <dt id="arg-interval">interval<a class="anchor" aria-label="anchor" href="#arg-interval"></a></dt>
@@ -484,6 +521,8 @@ binary fits (<code>y</code> has exactly two unique values) and returns
 <code>plogis(yhat)</code>. This is a calibration shortcut: the underlying
 fit is still least-squares loss, not logistic loss; values are
 clamped to <code>[0, 1]</code> but are not true posterior probabilities.
+<code>"class"</code> returns 0 or 1: whether that value (the fitted probability
+for <code>loss = "logistic"</code>) exceeds 0.5.
 <code>"variance"</code> (since v0.0.0.9049) returns the GP posterior
 variance <code>K** - K* (K + lambda I)^{-1} K*'</code> per row of <code>newdata</code>.
 Not supported for <code>approx = "nystrom"</code>.</p></dd>
@@ -513,7 +552,9 @@ is preserved for downstream compatibility with code that consumed
 <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code> output; it is <strong>not</strong> the LOO MSE in raw-<code>y</code>
 squared units. With <code>weights</code> each squared residual is multiplied by
 its weight (rescaled to mean one) and <code>sd(y)</code> is the weighted standard
-deviation; see <em>Weights</em> in Details.</p>
+deviation; see <em>Weights</em> in Details. With <code>cluster</code> the residuals are
+those of every row in the fit without its whole cluster (and the fit
+has <code>loo_unit = "cluster"</code>); see <em>Clusters</em> in Details.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -568,6 +609,24 @@ among 0 (one width for all columns), 0.5 and 1 (a width for each column, <code>a
 <code>poly_c</code> for a polynomial kernel. Trials are scored by leave-one-out error. Of the
 trials within 1% of the best, the one with the widest kernel is used: with little signal,
 a very narrow kernel scores as well as any while it reproduces the training rows.</p>
+<p><strong>Clusters</strong></p>
+<p>With <code>cluster</code>, the loss the search for <code>lambda</code> minimises is the sum over
+all rows of the squared residual of the row in the fit without its whole
+cluster. Write <code>G = K + lambda I</code> and <code>c = G^-1 y</code> (the coefficients). For
+the rows <code>B</code> of a cluster those residuals are <code>(G^-1[B, B])^-1 c[B]</code>: the
+block of <code>G^-1</code> for the cluster, solved against its coefficients. For a
+cluster of one row this is <code>c[i] / G^-1[i, i]</code>, the leave-one-out residual.
+The blocks come from the eigendecomposition the fit already has, so one
+evaluation costs about <code>n * sum(size^2)</code> operations over the clusters,
+against <code>n^2</code> for leave-one-out: little more for small clusters, and up to
+<code>n^3 / 4</code> when a cluster holds half the rows. With <code>weights</code> each squared
+residual is multiplied by the weight of its row, as in <code>Looe</code> without
+clusters. With <code>approx = "nystrom"</code> the fit left out of is kernel ridge on
+the Nystrom kernel matrix, with the landmarks held fixed (a landmark that
+is a row of the left-out cluster stays a landmark).</p>
+<p><code>cluster</code> does not change the fit at a given <code>lambda</code> and <code>sigma</code>; it
+changes which <code>lambda</code> is chosen, and <code>Looe</code>. The default <code>sigma</code> does not
+depend on it.</p>
 <p><strong>Weights</strong></p>
 <p>With <code>weights</code>, write <code>w</code> for the weights divided by their mean. Each column
 of <code>X</code>, and <code>y</code>, is centred at its weighted mean <code>m = sum(w * x) / n</code> and
@@ -607,13 +666,18 @@ old default explicitly: <code>sigma = ncol(X)</code>, <code>tol = 1e-3 * nrow(X)
 restore the v0.0.0.9040 median anchor, pass
 <code>sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)</code>.</p>
 <p><code>approx = "nystrom"</code> is currently incompatible with observation
-<code>weights</code>, with <code>eigtrunc</code> and with <code>lambda.method</code> other than <code>"loo"</code>.
-Each errors with a clear message at fit time. A supplied <code>lambda</code> is used
+<code>weights</code>, with <code>eigtrunc</code>, with <code>lambda.method</code> other than <code>"loo"</code>, with
+<code>ard = "cheap"</code>, a vector <code>sigma</code>, a kernel other than the Gaussian,
+<code>loss = "logistic"</code>, an explicit <code>derivative = TRUE</code> and
+<code>predict(type = "variance")</code>.
+Each errors with a clear message. A supplied <code>lambda</code> is used
 as given, and <code>L</code>, <code>U</code>, <code>tol</code> bound and stop its leave-one-out search as
-on the exact route. <code>vcov = TRUE</code> is
-supported in the single-fit Nystrom path but the resulting <code>vcov</code>
-is for the m-length dual coefficients, not the n-length kernel
-coefficients. Phase 3 may extend these.</p>
+on the exact route. <code>n.boot</code>, <code>varmod</code>, <code>cluster</code>, and in <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>
+<code>se.fit</code>, <code>interval = "pint"</code> and every other <code>type</code>, work as on the exact
+route. <code>vcov = TRUE</code> gives <code>vcov_alpha</code>, the covariance
+of the m coefficients of the landmarks, not of n kernel
+coefficients. The fit has <code>Looe</code> but no <code>K</code>, <code>derivatives</code>, <code>vcov.c</code> or
+<code>vcov.fitted</code>.</p>
 <p>Since v0.0.0.9043 <code>krls()</code> supports an opt-in Nystrom low-rank
 approximation via <code>approx = "nystrom"</code>. Replacing the full n x n
 eigendecomposition with an m x m one (m = <code>nystrom_m</code>, default

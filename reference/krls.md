@@ -63,6 +63,7 @@ krls(
   nthreads = 0L,
   print.level = NULL,
   tune = NULL,
+  cluster = NULL,
   ...
 )
 
@@ -133,14 +134,18 @@ predict(
 - derivative:
 
   Logical. If `TRUE` (default), compute pointwise marginal effects and
-  their average per variable. Requires `vcov`.
+  their average per variable. Requires `vcov`. `approx = "nystrom"` has
+  no marginal effects: left at its default the argument is not used
+  there (the fit has no `derivatives`), and `derivative = TRUE` given
+  explicitly is an error.
 
 - binary:
 
   Logical. If `TRUE` (default), columns of `X` with exactly two unique
   values are treated as binary and their marginal effects are replaced
   by predicted-Y first differences (matches
-  [`KRLS::fdskrls`](https://rdrr.io/pkg/KRLS/man/fdskrls.html)).
+  [`KRLS::fdskrls`](https://rdrr.io/pkg/KRLS/man/fdskrls.html)). Used
+  only when marginal effects are computed.
 
 - vcov:
 
@@ -216,7 +221,8 @@ predict(
 
 - seed.cv:
 
-  Optional integer seed for the CV fold partition.
+  Optional integer seed for the CV fold partition, and for the bootstrap
+  samples of `n.boot`. R's random-number stream is left as it was.
 
 - cv.1se:
 
@@ -238,13 +244,19 @@ predict(
   Residual variance model used to construct prediction intervals via
   `predict(..., interval = "pint")`. `"none"` (default) disables PIs;
   `"const"` uses a homoscedastic `sigma_hat` estimated from the training
-  residuals.
+  residuals: the square root of their sum of squares over `n` minus the
+  effective degrees of freedom (`Neffective`). Also with
+  `approx = "nystrom"`.
 
 - n.boot:
 
   Number of bootstrap replicates for bagging. `0` (default) disables
-  bagging. When `n.boot > 0`, prediction averages across `n.boot`
-  replicate fits.
+  bagging. When `n.boot > 0`, prediction averages the fit and `n.boot`
+  replicate fits, each to a bootstrap sample of the rows (drawn with
+  `seed.cv`) with the `sigma` and `lambda` of the fit. With
+  `approx = "nystrom"` every replicate is a Nystrom fit on the landmarks
+  of the central fit (the same points; they are not drawn again), so
+  `landmark_seed` fixes the landmarks and `seed.cv` the samples.
 
 - na.action:
 
@@ -382,8 +394,8 @@ predict(
 - trace:
 
   Integer. `0` is silent, `> 0` enables progress diagnostics (currently:
-  prints chosen lambda when `> 1`, golden-section progress when `> 2`).
-  Replaces `print.level`.
+  prints chosen lambda when `> 1`, golden-section progress when `> 2`,
+  the latter on the exact route only). Replaces `print.level`.
 
 - nthreads:
 
@@ -404,6 +416,31 @@ predict(
   an argument you supply keeps your value. The search is returned in
   `$tuning`. `NULL` (default): no tuning.
 
+- cluster:
+
+  Optional vector that names a cluster for each row (no missing values;
+  with `subset`, one value per row of `X`, like `weights`). `lambda` is
+  then chosen by the leave-cluster-out error instead of the
+  leave-one-out error: every row is predicted by the fit without all
+  rows of its cluster. Use it when rows of a cluster are dependent
+  (repeated measurements, duplicated rows): the other rows of its
+  cluster otherwise inform the held-out prediction of a row, the error
+  is too low and too small a `lambda` is chosen. No refit is made; see
+  *Clusters* in Details for the formula and its cost. `Looe` is then the
+  leave-cluster-out sum. With `lambda.method = "cv"` whole clusters are
+  dealt into the folds (also for `loss = "logistic"`, where this is the
+  only use of `cluster`); `"gcv"` and `"mll"` leave no rows out and give
+  an error with it. Available with `weights`, `approx = "nystrom"` and
+  `ard = "cheap"`. At least two clusters are needed; one row per cluster
+  is the default behaviour exactly. With `tune` the clusters are given
+  to
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md),
+  which keeps them together in its folds and hands every fit the
+  clusters of its rows. `NULL` (default): rows are left out one at a
+  time.
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  passes its `cluster` here.
+
 - object:
 
   A fitted `"krls"` object.
@@ -412,12 +449,16 @@ predict(
 
   A numeric matrix or data frame with the same columns as the training
   `X` (or matching the training formula). `NULL` returns
-  `object$fitted`.
+  `object$fitted`. A matrix with column names must have the training
+  names; its columns are put in the training order.
 
 - se.fit:
 
   Logical. If `TRUE`, return pointwise standard errors of the
-  predictions. Requires the fit was created with `vcov = TRUE`.
+  predictions. Requires the fit was created with `vcov = TRUE`. For a
+  fit with `approx = "nystrom"` they come from `vcov_alpha`, the
+  covariance of its coefficients: `sd(y)^2 k(x, Z) vcov_alpha k(Z, x)`
+  with `Z` the landmarks.
 
 - interval:
 
@@ -439,9 +480,11 @@ predict(
   values) and returns `plogis(yhat)`. This is a calibration shortcut:
   the underlying fit is still least-squares loss, not logistic loss;
   values are clamped to `[0, 1]` but are not true posterior
-  probabilities. `"variance"` (since v0.0.0.9049) returns the GP
-  posterior variance `K** - K* (K + lambda I)^{-1} K*'` per row of
-  `newdata`. Not supported for `approx = "nystrom"`.
+  probabilities. `"class"` returns 0 or 1: whether that value (the
+  fitted probability for `loss = "logistic"`) exceeds 0.5. `"variance"`
+  (since v0.0.0.9049) returns the GP posterior variance
+  `K** - K* (K + lambda I)^{-1} K*'` per row of `newdata`. Not supported
+  for `approx = "nystrom"`.
 
 - unscale:
 
@@ -472,6 +515,9 @@ with code that consumed
 **not** the LOO MSE in raw-`y` squared units. With `weights` each
 squared residual is multiplied by its weight (rescaled to mean one) and
 `sd(y)` is the weighted standard deviation; see *Weights* in Details.
+With `cluster` the residuals are those of every row in the fit without
+its whole cluster (and the fit has `loo_unit = "cluster"`); see
+*Clusters* in Details.
 
 ## Details
 
@@ -557,6 +603,28 @@ kernel. Trials are scored by leave-one-out error. Of the trials within
 signal, a very narrow kernel scores as well as any while it reproduces
 the training rows.
 
+**Clusters**
+
+With `cluster`, the loss the search for `lambda` minimises is the sum
+over all rows of the squared residual of the row in the fit without its
+whole cluster. Write `G = K + lambda I` and `c = G^-1 y` (the
+coefficients). For the rows `B` of a cluster those residuals are
+`(G^-1[B, B])^-1 c[B]`: the block of `G^-1` for the cluster, solved
+against its coefficients. For a cluster of one row this is
+`c[i] / G^-1[i, i]`, the leave-one-out residual. The blocks come from
+the eigendecomposition the fit already has, so one evaluation costs
+about `n * sum(size^2)` operations over the clusters, against `n^2` for
+leave-one-out: little more for small clusters, and up to `n^3 / 4` when
+a cluster holds half the rows. With `weights` each squared residual is
+multiplied by the weight of its row, as in `Looe` without clusters. With
+`approx = "nystrom"` the fit left out of is kernel ridge on the Nystrom
+kernel matrix, with the landmarks held fixed (a landmark that is a row
+of the left-out cluster stays a landmark).
+
+`cluster` does not change the fit at a given `lambda` and `sigma`; it
+changes which `lambda` is chosen, and `Looe`. The default `sigma` does
+not depend on it.
+
 **Weights**
 
 With `weights`, write `w` for the weights divided by their mean. Each
@@ -601,13 +669,17 @@ restore the v0.0.0.9040 median anchor, pass
 `sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)`.
 
 `approx = "nystrom"` is currently incompatible with observation
-`weights`, with `eigtrunc` and with `lambda.method` other than `"loo"`.
-Each errors with a clear message at fit time. A supplied `lambda` is
-used as given, and `L`, `U`, `tol` bound and stop its leave-one-out
-search as on the exact route. `vcov = TRUE` is supported in the
-single-fit Nystrom path but the resulting `vcov` is for the m-length
-dual coefficients, not the n-length kernel coefficients. Phase 3 may
-extend these.
+`weights`, with `eigtrunc`, with `lambda.method` other than `"loo"`,
+with `ard = "cheap"`, a vector `sigma`, a kernel other than the
+Gaussian, `loss = "logistic"`, an explicit `derivative = TRUE` and
+`predict(type = "variance")`. Each errors with a clear message. A
+supplied `lambda` is used as given, and `L`, `U`, `tol` bound and stop
+its leave-one-out search as on the exact route. `n.boot`, `varmod`,
+`cluster`, and in [`predict()`](https://rdrr.io/r/stats/predict.html)
+`se.fit`, `interval = "pint"` and every other `type`, work as on the
+exact route. `vcov = TRUE` gives `vcov_alpha`, the covariance of the m
+coefficients of the landmarks, not of n kernel coefficients. The fit has
+`Looe` but no `K`, `derivatives`, `vcov.c` or `vcov.fitted`.
 
 Since v0.0.0.9043 `krls()` supports an opt-in Nystrom low-rank
 approximation via `approx = "nystrom"`. Replacing the full n x n

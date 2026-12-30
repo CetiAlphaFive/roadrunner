@@ -26,6 +26,7 @@ plda(
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  cluster = NULL,
   tune = NULL,
   ...
 )
@@ -135,6 +136,23 @@ plda(formula, data = NULL, ...)
   The predictors are standardised on the threads and, in
   cross-validation, the penalty values of a fold run side by side. The
   fit is byte-identical for every `nthreads`.
+
+- cluster:
+
+  Optional vector that names a cluster for each row (no missing values),
+  for the cross-validation of `lambda` and `K`: whole clusters are dealt
+  into the `nfold` folds, so that the rows of a cluster are never split
+  between the fitting and the held-out part of a fold. Use it when rows
+  of a cluster are dependent (repeated measurements, duplicated rows):
+  with folds drawn over the rows the held-out error is then too low and
+  too small a penalty is chosen. The folds hold equally many clusters,
+  up to one, and are not stratified by class (it is an error when a fold
+  holds every row of a class); with fewer clusters than `nfold` every
+  cluster is a fold. The folds used are returned in `$cv$foldid`.
+  Ignored when `lambda` is supplied. `NULL` (default): folds are drawn
+  over the rows, within each class.
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  passes its `cluster` here.
 
 - tune:
 

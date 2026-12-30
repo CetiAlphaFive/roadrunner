@@ -54,7 +54,9 @@ rr_tune(
 - cluster:
 
   Vector that names a cluster for each row. Rows of a cluster are never
-  split between training and held-out rows.
+  split between training and held-out rows. `krls` (squared-error loss)
+  is also given the clusters of the rows of every fit, and chooses its
+  `lambda` by leaving whole clusters out (its `cluster` argument).
 
 - control:
 

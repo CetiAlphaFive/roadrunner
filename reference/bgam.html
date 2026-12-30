@@ -25,7 +25,7 @@ serves as a natural importance metric."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9108</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -106,6 +106,7 @@ serves as a natural importance metric.</p>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  nthreads <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  foldid <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  tune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
@@ -294,6 +295,19 @@ Results are byte-identical across all <code>nthreads</code> values.</p></dd>
 <dd><p>Optional fold numbers, one per row, for the cross-validation of <code>mstop</code>, or a
 logical vector with <code>TRUE</code> for the rows of one validation set that chooses it,
 in place of <code>nfold</code> and <code>seed.cv</code>.</p></dd>
+
+
+<dt id="arg-cluster">cluster<a class="anchor" aria-label="anchor" href="#arg-cluster"></a></dt>
+<dd><p>Optional vector that names a cluster for each row (no missing values), for
+the cross-validation of <code>mstop</code>: whole clusters are dealt into the <code>nfold</code> folds, so
+that the rows of a cluster are never split between the fitting and the held-out part
+of a fold. Use it when rows of a cluster are dependent (repeated measurements,
+duplicated rows): with folds drawn over the rows the held-out loss is then too low and
+too many steps are chosen. The folds hold equally many clusters, up to one, and are
+not stratified by class; with fewer clusters than <code>nfold</code> every cluster is a fold.
+The folds used are returned in <code>$cv$foldid</code>. Not together with <code>foldid</code>; ignored when
+<code>mstop</code> is supplied. <code>NULL</code> (default): folds are drawn over the rows. <code><a href="meep.html">meep()</a></code> passes
+its <code>cluster</code> here.</p></dd>
 
 
 <dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>

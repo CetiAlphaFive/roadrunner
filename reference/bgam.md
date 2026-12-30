@@ -54,6 +54,7 @@ bgam(
   seed = NULL,
   nthreads = 0L,
   foldid = NULL,
+  cluster = NULL,
   tune = NULL,
   ...
 )
@@ -242,6 +243,22 @@ bgam(
   Optional fold numbers, one per row, for the cross-validation of
   `mstop`, or a logical vector with `TRUE` for the rows of one
   validation set that chooses it, in place of `nfold` and `seed.cv`.
+
+- cluster:
+
+  Optional vector that names a cluster for each row (no missing values),
+  for the cross-validation of `mstop`: whole clusters are dealt into the
+  `nfold` folds, so that the rows of a cluster are never split between
+  the fitting and the held-out part of a fold. Use it when rows of a
+  cluster are dependent (repeated measurements, duplicated rows): with
+  folds drawn over the rows the held-out loss is then too low and too
+  many steps are chosen. The folds hold equally many clusters, up to
+  one, and are not stratified by class; with fewer clusters than `nfold`
+  every cluster is a fold. The folds used are returned in `$cv$foldid`.
+  Not together with `foldid`; ignored when `mstop` is supplied. `NULL`
+  (default): folds are drawn over the rows.
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  passes its `cluster` here.
 
 - tune:
 

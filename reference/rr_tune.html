@@ -13,7 +13,7 @@ C++; see rr_tune_control() for the methods."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9108</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -92,7 +92,9 @@ class, or a matrix of class probabilities; it needs a <code>space</code>.</p></d
 
 <dt id="arg-cluster">cluster<a class="anchor" aria-label="anchor" href="#arg-cluster"></a></dt>
 <dd><p>Vector that names a cluster for each row. Rows of a cluster are never
-split between training and held-out rows.</p></dd>
+split between training and held-out rows. <code>krls</code> (squared-error loss) is also given
+the clusters of the rows of every fit, and chooses its <code>lambda</code> by leaving whole
+clusters out (its <code>cluster</code> argument).</p></dd>
 
 
 <dt id="arg-control">control<a class="anchor" aria-label="anchor" href="#arg-control"></a></dt>
