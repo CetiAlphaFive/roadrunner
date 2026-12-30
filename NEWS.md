@@ -1,3 +1,9 @@
+# roadrunner 0.0.0.9108
+
+## Three more fixes from the Lean specifications
+
+The items left open in 0.0.0.9107. As before, the Lean definition and worked examples were settled first, then the code.
+
 # roadrunner 0.0.0.9107
 
 ## Fixes found by the Lean specifications
