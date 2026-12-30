@@ -23,6 +23,7 @@ accuracy work something fixed to check against.
 | `plda()` | `RR/Plda/` | [README-plda.md](README-plda.md) | `tests/testthat/test-lean-plda.R` |
 | `krls()` | `RR/Krls/` | [README-krls.md](README-krls.md) | `tests/testthat/test-lean-krls.R` |
 | `cart()` (and the general tree definitions) | `RR/Cart/` | [README-cart.md](README-cart.md) | `tests/testthat/test-lean-cart.R` |
+| `ferns()` | `RR/Ferns/` | [README-ferns.md](README-ferns.md) | `tests/testthat/test-lean-ferns.R` |
 
 ## Layout
 
