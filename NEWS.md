@@ -22,6 +22,38 @@ The items left open in 0.0.0.9107. As before, the Lean definition and worked exa
   returned in `$cv$foldid`. They are not stratified by class; `plda()` stops when a fold would hold every row of a
   class. `cluster = NULL` (the default) gives the same folds and the same fit as before, bit for bit. With `tune`, give
   the clusters to `rr_tune()` instead (an error says so); in `bgam()` give `cluster` or `foldid`, not both.
+- **`krls()` has a `cluster` argument: `lambda` is chosen by leaving whole clusters out.** `krls()` chooses `lambda` by
+  its leave-one-out error, computed without refitting. With dependent rows in a cluster (repeated measurements, copies)
+  the other rows of a cluster inform the held-out prediction of each row, the error is too low and too small a `lambda`
+  is chosen; inside `meep(cluster = )` this was the leak just closed for `bgam`, `plda` and `enet`. With `cluster` every
+  row is predicted by the fit without its whole cluster, again without refitting: for the rows `B` of a cluster the
+  residuals are `(G^-1[B, B])^-1 c[B]`, with `G = K + lambda I` and `c` the coefficients (proved in Lean, with the
+  weighted form and the form of the Nystrom route; the leave-one-out formula is the cluster of one row). `Looe` is then
+  the leave-cluster-out sum. It works with `weights`, `approx = "nystrom"` and `ard = "cheap"`; `lambda.method = "cv"`
+  deals whole clusters into its folds; `"gcv"` and `"mll"`, which leave no rows out, and the logistic loss with
+  `lambda.method = "loo"` give an error with `cluster`; fewer than two clusters is an error. `meep()` passes the
+  clusters of the rows of every fit, and `rr_tune()` hands them to every `krls` fit it makes (before, it used them only
+  for the folds of the search for the kernel width). `cluster = NULL` (the default), and one row per cluster, give the
+  same fit as before, bit for bit; results of `meep()` and `rr_tune()` change only with clusters and `krls`. In a
+  simulation with 40 clusters of 5 near-copies and a shared cluster effect, the root mean squared error on new clusters
+  fell from 1.13 to 0.76 (`krls()` alone) and from 0.88 to 0.77 (tuned by `rr_tune()`); with loosely related rows in a
+  cluster from 0.72 to 0.67 and from 0.87 to 0.69; without a cluster effect the differences were within noise (0.359
+  and 0.360). One evaluation of the loss costs about `n * sum(size^2)` operations over the clusters instead of `n^2`: at
+  `n = 1500` a fit without `vcov` and `derivative` took 0.73 s without clusters, 1.08 s with clusters of 5, 4.8 s with
+  clusters of 100 and 33 s with two clusters of 750. Not covered: a binomial nuisance in `meep()`, for which `krls` uses
+  the logistic loss and still chooses `lambda` over the rows (set `lambda.method = "cv"` in `krls_args` for folds of
+  whole clusters).
+- **`krls(approx = "nystrom")` no longer ignores `n.boot`, `varmod`, `trace` or `derivative`.** The Nystrom route
+  returned before these were looked at. `n.boot` now bags Nystrom fits: every replicate is the fit to a bootstrap sample
+  of the rows with the `sigma`, `lambda` and landmarks of the central fit (the landmarks are not drawn again, so
+  `landmark_seed` fixes them and `seed.cv` the samples), and `predict()` averages them as on the exact route.
+  `varmod = "const"` gives the residual standard deviation for `predict(interval = "pint")`, and `predict(se.fit = TRUE)`
+  returns standard errors from `vcov_alpha` (both gave an error that named the wrong missing piece). `trace > 1` prints
+  the chosen `lambda`. The route has no marginal effects: `derivative = TRUE` given explicitly is now an error, and left
+  at its default it is documented as unused there. In `predict()` on a Nystrom fit, `type = "class"` returned the
+  numeric prediction and the column names of a `newdata` matrix were not looked at (columns in another order gave wrong
+  predictions without a message); both now behave as on the exact route. The fit has `Looe`, as documented. Fits and
+  predictions of calls that use none of these are identical to before; `Looe` is one more element of the fit.
 
 # roadrunner 0.0.0.9107
 

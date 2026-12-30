@@ -105,6 +105,7 @@ Cross-validation inside a learner (`Inner.lean`): the learner is given the rows 
 | `nested_inner_honest`, `nested_subFold_honest` | nested cross-fitting: for the learner called for outer fold `k`, it depends neither on the rows of its own cluster nor on the rows of outer fold `k`; so for the folds the code deals |
 | `inner_cluster_leak` | the condition is needed: with two rows of a cluster in different inner folds there is a `Local` learner whose inner validation prediction of one changes with the data of the other alone |
 | `cvLearner_local`, `nested_oof_honest_cluster` | a learner that chooses its setting from its inner validation predictions (`SelLocal`) uses its training rows only, whatever its inner folds; so the outer out-of-fold prediction of the composed procedure is honest for clusters |
+| `cluster_folds_respect`, `trainRows_cluster`, `lco_inner_honest`, `nested_lco_honest`, `loo_inner_leak` (`InnerKrls.lean`) | `krls()`'s inner validation: with the clusters as inner folds (`krls(cluster = )`, leave-cluster-out) the validation prediction of a row is made by the fit on the rows of other clusters and depends on no row of its cluster, nor on the outer fold; with the rows as inner folds (leave-one-out) there is a `Local` learner for which it changes with another row of the cluster alone |
 
 Cross-fitting (`Crossfit.lean`), for any fold assignment and any learners with `Local`
 
@@ -239,12 +240,21 @@ the checks that were skipped now run.
    `exL`). `rr_tune()` is untouched. Not modelled: the inner folds are not
    stratified by class with clusters (`plda()` stops when a fold holds every
    row of a class); with fewer clusters than `nfold` every cluster is a fold.
-   Other learners, checked and left alone. **Still open: `krls`.** Every
-   `krls()` fit chooses its `lambda` by leave-one-row-out (the default
-   `lambda.method = "loo"`; `"cv"` deals folds over the rows), also inside
-   `meep()` and inside the trials of `rr_tune()`, which gives the clusters
-   only to the search for the kernel width; `krls()` has no fold or cluster
-   argument to pass them to. `ares` prunes by GCV (no resampling); its
+   Other learners, checked and left alone. **`krls`, closed in the same
+   version**: every `krls()` fit chose its `lambda` by leave-one-row-out (the
+   default `lambda.method = "loo"`), also inside `meep()` and inside the
+   trials of `rr_tune()`, which gave the clusters only to the search for the
+   kernel width (`loo_inner_leak` in `InnerKrls.lean`: the rows as inner
+   folds split every cluster). `krls()` now has `cluster` and leaves whole
+   clusters out, by a closed form proved in `RR/Krls/Block.lean`
+   (`lco_honest`); `meep()` passes the clusters of the rows of every fit and
+   `rr_tune()` does the same for the fits it makes (`lco_inner_honest`,
+   `nested_lco_honest`; `test-bug-059-krls-cluster.R`). Left as it was: a
+   binomial nuisance, for which `krls` uses the logistic loss and chooses
+   `lambda` by a leave-one-out deviance over the rows (the user can set
+   `lambda.method = "cv"` in `krls_args`, whose folds then keep clusters
+   whole); and `lambda.method = "gcv"` or `"mll"`, which leave no rows out.
+   `ares` prunes by GCV (no resampling); its
    `pmethod = "cv"` has row-level folds and no fold or cluster argument, and
    runs only when the user asks for it in `ares_args`. `frf` draws its bootstrap samples (and
    honesty halves) over the rows, which choose nothing in `meep()`, and its

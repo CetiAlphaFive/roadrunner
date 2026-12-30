@@ -261,6 +261,95 @@ test_that("the R copies of the Nystrom definitions reproduce exD (Golden.lean)",
   expect_equal(sum(e$kz * alpha), e$pz, tolerance = 1e-13)              # exD.pred_eq
 })
 
+# ---- RR/Krls/Block.lean: leaving a cluster of rows out ------------------------
+spec_dropW <- function(w, S) replace(w, S, 0)               # RR.Krls.dropW
+spec_blockResid <- function(Gi, y, cl) {                    # the solution of RR.Krls.IsLcoResid
+  c <- spec_coef(Gi, y)
+  e <- numeric(length(y))
+  for (g in unique(cl)) {
+    S <- which(cl == g)
+    e[S] <- solve(Gi[S, S, drop = FALSE], c[S])
+  }
+  e
+}
+spec_lcoCoef <- function(Gi, y, S, e)                       # RR.Krls.lcoCoef
+  spec_coef(Gi, y) - mulVec(Gi, replace(numeric(length(y)), S, e[S]))
+spec_lcoLoss <- function(e) sum(e^2)                        # RR.Krls.lcoLoss
+lco_engine <- function(Q, d, y, lam, cl) {                  # krls_lco_cpp() through its R wrappers
+  lco <- roadrunner:::.krls_lco_prep(Q, match(cl, unique(cl)))
+  roadrunner:::.krls_lco_resid(d, lco, mulVec(t(Q), y), lam)
+}
+
+test_that("the engine reproduces exE: clusters left out of exA's kernel matrix (Golden.lean)", {
+  a <- golden()$exA; e <- golden()$exE
+  # exE.resid, exE.lcoLoss_eq: the block systems, in the R copy and in the engine
+  expect_equal(spec_blockResid(a$Gi, a$y, e$cluster), e$e, tolerance = 1e-13)
+  expect_equal(lco_engine(a$Q, a$d, a$y, a$lambda, e$cluster), e$e, tolerance = 1e-13)
+  lco <- roadrunner:::.krls_lco_prep(a$Q, e$cluster)
+  expect_equal(roadrunner:::.krls_lco_loss(a$d, lco, mulVec(t(a$Q), a$y), a$lambda), e$Le,
+               tolerance = 1e-13)
+  expect_equal(spec_lcoLoss(e$e), e$Le, tolerance = 1e-14)
+  expect_false(isTRUE(all.equal(e$Le, a$Le)))                           # exE.differs
+  for (j in 1:4) {
+    S <- which(e$cluster == e$cluster[j])
+    # exE.refit_eq, exE.refit_stat, exE.refit_resid: the fit without the cluster of row j
+    b <- spec_lcoCoef(a$Gi, a$y, S, e$e)
+    expect_equal(b, e$b[j, ], tolerance = 1e-13)
+    expect_equal(spec_stat(spec_dropW(rep(1, 4), S), a$K, a$y, a$lambda, b), rep(0, 4),
+                 tolerance = 1e-13)
+    expect_equal(a$y[j] - sum(a$K[j, ] * b), e$e[j], tolerance = 1e-13)
+    # and that fit computed afresh from the other rows
+    A <- setdiff(1:4, S)
+    bA <- solve(a$K[A, A] + a$lambda * diag(length(A)), a$y[A])
+    expect_equal(b[A], as.numeric(bA), tolerance = 1e-13)
+  }
+  # lcoLoss_eq_looLoss: one row per cluster gives the leave-one-out residuals
+  expect_equal(lco_engine(a$Q, a$d, a$y, a$lambda, 1:4), a$loo, tolerance = 1e-13)
+  expect_equal(spec_blockResid(a$Gi, a$y, 1:4), a$loo, tolerance = 1e-13)
+})
+
+test_that("krls() reproduces exF: clusters left out with weights (Golden.lean)", {
+  e <- golden()$exC; g <- golden()$exF
+  expect_identical(e$x[1, ], e$x[2, ])                                  # exF.same_rows
+  f <- kfit(e$x, e$y, whichkernel = "linear", weights = e$weights, lambda = e$lambda,
+            cluster = g$cluster)
+  expect_equal(as.numeric(f$coeffs), e$coef, tolerance = 1e-12)         # the fit is exC's
+  expect_equal(f$Looe, g$Looe, tolerance = 1e-12)                       # exF.lcoLoss_eq
+  expect_equal(sum(e$w * g$r^2), g$Le, tolerance = 1e-14)
+  # exF.refit_stat, exF.refit_resid: the weighted fit without each cluster
+  Hi <- solve(diag(e$w) %*% e$K + e$lambda * diag(5))
+  for (j in 1:5) {
+    S <- which(g$cluster == g$cluster[j])
+    w0 <- spec_dropW(e$w, S)
+    b <- as.numeric(solve(diag(w0) %*% e$K + e$lambda * diag(5), w0 * e$ys))
+    expect_equal(spec_stat(w0, e$K, e$ys, e$lambda, b), rep(0, 5), tolerance = 1e-13)
+    expect_equal(e$ys[j] - sum(e$K[j, ] * b), g$r[j], tolerance = 1e-13)
+    # exF.shortcut (lco_resid): sum over the cluster of Hi j k * w k * r k = c j
+    expect_equal(sum(Hi[j, S] * e$w[S] * g$r[S]), e$coef[j], tolerance = 1e-13)
+  }
+  # lco_twist: the engine, on D K D and D y, returns sqrt(w) times these residuals
+  lco <- roadrunner:::.krls_lco_prep(f$V, g$cluster)
+  expect_equal(roadrunner:::.krls_lco_resid(f$dvals, lco, f$Vty, e$lambda), sqrt(e$w) * g$r,
+               tolerance = 1e-10)
+})
+
+test_that("the R copies reproduce exG: clusters left out on the Nystrom route (Golden.lean)", {
+  e <- golden()$exD; g <- golden()$exG
+  Phi <- spec_nysPhi(e$C, e$U, e$r)
+  B <- solve(crossprod(Phi) + e$lambda * diag(3))
+  H <- Phi %*% B %*% t(Phi)
+  Gi <- solve(e$Kt + e$lambda * diag(5))
+  r <- e$y - mulVec(Phi, spec_ridgeCoef(B, Phi, e$y))
+  for (cl in unique(g$cluster)) {
+    S <- which(g$cluster == cl)
+    # exG.hat: (1 - H)_SS e_S = (y - fit)_S; exG.resid (ridge_lco): the same e solves Gi_SS e_S = c_S
+    expect_equal(as.numeric(solve(diag(length(S)) - H[S, S, drop = FALSE], r[S])), g$e[S],
+                 tolerance = 1e-12)
+  }
+  expect_equal(spec_blockResid(Gi, e$y, g$cluster), g$e, tolerance = 1e-12)
+  expect_equal(spec_lcoLoss(g$e), g$Le, tolerance = 1e-13)              # exG.lcoLoss_eq
+})
+
 # ==============================================================================
 test_that("the default fit equals the definitions: scales, sigma, kernel, solve, LOO", {
   for (seed in 1:2) for (lam in list(NULL, 0.3)) {

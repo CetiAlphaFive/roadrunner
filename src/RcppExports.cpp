@@ -1273,6 +1273,21 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// krls_lco_cpp
+arma::vec krls_lco_cpp(const arma::vec& d, const arma::mat& Vt, const arma::vec& Vty, double lambda, const Rcpp::IntegerVector& starts);
+RcppExport SEXP _roadrunner_krls_lco_cpp(SEXP dSEXP, SEXP VtSEXP, SEXP VtySEXP, SEXP lambdaSEXP, SEXP startsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type d(dSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type Vt(VtSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type Vty(VtySEXP);
+    Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type starts(startsSEXP);
+    rcpp_result_gen = Rcpp::wrap(krls_lco_cpp(d, Vt, Vty, lambda, starts));
+    return rcpp_result_gen;
+END_RCPP
+}
 // krls_gcv_loss_cpp
 double krls_gcv_loss_cpp(const arma::vec& d, const arma::vec& Vty, double yty, int n_y, double lambda);
 RcppExport SEXP _roadrunner_krls_gcv_loss_cpp(SEXP dSEXP, SEXP VtySEXP, SEXP ytySEXP, SEXP n_ySEXP, SEXP lambdaSEXP) {
@@ -1926,6 +1941,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_krls_vdvt_cpp", (DL_FUNC) &_roadrunner_krls_vdvt_cpp, 3},
     {"_roadrunner_krls_solve_cpp", (DL_FUNC) &_roadrunner_krls_solve_cpp, 4},
     {"_roadrunner_krls_loo_loss_cpp", (DL_FUNC) &_roadrunner_krls_loo_loss_cpp, 4},
+    {"_roadrunner_krls_lco_cpp", (DL_FUNC) &_roadrunner_krls_lco_cpp, 5},
     {"_roadrunner_krls_gcv_loss_cpp", (DL_FUNC) &_roadrunner_krls_gcv_loss_cpp, 5},
     {"_roadrunner_krls_deriv_cpp", (DL_FUNC) &_roadrunner_krls_deriv_cpp, 6},
     {"_roadrunner_krls_avg_deriv_var_cpp", (DL_FUNC) &_roadrunner_krls_avg_deriv_var_cpp, 9},

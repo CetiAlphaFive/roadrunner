@@ -33,7 +33,9 @@ class, or a matrix of class probabilities; it needs a \code{space}.}
 \item{weights}{Observation weights, used by the fits and by the loss.}
 
 \item{cluster}{Vector that names a cluster for each row. Rows of a cluster are never
-split between training and held-out rows.}
+split between training and held-out rows. \code{krls} (squared-error loss) is also given
+the clusters of the rows of every fit, and chooses its \code{lambda} by leaving whole
+clusters out (its \code{cluster} argument).}
 
 \item{control}{The options of the search, from \code{\link[=rr_tune_control]{rr_tune_control()}}.}
 

@@ -70,8 +70,12 @@
   for (nm in names(q)) if (is.null(a[[nm]]) || a[[nm]] > q[[nm]]) a[[nm]] <- q[[nm]]
   a[names(P)] <- P
   if (!is.null(ctx$w)) a[[ctx$L$weights_arg]] <- if (is.null(rows)) ctx$w else ctx$w[rows]
+  # a learner that leaves whole clusters out inside its own fit (krls) gets those of its rows
+  ca <- .tune_cluster_arg(ctx)
+  if (!is.null(ca)) a[[ca]] <- if (is.null(rows)) ctx$cluster else ctx$cluster[rows]
   a
 }
+.tune_cluster_arg <- function(ctx) if (!is.null(ctx$cluster) && is.function(ctx$L$cluster_arg)) ctx$L$cluster_arg(ctx)
 
 # The rows of a trial scored on all rows at once: all of them, or a random share.
 .tune_rows <- function(ctx, share) {
@@ -457,6 +461,10 @@
       p <- stats::predict(m, newdata = x, type = if (ctx$task == "bin") "prob" else "response")
       if (is.list(p)) p$fit else p
     },
+    # krls(cluster = ) leaves whole clusters out when it chooses lambda (least squares; not
+    # with the criteria that leave no rows out)
+    cluster_arg = function(ctx) if (!identical(ctx$args$loss, "logistic") &&
+                                    !isTRUE(ctx$args$lambda.method[1L] %in% c("gcv", "mll"))) "cluster",
     weights_arg = "weights", seed_arg = "seed.cv", refuse = c("autotune", "subset"),
     quiet = list(derivative = FALSE, vcov = FALSE, n.boot = 0L, varmod = "none")),
 

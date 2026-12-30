@@ -297,6 +297,10 @@ krls_loo_loss_cpp <- function(d, V, Vty, lambda) {
     .Call(`_roadrunner_krls_loo_loss_cpp`, d, V, Vty, lambda)
 }
 
+krls_lco_cpp <- function(d, Vt, Vty, lambda, starts) {
+    .Call(`_roadrunner_krls_lco_cpp`, d, Vt, Vty, lambda, starts)
+}
+
 krls_gcv_loss_cpp <- function(d, Vty, yty, n_y, lambda) {
     .Call(`_roadrunner_krls_gcv_loss_cpp`, d, Vty, yty, n_y, lambda)
 }

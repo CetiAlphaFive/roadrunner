@@ -59,6 +59,7 @@ krls(X, ...)
   nthreads = 0L,
   print.level = NULL,
   tune = NULL,
+  cluster = NULL,
   ...
 )
 
@@ -112,12 +113,15 @@ by golden-section search on the LOO error. A supplied value is used as
 given, also with \code{approx = "nystrom"}.}
 
 \item{derivative}{Logical.  If \code{TRUE} (default), compute pointwise
-marginal effects and their average per variable.  Requires \code{vcov}.}
+marginal effects and their average per variable.  Requires \code{vcov}.
+\code{approx = "nystrom"} has no marginal effects: left at its default the
+argument is not used there (the fit has no \code{derivatives}), and
+\code{derivative = TRUE} given explicitly is an error.}
 
 \item{binary}{Logical.  If \code{TRUE} (default), columns of \code{X} with
 exactly two unique values are treated as binary and their marginal
 effects are replaced by predicted-Y first differences (matches
-\code{KRLS::fdskrls}).}
+\code{KRLS::fdskrls}). Used only when marginal effects are computed.}
 
 \item{vcov}{Logical.  If \code{TRUE} (default), compute the coefficient
 covariance and the variance of average marginal effects.}
@@ -172,7 +176,9 @@ partition). Default \code{NULL}, which means \code{1}.}
 \item{stratify}{If \code{TRUE} (default), CV folds are quantile-
 stratified on \code{y}.}
 
-\item{seed.cv}{Optional integer seed for the CV fold partition.}
+\item{seed.cv}{Optional integer seed for the CV fold partition, and for
+the bootstrap samples of \code{n.boot}. R's random-number stream is left as
+it was.}
 
 \item{cv.1se}{If \code{TRUE}, applies the one-standard-error rule when
 picking lambda under CV (smallest model within 1 SE of the
@@ -186,11 +192,17 @@ the other three are ignored.}
 \item{varmod}{Residual variance model used to construct prediction
 intervals via \code{predict(..., interval = "pint")}. \code{"none"}
 (default) disables PIs; \code{"const"} uses a homoscedastic
-\code{sigma_hat} estimated from the training residuals.}
+\code{sigma_hat} estimated from the training residuals: the square root of
+their sum of squares over \code{n} minus the effective degrees of freedom
+(\code{Neffective}). Also with \code{approx = "nystrom"}.}
 
 \item{n.boot}{Number of bootstrap replicates for bagging. \code{0}
 (default) disables bagging. When \code{n.boot > 0}, prediction
-averages across \code{n.boot} replicate fits.}
+averages the fit and \code{n.boot} replicate fits, each to a bootstrap sample
+of the rows (drawn with \code{seed.cv}) with the \code{sigma} and \code{lambda} of the
+fit. With \code{approx = "nystrom"} every replicate is a Nystrom fit on the
+landmarks of the central fit (the same points; they are not drawn
+again), so \code{landmark_seed} fixes the landmarks and \code{seed.cv} the samples.}
 
 \item{na.action}{How to handle missing values in the predictors, in
 both the formula and the matrix / data-frame interface. \code{"impute"}
@@ -295,7 +307,8 @@ at fit / predict time.}
 
 \item{trace}{Integer. \code{0} is silent, \verb{> 0} enables progress
 diagnostics (currently: prints chosen lambda when \verb{> 1},
-golden-section progress when \verb{> 2}). Replaces \code{print.level}.}
+golden-section progress when \verb{> 2}, the latter on the exact route
+only). Replaces \code{print.level}.}
 
 \item{nthreads}{Integer. Number of threads to use for the C++ kernel
 build / decomposition. \code{0} (default) means use
@@ -307,15 +320,37 @@ build / decomposition. \code{0} (default) means use
 settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your
 value. The search is returned in \verb{$tuning}. \code{NULL} (default): no tuning.}
 
+\item{cluster}{Optional vector that names a cluster for each row (no
+missing values; with \code{subset}, one value per row of \code{X}, like \code{weights}).
+\code{lambda} is then chosen by the leave-cluster-out error instead of the
+leave-one-out error: every row is predicted by the fit without all rows
+of its cluster. Use it when rows of a cluster are dependent (repeated
+measurements, duplicated rows): the other rows of its cluster otherwise
+inform the held-out prediction of a row, the error is too low and too
+small a \code{lambda} is chosen. No refit is made; see \emph{Clusters} in Details
+for the formula and its cost. \code{Looe} is then the leave-cluster-out sum.
+With \code{lambda.method = "cv"} whole clusters are dealt into the folds
+(also for \code{loss = "logistic"}, where this is the only use of \code{cluster});
+\code{"gcv"} and \code{"mll"} leave no rows out and give an error with it.
+Available with \code{weights}, \code{approx = "nystrom"} and \code{ard = "cheap"}. At
+least two clusters are needed; one row per cluster is the default
+behaviour exactly. With \code{tune} the clusters are given to \code{\link[=rr_tune]{rr_tune()}},
+which keeps them together in its folds and hands every fit the clusters
+of its rows. \code{NULL} (default): rows are left out one at a time.
+\code{\link[=meep]{meep()}} passes its \code{cluster} here.}
+
 \item{object}{A fitted \code{"krls"} object.}
 
 \item{newdata}{A numeric matrix or data frame with the same columns
 as the training \code{X} (or matching the training formula).  \code{NULL}
-returns \code{object$fitted}.}
+returns \code{object$fitted}. A matrix with column names must have the
+training names; its columns are put in the training order.}
 
 \item{se.fit}{Logical.  If \code{TRUE}, return pointwise standard errors
 of the predictions.  Requires the fit was created with
-\code{vcov = TRUE}.}
+\code{vcov = TRUE}. For a fit with \code{approx = "nystrom"} they come from
+\code{vcov_alpha}, the covariance of its coefficients:
+\code{sd(y)^2 k(x, Z) vcov_alpha k(Z, x)} with \code{Z} the landmarks.}
 
 \item{interval}{Prediction-interval mode. \code{"none"} (default)
 returns point predictions only; \code{"pint"} returns lower/upper
@@ -334,6 +369,8 @@ binary fits (\code{y} has exactly two unique values) and returns
 \code{plogis(yhat)}. This is a calibration shortcut: the underlying
 fit is still least-squares loss, not logistic loss; values are
 clamped to \verb{[0, 1]} but are not true posterior probabilities.
+\code{"class"} returns 0 or 1: whether that value (the fitted probability
+for \code{loss = "logistic"}) exceeds 0.5.
 \code{"variance"} (since v0.0.0.9049) returns the GP posterior
 variance \verb{K** - K* (K + lambda I)^\{-1\} K*'} per row of \code{newdata}.
 Not supported for \code{approx = "nystrom"}.}
@@ -360,7 +397,9 @@ is preserved for downstream compatibility with code that consumed
 \code{KRLS::krls()} output; it is \strong{not} the LOO MSE in raw-\code{y}
 squared units. With \code{weights} each squared residual is multiplied by
 its weight (rescaled to mean one) and \code{sd(y)} is the weighted standard
-deviation; see \emph{Weights} in Details.
+deviation; see \emph{Weights} in Details. With \code{cluster} the residuals are
+those of every row in the fit without its whole cluster (and the fit
+has \code{loo_unit = "cluster"}); see \emph{Clusters} in Details.
 }
 \description{
 Fits a Kernel Regularized Least Squares model with Gaussian kernel,
@@ -437,6 +476,27 @@ among 0 (one width for all columns), 0.5 and 1 (a width for each column, \code{a
 trials within 1\% of the best, the one with the widest kernel is used: with little signal,
 a very narrow kernel scores as well as any while it reproduces the training rows.
 
+\strong{Clusters}
+
+With \code{cluster}, the loss the search for \code{lambda} minimises is the sum over
+all rows of the squared residual of the row in the fit without its whole
+cluster. Write \code{G = K + lambda I} and \code{c = G^-1 y} (the coefficients). For
+the rows \code{B} of a cluster those residuals are \code{(G^-1[B, B])^-1 c[B]}: the
+block of \code{G^-1} for the cluster, solved against its coefficients. For a
+cluster of one row this is \code{c[i] / G^-1[i, i]}, the leave-one-out residual.
+The blocks come from the eigendecomposition the fit already has, so one
+evaluation costs about \code{n * sum(size^2)} operations over the clusters,
+against \code{n^2} for leave-one-out: little more for small clusters, and up to
+\code{n^3 / 4} when a cluster holds half the rows. With \code{weights} each squared
+residual is multiplied by the weight of its row, as in \code{Looe} without
+clusters. With \code{approx = "nystrom"} the fit left out of is kernel ridge on
+the Nystrom kernel matrix, with the landmarks held fixed (a landmark that
+is a row of the left-out cluster stays a landmark).
+
+\code{cluster} does not change the fit at a given \code{lambda} and \code{sigma}; it
+changes which \code{lambda} is chosen, and \code{Looe}. The default \code{sigma} does not
+depend on it.
+
 \strong{Weights}
 
 With \code{weights}, write \code{w} for the weights divided by their mean. Each column
@@ -480,13 +540,18 @@ restore the v0.0.0.9040 median anchor, pass
 \code{sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)}.
 
 \code{approx = "nystrom"} is currently incompatible with observation
-\code{weights}, with \code{eigtrunc} and with \code{lambda.method} other than \code{"loo"}.
-Each errors with a clear message at fit time. A supplied \code{lambda} is used
+\code{weights}, with \code{eigtrunc}, with \code{lambda.method} other than \code{"loo"}, with
+\code{ard = "cheap"}, a vector \code{sigma}, a kernel other than the Gaussian,
+\code{loss = "logistic"}, an explicit \code{derivative = TRUE} and
+\code{predict(type = "variance")}.
+Each errors with a clear message. A supplied \code{lambda} is used
 as given, and \code{L}, \code{U}, \code{tol} bound and stop its leave-one-out search as
-on the exact route. \code{vcov = TRUE} is
-supported in the single-fit Nystrom path but the resulting \code{vcov}
-is for the m-length dual coefficients, not the n-length kernel
-coefficients. Phase 3 may extend these.
+on the exact route. \code{n.boot}, \code{varmod}, \code{cluster}, and in \code{predict()}
+\code{se.fit}, \code{interval = "pint"} and every other \code{type}, work as on the exact
+route. \code{vcov = TRUE} gives \code{vcov_alpha}, the covariance
+of the m coefficients of the landmarks, not of n kernel
+coefficients. The fit has \code{Looe} but no \code{K}, \code{derivatives}, \code{vcov.c} or
+\code{vcov.fitted}.
 
 Since v0.0.0.9043 \code{krls()} supports an opt-in Nystrom low-rank
 approximation via \code{approx = "nystrom"}. Replacing the full n x n

@@ -179,6 +179,12 @@ that \code{bgam}, \code{plda}, \code{enet}, \code{lasso} and \code{ridge} run in
 (of \code{mstop}, of \code{lambda} and \code{K}, of \code{lambda}): there too whole clusters
 are dealt into the folds, among the rows the learner is fitted on, in
 every fold, for \code{tune = "once"} and in the fits that \code{predict()} uses.
+\code{krls} chooses its \code{lambda} by leaving whole clusters out instead of
+single rows (its \code{cluster} argument), in the same fits and in those that
+\code{\link[=rr_tune]{rr_tune()}} makes for it; not for a binomial nuisance (its logistic
+loss chooses \code{lambda} by a leave-one-out deviance over the rows, unless
+\code{krls_args} has \code{lambda.method = "cv"}), nor with \code{lambda.method = "gcv"}
+or \code{"mll"} in \code{krls_args}.
 A learner's own \code{cluster} or \code{foldid} in its \verb{*_args} is not needed. With
 too few clusters among the rows of a fit for that (fewer than two, three
 for \code{enet}), or when \code{plda} would have to validate on every row of a

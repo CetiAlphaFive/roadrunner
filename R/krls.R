@@ -104,10 +104,13 @@
 #'   given, also with `approx = "nystrom"`.
 #' @param derivative Logical.  If `TRUE` (default), compute pointwise
 #'   marginal effects and their average per variable.  Requires `vcov`.
+#'   `approx = "nystrom"` has no marginal effects: left at its default the
+#'   argument is not used there (the fit has no `derivatives`), and
+#'   `derivative = TRUE` given explicitly is an error.
 #' @param binary Logical.  If `TRUE` (default), columns of `X` with
 #'   exactly two unique values are treated as binary and their marginal
 #'   effects are replaced by predicted-Y first differences (matches
-#'   `KRLS::fdskrls`).
+#'   `KRLS::fdskrls`). Used only when marginal effects are computed.
 #' @param vcov Logical.  If `TRUE` (default), compute the coefficient
 #'   covariance and the variance of average marginal effects.
 #' @param weights Optional vector of observation weights (length `n`,
@@ -162,7 +165,9 @@
 #'   partition). Default `NULL`, which means `1`.
 #' @param stratify If `TRUE` (default), CV folds are quantile-
 #'   stratified on `y`.
-#' @param seed.cv Optional integer seed for the CV fold partition.
+#' @param seed.cv Optional integer seed for the CV fold partition, and for
+#'   the bootstrap samples of `n.boot`. R's random-number stream is left as
+#'   it was.
 #' @param cv.1se If `TRUE`, applies the one-standard-error rule when
 #'   picking lambda under CV (smallest model within 1 SE of the
 #'   minimum mean CV-MSE). Default `FALSE`.
@@ -174,10 +179,16 @@
 #' @param varmod Residual variance model used to construct prediction
 #'   intervals via `predict(..., interval = "pint")`. `"none"`
 #'   (default) disables PIs; `"const"` uses a homoscedastic
-#'   `sigma_hat` estimated from the training residuals.
+#'   `sigma_hat` estimated from the training residuals: the square root of
+#'   their sum of squares over `n` minus the effective degrees of freedom
+#'   (`Neffective`). Also with `approx = "nystrom"`.
 #' @param n.boot Number of bootstrap replicates for bagging. `0`
 #'   (default) disables bagging. When `n.boot > 0`, prediction
-#'   averages across `n.boot` replicate fits.
+#'   averages the fit and `n.boot` replicate fits, each to a bootstrap sample
+#'   of the rows (drawn with `seed.cv`) with the `sigma` and `lambda` of the
+#'   fit. With `approx = "nystrom"` every replicate is a Nystrom fit on the
+#'   landmarks of the central fit (the same points; they are not drawn
+#'   again), so `landmark_seed` fixes the landmarks and `seed.cv` the samples.
 #' @param na.action How to handle missing values in the predictors, in
 #'   both the formula and the matrix / data-frame interface. `"impute"`
 #'   (default) fills a missing numeric value with the column's training
@@ -200,7 +211,8 @@
 #'   if `encoding = "onehot"`.
 #' @param trace Integer. `0` is silent, `> 0` enables progress
 #'   diagnostics (currently: prints chosen lambda when `> 1`,
-#'   golden-section progress when `> 2`). Replaces `print.level`.
+#'   golden-section progress when `> 2`, the latter on the exact route
+#'   only). Replaces `print.level`.
 #' @param nthreads Integer. Number of threads to use for the C++ kernel
 #'   build / decomposition. `0` (default) means use
 #'   `RcppParallel::defaultNumThreads()`.
@@ -263,6 +275,24 @@
 #' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
 #'   settings you leave at their defaults by [rr_tune()]; an argument you supply keeps your
 #'   value. The search is returned in `$tuning`. `NULL` (default): no tuning.
+#' @param cluster Optional vector that names a cluster for each row (no
+#'   missing values; with `subset`, one value per row of `X`, like `weights`).
+#'   `lambda` is then chosen by the leave-cluster-out error instead of the
+#'   leave-one-out error: every row is predicted by the fit without all rows
+#'   of its cluster. Use it when rows of a cluster are dependent (repeated
+#'   measurements, duplicated rows): the other rows of its cluster otherwise
+#'   inform the held-out prediction of a row, the error is too low and too
+#'   small a `lambda` is chosen. No refit is made; see *Clusters* in Details
+#'   for the formula and its cost. `Looe` is then the leave-cluster-out sum.
+#'   With `lambda.method = "cv"` whole clusters are dealt into the folds
+#'   (also for `loss = "logistic"`, where this is the only use of `cluster`);
+#'   `"gcv"` and `"mll"` leave no rows out and give an error with it.
+#'   Available with `weights`, `approx = "nystrom"` and `ard = "cheap"`. At
+#'   least two clusters are needed; one row per cluster is the default
+#'   behaviour exactly. With `tune` the clusters are given to [rr_tune()],
+#'   which keeps them together in its folds and hands every fit the clusters
+#'   of its rows. `NULL` (default): rows are left out one at a time.
+#'   [meep()] passes its `cluster` here.
 #' @param ... Currently unused (caught for forward compatibility).
 #'
 #' @details
@@ -296,6 +326,27 @@
 #' `poly_c` for a polynomial kernel. Trials are scored by leave-one-out error. Of the
 #' trials within 1% of the best, the one with the widest kernel is used: with little signal,
 #' a very narrow kernel scores as well as any while it reproduces the training rows.
+#'
+#' **Clusters**
+#'
+#' With `cluster`, the loss the search for `lambda` minimises is the sum over
+#' all rows of the squared residual of the row in the fit without its whole
+#' cluster. Write `G = K + lambda I` and `c = G^-1 y` (the coefficients). For
+#' the rows `B` of a cluster those residuals are `(G^-1[B, B])^-1 c[B]`: the
+#' block of `G^-1` for the cluster, solved against its coefficients. For a
+#' cluster of one row this is `c[i] / G^-1[i, i]`, the leave-one-out residual.
+#' The blocks come from the eigendecomposition the fit already has, so one
+#' evaluation costs about `n * sum(size^2)` operations over the clusters,
+#' against `n^2` for leave-one-out: little more for small clusters, and up to
+#' `n^3 / 4` when a cluster holds half the rows. With `weights` each squared
+#' residual is multiplied by the weight of its row, as in `Looe` without
+#' clusters. With `approx = "nystrom"` the fit left out of is kernel ridge on
+#' the Nystrom kernel matrix, with the landmarks held fixed (a landmark that
+#' is a row of the left-out cluster stays a landmark).
+#'
+#' `cluster` does not change the fit at a given `lambda` and `sigma`; it
+#' changes which `lambda` is chosen, and `Looe`. The default `sigma` does not
+#' depend on it.
 #'
 #' **Weights**
 #'
@@ -340,13 +391,18 @@
 #' `sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)`.
 #'
 #' `approx = "nystrom"` is currently incompatible with observation
-#' `weights`, with `eigtrunc` and with `lambda.method` other than `"loo"`.
-#' Each errors with a clear message at fit time. A supplied `lambda` is used
+#' `weights`, with `eigtrunc`, with `lambda.method` other than `"loo"`, with
+#' `ard = "cheap"`, a vector `sigma`, a kernel other than the Gaussian,
+#' `loss = "logistic"`, an explicit `derivative = TRUE` and
+#' `predict(type = "variance")`.
+#' Each errors with a clear message. A supplied `lambda` is used
 #' as given, and `L`, `U`, `tol` bound and stop its leave-one-out search as
-#' on the exact route. `vcov = TRUE` is
-#' supported in the single-fit Nystrom path but the resulting `vcov`
-#' is for the m-length dual coefficients, not the n-length kernel
-#' coefficients. Phase 3 may extend these.
+#' on the exact route. `n.boot`, `varmod`, `cluster`, and in `predict()`
+#' `se.fit`, `interval = "pint"` and every other `type`, work as on the exact
+#' route. `vcov = TRUE` gives `vcov_alpha`, the covariance
+#' of the m coefficients of the landmarks, not of n kernel
+#' coefficients. The fit has `Looe` but no `K`, `derivatives`, `vcov.c` or
+#' `vcov.fitted`.
 #'
 #' Since v0.0.0.9043 `krls()` supports an opt-in Nystrom low-rank
 #' approximation via `approx = "nystrom"`. Replacing the full n x n
@@ -373,7 +429,9 @@
 #'   `KRLS::krls()` output; it is **not** the LOO MSE in raw-`y`
 #'   squared units. With `weights` each squared residual is multiplied by
 #'   its weight (rescaled to mean one) and `sd(y)` is the weighted standard
-#'   deviation; see *Weights* in Details.
+#'   deviation; see *Weights* in Details. With `cluster` the residuals are
+#'   those of every row in the fit without its whole cluster (and the fit
+#'   has `loo_unit = "cluster"`); see *Clusters* in Details.
 #'
 #' @references Hainmueller, J. and C. Hazlett (2014).  "Kernel
 #'   Regularized Least Squares: Reducing Misspecification Bias with a
@@ -495,7 +553,10 @@ krls.default <- function(X, y,
                          poly_c = 1.0,
                          loss = c("ls", "logistic"),
                          trace = NULL, nthreads = 0L,
-                         print.level = NULL, tune = NULL, ...) {
+                         print.level = NULL, tune = NULL, cluster = NULL, ...) {
+  ## Marginal effects are not computed on the Nystrom route: asking for them
+  ## there is an error (below); left at its default the argument is not used.
+  derivative_given <- !missing(derivative)
   if (isTRUE(autotune) && !.tune_given(tune)) {
     tune <- .autotune_as_tune("krls", nfold, ncross, seed.cv)
     if (!is.null(autotune.grid))
@@ -504,11 +565,20 @@ krls.default <- function(X, y,
       X <- X[subset, , drop = FALSE]
       y <- if (is.null(dim(y))) y[subset] else y[subset, , drop = FALSE]
       if (!is.null(weights)) weights <- weights[subset]
+      if (!is.null(cluster)) cluster <- cluster[subset]
       subset <- NULL
     }
   }
-  if (.tune_given(tune))
+  if (.tune_given(tune)) {
+    ## The search gets the clusters: it keeps them together in its folds and
+    ## hands every fit the clusters of its rows (.tune_args()).
+    if (!is.null(cluster)) {
+      tune <- .tune_as_control(tune, "krls")
+      if (is.null(tune$cluster)) tune$cluster <- cluster
+      cluster <- NULL
+    }
     return(.tune_from_fitter("krls", tune, match.call(), environment(), X, y, "X"))
+  }
   # Set by krls.formula when a categorical value was imputed in the model
   # frame: the medians of every column are stored as well.
   na_force <- isTRUE(attr(X, "rr_na_force"))
@@ -688,6 +758,12 @@ krls.default <- function(X, y,
     }
     y <- if (is.matrix(y)) y[keep, , drop = FALSE] else y[keep]
     if (!is.null(weights)) weights <- weights[keep]
+    if (!is.null(cluster)) {
+      if (length(cluster) != n_X)
+        stop("krls: cluster must have one value per row and no missing values.",
+             call. = FALSE)
+      cluster <- cluster[keep]
+    }
   }
 
   ## --- data.frame factor / character expansion ---------------------
@@ -725,6 +801,31 @@ krls.default <- function(X, y,
   na_res <- .rr_na_action_x(X, y = y, weights = weights,
                             na.action = na.action, prefix = "krls",
                             min_rows = 3L, force_medians = na_force)
+  ## --- cluster: codes 1..G, one per row kept -------------------------
+  ## `cl_g` stays NULL without `cluster`, and when every row is a cluster of
+  ## its own (leaving a cluster out is then leaving a row out).
+  cl_g <- NULL
+  if (!is.null(cluster)) {
+    if (length(cluster) != nrow(X) || anyNA(cluster))
+      stop("krls: cluster must have one value per row and no missing values.",
+           call. = FALSE)
+    if (!is.null(na_res$keep)) cluster <- cluster[na_res$keep]
+    cl_g <- match(cluster, unique(cluster))
+    n_cl <- max(cl_g)
+    if (n_cl < 2L)
+      stop("krls: `cluster` needs at least two clusters (got ", n_cl, "): the fit ",
+           "without the only cluster has no rows.", call. = FALSE)
+    if (n_cl == length(cl_g)) cl_g <- NULL
+  }
+  if (!is.null(cl_g)) {
+    if (is_logistic && !(is.null(lambda) && lambda.method == "cv"))
+      stop("krls: with loss = 'logistic', `cluster` is used by lambda.method = 'cv' ",
+           "only (folds of whole clusters); its leave-one-out deviance has no ",
+           "leave-cluster-out form.", call. = FALSE)
+    if (is.null(lambda) && lambda.method %in% c("gcv", "mll"))
+      stop("krls: lambda.method = '", lambda.method, "' leaves no rows out, so it ",
+           "cannot use `cluster`. Use lambda.method = 'loo' or 'cv'.", call. = FALSE)
+  }
   X <- na_res$x
   y <- as.matrix(na_res$y)
   weights <- na_res$weights
@@ -888,7 +989,7 @@ krls.default <- function(X, y,
       ard.alpha = ard.alpha, ard.cap = ard.cap, ard.imp = ard.imp,
       w_norm = w_norm,
       na.action = na.action, trace = trace, nthreads = nthreads,
-      loss = loss
+      loss = loss, cluster = if (!is_logistic) cl_g
     )
     sigma <- cheap_res$sigma_vec
     sigma_user_null <- FALSE
@@ -941,6 +1042,10 @@ krls.default <- function(X, y,
       stop("krls: approx = 'nystrom' does not yet support `weights`.",
            call. = FALSE)
     }
+    if (derivative_given && isTRUE(derivative))
+      stop("krls: marginal effects (derivative = TRUE) are not available with ",
+           "approx = 'nystrom'. Leave `derivative` out or use approx = 'exact'.",
+           call. = FALSE)
     X_means_loc <- colMeans(X.init)
     X_sds_loc   <- X.init.sd
     lm <- .resolve_landmarks(landmarks, landmark_method, nystrom_m,
@@ -973,6 +1078,8 @@ krls.default <- function(X, y,
         lambda_args_nys$U <- as.numeric(U)
       }
     }
+    ## With `cluster` the search (and `Looe`) leave whole clusters out.
+    if (!is.null(cl_g)) lambda_args_nys$cluster <- as.integer(cl_g)
 
     nys <- krls_nystrom_fit_cpp(
       Xs, Z_std, ys, sigma, lambda_args_nys,
@@ -1015,6 +1122,12 @@ krls.default <- function(X, y,
 
     fit$R2 <- 1 - sum((as.numeric(y.init) - yfitted_nys)^2) /
                   sum((as.numeric(y.init) - mean(as.numeric(y.init)))^2)
+    ## As on the exact route: the sum of squared leave-one-out (with `cluster`,
+    ## leave-cluster-out) residuals of the standardised y, times sd(y).
+    fit$Looe <- nys$loo_loss * as.numeric(y.init.sd)
+    if (!is.null(cl_g)) fit$loo_unit <- "cluster"
+    if (trace > 1)
+      cat("Lambda that minimizes Loo-Loss is:", round(nys$lambda, 5), "\n", sep = "")
 
     ## Phase Q1 / A3: Nystrom effective df from Phi spectrum.
     fit$Neffective <- if (!is.null(nys$Sigma2))
@@ -1029,6 +1142,66 @@ krls.default <- function(X, y,
     fit$na.modes     <- na_modes
     fit$factor_info  <- factor_info
     fit$encoding_info <- encoding_info
+
+    ## Residual variance model, as on the exact route: the effective degrees
+    ## of freedom are the trace of the smoother matrix (`Neffective`).
+    if (varmod != "none") {
+      df_eff_nys <- max(n - fit$Neffective, 1)
+      fit$varmod <- list(
+        type      = varmod,
+        sigma_hat = sqrt(sum((as.numeric(y.init) - yfitted_nys)^2) / df_eff_nys),
+        effdf     = fit$Neffective,
+        df        = df_eff_nys
+      )
+    }
+
+    ## Bagging, as on the exact route: every replicate is the fit to a
+    ## bootstrap sample of the rows with the sigma and lambda of the central
+    ## fit, standardised by its own means and standard deviations. The
+    ## landmarks are those of the central fit (the same points of X-space), so
+    ## nothing but the rows is drawn: `landmark_seed` fixes the landmarks and
+    ## `seed.cv` the samples.
+    n_boot <- as.integer(n.boot)
+    if (is.na(n_boot) || n_boot < 0L) n_boot <- 0L
+    if (n_boot > 0L) {
+      if (!is.null(seed.cv)) {
+        if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+          old_seed_b <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
+          on.exit(assign(".Random.seed", old_seed_b, envir = globalenv()), add = TRUE)
+        } else {
+          on.exit(rm(list = ".Random.seed", envir = globalenv()), add = TRUE)
+        }
+        set.seed(as.integer(seed.cv) + 31337L)
+      }
+      Z_raw <- sweep(sweep(Z_std, 2L, X_sds_loc, `*`), 2L, X_means_loc, `+`)
+      args_b <- list(tol = 1e-6, L0 = .Machine$double.eps, L_step = 10.0,
+                     U_start_from_n = TRUE, lambda = as.numeric(nys$lambda))
+      boot_reps <- vector("list", n_boot)
+      idx_list  <- vector("list", n_boot)
+      for (b in seq_len(n_boot)) {
+        idx <- sample.int(n, n, replace = TRUE)
+        idx_list[[b]] <- idx
+        X_b <- X.init[idx, , drop = FALSE]
+        y_b <- as.numeric(y.init)[idx]
+        mu_b <- colMeans(X_b)
+        sd_b <- apply(X_b, 2L, sd)
+        if (any(sd_b == 0))
+          stop("at least one column in X is a constant, please remove the constant(s): ",
+               .rr_name_list(colnames(X)[sd_b == 0]))
+        if (var(y_b) == 0) stop("y is a constant (does not vary)")
+        ym_b <- mean(y_b)
+        ys_sd_b <- sd(y_b)
+        Xs_b <- matrix(scale(X_b, center = mu_b, scale = sd_b), n, d)
+        Z_b  <- matrix(scale(Z_raw, center = mu_b, scale = sd_b), nrow(Z_raw), d)
+        f_b <- krls_nystrom_fit_cpp(Xs_b, Z_b, (y_b - ym_b) / ys_sd_b, sigma, args_b,
+                                    nystrom_eps, compute_vcov = FALSE)
+        boot_reps[[b]] <- list(coeffs = f_b$coeffs, landmarks = Z_b,
+                               X_means = mu_b, X_sds = sd_b,
+                               y_mean = ym_b, y_sd = ys_sd_b,
+                               sigma = sigma, lambda = f_b$lambda)
+      }
+      fit$boot <- list(replicates = boot_reps, n.boot = n_boot, idx = idx_list)
+    }
 
     class(fit) <- c("krls_rr", "krls")
     return(fit)
@@ -1061,7 +1234,7 @@ krls.default <- function(X, y,
       na.medians = na_medians, factor_info = factor_info,
       encoding_info = encoding_info, cl = cl,
       y = y, nthreads = nthreads_eff,
-      X.init.sd = X.init.sd
+      X.init.sd = X.init.sd, cluster = cl_g
     )
     out$na.modes <- na_modes
     if (!is.null(std_w)) out$std <- std_w
@@ -1114,6 +1287,9 @@ krls.default <- function(X, y,
   # explicit lambda.grid and picks argmin held-out MSE (or 1-SE),
   # optionally seeded for reproducibility.
   cv_diag <- NULL
+  ## With `cluster`: the rows in the order of their clusters, for the
+  ## leave-cluster-out residuals (krls_lco_cpp()).
+  lco <- if (!is.null(cl_g)) .krls_lco_prep(V, cl_g)
   if (is.null(lambda)) {
     if (lambda.method %in% c("loo", "gcv", "mll")) {
       lambda <- .krls_lambdasearch(dvals = dvals, V = V,
@@ -1121,7 +1297,8 @@ krls.default <- function(X, y,
                                    yty = yty,
                                    L = L, U = U, tol = tol,
                                    method = lambda.method,
-                                   noisy = isTRUE(trace > 2))
+                                   noisy = isTRUE(trace > 2),
+                                   lco = lco)
       if (trace > 1) {
         label <- switch(lambda.method,
                         loo = "Loo-Loss", gcv = "GCV", mll = "MLL")
@@ -1212,7 +1389,9 @@ krls.default <- function(X, y,
                         ncol = nfold_int * ncross_int)
       col_idx <- 1L
       for (cc in seq_len(ncross_int)) {
-        fid <- build_folds(n_cv, nfold_int, stratify)
+        ## with `cluster`, whole clusters are dealt into the folds
+        fid <- if (is.null(cl_g)) build_folds(n_cv, nfold_int, stratify)
+               else .rr_cluster_folds(cl_g, nfold_int, "krls")
         for (k in seq_len(nfold_int)) {
           test_i  <- which(fid == k)
           train_i <- which(fid != k)
@@ -1299,6 +1478,12 @@ krls.default <- function(X, y,
   sol     <- krls_solve_cpp(dvals, V, Vty, lambda)
   coeffs_solve <- as.numeric(sol$coeffs)
   Le      <- sol$Le
+  if (!is.null(lco)) {
+    ## leave-cluster-out: the sum of the squared residuals of every row in
+    ## the fit without its cluster (times its weight, with weights)
+    Le <- .krls_lco_loss(dvals, lco, Vty, lambda)
+    rm(lco)
+  }
   if (!is.null(sqw)) {
     # Un-twist coefficients: c_final = D c_solve so K c_final has the
     # right meaning on the original (un-D-scaled) input.
@@ -1467,6 +1652,7 @@ krls.default <- function(X, y,
   if (!is.null(std_w)) out$std <- std_w
   if (!is.null(cv_diag)) out$cv <- cv_diag
   if (!is.null(varmod_info)) out$varmod <- varmod_info
+  if (!is.null(cl_g)) out$loo_unit <- "cluster"
 
   ## Phase 2b: cheap-tier ARD bookkeeping. `ard_kind == "none"` means
   ## the fit was scalar or manual-ARD (P2a path). The pass-1 stash is
@@ -1577,10 +1763,13 @@ krls.default <- function(X, y,
 #' @param object A fitted `"krls"` object.
 #' @param newdata A numeric matrix or data frame with the same columns
 #'   as the training `X` (or matching the training formula).  `NULL`
-#'   returns `object$fitted`.
+#'   returns `object$fitted`. A matrix with column names must have the
+#'   training names; its columns are put in the training order.
 #' @param se.fit Logical.  If `TRUE`, return pointwise standard errors
 #'   of the predictions.  Requires the fit was created with
-#'   `vcov = TRUE`.
+#'   `vcov = TRUE`. For a fit with `approx = "nystrom"` they come from
+#'   `vcov_alpha`, the covariance of its coefficients:
+#'   `sd(y)^2 k(x, Z) vcov_alpha k(Z, x)` with `Z` the landmarks.
 #' @param interval Prediction-interval mode. `"none"` (default)
 #'   returns point predictions only; `"pint"` returns lower/upper
 #'   bounds at confidence level `level`, requires the fit was
@@ -1596,6 +1785,8 @@ krls.default <- function(X, y,
 #'   `plogis(yhat)`. This is a calibration shortcut: the underlying
 #'   fit is still least-squares loss, not logistic loss; values are
 #'   clamped to `[0, 1]` but are not true posterior probabilities.
+#'   `"class"` returns 0 or 1: whether that value (the fitted probability
+#'   for `loss = "logistic"`) exceeds 0.5.
 #'   `"variance"` (since v0.0.0.9049) returns the GP posterior
 #'   variance `K** - K* (K + lambda I)^{-1} K*'` per row of `newdata`.
 #'   Not supported for `approx = "nystrom"`.
@@ -1640,7 +1831,9 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
     stop("predict(): this fit was slimmed; refit to enable predict.",
          call. = FALSE)
   }
-  if (isTRUE(se.fit) && is.null(object$vcov.c)) {
+  is_nystrom_obj <- identical(object$approx, "nystrom")
+  if (isTRUE(se.fit) &&
+      is.null(if (is_nystrom_obj) object$vcov_alpha else object$vcov.c)) {
     stop("refit with krls(..., vcov = TRUE) to compute standard errors")
   }
   if (!is.logical(unscale) || length(unscale) != 1L || is.na(unscale)) {
@@ -1684,16 +1877,22 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       stop("krls: interval='pint' requires the fit was built with",
            " varmod = 'const'. Refit krls() with varmod = 'const' and",
            " try again.", call. = FALSE)
-    if (is.null(object$vcov.c))
+    if (is.null(if (is_nystrom_obj) object$vcov_alpha else object$vcov.c))
       stop("krls: interval='pint' requires vcov = TRUE at fit time.",
            call. = FALSE)
   }
 
   # --- Nystrom predict branch (Phase 2 T4) ---------------------------
   if (identical(object$approx, "nystrom")) {
+    need_se <- isTRUE(se.fit) || interval == "pint"
+    has_boot <- !is.null(object$boot) && length(object$boot$replicates) > 0L
+    ## Standard errors, intervals and the bag mean are computed from the
+    ## training rows themselves, as for any other rows.
+    if (is.null(newdata) && (need_se || has_boot)) newdata <- object$X
     if (is.null(newdata)) {
       fit_out <- as.numeric(object$fitted)
       if (identical(type, "prob")) fit_out <- stats::plogis(fit_out)
+      if (identical(type, "class")) fit_out <- as.integer(stats::plogis(fit_out) > 0.5)
       return(list(fit = matrix(fit_out, ncol = 1L),
                   se.fit = NULL, vcov.fit = NULL,
                   newdata = NULL, newdataK = NULL))
@@ -1704,6 +1903,23 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       stop("ncol(newdata) (", ncol(xnew),
            ") differs from ncol(X) from fitted krls object (",
            ncol(object$X), ")")
+    }
+    ## Column names of a bare matrix, as on the exact route: they must be the
+    ## training names, and the columns are put in the training order.
+    if (is.null(object$factor_info) && is.null(object$terms)) {
+      cn_train <- colnames(object$X)
+      cn_new   <- colnames(xnew)
+      if (!is.null(cn_train) && !is.null(cn_new)) {
+        if (!setequal(cn_train, cn_new)) {
+          stop("colnames(newdata) do not match colnames(X) from fit: ",
+               "training = c(", paste(shQuote(cn_train), collapse = ", "),
+               "), newdata = c(", paste(shQuote(cn_new), collapse = ", "),
+               ")")
+        }
+        if (!identical(cn_train, cn_new)) {
+          xnew <- xnew[, cn_train, drop = FALSE]
+        }
+      }
     }
     imp <- .rr_na_impute_newdata(xnew, object$na.medians, prefix = "krls")
     xnew <- imp$x
@@ -1716,11 +1932,57 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       Xn_std, object$landmarks, as.numeric(object$coeffs), object$sigma
     ))
     yhat <- yhat_std * object$y_sd + object$y_mean
+
+    ## Standard errors: k(x, Z) vcov_alpha k(Z, x), the covariance of the
+    ## reported coefficients carried to the prediction, on the scale of y
+    ## (the same construction as `Knew vcov.c Knew'` on the exact route).
+    se.fit.out <- vcov.fit <- NULL
+    if (need_se) {
+      Kz <- exp(-krls_pairwise_sqdist_cpp(Xn_std, object$landmarks) / object$sigma)
+      vcov.fit <- object$y_sd^2 * tcrossprod(Kz %*% object$vcov_alpha, Kz)
+      se.fit.out <- matrix(sqrt(pmax(diag(vcov.fit), 0)), ncol = 1L)
+    }
+
+    ## Bag mean: the central prediction and those of the replicates, each
+    ## with its own means, standard deviations and landmark coordinates.
+    bag_sd <- NULL
+    if (has_boot) {
+      reps <- object$boot$replicates
+      preds <- matrix(NA_real_, nrow = length(yhat), ncol = length(reps) + 1L)
+      preds[, 1L] <- yhat
+      for (b in seq_along(reps)) {
+        Rb <- reps[[b]]
+        Xn_b <- matrix(scale(xnew, center = Rb$X_means, scale = Rb$X_sds),
+                       nrow(xnew), ncol(xnew))
+        preds[, b + 1L] <- as.numeric(krls_nystrom_predict_cpp(
+          Xn_b, Rb$landmarks, as.numeric(Rb$coeffs), Rb$sigma)) * Rb$y_sd + Rb$y_mean
+      }
+      yhat   <- rowMeans(preds, na.rm = TRUE)
+      bag_sd <- apply(preds, 1L, function(z) sd(z, na.rm = TRUE))
+    }
+
+    if (interval == "pint") {
+      sh <- object$varmod$sigma_hat
+      tq <- qt(1 - (1 - level) / 2, df = max(object$varmod$df, 1))
+      half <- tq * sqrt(as.numeric(se.fit.out)^2 + sh^2)
+      pi_mat <- cbind(fit = as.numeric(yhat),
+                      lwr = as.numeric(yhat) - half,
+                      upr = as.numeric(yhat) + half)
+      if (any(na_rows_mask)) pi_mat[na_rows_mask, ] <- NA_real_
+      return(pi_mat)
+    }
     if (identical(type, "prob")) yhat <- stats::plogis(as.numeric(yhat))
-    if (any(na_rows_mask)) yhat[na_rows_mask] <- NA_real_
-    return(list(fit = matrix(yhat, ncol = 1L),
-                se.fit = NULL, vcov.fit = NULL,
-                newdata = Xn_std, newdataK = NULL))
+    if (identical(type, "class")) yhat <- as.integer(stats::plogis(as.numeric(yhat)) > 0.5)
+    if (any(na_rows_mask)) {
+      yhat[na_rows_mask] <- NA_real_
+      if (!is.null(se.fit.out)) se.fit.out[na_rows_mask] <- NA_real_
+    }
+    out_nys <- list(fit = matrix(yhat, ncol = 1L),
+                    se.fit = if (isTRUE(se.fit)) se.fit.out,
+                    vcov.fit = if (isTRUE(se.fit)) vcov.fit,
+                    newdata = Xn_std, newdataK = NULL)
+    if (has_boot) out_nys$bag_sd <- bag_sd
+    return(out_nys)
   }
 
   # BUG-017 (v0.0.0.9055): for bagged fits, the NULL-newdata fast-path
@@ -2220,17 +2482,41 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
   L
 }
 
+## Leave-cluster-out (krls(cluster = )). `.krls_lco_prep()` puts the rows of
+## the eigenvectors in the order of their clusters (codes 1..G) and transposes,
+## so that a cluster is a run of columns; `.krls_lco_resid()` returns, in the
+## original order of the rows, the residual of every row in the fit without
+## its cluster, by the block shortcut (G^-1_BB)^-1 c_B (Lean: `lco_resid`,
+## `lco_honest` in RR/Krls/Block.lean; with weights the quantities are those
+## of D K D and the result is sqrt(w) times the residual, `lco_twist`);
+## `.krls_lco_loss()` is the sum of their squares, what the search minimises.
+.krls_lco_prep <- function(V, g) {
+  ord <- order(g)
+  list(Vt = t(V[ord, , drop = FALSE]), ord = ord,
+       starts = as.integer(c(0L, cumsum(tabulate(g)))))
+}
+.krls_lco_resid <- function(dvals, lco, Vty, lambda) {
+  e <- numeric(length(lco$ord))
+  e[lco$ord] <- as.numeric(krls_lco_cpp(dvals, lco$Vt, Vty, lambda, lco$starts))
+  e
+}
+.krls_lco_loss <- function(dvals, lco, Vty, lambda) {
+  l <- sum(krls_lco_cpp(dvals, lco$Vt, Vty, lambda, lco$starts)^2)
+  if (is.finite(l)) l else .Machine$double.xmax
+}
+
 .krls_lambdasearch <- function(dvals, V, Vty, n_y,
                                L = NULL, U = NULL, tol = NULL,
                                method = "loo", yty = NULL,
-                               noisy = FALSE) {
+                               noisy = FALSE, lco = NULL) {
   stopifnot(method %in% c("loo", "gcv", "mll"))
   if (method == "gcv") {
     stopifnot(is.numeric(yty), length(yty) == 1L, yty >= 0)
   }
   n <- n_y
   loss_fn <- switch(method,
-    loo = function(lam) krls_loo_loss_cpp(dvals, V, Vty, lam),
+    loo = if (is.null(lco)) function(lam) krls_loo_loss_cpp(dvals, V, Vty, lam)
+          else function(lam) .krls_lco_loss(dvals, lco, Vty, lam),
     gcv = function(lam) krls_gcv_loss_cpp(dvals, Vty, yty, n, lam),
     mll = function(lam) .krls_mll_loss(dvals, Vty, lam, n))
   if (is.null(tol)) {
@@ -2357,7 +2643,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                      w_norm, ard_state,
                                      n, d, trace, na.action, na.medians,
                                      factor_info, encoding_info, cl, y,
-                                     nthreads = 1L, X.init.sd = NULL) {
+                                     nthreads = 1L, X.init.sd = NULL,
+                                     cluster = NULL) {
   yvec <- as.numeric(y.init)
   w_obs_pass <- if (!is.null(w_norm)) as.numeric(w_norm) else NULL
 
@@ -2427,7 +2714,9 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                         ncol = nfold_int * ncross_int)
       col_idx <- 1L
       for (cc in seq_len(ncross_int)) {
-        fid <- build_folds_log(n, nfold_int, stratify)
+        ## with `cluster`, whole clusters are dealt into the folds
+        fid <- if (is.null(cluster)) build_folds_log(n, nfold_int, stratify)
+               else .rr_cluster_folds(cluster, nfold_int, "krls")
         for (kk in seq_len(nfold_int)) {
           test_i  <- which(fid == kk)
           train_i <- which(fid != kk)
@@ -2836,7 +3125,7 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
                                 ard.alpha, ard.cap, ard.imp,
                                 w_norm = NULL, na.action,
                                 trace = 0L, nthreads = 0L,
-                                loss = "ls") {
+                                loss = "ls", cluster = NULL) {
   fit_iso <- tryCatch(
     krls.default(
       X = X.init, y = y.init,
@@ -2851,7 +3140,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
       ard = "none",
       loss = loss,
       trace = max(trace - 1L, 0L),
-      nthreads = nthreads
+      nthreads = nthreads,
+      cluster = cluster
     ),
     error = function(e)
       stop("krls(ard='cheap'): pass-1 isotropic fit failed: ",

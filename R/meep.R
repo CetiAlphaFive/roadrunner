@@ -379,7 +379,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 # The clusters of the rows a learner is fitted on, added to its settings for the learners
 # that cross-validate inside their own fit. Not when rr_tune() tunes the learner: it is
 # given the clusters in its control.
-.meep_inner_cv <- c("bgam", "plda", "enet", "lasso", "ridge")
+.meep_inner_cv <- c("bgam", "plda", "enet", "lasso", "ridge", "krls")
 .meep_inner_cluster <- function(hp, lname, cluster, rows = NULL) {
   if (is.null(cluster) || !(lname %in% .meep_inner_cv) || !is.null(hp$tune)) return(hp)
   hp <- as.list(hp)
@@ -671,6 +671,16 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
             !identical(krls_args_resolved$ard, "none"))
           krls_args_resolved$ard <- NULL
         krls_args_resolved <- utils::modifyList(krls_args_resolved, hp)
+        # The clusters of the rows (from meep's `cluster`) make krls() choose lambda by
+        # leaving whole clusters out. Not where krls() has no such rule: the logistic
+        # loss, and the criteria that leave no rows out. With rr_tune() the clusters
+        # are in its control.
+        lam_how <- krls_args_resolved$lambda.method[1L] %||% "loo"
+        if (!is.null(krls_args_resolved$cluster) &&
+            (!is.null(krls_args_resolved$tune) || lam_how %in% c("gcv", "mll") ||
+             (identical(loss, "logistic") &&
+              !(lam_how == "cv" && is.null(krls_args_resolved$lambda)))))
+          krls_args_resolved$cluster <- NULL
         base_args <- c(list(X = X, y = y, loss = loss),
                        # meep-level na.action; user `krls_args` overrides it.
                        if (!("na.action" %in% names(krls_args_resolved)))
@@ -1673,6 +1683,12 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   (of `mstop`, of `lambda` and `K`, of `lambda`): there too whole clusters
 #'   are dealt into the folds, among the rows the learner is fitted on, in
 #'   every fold, for `tune = "once"` and in the fits that `predict()` uses.
+#'   `krls` chooses its `lambda` by leaving whole clusters out instead of
+#'   single rows (its `cluster` argument), in the same fits and in those that
+#'   [rr_tune()] makes for it; not for a binomial nuisance (its logistic
+#'   loss chooses `lambda` by a leave-one-out deviance over the rows, unless
+#'   `krls_args` has `lambda.method = "cv"`), nor with `lambda.method = "gcv"`
+#'   or `"mll"` in `krls_args`.
 #'   A learner's own `cluster` or `foldid` in its `*_args` is not needed. With
 #'   too few clusters among the rows of a fit for that (fewer than two, three
 #'   for `enet`), or when `plda` would have to validate on every row of a
