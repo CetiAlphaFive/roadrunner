@@ -86,7 +86,9 @@ candidate hinge would deepen an existing interaction. Default
 
 \item{auto.linpreds}{If \code{TRUE}, hinge pairs whose best knot is a
 variable's outermost eligible knot are replaced by a linear term, unless
-the pair fits clearly better. Default \code{TRUE}, as in \pkg{earth}.}
+the pair fits clearly better. Default \code{TRUE}, as in \pkg{earth}. A
+linear term is the variable itself, measured from 0; with \code{degree >= 2}
+this makes the fit depend on the origin of a variable (see Details).}
 
 \item{fast.k}{Size of the Fast-MARS candidate cache (Friedman 1993).
 Larger values rescore more candidates each step (slower, slightly
@@ -240,6 +242,27 @@ the bootstrap and cross-validation sub-fits are not guarded.
 
 Fits are deterministic across thread counts: at a fixed \code{seed.cv},
 results are bit-for-bit identical regardless of \code{nthreads}.
+
+Ties in the forward pass are decided by rule, not by rounding. Among the
+knots of one predictor under one parent term, the smallest knot whose drop
+in the residual sum of squares is within \code{1e-9} (relative) of the largest
+is taken; among the resulting candidates, of those within \code{1e-6} of the
+largest, the one on the predictor that comes first in \code{x}, then with the
+smaller knot, then with the earlier parent. So a predictor that is in \code{x}
+twice in different units enters through its first column, and a response
+that is exactly linear in a predictor gets a linear term. The term chosen
+lowers the residual sum of squares by at least \code{1 - 1e-6} times what the
+best candidate would.
+
+Changing the units of a predictor (\code{a * x + b} with \code{a > 0}) moves the
+knots along and leaves the fitted values unchanged, with one exception:
+with \code{auto.linpreds = TRUE} and \code{degree >= 2} the fit can depend on the
+origin \code{b}. A linear term is the predictor itself, measured from 0, and
+when it is multiplied with other terms in an interaction the products (and
+the rows where the linear term is zero, which the knot search leaves out)
+are different after a shift. \pkg{earth} behaves the same way. Fits with
+\code{degree = 1} or \code{auto.linpreds = FALSE} do not depend on the origin, and
+no fit depends on the scale \code{a}.
 }
 \examples{
 fit <- ares(as.matrix(mtcars[, -1]), mtcars$mpg, nthreads = 2)

@@ -90,6 +90,28 @@ was made against the specification: the Lean definition and worked examples were
 - **`?krls` now says what `Looe` is with weights**: `sd(y)` times the sum over rows of the weight (rescaled to mean
   one) times the squared leave-one-out residual of that row, with `sd(y)` the weighted standard deviation `y` is
   standardised with. The formula is unchanged; its value changes with the standardisation above.
+- **`ares()` decides ties between candidate terms by rule, not by rounding.** The forward pass is documented to
+  prefer, among candidates that lower the residual sum of squares equally, the predictor that comes first, then the
+  smaller knot, then the earlier parent term. Candidates that are equal in exact arithmetic differ in their last
+  digits when computed, and the scores were compared as they were: with a predictor in the data twice in different
+  units (`x` and `0.3 * x + 0.1`) the first hinge went to the second copy in 20 of 40 data sets, and a response exactly
+  linear in a predictor got a hinge pair at an arbitrary knot instead of a linear term. A score now counts as tied
+  with the largest when it is within a relative band of it: `1e-9` between the knots of one predictor under one
+  parent, `1e-6` between the resulting candidates; within a band the rule above decides. The choice is "largest score
+  first, then the preferred candidate within its band", which does not depend on the order of evaluation, so fits
+  remain identical for any `nthreads`. The term chosen lowers the residual sum of squares by at least `1 - 1e-6`
+  times what the best candidate would (proved in Lean). Fits without such near ties are unchanged bit for bit: all of
+  1,464 fits compared with the previous build (random data with `degree` 1 to 3, weights, `fast.k` 20 and 0,
+  `auto.linpreds` on and off, binomial, and 22 R data sets). The backward pass was checked for the same fault and has
+  none in practice; it is unchanged.
+- **`ares()`: the fit can depend on the origin of a predictor, and the documentation now says so.** A comment in the
+  source said MARS does not change when a predictor is shifted. That is true for hinges and for `degree = 1`, but with
+  `auto.linpreds = TRUE` and `degree >= 2` a linear term is the predictor itself, measured from 0, and as part of an
+  interaction its products with other terms change with the origin (`earth` behaves the same way). Two ways of
+  removing the dependence were tried (measuring a linear factor in an interaction from the smallest value of its
+  predictor, or from its mean) and both fitted worse on a benchmark of 10 simulated and 17 real data sets (test error
+  8% and 6% higher on the simulated sets, about 1% on the real ones), so the code is unchanged. `?ares` (Details)
+  states when the origin matters; the Lean specification proves it by a worked example.
 
 # roadrunner 0.0.0.9106
 
