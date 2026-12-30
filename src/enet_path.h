@@ -660,20 +660,38 @@ class PathFitter {
     xy_ = g_;
     if (sp()) {
       // sum w (x_j - c_j)(x_k - c_k) = sum w x_j x_k - c_j m_k - c_k m_j + c_j c_k
-      dvec z(n_, 0.0), m(pc, 0.0);
-      for (std::size_t j = 0; j < pc; ++j)
-        for (std::size_t t = sx_->ptr[j]; t < sx_->ptr[j + 1]; ++t) m[j] += wn_[sx_->row[t]] * sx_->val[t];
-      for (std::size_t j = 0; j < pc; ++j) {
-        for (std::size_t t = sx_->ptr[j]; t < sx_->ptr[j + 1]; ++t)
-          z[sx_->row[t]] = wn_[sx_->row[t]] * sx_->val[t];
-        for (std::size_t k = j; k < pc; ++k) {
-          double a = 0.0;
-          for (std::size_t t = sx_->ptr[k]; t < sx_->ptr[k + 1]; ++t) a += z[sx_->row[t]] * sx_->val[t];
-          a -= center_[j] * m[k] + center_[k] * m[j] - center_[j] * center_[k];
-          gram_[j * pc + k] = a / (scale_[j] * scale_[k]);
-        }
-        for (std::size_t t = sx_->ptr[j]; t < sx_->ptr[j + 1]; ++t) z[sx_->row[t]] = 0.0;
+      // The products are added row by row, over the pairs of nonzero cells of
+      // a row: sum_i nnz_i^2 / 2 of them, where going column by column takes
+      // pc / 2 for every nonzero cell. An entry still takes its rows in the
+      // order the columns list them.
+      dvec m(pc, 0.0);
+      std::vector<std::size_t> at(static_cast<std::size_t>(n_) + 1, 0);
+      for (int r : sx_->row) ++at[r + 1];
+      for (int i = 0; i < n_; ++i) at[i + 1] += at[i];
+      std::vector<int> col(sx_->row.size());
+      dvec val(sx_->row.size());
+      {
+        std::vector<std::size_t> next(at.begin(), at.end() - 1);
+        for (std::size_t j = 0; j < pc; ++j)
+          for (std::size_t t = sx_->ptr[j]; t < sx_->ptr[j + 1]; ++t) {
+            const int r = sx_->row[t];
+            m[j] += wn_[r] * sx_->val[t];
+            col[next[r]] = static_cast<int>(j);
+            val[next[r]++] = sx_->val[t];
+          }
       }
+      for (int i = 0; i < n_; ++i)
+        for (std::size_t t = at[i]; t < at[i + 1]; ++t) {
+          const double z = wn_[i] * val[t];
+          double* to = gram_.data() + col[t] * pc;
+          for (std::size_t u = t; u < at[i + 1]; ++u) to[col[u]] += z * val[u];
+        }
+      for (std::size_t j = 0; j < pc; ++j)
+        for (std::size_t k = j; k < pc; ++k) {
+          double& a = gram_[j * pc + k];
+          a -= center_[j] * m[k] + center_[k] * m[j] - center_[j] * center_[k];
+          a /= scale_[j] * scale_[k];
+        }
     }
     const int tile = 512;
     dvec t(3 * tile);

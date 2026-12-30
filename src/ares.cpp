@@ -175,6 +175,27 @@ struct Units {
   }
 };
 
+// s[c] = sum_i v[i] A_c[i] for the K columns A_c = A + c * ld. Every sum takes
+// its terms in the order of i, as a loop of its own would; side by side they do
+// not wait for each other's additions.
+template <int K>
+inline void dots_block(const double* A, std::size_t ld, const double* v, int n, double* s) {
+  double t[K];
+  for (int c = 0; c < K; ++c) t[c] = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double vi = v[i];
+    for (int c = 0; c < K; ++c) t[c] += vi * A[c * ld + i];
+  }
+  for (int c = 0; c < K; ++c) s[c] = t[c];
+}
+inline void dots(const double* A, std::size_t ld, int k, const double* v, int n, double* s) {
+  int c = 0;
+  for (; c + 8 <= k; c += 8) dots_block<8>(A + c * ld, ld, v, n, s + c);
+  if (c + 4 <= k) { dots_block<4>(A + c * ld, ld, v, n, s + c); c += 4; }
+  if (c + 2 <= k) { dots_block<2>(A + c * ld, ld, v, n, s + c); c += 2; }
+  if (c < k) dots_block<1>(A + c * ld, ld, v, n, s + c);
+}
+
 // OLS least squares via QR (LAPACK dgels-style via Eigen-free hand-rolled QR using
 // Householder reflections). For modest M, plain QR is fine and avoids extra deps.
 // Returns RSS; fills beta (length M).
@@ -749,6 +770,7 @@ static void recompute_residual(const double* B, int n, int M,
 static void householder_qr_R(double* B, int n, int M, double* y,
                              double* R_out, int R_stride,
                              double* Qty, double& rss) {
+  std::vector<double> dt(M);
   for (int k = 0; k < M; ++k) {
     double norm_x = 0.0;
     for (int i = k; i < n; ++i) norm_x += B[i + size_t(k)*n] * B[i + size_t(k)*n];
@@ -761,10 +783,9 @@ static void householder_qr_R(double* B, int n, int M, double* y,
     for (int i = k; i < n; ++i) v_norm_sq += B[i + size_t(k)*n] * B[i + size_t(k)*n];
     if (v_norm_sq == 0.0) continue;
     double tau = 2.0 / v_norm_sq;
+    dots(B + k + size_t(k + 1)*n, n, M - k - 1, B + k + size_t(k)*n, n - k, dt.data());
     for (int j = k + 1; j < M; ++j) {
-      double dot = 0.0;
-      for (int i = k; i < n; ++i) dot += B[i + size_t(k)*n] * B[i + size_t(j)*n];
-      dot *= tau;
+      const double dot = dt[j - k - 1] * tau;
       for (int i = k; i < n; ++i) B[i + size_t(j)*n] -= dot * B[i + size_t(k)*n];
     }
     double dot_y = 0.0;
@@ -1077,13 +1098,8 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     std::copy(c, c + n, Qcol_new);
     std::vector<double> u(M_now, 0.0), du(M_now, 0.0);
     for (int pass = 0; pass < 2; ++pass) {
-      for (int q = 0; q < M_now; ++q) {
-        const double* Qcol = Q1.data() + size_t(q) * n;
-        double s = 0.0;
-        for (int i = 0; i < n; ++i) s += Qcol[i] * Qcol_new[i];
-        du[q] = s;
-        u[q] += s;
-      }
+      ares::dots(Q1.data(), n, M_now, Qcol_new, n, du.data());
+      for (int q = 0; q < M_now; ++q) u[q] += du[q];
       for (int q = 0; q < M_now; ++q) {
         const double* Qcol = Q1.data() + size_t(q) * n;
         for (int i = 0; i < n; ++i) Qcol_new[i] -= Qcol[i] * du[q];
@@ -1122,10 +1138,11 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     std::vector<double> cp(c, c + n);
     double c_norm2 = 0.0;
     for (int i = 0; i < n; ++i) c_norm2 += c[i] * c[i];
+    std::vector<double> u(M, 0.0);
+    ares::dots(Q1.data(), n, M, c, n, u.data());
     for (int q = 0; q < M; ++q) {
       const double* Qcol = Q1.data() + size_t(q) * n;
-      double s = 0.0;
-      for (int i = 0; i < n; ++i) s += Qcol[i] * c[i];
+      const double s = u[q];
       for (int i = 0; i < n; ++i) cp[i] -= Qcol[i] * s;
     }
     double d2 = 0.0, cr = 0.0;
