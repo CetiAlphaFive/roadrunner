@@ -509,17 +509,67 @@ test_that("for lambda >= 2 every coefficient is zero and the largest class is pr
   }
 })
 
-test_that("known issue: with one predictor lambda = 2 does not always give zero", {
-  skip("known issue: with p = 1 rounding leaves |A b| a hair above the threshold d at lambda = 2, so the coefficient is 1 instead of the documented 0")
+test_that("with one predictor lambda = 2 gives zero (the entry of A b equals the threshold)", {
+  # isStepL1_zero_of_two_le, isStep_zero_of_two_le. With p = 1, |A b| = d exactly
+  # (ex1.at_threshold); rounding used to leave it above d in a third of data sets.
   bad <- 0L
-  for (seed in 1:20) {
+  for (seed in 1:60) {
     set.seed(seed)
     y <- factor(rep(c("a", "b", "c"), c(15, 9, 6)))
     x <- matrix(rnorm(30) + as.integer(y), 30, 1)
-    fit <- plda(x, y, lambda = 2, K = 1L, nthreads = 1L)
-    if (any(fit$discrim != 0) || any(predict(fit, x) != "a")) bad <- bad + 1L
+    for (lam in c(2, 2.5)) for (pen in c("L1", "fused")) {
+      fit <- plda(x, y, lambda = lam, K = 1L, penalty = pen,
+                  lambda2 = if (pen == "fused") 0.3 else NULL, nthreads = 1L)
+      if (any(fit$discrim != 0) || any(predict(fit, x) != "a")) bad <- bad + 1L
+    }
+    # just below 2 the single coefficient survives: the rule starts at 2
+    expect_identical(un(plda(x, y, lambda = 2 - 1e-9, K = 1L, nthreads = 1L)$discrim), matrix(1, 1, 1))
   }
   expect_identical(bad, 0L)
+  # the fused penalty: zero for lambda >= 2 with several predictors too
+  for (k in 1:6) {
+    d <- rand_data(820 + k, 40L, c(2L, 5L, 8L)[1 + k %% 3], 3L)
+    for (lam2 in c(0.05, 1)) {
+      en <- eng_fit(d$X, d$y, d$G, 2L, 2, lam2, fused = TRUE)
+      expect_true(all(en$discrim == 0), info = k)
+      # tvCert_abs_le: the fusion step stays within the range of its input
+      sp <- spec_fit(d$X, d$y, d$G, 1L, 0)
+      u <- as.numeric(sp$A %*% sp$discrim[, 1])
+      z <- spec_fuse(u, sp$d[1] * lam2 / 2)
+      expect_lte(max(abs(z)), max(abs(u)) * (1 + 1e-12))
+    }
+  }
+})
+
+test_that("plda() reproduces example ex1 proved in Lean (one predictor, three classes)", {
+  e <- golden()$ex1
+  y <- factor(e$y)
+  pr <- roadrunner:::plda_prep_cpp(e$x, as.integer(e$y), 3L, 1L)
+  expect_equal(as.numeric(pr$mu), e$mu)                                    # ex1.mu_eq
+  expect_equal(un(as.numeric(pr$sdw)), e$sdw)                             # ex1.sd_ok
+  expect_equal(un(pr$cmeans), e$cmeans)                                   # ex1.M_eq
+  expect_equal(spec_between(e$prior, e$cmeans), e$between)                # ex1.A_eq
+  expect_identical(drop(e$between) * 1, e$d * 2 / 2)                      # ex1.at_threshold
+  # ex1.zero, ex1.zero_fused: zero at lambda = 2; the first of the two largest classes
+  for (pen in c("L1", "fused")) {
+    f2 <- plda(e$x, y, lambda = 2, penalty = pen, lambda2 = if (pen == "fused") 0.5 else NULL,
+               nthreads = 1L)
+    expect_identical(un(f2$discrim), matrix(0, 1, 2), info = pen)
+    expect_identical(as.integer(predict(f2, e$newx)), rep(2L, nrow(e$newx)), info = pen)
+  }
+  # ex1.nothing_left: the between-class matrix has rank one, the second vector is zero
+  B <- sqrt(e$prior) * e$cmeans
+  expect_equal(spec_deflated(B, B %*% matrix(1, 1, 1)), matrix(0, 1, 1))
+  fit <- plda(e$x, y, lambda = 0.5, nthreads = 1L)                        # K = 2 by default
+  expect_identical(fit$K, 2L)
+  expect_identical(un(fit$discrim), matrix(c(1, 0), 1, 2))
+  # ex1.score_eq, ex1.score2_eq: the scores are those of the single vector
+  post <- un(predict(fit, e$newx, type = "posterior"))
+  want <- sweep(e$score, 2, log(e$prior), `+`)
+  expect_equal(log(post) - log(post[, 1]), want - want[, 1], tolerance = 1e-10)
+  expect_identical(as.integer(predict(fit, e$newx)),
+                   vapply(seq_len(nrow(e$newx)), function(t) spec_pred(want[t, ]), 1L))
+  expect_identical(predict(fit, e$newx), predict(plda(e$x, y, lambda = 0.5, K = 1L, nthreads = 1L), e$newx))
 })
 
 test_that("the deflation is the orthogonal projection the Lean describes", {
@@ -564,17 +614,46 @@ test_that("the deflation is the orthogonal projection the Lean describes", {
   expect_identical(sp$discrim[, 2], 0)
 })
 
-test_that("known issue: a vector beyond the rank of the between-class matrix is not zero", {
-  skip("known issue: when K exceeds the rank of the between-class matrix (e.g. one predictor and three classes, default K = 2) the deflated matrix is zero in exact arithmetic but rounding leaves d > 0, and the extra vector repeats an earlier direction and changes the predictions")
+test_that("a vector beyond the rank of the between-class matrix is zero", {
+  # rank below min(p, G - 1): decided by the level below which d is rounding error
   e <- golden()$ex4                    # rank two: ex4.nothing_left proves the third vector is zero
   f <- eng_fit(e$x, e$y, 4L, 3L, 0)
   expect_identical(f$discrim[, 3], c(0, 0, 0))
+  expect_equal(un(f$discrim[, 1:2]), cbind(e$v1, e$v2), tolerance = 1e-12)
+  # K above min(p, G - 1): decided by the rank bound (rank_bmat_le_card,
+  # rank_bmat_lt_card, deflated_eq_zero_of_rank), nothing is computed
   set.seed(1)
   y <- factor(rep(c("a", "b", "c"), c(15, 9, 6)))
   x <- matrix(rnorm(30) + as.integer(y), 30, 1)
   fit <- plda(x, y, lambda = 0.1, nthreads = 1L)           # K = 2 by default
   expect_identical(fit$discrim[1, 2], 0)
   expect_identical(predict(fit, x), predict(plda(x, y, lambda = 0.1, K = 1L, nthreads = 1L), x))
+  for (k in 1:10) {
+    p <- c(1L, 2L, 3L)[1 + k %% 3]; G <- p + 2L + k %% 2
+    d <- rand_data(960 + k, 60L, p, G)
+    for (fused in c(FALSE, TRUE)) {
+      en <- eng_fit(d$X, d$y, G, G - 1L, 0.05, 0.1, fused)
+      expect_true(all(en$discrim[, -seq_len(p)] == 0), info = k)
+      # the first p vectors are those of a fit that asks for p
+      expect_identical(en$discrim[, seq_len(p), drop = FALSE],
+                       eng_fit(d$X, d$y, G, p, 0.05, 0.1, fused)$discrim, info = k)
+      # isStep_mulVec_ne_zero, not_mem_span_of_deflated_ne_zero: the vectors that
+      # are not zero give linearly independent B beta
+      sp <- spec_fit(d$X, d$y, G, 1L, 0)
+      nz <- which(colSums(abs(en$discrim)) > 0)
+      expect_identical(qr(sp$B %*% en$discrim[, nz, drop = FALSE])$rank, length(nz), info = k)
+    }
+    # rank_bmat_le_card, rank_bmat_stdMean_lt_card
+    sp <- spec_fit(d$X, d$y, G, 1L, 0)
+    expect_lte(qr(sp$B)$rank, min(p, G - 1L))
+    expect_lt(max(abs(colSums(sqrt(sp$pi) * sp$B))), 1e-12)
+  }
+  # negligible_iff_eq_zero: the level is far below any eigenvalue that is not
+  # rounding error, so full-rank fits are untouched
+  d <- rand_data(990, 60L, 5L, 4L)
+  sp <- spec_fit(d$X, d$y, 4L, 3L, 0)
+  expect_gt(min(sp$d) / sp$d[1], 1e-6)
+  expect_equal(un(eng_fit(d$X, d$y, 4L, 3L, 0)$discrim), sp$discrim, tolerance = 1e-7)
 })
 
 test_that("two classes: rank one, and Fisher's direction with a diagonal covariance", {

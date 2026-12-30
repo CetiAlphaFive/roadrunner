@@ -32,10 +32,17 @@ no observation weights.
    `z = u`; `q` = soft threshold of `z` at `d λ / 2`; the new vector is
    `q / ‖q‖`, or zero if `q = 0`. Stop when the vector is zero, after `maxit`
    passes, or when the criterion has four values and its last relative change
-   is at most `tol`.
+   is at most `tol`. For `λ ≥ 2` no pass is run: every vector is zero
+   (`isStepL1_zero_of_two_le`, `isStep_zero_of_two_le`).
 5. **Later vectors.** For vector `k` the same iteration runs on `B' P B`,
    `P = 1 - Σ u u' / (u · u)` over mutually orthogonal vectors spanning
-   `B β₁, …, B β_{k-1}` (obtained by plane rotations).
+   `B β₁, …, B β_{k-1}` (obtained by plane rotations). Vector `k` is zero
+   without being computed when `k > min(p, G' - 1)`, `G'` the number of
+   classes with rows (`deflated_eq_zero_of_rank` with the rank bounds), and
+   when the largest eigenvalue `d` of that matrix is negligible: at most
+   `1e-20 d₁ + e`, where `d₁` is the `d` of the first vector and
+   `e = Σ j, (1e-15 n |mu j| / s j)²` allows for the rounding of the centring
+   (`Negligible`).
 6. **Classification.** A new row is standardised with `mu` and `s` and
    projected on the vectors; class `g` gets the score
    `log π g - ½ ‖projection - projection of M g‖²`. The class is the one with
@@ -59,6 +66,7 @@ no observation weights.
 | `proj U`, `Orth U`, `deflated B U` | `Pmat`, mutual orthogonality, `B' Pmat B` | `plda_solve` |
 | `score D M c z g` | the score of class `g` | `predict.plda`, `PldaLambdaWorker` |
 | `rescale a b X` | predictor `j` replaced by `a j * x + b j` | |
+| `Negligible tol e d₁ d` | `d ≤ tol * d₁ + e`: the level below which the `d` of a later vector is treated as zero | `d_floor` in `plda_discriminant`, set in `plda_solve` |
 
 The fusion penalty is stated for any list of pairs of predictors (a graph);
 the code uses the neighbours `(j, j + 1)`.
@@ -93,6 +101,7 @@ The iteration (`Step.lean`)
 | `isStep_of_l1`, `isStep_norm` | the lasso pass is the fused pass with `λ₂ = 0`; the result of a pass is zero or of unit length |
 | `fixed_stationary`, `fixed_l1_kkt` | **a fixed point is stationary**: no vector of the unit ball improves the minorised criterion; for the lasso, entry by entry, `(A b) j = c b j ± d λ/2` on the support and `|(A b) j| ≤ d λ/2` off it |
 | `abs_mulVec_le`, `step_l1_zero`, `isStepL1_zero_of_two_le` | **`λ ≥ 2` gives zero** (lasso): no entry of `A b` exceeds `d` for `b` in the unit ball, and the threshold is `d λ / 2 ≥ d`, so the first pass ends at the zero vector |
+| `tvCert_abs_le`, `isStep_zero_of_two_le` (`Rank.lean`) | the fusion step does not take an entry outside the range of its input, so **`λ ≥ 2` gives zero with the fused penalty too** |
 | `lead_step`, `lead_max` | with `λ = 0` the starting direction is a fixed point and the global maximiser of `β' A β` over the unit ball |
 
 Later vectors (`Deflate.lean`)
@@ -104,6 +113,16 @@ Later vectors (`Deflate.lean`)
 | `deflated_eq`, `deflated_one` | `B' Pmat B = A - Σ (B' u)(B' u)' / (u · u)`; for the second vector it is `A - (A β₁)(A β₁)' / (β₁' A β₁)`, a function of `A` and `β₁` only |
 | `deflated_transpose`, `deflated_nonneg`, `deflated_le`, `deflated_prev` | the deflated matrix is symmetric positive semidefinite (so `mm_ascent` applies to every vector), lies below `A`, and sends the earlier vectors to zero |
 | `deflated_eq_zero_of_span` | when the vectors found already span everything `B` produces (as many vectors as the rank of `A`; one predictor), the deflated matrix is zero and the next vector is zero |
+
+Where the vectors are zero by rule (`Rank.lean`)
+
+| Theorem | Statement |
+|---|---|
+| `rank_bmat_le_card`, `rank_bmat_lt_card`, `rank_bmat_stdMean_lt_card` | **`B` has rank at most `min(p, G - 1)`**: at most the number of predictors, and below the number of classes because its rows weighted by `√π g` add up to `Σ π g • M g = 0` (`stdMean_centred`) |
+| `isStep_mulVec_ne_zero`, `not_mem_span_of_deflated_ne_zero` | the result `β` of a pass on a deflated matrix is zero or `B β` is outside the span of the earlier `B β`: every vector that is not zero uses up a dimension |
+| `orth_linearIndependent`, `deflated_eq_zero_of_rank` | once as many mutually orthogonal non-zero `B β` are found as `B` has rank, **the deflated matrix is zero** and so is every further vector |
+| `negligible_zero`, `negligible_iff_eq_zero` | the level rule agrees with the exact rule (`d = 0`) whenever the exact `d` is zero or above the level |
+| `maha_le_of_negligible` | what the level rule can drop: a direction whose between-class variance in the deflated matrix is at most the level |
 
 The classifier (`Classify.lean`)
 
@@ -128,6 +147,12 @@ Worked examples (`Golden.lean`, written by `golden/plda.py`)
   normalisation; zero for `λ = 2`; the deflated matrix, its eigenpair and the
   second vector `-v₂` (sign convention); nothing left for a third vector;
   scores and predicted classes of eight new rows with one and two vectors.
+* `ex1`: one predictor, three classes of 2, 8 and 8 rows, `A = (4)`, `d = 4`:
+  the case where the solver's comparisons are equalities. The entry of `A b`
+  equals the threshold at `λ = 2` (`ex1.at_threshold`); zero for `λ ≥ 2` with
+  either penalty; `B` has rank at most one, so nothing is left for a second
+  vector (`ex1.nothing_left`, by the rank rule); a zero second vector changes
+  no score.
 * `tvA` to `tvD`: four fusion steps with certificates and the fused-lasso
   signal approximations obtained from them.
 
@@ -149,28 +174,40 @@ Worked examples (`Golden.lean`, written by `golden/plda.py`)
   not concave, so a fixed point is stationary (`fixed_stationary`) but need
   not be the global maximiser; no rate is proved. The tests check monotone
   ascent and the fixed-point conditions at a tightly converged fit.
-* Zero for `λ ≥ 2` with the fused penalty (it needs that the fusion step does
-  not increase the largest entry in size).
+* That rounding leaves the `d` of a vector beyond the rank below the level
+  `1e-20 d₁ + e`. The level is a rule of the code, not a consequence of the
+  mathematics: Lean proves only that it agrees with the exact rule when the
+  exact `d` is zero or above the level. Measured, the rounded `d` is near
+  `1e-31 d₁` (up to `1e-28 d₁` with 50 000 predictors), and near
+  `(1e-16 |mu| / s)²` per predictor when the data sit far from zero, which
+  is what `e` covers. The tests use constant and repeated predictors and
+  classes with the same rows, also shifted by `1e6` and `-1e9`, and check
+  that a real direction with `d` near `1e-10 d₁` is kept.
 * The stand-in scale for a predictor that is constant within every class
   (a thirtieth of its overall standard deviation, or 1): in the Lean `s` is
   any positive scale. A test checks the documented rule.
 
-## Where the code departs from the specification
+## Faults the specification found, now fixed
 
-Both are reproduced by tests marked `skip("known issue: ...")`.
+Both comparisons below are equalities in exact arithmetic for whole families
+of inputs and were decided by rounding. They are now decided by the rules of
+`Rank.lean`; the checks run in `test-lean-plda.R`,
+`test-bug-045-plda-lambda-two-one-predictor.R` and
+`test-bug-046-plda-vectors-beyond-rank.R`.
 
-1. **One predictor, `lambda = 2`.** The documentation says that at the top of
-   the default grid every coefficient is zero and the largest class is
-   predicted; `isStepL1_zero_of_two_le` proves it in exact arithmetic. With a
-   single predictor `|A b|` equals the threshold `d` exactly, and rounding
-   leaves it above `d` in a good share of data sets: the coefficient is then 1.
-2. **More vectors than the between-class matrix has rank.** By
-   `deflated_eq_zero_of_span` the deflated matrix is then zero and the vector
-   should be zero (the code tests `d > 0` for this). Rounding leaves `d` tiny
-   but positive, and the extra vector repeats an earlier direction, which
-   counts that direction twice in the distances and changes predictions. It
-   happens with the default `K = G - 1` in most data sets where the number of predictors is
-   below `G - 1`, and in `ex4` (rank two, `K = 3`).
+1. **One predictor, `lambda = 2`.** With a single predictor `|A b|` equals the
+   threshold `d` exactly (`ex1.at_threshold`), and rounding left it above `d`
+   in about a third of data sets: the coefficient was 1 instead of the
+   documented 0. The engine now returns zero vectors for `lambda >= 2` without
+   a pass (both penalties). Results for `lambda < 2` are unchanged.
+2. **More vectors than the between-class matrix has rank.** The test was
+   `d > 0`; rounding left `d` tiny but positive, and the extra vector repeated
+   an earlier direction, which counted it twice in the distances and changed
+   predictions (with the default `K = G - 1` in most data sets with fewer
+   predictors than `G - 1`, and in `ex4`). Vectors beyond `min(p, G - 1)` are
+   now zero by rule, and below that bound a negligible `d` counts as zero.
+   `K` and the number of columns of `discrim` stay as asked; the extra
+   columns are zero. Fits with `K` within the rank are unchanged bit for bit.
 
 ## Out of scope
 

@@ -41,7 +41,10 @@ with the intercept column dropped), or a formula for the formula interface.}
 
 \item{K}{Number of discriminant vectors (\verb{<= G-1}). If supplied, \code{K} is
 fixed; if \code{NULL} (default), \code{K} is chosen by cross-validation along with
-\code{lambda}. When you supply \code{lambda}, \code{NULL} means \code{G-1}.}
+\code{lambda}. When you supply \code{lambda}, \code{NULL} means \code{G-1}. The class means
+span at most \code{min(ncol(x), G-1)} dimensions (fewer when predictors are
+constant or repeat each other); a vector asked for beyond that is zero
+(a zero column of \code{discrim}) and changes no prediction.}
 
 \item{lambda}{Magnitude penalty. If you supply it, it is used as given; if \code{NULL}
 (default), it is chosen by cross-validation.}
@@ -56,8 +59,8 @@ supplied.}
 \item{nfold}{CV folds.}
 
 \item{lambda_grid}{Optional CV grid. The default is 12 values, evenly
-spaced on the log scale, from 0.02 to 2. At 2 every coefficient is zero
-and the largest class is predicted.}
+spaced on the log scale, from 0.02 to 2. At 2 (and for any \code{lambda}
+above it) every coefficient is zero and the largest class is predicted.}
 
 \item{maxit}{MM solver maximum iterations.}
 

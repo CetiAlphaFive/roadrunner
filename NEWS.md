@@ -19,6 +19,22 @@ was made against the specification: the Lean definition and worked examples were
 - **`?predict.logreg` named the wrong default.** It said `type = "response"` is the default; the code has always
   defaulted to `"link"` (log-odds), as `predict.glm()` does. The documentation is corrected; the code is unchanged.
   `?logreg` now also says that `$working.weights` are those of the last step taken, as in `glm()`.
+- **`plda()` with one predictor now gives zero at `lambda = 2`.** The documentation says that at the top of the
+  default grid every coefficient is zero and the largest class is predicted. With a single predictor (or one predictor
+  alone separating the classes) the quantity the solver compares with its threshold equals the threshold exactly, and
+  rounding decided: in 116 of 300 random data sets the coefficient came back as 1 and every class was predicted. For
+  `lambda >= 2` the discriminant vectors are now zero by rule, for both penalties, without running the solver. Fits
+  with `lambda < 2` are unchanged.
+- **`plda()` no longer repeats a direction when `K` is above the rank of the class means.** The class means span at
+  most `min(ncol(x), G - 1)` dimensions. A vector asked for beyond that should be zero, but rounding left a quantity
+  that is zero in exact arithmetic near 1e-31, and the extra vector repeated an earlier one: that direction was
+  counted twice in the distances and predictions changed (with one predictor, three classes and the default `K = 2`,
+  in 34 of 40 data sets). Such vectors are now zero columns of `discrim`: by rule beyond `min(ncol(x), G - 1)`, and
+  below that (constant or repeated predictors, classes with equal means) when the quantity is at most 1e-20 of its
+  value for the first vector plus an allowance for rounding in the centring. `$K` stays as asked. Fits with `K`
+  within the rank are identical bit for bit. Cross-validation over `K` no longer sees the repeated direction as a
+  different model, so on data with fewer predictors than `G - 1` the chosen `lambda` and `K` can change (in 41 of 132
+  such random problems; in those 41 the error on fresh data fell from 0.508 to 0.482 on average).
 
 # roadrunner 0.0.0.9106
 
