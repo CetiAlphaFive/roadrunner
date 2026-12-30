@@ -1,3 +1,45 @@
+# roadrunner 0.0.0.9106
+
+## New: `hal()`, the highly adaptive lasso, with a specification checked in Lean
+
+- **`hal()`** fits a lasso over indicator (`smoothness = 0`) or ramp (`smoothness = 1`, the default) functions of the
+  predictors and their interactions, with knots taken from the data (Benkeser and van der Laan 2016). It is the method
+  of the `hal9001` package, which left CRAN in December 2026. The basis is built in C++ and the lasso is `enet()`, so
+  the penalty is cross-validated in the same call and the outcome can be continuous, binary or counts. `predict()`
+  and `coef()` are provided; `coef()` names the basis functions that were kept, with knots in the units of the data.
+- **Rescaled predictors.** With `smoothness = 1` the basis depends on the units of the predictors, which `hal9001`
+  leaves as they are. `hal()` divides each predictor by `sqrt(12)` times its standard deviation first (`scale = TRUE`).
+  On 90 real regression datasets (up to 400 training rows and 8 columns) the test error was more than 5% lower than
+  `hal9001`'s in 64 and more than 5% higher in 4, in about a third of the time on one thread. The rule was chosen on
+  these same datasets from four candidates, so expect a little less elsewhere.
+- **A formal specification.** `dev/lean/hal` defines the basis, the lasso problem and the HAL fit in the Lean proof
+  assistant, and proves: the KKT conditions are sufficient for the optimum; a bound on the distance from the optimum
+  when they hold only approximately; the soft-threshold update is the exact minimiser in one coefficient, and a fixed
+  point of coordinate descent is a global optimum; leaving out duplicate columns loses nothing; zero-order HAL does
+  not depend on units and first-order HAL only through a penalty weight; with one predictor the zero-order basis
+  reproduces any values on the data with penalty equal to their total variation. Three worked examples have their
+  basis matrix, optimal coefficients and predictions proved exactly.
+- **What ties the code to the proofs is testing, not proof.** `tests/testthat/test-hal.R` requires `hal()` to reproduce
+  the three proved examples, the C++ basis matrix to equal a line-by-line copy of the Lean definition entry for entry,
+  and the error terms of the approximate-KKT theorem to be tiny at the fit. The proofs are for squared error; rounding,
+  the choice of knots, cross-validation and the other outcome types are not covered by them.
+- **Speed.** After the first version, `hal()` was made about 5 times as fast (geometric mean over the 16 timings below),
+  and uses less memory. Predictions agree with the first version to about 3e-13, and do not depend on the number of
+  threads. Seconds for one call before and after, simulated data, median of 3 runs on an Intel i7-10700K:
+
+  | rows x predictors, `max_degree` | `smoothness` | 1 thread | 8 threads |
+  |---|---|---|---|
+  | 500 x 4, 3 | 1 | 1.01, now 0.62 | 0.61, now 0.14 |
+  | 500 x 4, 3 | 0 | 1.17, now 0.78 | 0.74, now 0.18 |
+  | 1000 x 6, 3 | 1 | 9.12, now 2.51 | 6.79, now 0.99 |
+  | 1000 x 6, 3 | 0 | 10.55, now 3.45 | 7.96, now 0.85 |
+  | 2000 x 8, 2 | 1 | 15.38, now 4.11 | 11.82, now 2.17 |
+  | 2000 x 8, 2 | 0 | 39.60, now 8.83 | 30.68, now 2.31 |
+  | 5000 x 5, 2 | 1 | 13.97, now 2.21 | 9.37, now 0.78 |
+  | 5000 x 5, 2 | 0 | 200.51, now 40.92 | 143.42, now 8.75 |
+
+- Not yet there: tuning through `rr_tune()`, use as a `meep()` learner, smoothness above 1, and sparse input.
+
 # roadrunner 0.0.0.9105
 
 ## `enet()` with squares and interactions

@@ -111,6 +111,11 @@ reference:
   - summary.enet
   - plot.enet
   - enet_assess
+- title: "Highly adaptive lasso: hal()"
+  desc: "A lasso over indicator or ramp basis functions with knots at the data (Benkeser & van der Laan 2016), fitted by enet(); specified and partly proved in Lean (dev/lean/hal)."
+  contents:
+  - hal
+  - predict.hal
 - title: "Classification tree: cart()"
   desc: "A single CART classification tree (Gini, pruning at cp) with native factor splits; the same tree as rpart(method = \"class\") on complete data."
   contents:
