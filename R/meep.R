@@ -347,6 +347,46 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   as.integer(cl_fold[cl])
 }
 
+# The folds of a learner's own cross-validation when it is given clusters (bgam(), plda(),
+# and enet() through meep's adapter): the clusters present among the rows it was given are
+# dealt into folds by build_folds(), the construction of meep()'s outer folds, so that all
+# rows of a cluster are in one fold. Lean: `subFold` (RR/Meep/Inner.lean) is this dealing;
+# `subFold_respects` and `card_subFold` say that it keeps clusters together and that the
+# folds hold equally many clusters, up to one; `inner_honest_cluster` is what follows for
+# the validation predictions. With fewer clusters than `nfold` every cluster is a fold of
+# its own. The order is drawn from R's random-number stream as it stands; the caller sets
+# the seed.
+.rr_cluster_folds <- function(cluster, nfold, prefix, min_folds = 2L) {
+  if (anyNA(cluster))
+    stop(prefix, ": `cluster` must not have missing values.", call. = FALSE)
+  ncl <- length(unique(as.character(cluster)))
+  if (ncl < min_folds)
+    stop(prefix, ": cross-validation with `cluster` needs at least ", min_folds,
+         " clusters (got ", ncl, ").", call. = FALSE)
+  build_folds(length(cluster), min(as.integer(nfold), ncl), cluster = cluster)
+}
+
+# Evaluate `expr` with R's random-number stream seeded, and put the stream back after.
+.meep_seeded <- function(seed, expr) {
+  if (is.null(seed)) return(expr)
+  old <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+  on.exit(if (is.null(old)) rm(".Random.seed", envir = globalenv())
+          else assign(".Random.seed", old, envir = globalenv()))
+  set.seed(seed)
+  expr
+}
+
+# The clusters of the rows a learner is fitted on, added to its settings for the learners
+# that cross-validate inside their own fit. Not when rr_tune() tunes the learner: it is
+# given the clusters in its control.
+.meep_inner_cv <- c("bgam", "plda", "enet", "lasso", "ridge")
+.meep_inner_cluster <- function(hp, lname, cluster, rows = NULL) {
+  if (is.null(cluster) || !(lname %in% .meep_inner_cv) || !is.null(hp$tune)) return(hp)
+  hp <- as.list(hp)
+  hp$cluster <- if (is.null(rows)) cluster else cluster[rows]
+  hp
+}
+
 # A fold vector given together with `cluster`: every cluster must lie in one
 # fold. This is `RespectsClusters cl f` of dev/lean/core/RR/Meep/Crossfit.lean,
 # the hypothesis of `oof_honest_cluster`; when it fails, a row of a cluster
@@ -732,6 +772,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                          list(encoding_spec = .meep_default_spec(X, "plda", encoding, encoding_spec)))
         # plda has no `family` or `weights` argument; never pass them.
         extra <- utils::modifyList(as.list(plda_args), as.list(hp))
+        if (!is.null(extra$tune)) extra$cluster <- NULL   # rr_tune() has the clusters
         args <- c(base_args, extra[setdiff(names(extra), names(base_args))])
         do.call(plda, args)
       },
@@ -766,6 +807,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
         if (is.null(user_hp$mstop) && is.null(user_hp$tune) && !isTRUE(user_hp$.choose))
           user_hp$mstop <- user_hp$mstop_max %||% 300L
         user_hp$.choose <- NULL
+        # the clusters are for bgam's own folds: not with folds given, nor with rr_tune()
+        if (!is.null(user_hp$foldid) || !is.null(user_hp$tune)) user_hp$cluster <- NULL
         args <- c(base_args,
                   user_hp[setdiff(names(user_hp), names(base_args))])
         do.call(bgam, args)
@@ -924,6 +967,14 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                  if (!is.null(alpha)) "alpha")
       user <- utils::modifyList(user[setdiff(names(user), owned)], as.list(hp))
       if (!is.null(alpha)) base$alpha <- alpha
+      # enet() has no `cluster`: with clusters, its cross-validation of lambda gets folds
+      # that keep them together, unless the user gave folds or switched it off
+      cl_in <- user$cluster
+      user$cluster <- NULL
+      if (!is.null(cl_in) && is.null(user$foldid) && is.null(user$tune) &&
+          !identical(as.numeric(user$nfolds), 0))
+        user$foldid <- .meep_seeded(user$seed %||% seed,
+          .rr_cluster_folds(cl_in, user$nfolds %||% 5L, "enet", min_folds = 3L))
       do.call(enet, c(base, seed_default(user),
                       thread_default(user, "nthreads"),
                       front_end(user, X, "enet"), user))
@@ -1240,7 +1291,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   Nothing is tuned; `bgam` runs `mstop_max` (300) steps unless `bgam_args` has `mstop`.
 #'
 #' By default `ares` and `krls` are tuned by [rr_tune()], and `bgam` and `plda` choose `mstop`
-#' and `lambda` by cross-validation, as they do on their own; the others are not tuned.
+#' and `lambda` by cross-validation, as they do on their own (with `cluster`, in folds of whole
+#' clusters); the others are not tuned.
 #' With `tune.control` every learner that has settings is tuned by [rr_tune()], also
 #' `frf`, `bart`, `boosted_trees` and `enet`: once per family of nuisance on all rows
 #' (`"once"`), or separately in every fold (`"per_fold"`). Arguments in a learner's `*_args`
@@ -1616,9 +1668,15 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   (otherwise rows of a cluster would train the model that predicts the
 #'   others). The clusters are also passed to the tuning by [rr_tune()]
 #'   (`ares` and `krls` by default, every tuned learner with `tune.control`),
-#'   which keeps them together in its own folds; the cross-validation that
-#'   `bgam` and `plda` run inside their own fit when no `tune.control` is
-#'   given does not know about them.
+#'   which keeps them together in its own folds, and to the cross-validation
+#'   that `bgam`, `plda`, `enet`, `lasso` and `ridge` run inside their own fit
+#'   (of `mstop`, of `lambda` and `K`, of `lambda`): there too whole clusters
+#'   are dealt into the folds, among the rows the learner is fitted on, in
+#'   every fold, for `tune = "once"` and in the fits that `predict()` uses.
+#'   A learner's own `cluster` or `foldid` in its `*_args` is not needed. With
+#'   too few clusters among the rows of a fit for that (fewer than two, three
+#'   for `enet`), or when `plda` would have to validate on every row of a
+#'   class, that learner fails there and is reported in `fold_failures`.
 #' @param weights Optional length-n case weights, forwarded to every base
 #'   fit and into the NNLS stacking objective. Not supported by `plda` or
 #'   `tabpfn`, nor by `bart` for a binomial nuisance (an error before any
@@ -2271,7 +2329,7 @@ meep <- function(X, y, treatment = NULL,
         verbose, bgam_args = bgam_args, plda_args = plda_args,
         quiet = if (learners_is_builtin)
           intersect(learners, .meep_new_learner_names) else character(),
-        skip = tunable)
+        skip = tunable, cluster = if (learners_is_builtin) cluster)
       for (lname in tunable) {
         if (!.meep_learner_family_ok(lname, fam_key, TRUE)) next
         got <- .meep_tune_learner(learner_specs[[match(lname, learner_names)]], lname, X,
@@ -2414,6 +2472,7 @@ meep <- function(X, y, treatment = NULL,
           else .meep_pick_hp(tune, frozen, lname,
                              Xtr, ytr, fam, wtr,
                              ares_args, krls_args)
+          if (learners_is_builtin) hp <- .meep_inner_cluster(hp, lname, cluster, tr)
           spec$fit(Xtr, ytr, fam, wtr, hp)
         }, error = function(e) e)
         if (inherits(fit_l, "error")) {
@@ -2636,6 +2695,7 @@ meep <- function(X, y, treatment = NULL,
         else if (lname %in% tunable)
           .meep_tune_hp(tune_with, if (is.null(rows)) cluster else cluster[rows])
         else list()
+        if (learners_is_builtin) hp <- .meep_inner_cluster(hp, lname, cluster, rows)
         fm <- tryCatch(learner_specs[[li]]$fit(Xf, rf, N$fam, wf, hp),
                        error = function(e) e)
         if (inherits(fm, "error")) {
@@ -2693,7 +2753,8 @@ meep <- function(X, y, treatment = NULL,
                       tune_with = tune_with,
                       strict_predict = strict_predict,
                       nuisances_given = nuisances_given,
-                      char_levels = chr_levels)
+                      char_levels = chr_levels,
+                      builtin = learners_is_builtin)
   class(out) <- "meep"
   out
 }
@@ -2707,7 +2768,8 @@ meep <- function(X, y, treatment = NULL,
 .meep_freeze_hyperparams <- function(X, y, family, weights, learner_names,
                                      ares_args, krls_args, verbose,
                                      bgam_args = list(), plda_args = list(),
-                                     quiet = character(), skip = character()) {
+                                     quiet = character(), skip = character(),
+                                     cluster = NULL) {
   frozen <- list()
   for (lname in setdiff(learner_names, skip)) {
     if (identical(lname, "bgam")) {
@@ -2715,6 +2777,8 @@ meep <- function(X, y, treatment = NULL,
       base_bgam <- c(list(x = X, y = y, family = family),
                      if (!is.null(weights)) list(weights = weights))
       extra_bgam <- bgam_args[setdiff(names(bgam_args), names(base_bgam))]
+      # the cross-validation of mstop keeps the clusters together
+      if (!is.null(cluster) && is.null(extra_bgam$foldid)) extra_bgam$cluster <- cluster
       args <- c(base_bgam, extra_bgam)
       fit <- tryCatch(do.call(bgam, args), error = function(e) e)
       if (inherits(fit, "error")) {
@@ -2740,6 +2804,8 @@ meep <- function(X, y, treatment = NULL,
         yf <- factor(y, levels = sort(unique(y)))
         base_plda <- list(x = X, y = yf)
         extra_plda <- plda_args[setdiff(names(plda_args), names(base_plda))]
+        # the cross-validation of lambda and K keeps the clusters together
+        if (!is.null(cluster)) extra_plda$cluster <- cluster
         args <- c(base_plda, extra_plda)
         fit <- tryCatch(do.call(plda, args), error = function(e) e)
         if (inherits(fit, "error")) {
@@ -2928,6 +2994,9 @@ predict.meep <- function(object, newdata,
         .meep_tune_hp(object$.train$tune_with,
                       if (is.null(rows)) object$cluster else object$cluster[rows])
       else list()
+      # a refit that cross-validates inside the learner keeps the clusters together
+      if (isTRUE(object$.train$builtin))
+        hp <- .meep_inner_cluster(hp, lname, object$cluster, rows)
       # BUG-018 (v0.0.0.9055): for arm-restricted refits (mu0 / mu1),
       # `rows` selects the treatment-arm subset; weights must be sliced
       # to match, otherwise the learner errors length(weights) !=

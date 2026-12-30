@@ -24,6 +24,7 @@ plda(x, ...)
   encoding = c("onehot", "means", "integer", "auto"),
   encoding_spec = NULL,
   nthreads = 0L,
+  cluster = NULL,
   tune = NULL,
   ...
 )
@@ -91,6 +92,17 @@ from \code{getOption("roadrunner.nthreads")} when set) uses
 \code{RcppParallel::defaultNumThreads()}. The predictors are standardised on
 the threads and, in cross-validation, the penalty values of a fold run
 side by side. The fit is byte-identical for every \code{nthreads}.}
+
+\item{cluster}{Optional vector that names a cluster for each row (no missing values), for
+the cross-validation of \code{lambda} and \code{K}: whole clusters are dealt into the \code{nfold}
+folds, so that the rows of a cluster are never split between the fitting and the
+held-out part of a fold. Use it when rows of a cluster are dependent (repeated
+measurements, duplicated rows): with folds drawn over the rows the held-out error is
+then too low and too small a penalty is chosen. The folds hold equally many clusters,
+up to one, and are not stratified by class (it is an error when a fold holds every row
+of a class); with fewer clusters than \code{nfold} every cluster is a fold. The folds used
+are returned in \verb{$cv$foldid}. Ignored when \code{lambda} is supplied. \code{NULL} (default):
+folds are drawn over the rows, within each class. \code{\link[=meep]{meep()}} passes its \code{cluster} here.}
 
 \item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
 settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your

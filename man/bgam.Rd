@@ -44,6 +44,7 @@ bgam(x, ...)
   seed = NULL,
   nthreads = 0L,
   foldid = NULL,
+  cluster = NULL,
   tune = NULL,
   ...
 )
@@ -173,6 +174,17 @@ Results are byte-identical across all \code{nthreads} values.}
 \item{foldid}{Optional fold numbers, one per row, for the cross-validation of \code{mstop}, or a
 logical vector with \code{TRUE} for the rows of one validation set that chooses it,
 in place of \code{nfold} and \code{seed.cv}.}
+
+\item{cluster}{Optional vector that names a cluster for each row (no missing values), for
+the cross-validation of \code{mstop}: whole clusters are dealt into the \code{nfold} folds, so
+that the rows of a cluster are never split between the fitting and the held-out part
+of a fold. Use it when rows of a cluster are dependent (repeated measurements,
+duplicated rows): with folds drawn over the rows the held-out loss is then too low and
+too many steps are chosen. The folds hold equally many clusters, up to one, and are
+not stratified by class; with fewer clusters than \code{nfold} every cluster is a fold.
+The folds used are returned in \verb{$cv$foldid}. Not together with \code{foldid}; ignored when
+\code{mstop} is supplied. \code{NULL} (default): folds are drawn over the rows. \code{\link[=meep]{meep()}} passes
+its \code{cluster} here.}
 
 \item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
 settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}; an argument you supply keeps your

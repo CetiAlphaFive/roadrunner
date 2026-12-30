@@ -158,6 +158,27 @@ assert all(v <= J["tol"] for v in score(J["Zs"], J["ys"], J["w"], fr([0, 0])))  
 Kx = dict(cl=[0, 0, 1, 1, 2, 2], good=[0, 0, 1, 1, 0, 0], bad=[0, 1, 0, 1, 0, 1])
 respects = lambda cl, f: all(f[i] == f[j] for i in range(len(cl)) for j in range(len(cl)) if cl[i] == cl[j])
 assert respects(Kx["cl"], Kx["good"]) and not respects(Kx["cl"], Kx["bad"])
+# exL: inner folds of a learner called for one outer fold, with clusters. Twelve rows in six
+# clusters; outer fold 1 holds clusters 1 and 4. The learner is given the other seven rows
+# and deals the four clusters present among them into two inner folds along a shuffled
+# order of those clusters. `ord` is R's `set.seed(0); sample.int(4)` (plda() always uses
+# seed 0; bgam() with seed.cv = 0), `rord` is `set.seed(1); sample.int(7)`, the order of
+# the seven rows that the row-level folds used before were dealt along.
+Lx = dict(cl=[0, 0, 1, 1, 1, 2, 3, 3, 4, 4, 5, 5], outer=[0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0],
+          k=1, K=2, ord=[2, 1, 4, 3], rord=[1, 4, 7, 2, 5, 3, 6])
+Lx["tr"] = [i for i in range(12) if Lx["outer"][i] != Lx["k"]]
+Lx["ucl"] = list(dict.fromkeys(Lx["cl"][i] for i in Lx["tr"]))        # clusters present, first seen first
+Lx["m"] = len(Lx["ucl"])
+Lx["cpos"] = {Lx["ucl"][o - 1]: p for p, o in enumerate(Lx["ord"])}     # position of each cluster present
+Lx["cfold"] = {c: p % Lx["K"] for c, p in Lx["cpos"].items()}
+Lx["fold"] = [Lx["cfold"][Lx["cl"][i]] if i in Lx["tr"] else 0 for i in range(12)]   # 0 outside (unused)
+Lx["rfold"] = [0] * 12
+for p, o in enumerate(Lx["rord"]):
+    Lx["rfold"][Lx["tr"][o - 1]] = p % Lx["K"]
+on = lambda rows, cl, f: all(f[i] == f[j] for i in rows for j in rows if cl[i] == cl[j])
+assert respects(Lx["cl"], Lx["outer"]) and on(Lx["tr"], Lx["cl"], Lx["fold"])
+assert not on(Lx["tr"], Lx["cl"], Lx["rfold"])
+assert Lx["cl"][0] == Lx["cl"][1] and Lx["rfold"][0] != Lx["rfold"][1]
 
 # ---- output -----------------------------------------------------------------
 q = lambda v: f"{v.numerator}/{v.denominator}" if v.denominator != 1 else f"{v.numerator}"
@@ -168,6 +189,7 @@ ivec = lambda xs: "![" + ", ".join(str(v) for v in xs) + "]"
 
 HEADER = r"""import RR.Meep.Crossfit
 import RR.Meep.Folds
+import RR.Meep.Inner
 import RR.Meep.Stack
 import RR.Meep.Calibrate
 import RR.Meep.Simple
@@ -196,6 +218,9 @@ import RR.Meep.Simple
   vector in the small units.
 * `exK`: a fold vector with clusters: one that keeps them together, one that
   does not.
+* `exL`: the inner folds of a learner called for one outer fold, with
+  clusters: the clusters present among its training rows dealt into two inner
+  folds, and row-level inner folds that split a cluster.
 
 The same numbers are in `tests/testthat/data/lean-meep-golden.R`, and the
 package tests require `meep()` and its internal functions to reproduce them.
@@ -474,6 +499,76 @@ theorem exK.bad_splits : ¬ RespectsClusters exK.cl exK.bad := by
 theorem exK.bad_leak : exK.cl 0 = exK.cl 1 ∧ (1 : Fin 6) ∈ trainRows exK.bad univ (exK.bad 0) := by
   decide +kernel
 """)
+    L.append("/-! ### Example `exL`: inner folds with clusters -/\n")
+    m = Lx["m"]
+    cposv = [Lx["cpos"].get(c, 0) for c in range(6)]
+    inv = sorted(Lx["cpos"], key=Lx["cpos"].get)
+    counts = [sum(1 for c in Lx["cfold"] if Lx["cfold"][c] == k) for k in range(Lx["K"])]
+    L.append(f"""def exL.cl : Fin 12 → Fin 6 := {ivec(Lx['cl'])}
+/-- The outer folds; they keep the clusters together. -/
+def exL.outer : Fin 12 → Fin 2 := {ivec(Lx['outer'])}
+/-- The rows the learner is given for outer fold {Lx['k']}. -/
+abbrev exL.tr : Finset (Fin 12) := trainRows exL.outer univ {Lx['k']}
+
+theorem exL.outer_respects : RespectsClusters exL.cl exL.outer := by
+  unfold RespectsClusters; decide +kernel
+
+theorem exL.tr_eq : exL.tr = {{{', '.join(str(i) for i in Lx['tr'])}}} := by decide +kernel
+
+/-- The clusters present among those rows. -/
+theorem exL.clusters : exL.tr.image exL.cl = {{{', '.join(str(c) for c in sorted(Lx['ucl']))}}} := by
+  decide +kernel
+
+/-- The position (from zero) of each cluster present in the shuffled order of
+those clusters (the entries for the two absent clusters are not used). -/
+def exL.cpos : {{c // c ∈ exL.tr.image exL.cl}} ≃ Fin {m} where
+  toFun c := ({ivec(cposv)} : Fin 6 → Fin {m}) c.1
+  invFun := ![{', '.join(f'⟨{c}, by decide +kernel⟩' for c in inv)}]
+  left_inv := by decide +kernel
+  right_inv := by decide +kernel
+
+/-- The inner folds (zero for the rows of outer fold {Lx['k']}, which are not given). -/
+def exL.inner : Fin 12 → ℕ := {ivec(Lx['fold'])}
+
+theorem exL.inner_eq : ∀ i, subFold {Lx['K']} exL.tr exL.cl exL.cpos i = exL.inner i := by
+  decide +kernel
+
+/-- They keep the clusters of the training rows together (`subFold_respects`,
+here checked directly). -/
+theorem exL.inner_respects : RespectsClustersOn exL.tr exL.cl exL.inner := by
+  unfold RespectsClustersOn; decide +kernel
+
+/-- Each inner fold holds two of the four clusters (`card_subFold`). -/
+theorem exL.inner_counts : ∀ k : Fin {Lx['K']},
+    (univ.filter fun c : {{c // c ∈ exL.tr.image exL.cl}} => (exL.cpos c).val % {Lx['K']} = k.val).card
+      = ({ivec(counts)} : Fin {Lx['K']} → ℕ) k := by
+  decide +kernel
+
+/-- Inner folds dealt over the seven rows, as before the clusters were passed on. -/
+def exL.rowFold : Fin 12 → ℕ := {ivec(Lx['rfold'])}
+
+/-- They split a cluster. -/
+theorem exL.rowFold_splits : ¬ RespectsClustersOn exL.tr exL.cl exL.rowFold := by
+  unfold RespectsClustersOn; decide +kernel
+
+/-- Rows 0 and 1 are of one cluster, and row 1 trains the inner model that
+predicts row 0: `inner_cluster_leak` applies. -/
+theorem exL.rowFold_leak : exL.cl 0 = exL.cl 1 ∧
+    (1 : Fin 12) ∈ trainRows exL.rowFold exL.tr (exL.rowFold 0) ∧
+    2 ≤ (trainRows exL.rowFold exL.tr (exL.rowFold 0)).card := by
+  decide +kernel
+
+/-- With the cluster-level inner folds, whatever is done to the data of the
+rows of row 0's cluster and of the outer fold, the inner validation
+prediction of row 0 stays the same, for every learner that uses its training
+rows only. -/
+theorem exL.honest {{D α P : Type*}} {{L : Learner (Fin 12) D α P}} (hL : L.Local)
+    {{d d' : Fin 12 → D}} (x : Fin 12 → α)
+    (hd : ∀ j, exL.outer j ≠ {Lx['k']} → exL.cl j ≠ exL.cl 0 → d j = d' j) :
+    oof L (subFold {Lx['K']} exL.tr exL.cl exL.cpos) exL.tr d x 0
+      = oof L (subFold {Lx['K']} exL.tr exL.cl exL.cpos) exL.tr d' x 0 :=
+  nested_subFold_honest hL exL.outer univ {Lx['k']} {Lx['K']} exL.cpos x (by decide +kernel) hd
+""")
     L.append("end RR.Meep\n")
     return "\n".join(L)
 
@@ -529,7 +624,13 @@ list(
   exJ = list(scale = {q(J['scale'])}, tol = {q(J['tol'])},
     {r_plain(J)[5:]},
   exK = list(cluster = {rvec([F(v + 1) for v in Kx['cl']])},
-    good = {rvec([F(v + 1) for v in Kx['good']])}, bad = {rvec([F(v + 1) for v in Kx['bad']])})
+    good = {rvec([F(v + 1) for v in Kx['good']])}, bad = {rvec([F(v + 1) for v in Kx['bad']])}),
+  exL = list(cluster = {rvec([F(v + 1) for v in Lx['cl']])},
+    outer = {rvec([F(v + 1) for v in Lx['outer']])}, k = {Lx['k'] + 1}, K = {Lx['K']},
+    train = {rvec([F(i + 1) for i in Lx['tr']])},
+    ord = {rvec([F(v) for v in Lx['ord']])}, row_ord = {rvec([F(v) for v in Lx['rord']])},
+    inner = {rvec([F(Lx['fold'][i] + 1) for i in Lx['tr']])},
+    row_inner = {rvec([F(Lx['rfold'][i] + 1) for i in Lx['tr']])})
 )
 """
 

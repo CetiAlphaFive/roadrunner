@@ -32,6 +32,16 @@ plda <- function(x, ...) UseMethod("plda")
 #' @param autotune Deprecated: leave it out. `TRUE` cross-validates also when `lambda` is
 #'   supplied.
 #' @param nfold CV folds.
+#' @param cluster Optional vector that names a cluster for each row (no missing values), for
+#'   the cross-validation of `lambda` and `K`: whole clusters are dealt into the `nfold`
+#'   folds, so that the rows of a cluster are never split between the fitting and the
+#'   held-out part of a fold. Use it when rows of a cluster are dependent (repeated
+#'   measurements, duplicated rows): with folds drawn over the rows the held-out error is
+#'   then too low and too small a penalty is chosen. The folds hold equally many clusters,
+#'   up to one, and are not stratified by class (it is an error when a fold holds every row
+#'   of a class); with fewer clusters than `nfold` every cluster is a fold. The folds used
+#'   are returned in `$cv$foldid`. Ignored when `lambda` is supplied. `NULL` (default):
+#'   folds are drawn over the rows, within each class. [meep()] passes its `cluster` here.
 #' @param lambda_grid Optional CV grid. The default is 12 values, evenly
 #'   spaced on the log scale, from 0.02 to 2. At 2 (and for any `lambda`
 #'   above it) every coefficient is zero and the largest class is predicted.
@@ -68,7 +78,10 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
                          na.action = c("impute", "omit"),
                          encoding = c("onehot", "means", "integer", "auto"),
                          encoding_spec = NULL,
-                         nthreads = 0L, tune = NULL, ...) {
+                         nthreads = 0L, cluster = NULL, tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE) && !is.null(cluster))
+    stop("plda: with `tune`, give the clusters to rr_tune() (its `cluster` argument), ",
+         "which keeps them together in its folds.", call. = FALSE)
   if (!is.null(tune) && !identical(tune, FALSE))
     return(.tune_from_fitter("plda", tune, match.call(), environment(), x, y))
   # Save and restore the global RNG state so plda() does not leave .Random.seed
@@ -153,6 +166,12 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   if (length(na_cat_rows)) x[na_cat_rows, 1L] <- NA_real_
   na_res <- .rr_na_action_x(x, y = y, na.action = na.action,
                             prefix = "plda", min_rows = 3L, force_medians = na_force)
+  if (!is.null(cluster)) {
+    if (length(cluster) != length(y) || anyNA(cluster))
+      stop("plda: cluster must have one value per row and no missing values.",
+           call. = FALSE)
+    if (!is.null(na_res$keep)) cluster <- cluster[na_res$keep]
+  }
   x <- na_res$x
   y <- na_res$y
   # `na.medians` comes SOLELY from the shared helper, which returns NULL when
@@ -201,7 +220,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   choose_lambda <- if (is.null(autotune)) is.null(lambda) else isTRUE(autotune)
   if (choose_lambda) {
     min_class <- min(class_counts)
-    if (nfold > min_class)
+    if (is.null(cluster) && nfold > min_class)
       stop(sprintf(
         paste0("plda: `nfold` (%d) exceeds the smallest class count ",
                "(%d). Stratified CV cannot place every class into ",
@@ -239,7 +258,7 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   nthreads_used <- 1L
   if (choose_lambda) {
     cv <- .plda_cv(x, yint, G, K, penalty, pen_code, lam2, nfold,
-                   lambda_grid, maxit, tol, nthreads_eff, tune_K)
+                   lambda_grid, maxit, tol, nthreads_eff, tune_K, cluster)
     lambda <- cv$lambda; K <- cv$K
     nthreads_used <- cv$nthreads_used
   } else if (is.null(lambda)) {
@@ -295,7 +314,8 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
 # is a trailing argument with a default of 1L so existing positional callers
 # (e.g. tests calling .plda_cv directly) remain valid and deterministic.
 .plda_cv <- function(x, yint, G, K, penalty, pen_code, lam2, nfold,
-                     lambda_grid, maxit, tol, nthreads = 1L, tune_K = TRUE) {
+                     lambda_grid, maxit, tol, nthreads = 1L, tune_K = TRUE,
+                     cluster = NULL) {
   # Save and restore the global RNG state so this call does not leak a seed
   # change to the caller — consistent with .krls_lambdasearch.
   # MUST be the very first statements: an Rcpp export creates .Random.seed via RNGScope/GetRNGstate(), so
@@ -314,9 +334,26 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   # the >= 2-per-class guarantee from plda.default this means no training fold
   # can lose a class. Still deterministic — set.seed(0L) fixes the sampling.
   folds <- integer(n)
-  for (g in seq_len(G)) {
-    ig <- which(yint == g)
-    folds[ig] <- sample(rep_len(seq_len(nfold), length(ig)))
+  if (is.null(cluster)) {
+    for (g in seq_len(G)) {
+      ig <- which(yint == g)
+      folds[ig] <- sample(rep_len(seq_len(nfold), length(ig)))
+    }
+  } else {
+    # Whole clusters are dealt into the folds, as meep() deals its own (Lean: `subFold`,
+    # `subFold_respects`, `inner_honest_cluster` in RR/Meep/Inner.lean). The folds cannot
+    # be stratified by class as well, so the fitting part of every fold is checked: it
+    # needs rows of every class.
+    folds <- .rr_cluster_folds(cluster, nfold, "plda")
+    nfold <- max(folds)
+    for (f in seq_len(nfold)) {
+      miss <- setdiff(seq_len(G), yint[folds != f])
+      if (length(miss))
+        stop(sprintf(paste0("plda: with `cluster`, cross-validation fold %d holds every row of ",
+                            "class %d of %d, so nothing is left to fit that class on. Use more, ",
+                            "smaller folds (`nfold`), or supply `lambda`."),
+                     f, miss[1L], G), call. = FALSE)
+    }
   }
 
   res <- plda_cv_inner_cpp(x, as.integer(yint), as.integer(folds),
@@ -341,9 +378,10 @@ plda.default <- function(x, y, K = NULL, lambda = NULL,
   best_K <- if (tune_K) best_col else K
   tied_rows <- which(err[, best_col] == min(err))
   best_row <- max(tied_rows)
-  list(lambda = lambda_grid[best_row], K = best_K,
-       grid = lambda_grid, errors = err[, best_col],
-       nthreads_used = as.integer(res$nthreads_used))
+  c(list(lambda = lambda_grid[best_row], K = best_K,
+         grid = lambda_grid, errors = err[, best_col],
+         nthreads_used = as.integer(res$nthreads_used)),
+    if (!is.null(cluster)) list(foldid = folds))
 }
 
 #' @param formula A model formula; response on the left, predictors on the right.

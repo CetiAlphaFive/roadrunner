@@ -4,6 +4,25 @@
 
 The items left open in 0.0.0.9107. As before, the Lean definition and worked examples were settled first, then the code.
 
+- **`meep()` with `cluster`: the cross-validation inside `bgam`, `plda` and `enet` now keeps clusters whole.** `meep()`
+  kept every cluster in one of its own folds, but `bgam()` (choosing `mstop`), `plda()` (choosing `lambda` and `K`) and
+  `enet()` / `lasso` / `ridge` (choosing `lambda`) then drew the folds of their own cross-validation over the rows they
+  were given, so rows of one cluster sat on both sides of an inner fold. The out-of-fold predictions stayed honest, but
+  with dependent rows in a cluster the inner held-out loss was too low and the most flexible setting won (with exact
+  copies in a cluster `bgam` always ran to `mstop_max`). `meep()` now hands the clusters of the rows of every fit (each
+  fold, `tune = "once"` on all rows, the final and `predict()` fits) to these learners, which deal whole clusters into
+  their folds with the construction of `meep()`'s own folds. Results of `meep()` change only when `cluster` is given and
+  one of these learners is used; without `cluster` they are identical. In a simulation with clusters of near-copies the
+  squared error on new clusters fell from 0.76 to 0.67 for `bgam` and the Brier score from 0.226 to 0.212 for `plda`;
+  with loosely related rows in a cluster the differences were within noise for `bgam` and smaller for `plda`. A learner
+  that cannot be validated this way in some fit (fewer than two clusters among its rows, three for `enet`; for `plda`, a
+  fold holding every row of a class) fails there and is listed in `fold_failures`.
+- **`bgam()` and `plda()` have a `cluster` argument.** With it the folds of their cross-validation are dealt over whole
+  clusters (equally many per fold, up to one; every cluster a fold when there are fewer clusters than `nfold`) and
+  returned in `$cv$foldid`. They are not stratified by class; `plda()` stops when a fold would hold every row of a
+  class. `cluster = NULL` (the default) gives the same folds and the same fit as before, bit for bit. With `tune`, give
+  the clusters to `rr_tune()` instead (an error says so); in `bgam()` give `cluster` or `foldid`, not both.
+
 # roadrunner 0.0.0.9107
 
 ## Fixes found by the Lean specifications
