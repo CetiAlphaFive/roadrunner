@@ -26,6 +26,7 @@ accuracy work something fixed to check against.
 | `ferns()` | `RR/Ferns/` | [README-ferns.md](README-ferns.md) | `tests/testthat/test-lean-ferns.R` |
 | `frf()` (regression, classification and probability forests) | `RR/Frf/` | [README-frf.md](README-frf.md) | `tests/testthat/test-lean-frf.R` |
 | `boosted_trees()` (the fit without random draws; target statistics) | `RR/Boost/` | [README-boost.md](README-boost.md) | `tests/testthat/test-lean-boost.R` |
+| `bgam()` (B-spline basis, penalty, the boosting step for both families, degrees of freedom) | `RR/Bgam/` | [README-bgam.md](README-bgam.md) | `tests/testthat/test-lean-bgam.R` |
 
 ## Layout
 
