@@ -1,3 +1,11 @@
+# roadrunner 0.0.0.9107
+
+## Fixes found by the Lean specifications
+
+`dev/lean/core` now holds a Lean specification of every learner (what is proved and what is only tested is in its
+`README` files; `tests/testthat/test-lean-*.R` tie the code to it). Writing them turned up the faults below. Each fix
+was made against the specification: the Lean definition and worked examples were settled first, then the code.
+
 # roadrunner 0.0.0.9106
 
 ## New: `hal()`, the highly adaptive lasso, with a specification checked in Lean
