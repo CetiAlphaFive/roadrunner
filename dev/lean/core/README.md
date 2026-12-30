@@ -21,6 +21,7 @@ accuracy work something fixed to check against.
 | `logreg()` | `RR/Logreg/` | [README-logreg.md](README-logreg.md) | `tests/testthat/test-lean-logreg.R` |
 | `lda()`, `qda()` | `RR/Lda/` | [README-lda.md](README-lda.md) | `tests/testthat/test-lean-lda.R` |
 | `plda()` | `RR/Plda/` | [README-plda.md](README-plda.md) | `tests/testthat/test-lean-plda.R` |
+| `krls()` | `RR/Krls/` | [README-krls.md](README-krls.md) | `tests/testthat/test-lean-krls.R` |
 
 ## Layout
 
