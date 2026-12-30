@@ -1,6 +1,6 @@
 # The faster routes of hal() through the path fitter (src/hal_scan.h, hal_sums.h,
-# hal_paths.h, hal_cols.h, hal_eta.h, hal_bits.h, and the descent on cross
-# products in enet_path.h).
+# hal_paths.h, hal_cols.h, hal_eta.h, hal_bits.h, hal_inner.h, and the descent on
+# cross products in enet_path.h), and its basis on several threads (hal_basis.h).
 #
 # hal() hands the fitter the nonzero cells and the coordinate sets of its basis
 # as attributes of the matrix. The same matrix without them is solved by the
@@ -46,6 +46,8 @@ shapes <- list(
   list("bits, rows not a multiple of eight", 403, 3, 0, 2, c(60, 30)),
   # more columns than that: descent on the rows, sums on the knot grid
   list("grid sums, ramps", 120, 4, 1, 3, c(30, 15, 6)),
+  # the same with inner cycles on the products of the nonzero members
+  list("inner products, ramps", 300, 4, 1, 3, c(50, 25, 10)),
   # knot grids larger than the data: sparse dot products
   list("dot products, indicators", 120, 4, 0, 3, c(100, 50, 25)),
   # few enough columns for the ordinary cross products
@@ -145,4 +147,50 @@ test_that("attributes that do not describe the matrix are ignored", {
     bad <- sets; bad[[2]][[1]] <- 9L
     same(given(H, cells, bad), ref, "no such predictor")
   }
+})
+
+test_that("inner cycles on cross products agree with weights, limits and long paths", {
+  d <- friedman(300, 4, 27)
+  k <- c(50, 25, 10)
+  w <- rep(c(1, 2, 0.5, 1), 75)
+  expect_same_fit(both(d, 1, 3, k, 2, weights = w), "weights")
+  expect_same_fit(both(d, 1, 3, k, 2, intercept = FALSE), "no intercept")
+  # the first lambdas leave every coefficient at zero
+  expect_same_fit(both(d, 1, 3, k, 2, lambda = 10^seq(2, -3, length.out = 25)), "null models")
+  fit <- function(nt) {
+    f <- hal(d$x, d$y, max_degree = 3, num_knots = k, seed = 1, nthreads = nt)$fit
+    f$nthreads_used <- NULL
+    f
+  }
+  one <- fit(1)
+  for (nt in c(2, 4)) expect_identical(fit(nt), one)
+})
+
+test_that("the basis does not depend on the threads", {
+  set.seed(28)
+  g <- matrix(runif(900), 300)
+  # a repeated predictor, a coarse one and a constant one: columns to drop
+  x <- cbind(g, g[, 2], round(g[, 3], 1), 1)
+  make <- function(z, kn, s, reduce, nt) {
+    des <- roadrunner:::hal_design_cpp(z, kn$cols, kn$knots, s, reduce, nt)
+    list(des, roadrunner:::hal_dense_cpp(des$i, des$p, des$x, des$n, nt))
+  }
+  for (s in 0:1) {
+    kn <- roadrunner:::.hal_knots(x, 3L, roadrunner:::.hal_num_knots(c(100, 20, 6), 3L, s))
+    for (reduce in c(TRUE, FALSE)) {
+      z <- if (reduce) x else x[200:1, ] * 1.03
+      one <- make(z, kn, s, reduce, 1L)
+      expect_gt(length(one[[1]]$set), 64)  # more than one block
+      for (nt in c(2L, 3L, 8L)) expect_identical(make(z, kn, s, reduce, nt), one)
+    }
+    bad <- kn$knots
+    bad[[1]] <- cbind(bad[[1]], 0)
+    for (nt in c(1L, 4L))
+      expect_error(roadrunner:::hal_design_cpp(x, kn$cols, bad, s, TRUE, nt), "wrong number")
+  }
+})
+
+test_that("an invalid nthreads is still reported", {
+  d <- friedman(60, 2, 29)
+  for (nt in list(-1, NA, 1:2)) expect_error(hal(d$x, d$y, nthreads = nt), "nthreads")
 })
