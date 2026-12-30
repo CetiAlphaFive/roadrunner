@@ -19,6 +19,7 @@ accuracy work something fixed to check against.
 | `ols()` | `RR/Ols/` | [README-ols.md](README-ols.md) | `tests/testthat/test-lean-ols.R` |
 | `enet()`, `ridge()`, `lasso()` | `RR/Enet/` | [README-enet.md](README-enet.md) | `tests/testthat/test-lean-enet.R` |
 | `logreg()` | `RR/Logreg/` | [README-logreg.md](README-logreg.md) | `tests/testthat/test-lean-logreg.R` |
+| `lda()`, `qda()` | `RR/Lda/` | [README-lda.md](README-lda.md) | `tests/testthat/test-lean-lda.R` |
 
 ## Layout
 
