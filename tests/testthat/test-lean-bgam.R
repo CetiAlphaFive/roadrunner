@@ -11,7 +11,8 @@
 #  3. the proved consequences (rows that sum to one, the straight line that is
 #     reproduced and not penalised, the normal equations, the exact drop of the
 #     loss, the loss that never increases, the model stored as coefficients,
-#     the invariances, the degrees of freedom) are evaluated numerically.
+#     the invariances, the degrees of freedom, weights as repeated rows, the
+#     cross-product route) are evaluated numerically.
 
 golden <- function() eval(parse(testthat::test_path("data", "lean-bgam-golden.R")))
 one_thread <- function() RcppParallel::setThreadOptions(numThreads = 1)
@@ -137,6 +138,8 @@ parts <- function(f) {
   list(Bs = Bs, Ps = Ps, lam = vapply(f$base_learners, function(b) b$lambda, 1))
 }
 unit_w <- function(w, n) if (is.null(w)) rep(1, n) else w / mean(w)
+spec_wmean <- function(w, x) sum(w * x) / sum(w)                    # RR.Krls.wmean
+spec_cross <- function(w, Bk, Bj) crossprod(Bk, w * Bj)             # RR.Bgam.cross
 start_value <- function(y, w, family) {
   m <- sum(w * y) / sum(w)
   if (family == "gaussian") m else log(m / (1 - m))
@@ -224,6 +227,33 @@ test_that("bgam() reproduces the worked examples of Golden.lean", {
       l <- e$learners[[j]]; b <- e$steps[[1]]$betas[[j]]
       expect_lt(max(abs(spec_normalP(w, l$B, l$P, u, e$lambda[j], b))), 1e-11)
       expect_equal(spec_blCoef(w, l$B, l$P, u, e$lambda[j]), b, tolerance = 1e-9)
+    }
+  }
+  # the cross-product route (ex*.cross*, xty_cross_update): the right-hand sides of a
+  # step are those of the step before less nu times the block times the coefficients
+  # added, and the engine takes the same steps on both routes
+  for (nm in c("exA", "exB")) {
+    e <- g[[nm]]; n <- length(e$y); w <- e$w
+    Bs <- lapply(e$learners, `[[`, "B"); Ps <- lapply(e$learners, `[[`, "P")
+    for (m in seq_len(e$mstop)[-1]) {
+      prev <- e$steps[[m - 1]]; js <- prev$sel
+      for (k in seq_along(Bs))
+        expect_equal(spec_xty(w, Bs[[k]], e$steps[[m]]$u),
+                     spec_xty(w, Bs[[k]], prev$u) -
+                       e$nu * as.numeric(spec_cross(w, Bs[[k]], Bs[[js]]) %*% prev$betas[[js]]),
+                     tolerance = 1e-12, info = nm)
+    }
+    for (gram in 0:1) {
+      r <- roadrunner:::bgam_boost_cpp(e$y, rep(e$mean_y, n), Bs, Ps, e$lambda, e$nu, e$mstop,
+                                        0L, 1L, w_prior = if (nm == "exB") w else NULL,
+                                        gram = gram)
+      expect_identical(as.integer(r$selection_path) + 1L,
+                       vapply(e$steps, function(s) as.integer(s$sel), 1L), info = nm)
+      expect_equal(as.numeric(r$fitted), e$steps[[e$mstop]]$fitted, tolerance = 1e-11, info = nm)
+      expect_equal(as.numeric(r$loss_path), vapply(e$steps, function(s) s$loss, 1),
+                   tolerance = 1e-11, info = nm)
+      for (j in seq_along(Bs))
+        expect_equal(as.numeric(r$beta_list[[j]]), e$coef[[j]], tolerance = 1e-10, info = nm)
     }
   }
   # the tie of exA (columns 1 and 3 are the same predictor) goes to column 1
@@ -329,7 +359,10 @@ test_that("bgam() takes the steps of the Lean definitions on random data", {
     for (j in seq_len(ncol(d$x))) {
       bl <- f$base_learners[[j]]
       if (identical(colnames(d$x)[j], cs$lin)) {
-        expect_equal(pr$Bs[[j]][, 1], d$x[, j] - mean(d$x[, j]), tolerance = 1e-13)
+        # centred by the weighted mean                              (centre_sum)
+        expect_equal(pr$Bs[[j]][, 1], d$x[, j] - spec_wmean(w, d$x[, j]), tolerance = 1e-13)
+        expect_equal(bl$center, spec_wmean(w, d$x[, j]), tolerance = 1e-13)
+        expect_lt(abs(sum(w * pr$Bs[[j]][, 1])), 1e-10)
       } else {
         t <- spec_knots(min(d$x[, j]), max(d$x[, j]), cs$nkn, cs$deg)
         expect_equal(bl$knots, t, tolerance = 1e-13, info = info)
@@ -354,17 +387,23 @@ test_that("bgam() takes the steps of the Lean definitions on random data", {
     before <- c(start, s$wloss[-mstop])
     if (cs$family == "gaussian") {
       expect_equal(before - s$wloss, s$drop, tolerance = 1e-8, info = info)   # sqLoss_step
-      # loss_path is the UNWEIGHTED mean squared error, weights or not
-      expect_equal(f$loss_path[mstop], mean((y - f$fitted.values)^2), tolerance = 1e-12)
+      # loss_path is the weighted mean squared error after each step
+      expect_equal(f$loss_path, s$wloss / sum(w), tolerance = 1e-9, info = info)
+      expect_equal(f$loss_path[mstop], spec_wmean(w, (y - f$fitted.values)^2), tolerance = 1e-12)
       expect_equal(f$fitted.values, f$linear.predictors)
     } else {
       # logLoss_step: at least a quarter of the squared-error drop, less the overshoot
       expect_true(all(s$wloss <= before - s$drop / 8 + 1e-9), info = info)
       expect_equal(f$fitted.values, spec_sigmoid(f$linear.predictors), tolerance = 1e-13)
-      # loss_path is the unweighted mean deviance, twice the mean loss (deviance_eq_logLoss)
-      expect_equal(f$loss_path[mstop], 2 * spec_logLoss(rep(1, n), y, s$fitted) / n,
-                   tolerance = 1e-8, info = info)
+      # loss_path is the weighted mean deviance, twice the mean loss (deviance_eq_logLoss)
+      expect_equal(f$loss_path, 2 * s$wloss / sum(w), tolerance = 1e-8, info = info)
     }
+    # ... and never rises                          (sqLossPath_step_le, devPath_step_le)
+    expect_true(all(diff(c(2^(cs$family == "binomial") * start / sum(w), f$loss_path)) <= 1e-12),
+                info = info)
+    # the weighted mean of the residuals stays zero  (linear_keeps_mean, spline_keeps_mean)
+    if (cs$family == "gaussian")
+      expect_lt(abs(sum(w * (y - f$fitted.values))), 1e-9 * sum(w * abs(y)))
     expect_true(all(s$wloss <= before + 1e-10), info = info)   # step_drop_nonneg, logLoss_step_le
     expect_true(all(s$gains >= -1e-10), info = info)           # gain_nonneg
     # storing only the coefficients is exact                       (run_fitted, predict)
@@ -373,7 +412,7 @@ test_that("bgam() takes the steps of the Lean definitions on random data", {
                  tolerance = 1e-10, info = info)
     rows <- function(xr) lapply(seq_len(ncol(d$x)), function(j) {
       bl <- f$base_learners[[j]]
-      if (identical(colnames(d$x)[j], cs$lin)) xr[j] - mean(d$x[, j])
+      if (identical(colnames(d$x)[j], cs$lin)) xr[j] - spec_wmean(w, d$x[, j])
       else spec_design(bl$knots, cs$deg, xr[j])[1, ]
     })
     expect_equal(as.numeric(predict(f, newx, type = "link")),
@@ -389,29 +428,43 @@ test_that("equal gains go to the lowest predictor index (IsBest, select_isBest)"
   y <- -2.5 * d$y + 4
   w <- unit_w(d$w, n)
   # ten steps: fewer than the band widths add up to, so the engine recomputes B'Wu
-  # from the residuals in every step and the two gains are the same number
-  f <- bfit(d$x, y, mstop = 10L, nknots = 5L, lambda_method = "fixed", lambda_fixed = 2,
-            weights = d$w)
-  expect_false(3L %in% f$selection_path)
-  expect_true(1L %in% f$selection_path)
-  expect_true(all(f$coefficients[[3]] == 0))
+  # from the residuals in every step; thirty steps: it updates B'Wu through the
+  # cross-product blocks. On both routes the two gains are the same number.
+  for (mstop in c(10L, 30L)) {
+    f <- bfit(d$x, y, mstop = mstop, nknots = 5L, lambda_method = "fixed", lambda_fixed = 2,
+              weights = d$w)
+    expect_false(3L %in% f$selection_path)                    # not_isBest_of_eq_of_lt
+    expect_true(1L %in% f$selection_path)
+    expect_true(all(f$coefficients[[3]] == 0))
+  }
   pr <- parts(f)
   expect_identical(pr$Bs[[1]], pr$Bs[[3]])
   s <- spec_boost(y, pr$Bs, pr$Ps, pr$lam, 0.1, 30L, "gaussian", w, f$intercept_value)
   expect_identical(s$gains[, 1], s$gains[, 3])
   expect_false(3L %in% s$sel)
-  eng <- function(gram) roadrunner:::bgam_boost_cpp(
-    y, rep(f$intercept_value, n), pr$Bs, pr$Ps, pr$lam, 0.1, 30L, 0L, 1L, w_prior = w,
+  expect_identical(f$selection_path, s$sel)
+  eng <- function(gram, wp = w) roadrunner:::bgam_boost_cpp(
+    y, rep(f$intercept_value, n), pr$Bs, pr$Ps, pr$lam, 0.1, 30L, 0L, 1L, w_prior = wp,
     gram = gram)
   r0 <- eng(0L)                              # the same thirty steps, without cross-products
   expect_identical(as.integer(r0$selection_path) + 1L, s$sel)
-  # With the cross-product updates (chosen automatically for long runs) the two
-  # right-hand sides are updated through different blocks and round differently,
-  # so the repeated column can win: the fitted values agree, the path does not.
+  # With the cross-product updates the right-hand sides of the two identical columns
+  # are served by blocks read in different directions; the blocks are formed so that
+  # both directions hold the same numbers (cross_transpose), and the path is the same.
   r1 <- eng(1L)
   expect_equal(as.numeric(r1$fitted), as.numeric(r0$fitted), tolerance = 1e-9)
-  skip("known issue: with cross-product updates a tie between identical predictors is broken by rounding, not by the lowest index")
   expect_identical(as.integer(r1$selection_path), as.integer(r0$selection_path))
+  expect_true(all(r1$beta_list[[3]] == 0))
+  # the repeated column in every position relative to the others, with and without weights
+  for (ord in list(c(1, 2, 3), c(2, 1, 3), c(1, 3, 2), c(3, 1, 2))) for (wp in list(w, NULL)) {
+    e <- function(gram) roadrunner:::bgam_boost_cpp(
+      y, rep(f$intercept_value, n), pr$Bs[ord], pr$Ps[ord], pr$lam[ord], 0.1, 60L, 0L, 1L,
+      w_prior = wp, gram = gram)
+    a0 <- e(0L); a1 <- e(1L)
+    later <- max(which(ord != 2))            # the second copy of the repeated column
+    expect_false((later - 1L) %in% a0$selection_path)
+    expect_identical(as.integer(a1$selection_path), as.integer(a0$selection_path))
+  }
 })
 
 test_that("the base-learner fit is the penalised least-squares minimiser", {
@@ -513,7 +566,7 @@ test_that("the invariances proved in Lean hold for the fit", {
   f5 <- do.call(bfit, c(list(d$x, d$y, weights = 7 * d$w), args))
   expect_identical(f5$selection_path, f0$selection_path)
   expect_equal(f5$coefficients, f0$coefficients, tolerance = 1e-10)
-  # repeated rows are integer weights once lambda is rescaled      (normalP_weightScale):
+  # repeated rows are integer weights once a fixed lambda is rescaled (normalP_weightScale):
   # with weights k (mean kbar) the code uses k / kbar, so lambda / kbar gives the same fit
   k <- rep(c(1L, 2L, 3L, 1L), length.out = n)
   rep_rows <- rep(seq_len(n), k)
@@ -522,6 +575,40 @@ test_that("the invariances proved in Lean hold for the fit", {
              lambda_fixed = 2 / mean(k))
   expect_identical(fw$selection_path, fr$selection_path)
   expect_equal(fw$coefficients, fr$coefficients, tolerance = 1e-8)
+  # ... and with lambda calibrated from df_target they are integer weights as they
+  # stand (repeated_rows): the calibrated lambda is the one of the repeated rows
+  # divided by kbar, the path, the coefficients and the loss path are the same; also
+  # with a linear base-learner (wmean_fiber) and for the binomial family
+  for (fam in c("gaussian", "binomial")) for (lin in list(NULL, "x3")) {
+    yy <- if (fam == "gaussian") d$y else d$yb
+    a2 <- list(mstop = 30L, nknots = 5L, df_target = 3.5, family = fam, unpenalized = lin)
+    fr <- do.call(bfit, c(list(d$x[rep_rows, ], yy[rep_rows]), a2))
+    fw <- do.call(bfit, c(list(d$x, yy, weights = k), a2))
+    info <- paste(fam, lin)
+    lam_r <- vapply(fr$base_learners, function(b) b$lambda, 1)
+    lam_w <- vapply(fw$base_learners, function(b) b$lambda, 1)
+    expect_equal(lam_w, lam_r / mean(k), tolerance = 1e-6, info = info)       # df_weightScale
+    expect_identical(fw$selection_path, fr$selection_path, info = info)
+    expect_equal(fw$coefficients, fr$coefficients, tolerance = 1e-6, info = info)
+    expect_equal(fw$intercept_value, fr$intercept_value, tolerance = 1e-12, info = info)
+    expect_equal(fw$fitted.values[rep_rows], fr$fitted.values, tolerance = 1e-7, info = info)
+    expect_equal(fw$loss_path, fr$loss_path, tolerance = 1e-7, info = info)
+    if (!is.null(lin))
+      expect_equal(fw$base_learners$x3$center, fr$base_learners$x3$center, tolerance = 1e-12)
+  }
+  # gram_fiber, xty_fiber, gain_fiber, gain_weightScale on the matrices of the fit
+  pr <- parts(fw); prr <- parts(fr); u <- d$y - mean(d$y); cc <- 1 / mean(k)
+  for (j in 1:2) {
+    expect_equal(spec_gram(rep(1, length(rep_rows)), prr$Bs[[j]]), spec_gram(k, pr$Bs[[j]]),
+                 tolerance = 1e-12)
+    expect_equal(spec_xty(rep(1, length(rep_rows)), prr$Bs[[j]], u[rep_rows]),
+                 spec_xty(k, pr$Bs[[j]], u), tolerance = 1e-12)
+    b <- spec_blCoef(k, pr$Bs[[j]], pr$Ps[[j]], u, 2)
+    expect_equal(spec_gain(rep(1, length(rep_rows)), prr$Bs[[j]], u[rep_rows], b),
+                 spec_gain(k, pr$Bs[[j]], u, b), tolerance = 1e-10)
+    expect_equal(spec_gain(cc * k, pr$Bs[[j]], u, b), cc * spec_gain(k, pr$Bs[[j]], u, b),
+                 tolerance = 1e-10)
+  }
   # the order of the columns, when no two gains are equal: the same model
   fa <- do.call(bfit, c(list(d$x[, 1:2], d$y), args))
   fb <- do.call(bfit, c(list(d$x[, 2:1], d$y), args))
@@ -538,9 +625,13 @@ test_that("lambda is calibrated to the trace of the smoother matrix (Df.lean)", 
     for (j in 1:2) {
       bl <- f$base_learners[[j]]
       B <- un(bl$B_train); P <- eng_pen(bl$knots, bl$degree, bl$dpen)
-      G <- crossprod(B)                    # unweighted, also when the fit has weights
-      S <- B %*% solve(G + bl$lambda * P, t(B))
+      # the Gram matrix of the weighted fit: the smoother is B (B'WB + lam P)^-1 B'W
+      w <- unit_w(d$w, nrow(B))                                # (trace_smoother_weighted)
+      G <- spec_gram(w, B)
+      S <- B %*% solve(G + bl$lambda * P, t(B * w))
       expect_equal(sum(diag(S)), df_target, tolerance = 1e-6)
+      # df does not depend on the scale of the weights once lambda follows  (df_weightScale)
+      expect_equal(sum(diag(solve(3 * G + 3 * bl$lambda * P, 3 * G))), df_target, tolerance = 1e-6)
       expect_equal(sum(diag(S)), sum(diag(solve(G + bl$lambda * P, G))),
                    tolerance = 1e-9)                                       # trace_smoother
       mu <- as.numeric(roadrunner:::bgam_pencil_cpp(G, P))

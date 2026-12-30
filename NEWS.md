@@ -35,6 +35,39 @@ was made against the specification: the Lean definition and worked examples were
   within the rank are identical bit for bit. Cross-validation over `K` no longer sees the repeated direction as a
   different model, so on data with fewer predictors than `G - 1` the chosen `lambda` and `K` can change (in 41 of 132
   such random problems; in those 41 the error on fresh data fell from 0.508 to 0.482 on average).
+- **`bgam()` with weights: the smoothing penalty is calibrated on the weighted data.** With the default
+  `lambda_method = "df"` the penalty of each base-learner was found from the unweighted matrix `B'B` also when the fit
+  had `weights`, although the steps use `B'WB`. `df_target` then was not the degrees of freedom of the smoother a
+  weighted fit applies (far fewer for a predictor the weights depend on), and whole-number weights did not give the fit
+  of the data with rows repeated. The calibration now uses `B'WB`, as `mboost` does: with `mboost`'s `df = trace(S)`
+  option, weighted fits of the two packages now agree to rounding with the same selection path (before: correlation
+  0.96 on data with precision weights). Whole-number weights now give the fit, the selection path and the loss path of
+  the repeated rows when `mstop` is given, and a bagged replicate is the fit on its bootstrap sample. Unweighted fits
+  are identical bit for bit; weighted fits with `lambda_method = "df"` change. On simulated data (40 data sets each,
+  error against the true function on fresh rows) with precision weights that depend on a predictor the error fell by
+  a factor of 2.4 (n = 200) and 5 (n = 1000) with `mstop` chosen by cross-validation; with frequency weights and with
+  inverse-probability weights it was unchanged within noise under cross-validation. At a fixed `mstop` the change can
+  go either way, because the fit moves along the path at a different pace: with inverse-probability weights the error
+  was 4 to 11% higher at `mstop = 100` and 2 to 9% lower at `mstop = 300` and `1000`. `lambda_method = "fixed"` is
+  unchanged: `lambda_fixed` applies to weights rescaled to mean one, as documented now.
+- **`bgam()` with weights: a linear base-learner is centred by the weighted mean.** A predictor in `unpenalized` (or a
+  near-constant one) enters as one column, the predictor minus its mean, without an intercept of its own. The mean was
+  the unweighted one also in a weighted fit, so each step along that column moved the weighted mean of the residuals,
+  and a fit made only of linear base-learners could not reach the weighted least-squares fit however long it ran (in
+  an example with strongly varying weights the fitted values were off by up to 8.8 and the weighted residual sum of
+  squares was 13 times that of `lm(weights = )`). The centre is now the weighted mean, stored in
+  `$base_learners[[j]]$center` and used by `predict()`. Unweighted fits are unchanged.
+- **`bgam()`: `$loss_path` is the weighted loss.** With `weights` it was still the unweighted mean squared error (or
+  mean deviance), which is not what the iterations minimise and could rise from one iteration to the next (6.46, 6.13,
+  6.54 in a small example with two heavy rows, where the weighted loss goes 0.59, 0.49, 0.38). It is now `sum(w * loss) / sum(w)`, which never increases; `summary()` and the loss panel
+  of `plot()` show it. Without weights it is unchanged, and nothing else in the fit depends on it.
+- **`bgam()`: a repeated predictor no longer wins a tie in long weighted runs.** Two identical predictors have equal
+  gains and the lower index is kept. In gaussian fits with weights and enough iterations for the engine to update its
+  right-hand sides through stored cross-products, the two copies were served by products rounded in different orders,
+  their gains differed in the last bits, and the second copy was sometimes kept: the selection path and the split of
+  the coefficients depended on `mstop`. The cross-products are now formed so that both copies get the same numbers.
+  Fitted values of weighted gaussian fits on that route change in the last bits (at most 4e-15 in 960 random fits,
+  with no change of the selection path unless a column is repeated); everything else is identical.
 - **`krls(approx = "nystrom")` no longer ignores `lambda`, `L`, `U`, `tol`, `lambda.method = "cv"` and `eigtrunc`.**
   All six were dropped without a message: a supplied `lambda` was replaced by the searched one, and the documentation
   said `L`/`U`/`tol` give an error, which they did not. A supplied `lambda` is now used as given (the fit is ridge
