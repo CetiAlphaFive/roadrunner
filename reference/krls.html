@@ -15,7 +15,7 @@ the original (X, y) scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9106</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -172,7 +172,8 @@ used internally (a value of <code>1</code> corresponds to one unit of
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
 <dd><p>Optional ridge penalty.  If <code>NULL</code> (default), selected
-by golden-section search on the LOO error.</p></dd>
+by golden-section search on the LOO error. A supplied value is used as
+given, also with <code>approx = "nystrom"</code>.</p></dd>
 
 
 <dt id="arg-derivative">derivative<a class="anchor" aria-label="anchor" href="#arg-derivative"></a></dt>
@@ -194,27 +195,37 @@ covariance and the variance of average marginal effects.</p></dd>
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
 <dd><p>Optional vector of observation weights (length <code>n</code>,
-strictly positive). Internally normalised to mean 1. Implements
-weighted KRLS via a <code>D K D</code> transform where <code>D = diag(sqrt(w))</code>.
-<code>weights = rep(1, n)</code> is byte-identical to the unweighted path.</p></dd>
+strictly positive). Internally normalised to mean 1, so their scale
+does not matter. They are case weights: the columns of <code>X</code> and <code>y</code> are
+centred and scaled by their weighted means and weighted standard
+deviations, and the fit minimises the weighted squared error (weighted
+KRLS via a <code>D K D</code> transform where <code>D = diag(sqrt(w))</code>). Whole-number
+weights act as numbers of copies of the rows, up to a conversion of
+<code>lambda</code> and <code>sigma</code>; see <em>Weights</em> in Details.
+<code>weights = rep(1, n)</code> is byte-identical to the unweighted path, and so
+are any equal weights up to rounding. Not available with
+<code>approx = "nystrom"</code>.</p></dd>
 
 
 <dt id="arg-l-u">L, U<a class="anchor" aria-label="anchor" href="#arg-l-u"></a></dt>
 <dd><p>Optional lower / upper bracket for the lambda search.  If
-<code>NULL</code>, defaults follow <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code>.</p></dd>
+<code>NULL</code>, defaults follow <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code>. With <code>approx = "nystrom"</code> they
+bound its leave-one-out search in the same way.</p></dd>
 
 
 <dt id="arg-tol">tol<a class="anchor" aria-label="anchor" href="#arg-tol"></a></dt>
 <dd><p>Tolerance for the lambda golden section.  Default <code>1e-6</code>
 (fixed, independent of <code>n</code>; was <code>1e-3 * n</code> in earlier versions).
 A fixed small tolerance gives 6-digit lambda precision regardless
-of sample size.</p></dd>
+of sample size. Also the tolerance of the search of
+<code>approx = "nystrom"</code>.</p></dd>
 
 
 <dt id="arg-eigtrunc">eigtrunc<a class="anchor" aria-label="anchor" href="#arg-eigtrunc"></a></dt>
 <dd><p>Optional eigenvalue truncation cutoff in <code>(0, 1]</code>.
 When set, eigenvalues below <code>eigtrunc * max(d)</code> are dropped from
-the solve.  <code>NULL</code> (default) keeps all eigenvalues.</p></dd>
+the solve.  <code>NULL</code> (default) keeps all eigenvalues. Not available
+with <code>approx = "nystrom"</code> (an error).</p></dd>
 
 
 <dt id="arg-lambda-method">lambda.method<a class="anchor" aria-label="anchor" href="#arg-lambda-method"></a></dt>
@@ -225,8 +236,9 @@ the closed-form generalised cross-validation criterion (Craven &amp;
 Wahba 1979) using the same eigendecomposition; recommended when
 <code>n</code> is large or LOO behaves unstably. <code>"mll"</code> (since v0.0.0.9049)
 selects lambda by minimising the negative Type-II marginal log-
-likelihood in the same eigenbasis. Incompatible with
-<code>approx = "nystrom"</code>.</p></dd>
+likelihood in the same eigenbasis. <code>approx = "nystrom"</code> chooses
+lambda by leave-one-out error only: <code>"cv"</code>, <code>"gcv"</code> and <code>"mll"</code> give an
+error with it.</p></dd>
 
 
 <dt id="arg-lambda-grid">lambda.grid<a class="anchor" aria-label="anchor" href="#arg-lambda-grid"></a></dt>
@@ -499,7 +511,9 @@ of squared leave-one-out residuals on the <em>standardised</em> <code>y</code> s
 multiplied by <code>sd(y)</code>, so its units are <code>[y^2 / sd_y] = [y]</code>.  This
 is preserved for downstream compatibility with code that consumed
 <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code> output; it is <strong>not</strong> the LOO MSE in raw-<code>y</code>
-squared units.</p>
+squared units. With <code>weights</code> each squared residual is multiplied by
+its weight (rescaled to mean one) and <code>sd(y)</code> is the weighted standard
+deviation; see <em>Weights</em> in Details.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -554,10 +568,36 @@ among 0 (one width for all columns), 0.5 and 1 (a width for each column, <code>a
 <code>poly_c</code> for a polynomial kernel. Trials are scored by leave-one-out error. Of the
 trials within 1% of the best, the one with the widest kernel is used: with little signal,
 a very narrow kernel scores as well as any while it reproduces the training rows.</p>
+<p><strong>Weights</strong></p>
+<p>With <code>weights</code>, write <code>w</code> for the weights divided by their mean. Each column
+of <code>X</code>, and <code>y</code>, is centred at its weighted mean <code>m = sum(w * x) / n</code> and
+divided by its weighted standard deviation
+<code>sqrt(sum(w * (x - m)^2) / (n - 1))</code>; the coefficients then minimise
+<code>sum(w * (ys - K c)^2) + lambda * sum(c * K c)</code> on the standardised data.
+Multiplying all weights by a constant changes nothing, and equal weights
+give the unweighted fit.</p>
+<p>Whole-number weights are numbers of copies. Let the data with row <code>i</code>
+repeated <code>weights[i]</code> times have <code>N</code> rows, and
+<code>kappa = N * (n - 1) / (n * (N - 1))</code>. The unweighted fit to the repeated
+data with <code>sigma = s</code> and <code>lambda = l</code> and the weighted fit to the distinct
+rows with <code>sigma = s * kappa</code> and <code>lambda = l * n / N</code> have the same
+predictions and marginal effects. (For <code>whichkernel = "linear"</code> and
+<code>"poly1"</code> to <code>"poly4"</code>, of degree <code>d</code>: <code>poly_c * kappa</code> and
+<code>lambda = l * n / N * kappa^d</code>.) The conversion is there because the weights
+are rescaled to mean one and both fits use the divisor <code>n - 1</code>, of their
+own number of rows, in the standard deviations. The default <code>sigma</code> and the
+leave-one-out choice of <code>lambda</code> count each row once, whatever its weight
+(the left-out unit is a row with its whole weight), so at the defaults the
+two fits agree only approximately.</p>
+<p><code>Looe</code> is then <code>sd(y)</code> times the sum of <code>w[i]</code> times the squared
+leave-one-out residual of row <code>i</code> on the standardised scale, with <code>sd(y)</code>
+the weighted standard deviation. <code>R2</code> is computed without the weights.
+Fits with unequal <code>weights</code> made before v0.0.0.9107 standardised without
+the weights.</p>
     </div>
     <div class="section level2">
     <h2 id="note">Note<a class="anchor" aria-label="anchor" href="#note"></a></h2>
-    <p>At a fixed <code>(sigma, lambda)</code> fits remain byte-identical to all earlier
+    <p>At a fixed <code>(sigma, lambda)</code> unweighted fits remain byte-identical to all earlier
 versions of roadrunner KRLS.  The four defaults changed in v0.0.0.9040
 (<code>sigma</code>, <code>tol</code> and two of tuning) only affect results
 when those arguments are left at <code>NULL</code> / at their default.  Restore any
@@ -567,8 +607,10 @@ old default explicitly: <code>sigma = ncol(X)</code>, <code>tol = 1e-3 * nrow(X)
 restore the v0.0.0.9040 median anchor, pass
 <code>sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)</code>.</p>
 <p><code>approx = "nystrom"</code> is currently incompatible with observation
-<code>weights</code> and with user-supplied lambda-search bracket <code>L</code>/<code>U</code>/<code>tol</code>.
-Both error with a clear message at fit time. <code>vcov = TRUE</code> is
+<code>weights</code>, with <code>eigtrunc</code> and with <code>lambda.method</code> other than <code>"loo"</code>.
+Each errors with a clear message at fit time. A supplied <code>lambda</code> is used
+as given, and <code>L</code>, <code>U</code>, <code>tol</code> bound and stop its leave-one-out search as
+on the exact route. <code>vcov = TRUE</code> is
 supported in the single-fit Nystrom path but the resulting <code>vcov</code>
 is for the m-length dual coefficients, not the n-length kernel
 coefficients. Phase 3 may extend these.</p>

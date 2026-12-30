@@ -127,7 +127,8 @@ predict(
 - lambda:
 
   Optional ridge penalty. If `NULL` (default), selected by
-  golden-section search on the LOO error.
+  golden-section search on the LOO error. A supplied value is used as
+  given, also with `approx = "nystrom"`.
 
 - derivative:
 
@@ -149,27 +150,37 @@ predict(
 - weights:
 
   Optional vector of observation weights (length `n`, strictly
-  positive). Internally normalised to mean 1. Implements weighted KRLS
-  via a `D K D` transform where `D = diag(sqrt(w))`.
-  `weights = rep(1, n)` is byte-identical to the unweighted path.
+  positive). Internally normalised to mean 1, so their scale does not
+  matter. They are case weights: the columns of `X` and `y` are centred
+  and scaled by their weighted means and weighted standard deviations,
+  and the fit minimises the weighted squared error (weighted KRLS via a
+  `D K D` transform where `D = diag(sqrt(w))`). Whole-number weights act
+  as numbers of copies of the rows, up to a conversion of `lambda` and
+  `sigma`; see *Weights* in Details. `weights = rep(1, n)` is
+  byte-identical to the unweighted path, and so are any equal weights up
+  to rounding. Not available with `approx = "nystrom"`.
 
 - L, U:
 
   Optional lower / upper bracket for the lambda search. If `NULL`,
   defaults follow
-  [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html).
+  [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html). With
+  `approx = "nystrom"` they bound its leave-one-out search in the same
+  way.
 
 - tol:
 
   Tolerance for the lambda golden section. Default `1e-6` (fixed,
   independent of `n`; was `1e-3 * n` in earlier versions). A fixed small
   tolerance gives 6-digit lambda precision regardless of sample size.
+  Also the tolerance of the search of `approx = "nystrom"`.
 
 - eigtrunc:
 
   Optional eigenvalue truncation cutoff in `(0, 1]`. When set,
   eigenvalues below `eigtrunc * max(d)` are dropped from the solve.
-  `NULL` (default) keeps all eigenvalues.
+  `NULL` (default) keeps all eigenvalues. Not available with
+  `approx = "nystrom"` (an error).
 
 - lambda.method:
 
@@ -180,7 +191,8 @@ predict(
   eigendecomposition; recommended when `n` is large or LOO behaves
   unstably. `"mll"` (since v0.0.0.9049) selects lambda by minimising the
   negative Type-II marginal log- likelihood in the same eigenbasis.
-  Incompatible with `approx = "nystrom"`.
+  `approx = "nystrom"` chooses lambda by leave-one-out error only:
+  `"cv"`, `"gcv"` and `"mll"` give an error with it.
 
 - lambda.grid:
 
@@ -457,7 +469,9 @@ convention: it is the sum of squared leave-one-out residuals on the
 `[y^2 / sd_y] = [y]`. This is preserved for downstream compatibility
 with code that consumed
 [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html) output; it is
-**not** the LOO MSE in raw-`y` squared units.
+**not** the LOO MSE in raw-`y` squared units. With `weights` each
+squared residual is multiplied by its weight (rescaled to mean one) and
+`sd(y)` is the weighted standard deviation; see *Weights* in Details.
 
 ## Details
 
@@ -543,13 +557,43 @@ kernel. Trials are scored by leave-one-out error. Of the trials within
 signal, a very narrow kernel scores as well as any while it reproduces
 the training rows.
 
+**Weights**
+
+With `weights`, write `w` for the weights divided by their mean. Each
+column of `X`, and `y`, is centred at its weighted mean
+`m = sum(w * x) / n` and divided by its weighted standard deviation
+`sqrt(sum(w * (x - m)^2) / (n - 1))`; the coefficients then minimise
+`sum(w * (ys - K c)^2) + lambda * sum(c * K c)` on the standardised
+data. Multiplying all weights by a constant changes nothing, and equal
+weights give the unweighted fit.
+
+Whole-number weights are numbers of copies. Let the data with row `i`
+repeated `weights[i]` times have `N` rows, and
+`kappa = N * (n - 1) / (n * (N - 1))`. The unweighted fit to the
+repeated data with `sigma = s` and `lambda = l` and the weighted fit to
+the distinct rows with `sigma = s * kappa` and `lambda = l * n / N` have
+the same predictions and marginal effects. (For `whichkernel = "linear"`
+and `"poly1"` to `"poly4"`, of degree `d`: `poly_c * kappa` and
+`lambda = l * n / N * kappa^d`.) The conversion is there because the
+weights are rescaled to mean one and both fits use the divisor `n - 1`,
+of their own number of rows, in the standard deviations. The default
+`sigma` and the leave-one-out choice of `lambda` count each row once,
+whatever its weight (the left-out unit is a row with its whole weight),
+so at the defaults the two fits agree only approximately.
+
+`Looe` is then `sd(y)` times the sum of `w[i]` times the squared
+leave-one-out residual of row `i` on the standardised scale, with
+`sd(y)` the weighted standard deviation. `R2` is computed without the
+weights. Fits with unequal `weights` made before v0.0.0.9107
+standardised without the weights.
+
 ## Note
 
-At a fixed `(sigma, lambda)` fits remain byte-identical to all earlier
-versions of roadrunner KRLS. The four defaults changed in v0.0.0.9040
-(`sigma`, `tol` and two of tuning) only affect results when those
-arguments are left at `NULL` / at their default. Restore any old default
-explicitly: `sigma = ncol(X)`, `tol = 1e-3 * nrow(X)`.
+At a fixed `(sigma, lambda)` unweighted fits remain byte-identical to
+all earlier versions of roadrunner KRLS. The four defaults changed in
+v0.0.0.9040 (`sigma`, `tol` and two of tuning) only affect results when
+those arguments are left at `NULL` / at their default. Restore any old
+default explicitly: `sigma = ncol(X)`, `tol = 1e-3 * nrow(X)`.
 
 The sigma anchor formula was refined in v0.0.0.9041 from the raw median
 (`median(d2)`) to the geomean_p formula (`sqrt(median(d2) * p)`). To
@@ -557,11 +601,13 @@ restore the v0.0.0.9040 median anchor, pass
 `sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)`.
 
 `approx = "nystrom"` is currently incompatible with observation
-`weights` and with user-supplied lambda-search bracket `L`/`U`/`tol`.
-Both error with a clear message at fit time. `vcov = TRUE` is supported
-in the single-fit Nystrom path but the resulting `vcov` is for the
-m-length dual coefficients, not the n-length kernel coefficients. Phase
-3 may extend these.
+`weights`, with `eigtrunc` and with `lambda.method` other than `"loo"`.
+Each errors with a clear message at fit time. A supplied `lambda` is
+used as given, and `L`, `U`, `tol` bound and stop its leave-one-out
+search as on the exact route. `vcov = TRUE` is supported in the
+single-fit Nystrom path but the resulting `vcov` is for the m-length
+dual coefficients, not the n-length kernel coefficients. Phase 3 may
+extend these.
 
 Since v0.0.0.9043 `krls()` supports an opt-in Nystrom low-rank
 approximation via `approx = "nystrom"`. Replacing the full n x n

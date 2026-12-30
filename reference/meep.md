@@ -83,7 +83,9 @@ meep(
 - folds:
 
   Either a single integer `K` (number of folds), or a length-n integer
-  vector of fold ids that is honored verbatim.
+  vector of fold ids that is honored verbatim. Given together with
+  `cluster`, a fold vector must keep every cluster in one fold (see
+  `cluster`).
 
 - learners:
 
@@ -126,12 +128,14 @@ meep(
 - ensemble:
 
   How to combine learners: `"stack"` (non-negative least squares on the
-  OOF matrix), `"average"` (equal weights), or `"best"` (pick the single
-  lowest-OOF-loss learner). If a learner fails on some folds and
-  `"stack"` gives every learner that predicted a row zero weight, those
-  out-of-fold values are `NA` and `meep()` warns (only when a learner
-  fit failed for that nuisance; rows dropped by `na.action = "omit"` do
-  not warn); `"average"` fills them from the other learners.
+  OOF matrix, the coefficients then divided by their sum; see *What is
+  honest, and the stacking weights*), `"average"` (equal weights), or
+  `"best"` (pick the single lowest-OOF-loss learner). If a learner fails
+  on some folds and `"stack"` gives every learner that predicted a row
+  zero weight, those out-of-fold values are `NA` and `meep()` warns
+  (only when a learner fit failed for that nuisance; rows dropped by
+  `na.action = "omit"` do not warn); `"average"` fills them from the
+  other learners.
 
 - arm_models:
 
@@ -217,7 +221,16 @@ meep(
 - cluster:
 
   Optional length-n grouping vector. Folds are assigned at the cluster
-  level so each cluster lands entirely within one fold.
+  level so each cluster lands entirely within one fold. When `folds` is
+  a vector, it is checked instead: it must be constant within every
+  cluster, and `meep()` stops, naming a cluster, when it is not
+  (otherwise rows of a cluster would train the model that predicts the
+  others). The clusters are also passed to the tuning by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  (`ares` and `krls` by default, every tuned learner with
+  `tune.control`), which keeps them together in its own folds; the
+  cross-validation that `bgam` and `plda` run inside their own fit when
+  no `tune.control` is given does not know about them.
 
 - weights:
 
@@ -391,7 +404,45 @@ predictions are meant to be handed to a downstream DML estimator or to
 comes from a model that never saw the row it predicts, the stacking
 ensemble (`ensemble = "stack"`) can fit non-negative least squares
 directly on that matrix without a second layer of nesting – leakage is
-already purged column-wise.
+already purged column-wise. What that does and does not give is in *What
+is honest, and the stacking weights*.
+
+## What is honest, and the stacking weights
+
+Each **column** of an out-of-fold matrix is honest: with `tune = "none"`
+or `"per_fold"`, a learner's prediction for a row does not change when
+the responses, weights or predictors of the rows of that row's fold are
+changed (with `cluster`: of any row of its cluster).
+
+- `tune = "once"` (the default) chooses the settings from **all** rows,
+  the row being predicted included, and then uses them in every fold. A
+  row's response can therefore reach its own out-of-fold prediction
+  through the settings chosen, and the statement above no longer holds
+  exactly. Use `"per_fold"` or `"none"` when it must.
+
+- The **combination** is fitted on all rows. The weights of
+  `ensemble = "stack"`, the choice of `ensemble = "best"` and the
+  isotonic calibration are computed from the whole out-of-fold matrix
+  and every response, so `y_hat_oof` for a row depends on that row's own
+  response through these few numbers, although every column is honest.
+
+- The guard against absurd predictions (see *Graceful degradation*)
+  compares with the largest absolute response over all rows, so it also
+  looks at the responses of the fold being predicted.
+
+The stacking weights are the non-negative least-squares coefficients of
+the response on the out-of-fold columns (no intercept, squared error
+also for a binomial nuisance), **divided by their sum**. Before that
+division the stack fits the out-of-fold data at least as well as every
+single learner and every average of learners. After it that need not be
+so: a learner that predicts twice the response gets the coefficient 1/2
+and then the weight 1, and the stack is worse in sample than another
+learner that would have done better alone. `$learner_cv_perf` shows each
+learner's loss for comparison. The weights do not depend on the units of
+the response (multiplying a continuous `y` or `treatment` by a positive
+number leaves them unchanged up to rounding, as far as the learners
+themselves follow the change of units), but they do change when a
+constant is added to it.
 
 ## Family auto-detection
 
@@ -420,10 +471,13 @@ fold failure.
   resulting hyperparameters, and refit those frozen settings within
   every fold. Standard DML practice: fit honesty (cross-fitting) is what
   protects inference; freezing hyperparameters is a deliberate, second-
-  order compromise.
+  order compromise. The settings are chosen from all rows, so with
+  `"once"` an out-of-fold prediction is not strictly independent of the
+  responses of its own fold (see *What is honest, and the stacking
+  weights*).
 
-- `"per_fold"` – tune independently inside every fold. Purist option;
-  slower.
+- `"per_fold"` – tune independently inside every fold, on the training
+  rows of that fold only. Purist option; slower.
 
 - `"none"` – the fast path. Call
   [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)
@@ -720,12 +774,13 @@ fold, `meep()` stops.
 
 Nothing a learner returns can abort the stacking step. An out-of-fold
 prediction that is non-finite, or absurdly large (more than 1e6 times
-the largest absolute response, at least 1), is set to `NA` and the
-learner is named in `$fold_failures` (reason beginning "predict:"), so a
-misbehaving learner is visible rather than quietly down-weighted. If the
-non-negative least-squares solve of `ensemble = "stack"` still fails,
-`meep()` warns, uses equal weights over the surviving learners for that
-nuisance, and logs an entry with `learner = "(stack)"`.
+the largest absolute response over all rows of the nuisance, at least
+1e6), is set to `NA` and the learner is named in `$fold_failures`
+(reason beginning "predict:"), so a misbehaving learner is visible
+rather than quietly down-weighted. If the non-negative least-squares
+solve of `ensemble = "stack"` still fails, `meep()` warns, uses equal
+weights over the surviving learners for that nuisance, and logs an entry
+with `learner = "(stack)"`.
 
 ## Learners that cannot serve a nuisance
 

@@ -15,7 +15,7 @@ vector, or a two-level factor."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9106</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -196,11 +196,14 @@ the rank. A full-rank design gives the same fit either way.</p></dd>
 <code>coefficients</code>, <code>fitted.values</code> (probabilities), <code>linear.predictors</code>,
 deviance and working <code>residuals</code>, <code>deviance</code>, <code>null.deviance</code>, <code>aic</code>,
 <code>df.residual</code>, <code>df.null</code>, the classical variance-covariance matrix
-<code>vcov</code>, the IRLS <code>iter</code> count and <code>converged</code> flag, the numerical
-<code>rank</code>, <code>hatvalues</code>, <code>(X'WX)^-1</code> as <code>XtWXinv</code>, the design matrix <code>X</code>
+<code>vcov</code>, the IRLS <code>iter</code> count and <code>converged</code> flag, <code>separation</code>
+(<code>"none"</code>, <code>"complete"</code> or <code>"quasi"</code>, see the section on separation), the
+numerical <code>rank</code>, <code>hatvalues</code>, <code>(X'WX)^-1</code> as <code>XtWXinv</code>, the design matrix <code>X</code>
 and the (numeric 0/1) response <code>y</code>, echoed <code>weights</code>, the <code>call</code>,
 (when requested) a <code>$boot</code> field, and <code>$aliased</code> (all <code>FALSE</code> unless
-<code>singular.ok = TRUE</code> dropped columns).</p>
+<code>singular.ok = TRUE</code> dropped columns). <code>working.weights</code> are the weights
+of the last scoring step taken, one step before the final probabilities
+(as in <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">stats::glm()</a></code>); <code>hatvalues</code> and <code>vcov</code> use the final ones.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -213,9 +216,38 @@ and a data frame. The default method takes a numeric predictor matrix
 <p>Optional bagging (<code>n.boot &gt; 0</code>) refits the model on bootstrap-weight
 resamples; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> then returns the bag-mean probability. Bagging
 is a serial loop and is byte-identical across thread counts.</p>
-<p>When the IRLS iteration fails to converge within <code>maxit</code> steps – the
-usual signature of (quasi-)complete separation – the fit is returned
-with <code>converged = FALSE</code> and a warning is emitted.</p>
+<p>When the IRLS iteration fails to converge within <code>maxit</code> steps the fit is
+returned with <code>converged = FALSE</code> and a warning is emitted.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="separation">Separation<a class="anchor" aria-label="anchor" href="#separation"></a></h2>
+
+
+<p>When a combination of the predictors splits the two classes (complete
+separation), or splits them apart from rows that lie exactly on the
+boundary (quasi-complete separation), no maximum-likelihood estimate
+exists: the deviance keeps falling as the coefficients grow. The iteration
+still stops, because the deviance changes less and less, and may report
+<code>converged = TRUE</code>; the coefficients and standard errors it returns are
+large numbers that depend on <code>maxit</code> and <code>tol</code>, not estimates. <code>logreg()</code>
+tests the point it returns, stores the result in <code>$separation</code> and gives
+one warning when it is not <code>"none"</code>:</p><ul><li><p><code>"complete"</code>: the returned coefficients put every training row on the
+side of its own class. This proves that no estimate exists, so it cannot
+be reported for data that have one.</p></li>
+<li><p><code>"quasi"</code>: the next scoring step would still change the linear predictor
+of some row by 0.5 or more towards its own class, and would move no row
+towards the wrong class by more than a millionth of that. This is a
+numerical test with a tolerance, not a proof; at an estimate the step is
+zero, so a fit that has converged to one is not flagged.</p></li>
+</ul><p>The returned numbers are the same as without the test, and <code>converged</code>
+keeps its meaning (the stopping rule was met), as in <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">stats::glm()</a></code>. (The
+warning of <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm()</a></code>, "fitted probabilities numerically 0 or 1 occurred", is
+a looser sign of the same thing: it is also given for data with strong
+signal that have an estimate.)
+Remedies are to drop or merge the separating predictor or level, or a
+penalised fit (<code><a href="enet.html">enet()</a></code> with <code>family = "binomial"</code>). The bootstrap
+replicates of <code>n.boot</code> are not tested one by one; a resample can be
+separated when the full data are not.</p>
     </div>
     <div class="section level2">
     <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>

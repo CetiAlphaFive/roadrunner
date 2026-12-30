@@ -9,7 +9,7 @@ link, probability, or class scale, with optional standard errors."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9106</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -68,8 +68,9 @@ link, probability, or class scale, with optional standard errors.</p>
 
 
 <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
-<dd><p>Prediction scale.</p><ul><li><p><code>"link"</code>: the linear predictor (log-odds).</p></li>
-<li><p><code>"response"</code> (default): the fitted probability.</p></li>
+<dd><p>Prediction scale.</p><ul><li><p><code>"link"</code> (default): the linear predictor (log-odds), as in
+<code><a href="https://rdrr.io/r/stats/predict.glm.html" class="external-link">stats::predict.glm()</a></code>.</p></li>
+<li><p><code>"response"</code>: the fitted probability.</p></li>
 <li><p><code>"class"</code>: a hard 0/1 (or factor) label obtained by thresholding
 the fitted probability at <code>threshold</code>.</p></li>
 </ul></dd>

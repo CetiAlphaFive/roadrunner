@@ -97,9 +97,15 @@ bgam(
 
   Optional strictly positive numeric weight vector of length `nrow(x)`.
   Weights scale the pseudo-residual sum of squares used to fit and to
-  select base-learners. The cross-validation fits use the weights too,
-  and the held-out loss is a weighted mean. Only the relative sizes of
-  the weights matter: they are rescaled to mean one. Default `NULL`
+  select base-learners, and every other statistic of the fit is the
+  weighted one: the starting value, the centre of a linear base-learner,
+  the Gram matrix `lambda_j` is calibrated on, `$loss_path`. The
+  cross-validation fits use the weights too, and the held-out loss is a
+  weighted mean. Only the relative sizes of the weights matter: they are
+  rescaled to mean one. With `lambda_method = "df"` and `mstop` given,
+  whole-number weights give the fit of the data with each row repeated
+  that many times; with `lambda_method = "fixed"` they do after
+  `lambda_fixed` is divided by the mean weight. Default `NULL`
   (unweighted).
 
 - y:
@@ -167,7 +173,9 @@ bgam(
   Target effective degrees of freedom per base-learner, i.e.
   `tr(S_j(lambda_j))`. Must be `> 1`. Default `4`. The ridge penalty
   `lambda_j` is calibrated per predictor via
-  [`stats::uniroot`](https://rdrr.io/r/stats/uniroot.html).
+  [`stats::uniroot`](https://rdrr.io/r/stats/uniroot.html). With
+  `weights`, `S_j` is the smoother of the weighted fit,
+  `B_j (B_j'WB_j + lambda_j P_j)^-1 B_j'W`.
 
 - lambda_method:
 
@@ -177,13 +185,15 @@ bgam(
 - lambda_fixed:
 
   Numeric scalar or length-p vector of lambda values. Required when
-  `lambda_method = "fixed"`; ignored otherwise.
+  `lambda_method = "fixed"`; ignored otherwise. With `weights` it is
+  applied to weights rescaled to mean one.
 
 - unpenalized:
 
   Optional character vector of predictor column names to enter as linear
   (unpenalised, no-spline) base-learners. Useful for known-linear
-  covariates or binary dummies.
+  covariates or binary dummies. The column is centred by its training
+  mean (the weighted mean when `weights` are given).
 
 - intercept:
 
@@ -279,8 +289,11 @@ fields (full contract: 25+ fields):
 
 - `loss_path`:
 
-  Numeric vector of length `mstop`; training loss (MSE or deviance)
-  after each iteration.
+  Numeric vector of length `mstop`; training loss after each iteration:
+  the mean squared error (gaussian) or the mean binomial deviance of the
+  training rows, weighted by `weights` when they are given
+  (`sum(w * loss) / sum(w)`). This is the loss the iterations minimise,
+  and it never increases.
 
 - `mstop`:
 
@@ -300,7 +313,8 @@ fields (full contract: 25+ fields):
 
   List of p per-predictor lists, each containing `$knots`, `$K`,
   `$degree`, `$dpen`, `$lambda`, `$range`, `$chol`, `$B_train`, and for
-  a linear base-learner `$center` (the training mean of the predictor).
+  a linear base-learner `$center` (the training mean of the predictor,
+  weighted when `weights` are given).
 
 See also: `predict.bgam`, `print.bgam`, `summary.bgam`, `plot.bgam`.
 

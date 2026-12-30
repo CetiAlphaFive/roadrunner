@@ -33,9 +33,10 @@ predict(
 
   Prediction scale.
 
-  - `"link"`: the linear predictor (log-odds).
+  - `"link"` (default): the linear predictor (log-odds), as in
+    [`stats::predict.glm()`](https://rdrr.io/r/stats/predict.glm.html).
 
-  - `"response"` (default): the fitted probability.
+  - `"response"`: the fitted probability.
 
   - `"class"`: a hard 0/1 (or factor) label obtained by thresholding the
     fitted probability at `threshold`.

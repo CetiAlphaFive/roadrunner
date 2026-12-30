@@ -9,7 +9,7 @@ fused-lasso penalties, multi-class support, and built-in cross-validation."></he
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9106</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9107</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -90,7 +90,10 @@ with the intercept column dropped), or a formula for the formula interface.</p><
 <dt id="arg-k">K<a class="anchor" aria-label="anchor" href="#arg-k"></a></dt>
 <dd><p>Number of discriminant vectors (<code>&lt;= G-1</code>). If supplied, <code>K</code> is
 fixed; if <code>NULL</code> (default), <code>K</code> is chosen by cross-validation along with
-<code>lambda</code>. When you supply <code>lambda</code>, <code>NULL</code> means <code>G-1</code>.</p></dd>
+<code>lambda</code>. When you supply <code>lambda</code>, <code>NULL</code> means <code>G-1</code>. The class means
+span at most <code>min(ncol(x), G-1)</code> dimensions (fewer when predictors are
+constant or repeat each other); a vector asked for beyond that is zero
+(a zero column of <code>discrim</code>) and changes no prediction.</p></dd>
 
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
@@ -117,8 +120,8 @@ supplied.</p></dd>
 
 <dt id="arg-lambda-grid">lambda_grid<a class="anchor" aria-label="anchor" href="#arg-lambda-grid"></a></dt>
 <dd><p>Optional CV grid. The default is 12 values, evenly
-spaced on the log scale, from 0.02 to 2. At 2 every coefficient is zero
-and the largest class is predicted.</p></dd>
+spaced on the log scale, from 0.02 to 2. At 2 (and for any <code>lambda</code>
+above it) every coefficient is zero and the largest class is predicted.</p></dd>
 
 
 <dt id="arg-maxit">maxit<a class="anchor" aria-label="anchor" href="#arg-maxit"></a></dt>

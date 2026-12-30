@@ -55,7 +55,11 @@ plda(formula, data = NULL, ...)
 
   Number of discriminant vectors (`<= G-1`). If supplied, `K` is fixed;
   if `NULL` (default), `K` is chosen by cross-validation along with
-  `lambda`. When you supply `lambda`, `NULL` means `G-1`.
+  `lambda`. When you supply `lambda`, `NULL` means `G-1`. The class
+  means span at most `min(ncol(x), G-1)` dimensions (fewer when
+  predictors are constant or repeat each other); a vector asked for
+  beyond that is zero (a zero column of `discrim`) and changes no
+  prediction.
 
 - lambda:
 
@@ -82,8 +86,8 @@ plda(formula, data = NULL, ...)
 - lambda_grid:
 
   Optional CV grid. The default is 12 values, evenly spaced on the log
-  scale, from 0.02 to 2. At 2 every coefficient is zero and the largest
-  class is predicted.
+  scale, from 0.02 to 2. At 2 (and for any `lambda` above it) every
+  coefficient is zero and the largest class is predicted.
 
 - maxit:
 
