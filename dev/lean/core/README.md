@@ -28,6 +28,7 @@ accuracy work something fixed to check against.
 | `boosted_trees()` (the fit without random draws; target statistics) | `RR/Boost/` | [README-boost.md](README-boost.md) | `tests/testthat/test-lean-boost.R` |
 | `bgam()` (B-spline basis, penalty, the boosting step for both families, degrees of freedom) | `RR/Bgam/` | [README-bgam.md](README-bgam.md) | `tests/testthat/test-lean-bgam.R` |
 | `bart()` (leaf conjugacy, tree prior, the acceptance ratios of all moves for both proposals, the sigma draw, scaling) | `RR/Bart/` | [README-bart.md](README-bart.md) | `tests/testthat/test-lean-bart.R` |
+| `ares()` (hinge terms, the forward step with its incremental least squares, the backward pass, GCV) | `RR/Ares/` | [README-ares.md](README-ares.md) | `tests/testthat/test-lean-ares.R` |
 
 ## Layout
 

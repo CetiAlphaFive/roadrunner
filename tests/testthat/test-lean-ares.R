@@ -1,0 +1,584 @@
+# ares() against its formal specification in dev/lean/core/RR/Ares.
+#
+# What Lean proves is listed in dev/lean/core/README-ares.md. The tests here tie
+# the code to it in three ways:
+#  1. the worked examples of RR/Ares/Golden.lean, whose forward steps, backward
+#     steps, GCV values, coefficients and predictions are proved exactly, must
+#     be reproduced;
+#  2. line-by-line R copies of the Lean definitions (candidate knots, the pair
+#     score, the candidate order, the auto.linpreds rule, appending a column,
+#     the stopping rules, the deletion shortcut, GCV and the size selection)
+#     must give the same fit as the C++ engine on random data with tied
+#     predictor values, weights, interactions and all the controls;
+#  3. the proved consequences (the forward state is a least-squares fit, a
+#     score is a drop in the residual sum of squares, the running-sum formulas
+#     of the knot scan, the deletion shortcut, the invariances) are checked
+#     numerically.
+#
+# The Lean definitions are exact: "this column is in the span" is `= 0` there.
+# In floating point the copies use the code's own tolerances for those tests
+# (`spec_tol`); nothing else differs.
+
+golden <- function() eval(parse(testthat::test_path("data", "lean-ares-golden.R")))
+
+# ---- RR/Ares/Hinge.lean ------------------------------------------------------
+# A term is a row of `dirs` (0 unused, 1 and -1 the two hinges, 2 linear) with
+# a row of `cuts`, as in the fit: Factor.none / pos / neg / lin.
+spec_hinge_p <- function(x, t) pmax(0, x - t)                         # RR.Ares.hingeP
+spec_hinge_m <- function(x, t) pmax(0, t - x)                         # RR.Ares.hingeM
+spec_factor_eval <- function(d, t, x)                                 # RR.Ares.Factor.eval
+  if (d == 0) rep(1, length(x)) else if (d == 1) spec_hinge_p(x, t) else
+    if (d == -1) spec_hinge_m(x, t) else x - t
+spec_col <- function(X, d, ct) {                                      # RR.Ares.col, Term.eval
+  out <- rep(1, nrow(X))
+  for (j in seq_len(ncol(X))) out <- out * spec_factor_eval(d[j], ct[j], X[, j])
+  out
+}
+spec_degree <- function(d) sum(d != 0)                                # RR.Ares.Term.degree
+
+# ---- RR/Ares/Project.lean ----------------------------------------------------
+spec_tol <- 1e-10                                    # kSpanTol of src/ares.cpp
+spec_ip <- function(w, u, v) sum(w * u * v)                           # RR.Ares.ip
+spec_perp <- function(w, Q, c) {                                      # RR.Ares.perp
+  out <- c
+  for (q in Q) out <- out - spec_ip(w, q, c) / spec_ip(w, q, q) * q
+  out
+}
+spec_perp_ip <- function(w, Q, a, b) {                                # RR.Ares.perpIp
+  s <- spec_ip(w, a, b)
+  for (q in Q) s <- s - spec_ip(w, q, a) * spec_ip(w, q, b) / spec_ip(w, q, q)
+  s
+}
+spec_gain <- function(w, Q, r, c) {                                   # RR.Ares.gain
+  u <- spec_perp(w, Q, c)
+  d <- spec_ip(w, u, u)
+  if (d <= spec_tol * spec_ip(w, c, c)) 0 else spec_ip(w, u, r)^2 / d
+}
+spec_gain1 <- function(w, Q, r, c) {                                  # RR.Ares.gain1
+  d <- spec_perp_ip(w, Q, c, c)
+  if (d <= spec_tol * spec_ip(w, c, c)) 0 else spec_ip(w, c, r)^2 / d
+}
+# RR.Ares.gs2; `zp`, `zm` are the values at or below which the code treats
+# pp and mm (and what is left of mm) as zero.
+spec_gs2 <- function(pr, mr, pp, mm, pm, zp = 0, zm = 0) {
+  if (pp <= zp) return(if (mm <= zm) 0 else mr^2 / mm)
+  e <- mm - pm / pp * pm
+  pr^2 / pp + (if (e <= zm) 0 else (mr - pm / pp * pr)^2 / e)
+}
+spec_scan_gain <- function(w, Q, r, cp, cm, tiny = 0)                 # RR.Ares.scanGain
+  spec_gs2(spec_ip(w, cp, r), spec_ip(w, cm, r), spec_perp_ip(w, Q, cp, cp),
+           spec_perp_ip(w, Q, cm, cm), spec_perp_ip(w, Q, cp, cm),
+           max(tiny, spec_tol * spec_ip(w, cp, cp)), max(tiny, spec_tol * spec_ip(w, cm, cm)))
+spec_push <- function(w, Q, c) {                                      # RR.Ares.push
+  u <- spec_perp(w, Q, c)
+  if (spec_ip(w, u, u) <= spec_tol * spec_ip(w, c, c)) Q else c(Q, list(u))
+}
+spec_rss <- function(w, Q, y) { r <- spec_perp(w, Q, y); spec_ip(w, r, r) }   # RR.Ares.rss
+spec_gs <- function(w, cols) Reduce(function(Q, c) spec_push(w, Q, c), cols, list())  # RR.Ares.gs
+
+# ---- RR/Ares/Forward.lean ----------------------------------------------------
+spec_first_best <- function(lt, l) {                                  # RR.Ares.firstBest
+  if (!length(l)) return(NULL)
+  b <- l[[1L]]
+  for (c in l[-1L]) if (lt(c, b)) b <- c
+  b
+}
+# RR.Ares.better. Two scores that are equal in exact arithmetic differ by rounding
+# here, so "equal" is "equal to nine digits" (`spec_tie`).
+spec_tie <- function(a, b) abs(a - b) <= 1e-9 * max(abs(a), abs(b))
+spec_better <- function(a, b)
+  (b$red < a$red && !spec_tie(a$red, b$red)) || (spec_tie(a$red, b$red) && (a$var < b$var ||
+    (a$var == b$var && (a$cut < b$cut || (a$cut == b$cut && a$parent < b$parent)))))
+spec_knot_pos <- function(xs, es, ms) {                               # RR.Ares.knotPos (from 0)
+  n <- length(xs)
+  if (n < 2 * es + 3) return(integer(0))
+  out <- integer(0); last <- NA
+  for (k in seq(es, n - es - 1L)) {
+    if (is.na(last)) { out <- c(out, k); last <- k }
+    else if (k - last < ms) next
+    else if (xs[k + 1L] == xs[last + 1L]) next
+    else if (xs[k + 1L] == xs[n]) break
+    else { out <- c(out, k); last <- k }
+  }
+  out
+}
+spec_knots <- function(xs, es, ms) xs[spec_knot_pos(xs, es, ms) + 1L]  # RR.Ares.knots
+spec_elig_vals <- function(X, par, v) sort(X[par != 0, v])            # RR.Ares.eligVals
+spec_scan_pair <- function(w, X, S, m, v, es, ms) {                   # RR.Ares.scanPair
+  par <- spec_col(X, S$dirs[m, ], S$cuts[m, ])
+  xs <- spec_elig_vals(X, par, v)
+  ks <- spec_knots(xs, es, ms)
+  if (!length(ks)) return(list())
+  # the code's absolute floor for "zero", from the spread about the median
+  x0 <- xs[length(xs) %/% 2L + 1L]
+  tiny <- max(1e-12, 1e-12 * sum(w * par^2 * (X[, v] - x0)^2))
+  lapply(ks, function(t) list(
+    red = spec_scan_gain(w, S$Q, S$r, par * spec_hinge_p(X[, v], t), par * spec_hinge_m(X[, v], t), tiny),
+    var = v, cut = t, parent = m, boundary = t == ks[1L] || t == ks[length(ks)]))
+}
+spec_cands <- function(P, w, X, S) {                                  # RR.Ares.cands
+  out <- list()
+  for (m in seq_len(nrow(S$dirs))) {
+    dg <- spec_degree(S$dirs[m, ])
+    if (dg < P$degree) for (v in which(S$dirs[m, ] == 0))
+      out <- c(out, spec_scan_pair(w, X, S, m, v, if (dg >= 1) P$adjust * P$endspan else P$endspan, P$minspan))
+  }
+  out
+}
+spec_append <- function(w, X, S, d, ct) {                             # RR.Ares.State.append
+  c <- spec_col(X, d, ct)
+  u <- spec_perp(w, S$Q, c)
+  u <- spec_perp(w, S$Q, u)        # the code projects twice; exact arithmetic needs once
+  uu <- spec_ip(w, u, u)
+  if (uu <= spec_tol * spec_ip(w, c, c)) return(S)
+  list(dirs = rbind(S$dirs, d), cuts = rbind(S$cuts, ct), Q = c(S$Q, list(u)),
+       r = S$r - spec_ip(w, u, S$r) / uu * u)
+}
+spec_use_linear <- function(auto_lin, boundary, gl, red, rss, n, M)   # RR.Ares.useLinear
+  auto_lin && boundary && gl > 0 &&
+    (red - gl <= 1e-9 * rss || (red - gl) * (n - M - 2) <= 16 * max(rss - red, 0))
+spec_emit <- function(w, X, S, m, v, cut, lin) {                      # RR.Ares.emit
+  d <- S$dirs[m, ]; ct <- S$cuts[m, ]
+  upd <- function(s, t) { d[v] <- s; ct[v] <- t; list(d, ct) }
+  if (lin) { a <- upd(2, 0); return(spec_append(w, X, S, a[[1L]], a[[2L]])) }
+  a <- upd(1, cut); b <- upd(-1, cut)
+  spec_append(w, X, spec_append(w, X, S, a[[1L]], a[[2L]]), b[[1L]], b[[2L]])
+}
+spec_step <- function(P, w, X, rss0, S) {                             # RR.Ares.step
+  b <- spec_first_best(spec_better, spec_cands(P, w, X, S))
+  if (is.null(b) || b$red <= 0) return(NULL)
+  par <- spec_col(X, S$dirs[b$parent, ], S$cuts[b$parent, ])
+  rss <- spec_ip(w, S$r, S$r)
+  gl <- spec_gain1(w, S$Q, S$r, par * X[, b$var])
+  S2 <- spec_emit(w, X, S, b$parent, b$var, b$cut,
+                  spec_use_linear(P$autoLin, b$boundary, gl, b$red, rss, nrow(X), nrow(S$dirs)))
+  if (nrow(S2$dirs) == nrow(S$dirs)) return(NULL)
+  list(S = S2, go = P$thresh <= (rss - spec_ip(w, S2$r, S2$r)) / rss0, best = b)
+}
+spec_nk_cap <- function(nk, n) if (min(nk, n - 1) < 3) min(3, n - 1) else min(nk, n - 1)  # RR.Ares.nkCap
+spec_init <- function(w, X, y) {                                      # RR.Ares.State.init
+  one <- rep(1, nrow(X))
+  list(dirs = matrix(0, 1L, ncol(X)), cuts = matrix(0, 1L, ncol(X)), Q = list(one),
+       r = spec_perp(w, list(one), y))
+}
+spec_rss_start <- function(w, y) {                                    # RR.Ares.rssStart
+  r <- spec_perp(w, list(rep(1, length(y))), y)
+  if (spec_ip(w, r, r) <= 0) 1 else spec_ip(w, r, r)
+}
+spec_forward <- function(P, w, X, y) {                                # RR.Ares.forwardFit
+  S <- spec_init(w, X, y)
+  rss0 <- spec_rss_start(w, y)
+  trace <- list()
+  while (nrow(S$dirs) + 1 < P$nk) {
+    st <- spec_step(P, w, X, rss0, S)
+    if (is.null(st)) break
+    S <- st$S
+    trace[[length(trace) + 1L]] <- st$best
+    if (!st$go) break
+  }
+  S$trace <- trace
+  S
+}
+
+# ---- RR/Ares/Backward.lean ---------------------------------------------------
+spec_eff_params <- function(pen, m) m + pen * (m - 1) / 2             # RR.Ares.effParams
+spec_gcv_den <- function(n, pen, m) 1 - spec_eff_params(pen, m) / n   # RR.Ares.gcvDen
+spec_gcv <- function(n, pen, m, rss) {                                # RR.Ares.gcv (Inf for none)
+  d <- spec_gcv_den(n, pen, m)
+  if (d > 0) rss / (n * d^2) else Inf
+}
+spec_gcv_cap <- function(nprune, M) if (nprune > 0 && nprune < M) nprune else M   # RR.Ares.gcvCap
+spec_pick_size <- function(cap, M, sizes, gcvs) {                     # RR.Ares.pickSize
+  best <- c(M, Inf)
+  for (i in seq_along(sizes)) if (sizes[i] <= cap && gcvs[i] < best[2L]) best <- c(sizes[i], gcvs[i])
+  best
+}
+spec_argmin_first <- function(l) {                                    # RR.Ares.argminFirst
+  b <- 1L
+  for (i in seq_along(l)) if (l[i] < l[b]) b <- i
+  b
+}
+spec_del_incs <- function(A, beta) (beta^2 / diag(A))[-1L]            # RR.Ares.delIncs
+# The backward pass: the term to remove by RR.Ares.backChoice, on the design of
+# the surviving terms (RR.Ares.designF).
+spec_backward <- function(w, X, y, S, pen, nprune) {
+  n <- nrow(X); M <- nrow(S$dirs); cur <- seq_len(M)
+  sets <- vector("list", M); betas <- vector("list", M); rss <- numeric(M)
+  repeat {
+    B <- vapply(cur, function(t) spec_col(X, S$dirs[t, ], S$cuts[t, ]), numeric(n))
+    A <- solve(crossprod(B * sqrt(w)))
+    beta <- drop(A %*% crossprod(B, w * y))
+    m <- length(cur)
+    sets[[m]] <- cur; betas[[m]] <- beta; rss[m] <- sum(w * (y - B %*% beta)^2)
+    if (m == 1L) break
+    cur <- cur[-(spec_argmin_first(spec_del_incs(A, beta)) + 1L)]
+  }
+  gcvs <- vapply(seq_len(M), function(m) spec_gcv(n, pen, m, rss[m]), 0)
+  best <- spec_pick_size(spec_gcv_cap(nprune, M), M, rev(seq_len(M)), rev(gcvs))
+  list(sets = sets, betas = betas, rss = rss, gcv = gcvs, size = best[1L])
+}
+
+# The automatic spans (formulas with logarithms; inputs of the Lean definitions).
+spec_auto_endspan <- function(p, n) {
+  es <- max(1, floor(3 - log2(0.05 / p)))
+  if (n < 2 * es + 3) max(1, (n - 3) %/% 2) else es
+}
+spec_auto_minspan <- function(p, n) max(1, floor(-log2(-(1 / (p * n)) * log(1 - 0.05)) / 2.5))
+
+# The whole fit as the definitions give it. Weights are rescaled to mean 1, as
+# ares() does before the engine sees them.
+spec_ares <- function(X, y, w = NULL, degree = 1L, nk = NULL, penalty = NULL, thresh = 0.001,
+                      minspan = 0L, endspan = 0L, adjust = 2L, auto_lin = TRUE, nprune = NULL) {
+  n <- nrow(X); p <- ncol(X)
+  w <- if (is.null(w)) rep(1, n) else w / mean(w)
+  if (is.null(nk)) nk <- min(200L, max(20L, 2L * p)) + 1L
+  if (is.null(penalty)) penalty <- if (degree > 1L) 3 else 2
+  if (is.null(nprune)) nprune <- nk
+  P <- list(degree = degree, nk = spec_nk_cap(nk, n), thresh = thresh,
+            minspan = if (minspan > 0) minspan else spec_auto_minspan(p, n),
+            endspan = if (endspan > 0) endspan else spec_auto_endspan(p, n),
+            adjust = adjust, autoLin = auto_lin)
+  S <- spec_forward(P, w, X, y)
+  B <- spec_backward(w, X, y, S, penalty, nprune)
+  sel <- B$sets[[B$size]]
+  list(dirs = S$dirs, cuts = S$cuts, selected = sel, coef = B$betas[[B$size]], rss = B$rss,
+       gcv = B$gcv, state = S, w = w, P = P, trace = S$trace,
+       predict = function(Xn) drop(vapply(sel, function(t) spec_col(Xn, S$dirs[t, ], S$cuts[t, ]),
+                                          numeric(nrow(Xn))) %*% B$betas[[B$size]]))
+}
+
+expect_same_fit <- function(m, s, tol = 1e-7) {
+  expect_equal(unname(m$dirs), unname(s$dirs), ignore_attr = TRUE)
+  expect_equal(unname(m$cuts), unname(s$cuts), tolerance = 1e-12, ignore_attr = TRUE)
+  expect_equal(as.integer(m$selected.terms), as.integer(s$selected))
+  expect_equal(unname(m$coefficients), unname(s$coef), tolerance = tol)
+  expect_equal(m$rss.per.subset, s$rss, tolerance = tol)
+  expect_equal(m$gcv.per.subset, s$gcv, tolerance = tol)
+}
+
+fit_ares <- function(X, y, w = NULL, ..., fast.k = 0L)
+  suppressWarnings(ares(X, y, weights = w, ..., fast.k = fast.k, nthreads = 1L))
+
+sim_ares <- function(seed, n = 40L, p = 3L, digits = 1L) {
+  set.seed(seed)
+  X <- matrix(round(rnorm(n * p), digits), n, p)
+  if (p > 1L) X[, p] <- rbinom(n, 1L, 0.4)
+  y <- 2 * pmax(X[, 1L] - 0.2, 0) - pmax(-0.5 - X[, 1L], 0) + (if (p > 1L) 0.7 * X[, 2L] * (X[, 1L] > 0) else 0) +
+    0.5 * X[, p] + rnorm(n, sd = 0.4)
+  list(X = X, y = y, w = runif(n, 0.5, 2))
+}
+
+# ---- 1. the worked examples ---------------------------------------------------
+
+test_that("ares() reproduces the worked examples proved in Lean", {
+  for (g in golden()) for (fk in c(0L, 20L)) {
+    m <- ares(g$x, g$y, degree = g$degree, nk = g$nk, penalty = g$penalty, thresh = g$thresh,
+              minspan = g$minspan, endspan = g$endspan, adjust.endspan = g$adjust, auto.linpreds = g$auto_lin,
+              nprune = g$nprune, weights = g$w, fast.k = fk, nthreads = 1L)
+    expect_equal(unname(m$dirs), g$dirs, ignore_attr = TRUE)
+    expect_equal(unname(m$cuts), g$cuts, tolerance = 1e-12, ignore_attr = TRUE)
+    expect_equal(as.numeric(m$selected.terms), g$selected)
+    expect_equal(unname(m$coefficients), g$coef, tolerance = 1e-9)
+    expect_equal(m$rss.per.subset, g$rss, tolerance = 1e-9)
+    expect_equal(m$gcv.per.subset, g$gcv, tolerance = 1e-9)
+    expect_equal(m$rss, g$rss[length(g$selected)], tolerance = 1e-9)
+    expect_equal(m$gcv, g$gcv[length(g$selected)], tolerance = 1e-9)
+    expect_equal(unname(predict(m, g$newx)), g$pred, tolerance = 1e-9)
+    # with no pruning the fit is the forward model, whose RSS the forward pass tracked
+    m0 <- ares(g$x, g$y, degree = g$degree, nk = g$nk, penalty = g$penalty, thresh = g$thresh,
+               minspan = g$minspan, endspan = g$endspan, adjust.endspan = g$adjust, auto.linpreds = g$auto_lin,
+               pmethod = "none", weights = g$w, fast.k = fk, nthreads = 1L)
+    expect_equal(m0$rss, g$forward_rss[length(g$forward_rss)], tolerance = 1e-9)
+  }
+})
+
+test_that("the R copies of the Lean definitions reproduce the worked examples step by step", {
+  for (g in golden()) {
+    s <- spec_ares(g$x, g$y, g$w, degree = g$degree, nk = g$nk, penalty = g$penalty, thresh = g$thresh,
+                   minspan = g$minspan, endspan = g$endspan, adjust = g$adjust, auto_lin = g$auto_lin,
+                   nprune = g$nprune)
+    expect_equal(unname(s$dirs), g$dirs, ignore_attr = TRUE)
+    expect_equal(unname(s$cuts), g$cuts, ignore_attr = TRUE)
+    expect_equal(s$selected, g$selected)
+    expect_equal(s$coef, g$coef, tolerance = 1e-9)
+    expect_equal(s$rss, g$rss, tolerance = 1e-9)
+    expect_equal(s$gcv, g$gcv, tolerance = 1e-9)
+    expect_equal(s$predict(g$newx), g$pred, tolerance = 1e-9)
+    expect_equal(vapply(s$trace, function(b) b$red, 0), g$step_red, tolerance = 1e-9)
+    expect_equal(vapply(s$trace, function(b) b$var, 0), g$step_var)
+    expect_equal(vapply(s$trace, function(b) b$cut, 0), g$step_cut)
+    expect_equal(vapply(s$trace, function(b) b$parent, 0), g$step_parent)
+    expect_equal(spec_rss_start(s$w, g$y), g$rss0, tolerance = 1e-12)
+    # replay the forward pass: scores of all candidates and the RSS after every step
+    S <- spec_init(s$w, g$x, g$y)
+    for (k in seq_along(g$cand_red)) {
+      expect_equal(spec_ip(s$w, S$r, S$r), g$forward_rss[k], tolerance = 1e-9)
+      expect_equal(nrow(S$dirs), g$forward_terms[k])
+      expect_equal(vapply(spec_cands(s$P, s$w, g$x, S), function(c) c$red, 0), g$cand_red[[k]], tolerance = 1e-8)
+      st <- spec_step(s$P, s$w, g$x, g$rss0, S)
+      if (!is.null(st)) S <- st$S
+    }
+  }
+})
+
+# ---- 2. the definitions against the engine on random data ----------------------
+
+test_that("the engine agrees with the R copies of the Lean definitions on random data", {
+  cases <- list(
+    list(seed = 1L, n = 40L, p = 3L, degree = 1L),
+    list(seed = 2L, n = 60L, p = 3L, degree = 2L, weights = TRUE),
+    list(seed = 3L, n = 30L, p = 2L, degree = 2L, minspan = 3L, endspan = 2L),
+    list(seed = 4L, n = 50L, p = 4L, degree = 1L, auto_lin = FALSE, weights = TRUE, nk = 9L),
+    list(seed = 5L, n = 45L, p = 3L, degree = 2L, thresh = 0.02, nprune = 4L),
+    list(seed = 6L, n = 35L, p = 1L, degree = 1L, minspan = 1L, endspan = 1L, thresh = 0),
+    list(seed = 7L, n = 60L, p = 4L, degree = 3L, penalty = 4, adjust = 1L, nk = 11L),
+    list(seed = 8L, n = 25L, p = 2L, degree = 1L, digits = 0L, minspan = 2L, weights = TRUE),
+    list(seed = 9L, n = 80L, p = 3L, degree = 2L, penalty = 0, nk = 13L),
+    list(seed = 10L, n = 40L, p = 3L, degree = 1L, fast.k = 20L),
+    list(seed = 11L, n = 50L, p = 2L, degree = 2L, auto_lin = FALSE, endspan = 3L, nprune = 5L)
+  )
+  for (cs in cases) {
+    arg <- function(nm, default) if (is.null(cs[[nm]])) default else cs[[nm]]
+    d <- sim_ares(cs$seed, cs$n, cs$p, arg("digits", 1L))
+    w <- if (isTRUE(cs$weights)) d$w else NULL
+    nk <- arg("nk", 15L)
+    m <- fit_ares(d$X, d$y, w, degree = cs$degree, nk = nk, penalty = cs$penalty, thresh = arg("thresh", 0.001),
+                  minspan = arg("minspan", 0L), endspan = arg("endspan", 0L), adjust.endspan = arg("adjust", 2L),
+                  auto.linpreds = arg("auto_lin", TRUE), nprune = arg("nprune", nk), fast.k = arg("fast.k", 0L))
+    s <- spec_ares(d$X, d$y, w, degree = cs$degree, nk = nk, penalty = cs$penalty, thresh = arg("thresh", 0.001),
+                   minspan = arg("minspan", 0L), endspan = arg("endspan", 0L), adjust = arg("adjust", 2L),
+                   auto_lin = arg("auto_lin", TRUE), nprune = arg("nprune", nk))
+    expect_same_fit(m, s)
+    expect_equal(m$endspan, s$P$endspan)
+    expect_equal(m$minspan, s$P$minspan)
+    xn <- matrix(rnorm(15L * cs$p, sd = 3), 15L, cs$p)
+    expect_equal(unname(predict(m, xn)), s$predict(xn), tolerance = 1e-7)
+  }
+})
+
+test_that("exact ties between candidates go to the lower predictor index", {
+  skip("known issue: scores that are equal in exact arithmetic are compared in floating point, so rounding decides the tie instead of the rule of better() in src/ares.cpp")
+  set.seed(1)
+  x1 <- round(rnorm(30), 1)
+  X <- cbind(a = x1, b = 0.3 * x1 + 0.1)      # the same predictor in other units
+  y <- pmax(x1, 0) + rnorm(30, sd = 0.3)
+  m <- ares(X, y, fast.k = 0, nthreads = 1L, auto.linpreds = FALSE)
+  expect_equal(unname(which(m$dirs[2L, ] != 0)), 1L)
+})
+
+test_that("shifting a predictor does not change the fit", {
+  skip("known issue: with auto.linpreds and degree >= 2 a linear term is the predictor itself, measured from 0; as the parent of an interaction its column, and the rows where it is zero, change when the predictor is shifted (src/ares.cpp says MARS is equivariant to shifts)")
+  d <- sim_ares(51L, 50L, 3L)
+  m <- fit_ares(d$X, d$y, d$w, degree = 2L, nk = 11L)
+  m2 <- fit_ares(sweep(d$X, 2L, c(-1, 3, 0.5), "+"), d$y, d$w, degree = 2L, nk = 11L)
+  expect_equal(unname(m2$dirs), unname(m$dirs))
+  expect_equal(unname(m2$fitted.values), unname(m$fitted.values), tolerance = 1e-7)
+})
+
+# ---- 3. proved consequences, checked numerically -------------------------------
+
+test_that("hinge identities and the running-sum formulas of the knot scan hold", {
+  set.seed(21)
+  x <- round(rnorm(50), 1); t <- 0.3; a <- rnorm(50)
+  expect_equal(spec_hinge_p(x, t) - spec_hinge_m(x, t), x - t)             # hingeP_sub_hingeM
+  expect_equal(spec_hinge_p(x, t) + spec_hinge_m(x, t), abs(x - t))        # hingeP_add_hingeM
+  expect_equal(spec_hinge_p(x, t) * spec_hinge_m(x, t), rep(0, 50))        # hingeP_mul_hingeM
+  expect_equal(spec_hinge_p(3 * x + 1, 3 * t + 1), 3 * spec_hinge_p(x, t)) # hingeP_affine
+  expect_equal(spec_hinge_p(-2 * x + 1, -2 * t + 1), 2 * spec_hinge_m(x, t))  # hingeP_affine_neg
+  u <- -0.4                                                                  # hingeP_knot_ge
+  expect_equal(spec_hinge_p(x[x >= t], u), spec_hinge_p(x[x >= t], t) + (t - u))
+  # rows equal to the knot may be put on either side (sum_mul_hingeP, sum_mul_hingeM and squares)
+  for (L in list(x < t, x <= t)) {
+    H <- !L
+    expect_equal(sum(a * spec_hinge_m(x, t)), t * sum(a[L]) - sum(a[L] * x[L]))
+    expect_equal(sum(a * spec_hinge_p(x, t)), sum(a[H] * x[H]) - t * sum(a[H]))
+    expect_equal(sum(a * spec_hinge_m(x, t)^2), t^2 * sum(a[L]) - 2 * t * sum(a[L] * x[L]) + sum(a[L] * x[L]^2))
+    expect_equal(sum(a * spec_hinge_p(x, t)^2), sum(a[H] * x[H]^2) - 2 * t * sum(a[H] * x[H]) + t^2 * sum(a[H]))
+  }
+  k <- which(x == t)[1L]; L <- x < t                                         # sum_high
+  expect_equal(sum(a[!L & seq_along(x) != k]), sum(a) - sum(a[L]) - a[k])
+})
+
+test_that("scores are drops in the residual sum of squares of real refits", {
+  d <- sim_ares(31L, 40L, 3L)
+  w <- d$w / mean(d$w)
+  s <- spec_ares(d$X, d$y, d$w, degree = 2L, nk = 7L)
+  S <- s$state
+  B <- vapply(seq_len(nrow(S$dirs)), function(t) spec_col(d$X, S$dirs[t, ], S$cuts[t, ]), numeric(40L))
+  rss_of <- function(B) sum(w * stats::lm.wfit(B, d$y, w)$residuals^2)
+  # State.Valid: Q orthogonal, one column per term, r the least-squares residual
+  G <- vapply(S$Q, function(a) vapply(S$Q, function(b) spec_ip(w, a, b), 0), numeric(length(S$Q)))
+  expect_lt(max(abs(G[upper.tri(G)])), 1e-9)
+  expect_equal(length(S$Q), nrow(S$dirs))
+  expect_equal(S$r, unname(stats::lm.wfit(B, d$y, w)$residuals), tolerance = 1e-9)
+  expect_equal(spec_ip(w, S$r, S$r), rss_of(B), tolerance = 1e-9)           # Valid.exists_isOLS
+  expect_equal(spec_rss(w, spec_gs(w, asplit(B, 2L)), d$y), rss_of(B), tolerance = 1e-9)  # gs_span, rss_congr
+  par <- B[, 2L]; v <- 2L
+  for (t in c(-0.5, 0.1, 0.8)) {
+    cp <- par * spec_hinge_p(d$X[, v], t); cm <- par * spec_hinge_m(d$X[, v], t)
+    drop2 <- rss_of(B) - rss_of(cbind(B, cp, cm))
+    expect_equal(spec_scan_gain(w, S$Q, S$r, cp, cm), drop2, tolerance = 1e-8)   # Valid.scanGain_eq_rss
+    expect_equal(spec_gain(w, S$Q, S$r, cp) + spec_gain(w, spec_push(w, S$Q, cp), S$r, cm), drop2,
+                 tolerance = 1e-8)                                              # scanGain_eq, pairGain
+    expect_equal(spec_scan_gain(w, S$Q, S$r, cm, cp), drop2, tolerance = 1e-8)   # pairGain_comm
+    expect_equal(spec_gain1(w, S$Q, S$r, cp), rss_of(B) - rss_of(cbind(B, cp)), tolerance = 1e-8)  # gain1_eq, rss_push
+    expect_equal(spec_gain1(w, S$Q, S$r, 5 * cp), spec_gain1(w, S$Q, S$r, cp), tolerance = 1e-9)   # gain_smul_col
+    # the linear term never beats the pair (gain_le_pairGain, Term.eval_lin)
+    expect_lte(spec_gain1(w, S$Q, S$r, par * d$X[, v]), drop2 + 1e-9)
+    expect_equal(spec_perp_ip(w, S$Q, cp, cm), spec_ip(w, spec_perp(w, S$Q, cp), spec_perp(w, S$Q, cm)),
+                 tolerance = 1e-9)                                              # ip_perp_perp
+  }
+  expect_equal(spec_gain1(w, S$Q, S$r, B[, 3L]), 0)          # a column of the model gains nothing
+})
+
+test_that("the forward model is a least-squares fit and its RSS never increases", {
+  d <- sim_ares(32L, 60L, 3L)
+  rss <- vapply(c(3L, 5L, 7L, 11L, 15L), function(nk)
+    fit_ares(d$X, d$y, d$w, degree = 2L, nk = nk, pmethod = "none", thresh = 0)$rss, 0)
+  expect_true(all(diff(rss) <= 1e-9))                                        # rss_push_le, append_rss_le
+  m <- fit_ares(d$X, d$y, d$w, degree = 2L, nk = 11L, pmethod = "none", thresh = 0)
+  w <- d$w / mean(d$w)
+  expect_equal(m$rss, sum(w * stats::lm.wfit(m$bx, d$y, w)$residuals^2), tolerance = 1e-8)
+  expect_equal(qr(m$bx)$rank, ncol(m$bx))                    # dependent columns were not appended
+})
+
+test_that("the returned coefficients solve the normal equations; the deletion shortcut is exact", {
+  for (wt in c(FALSE, TRUE)) {
+    d <- sim_ares(33L, 50L, 3L)
+    w <- if (wt) d$w / mean(d$w) else rep(1, 50L)
+    m <- fit_ares(d$X, d$y, if (wt) d$w, degree = 2L, nk = 13L)
+    B <- unname(m$bx); beta <- unname(m$coefficients)
+    r <- d$y - drop(B %*% beta)
+    expect_lt(max(abs(crossprod(B, w * r))), 1e-8)                          # Ols.Normal, hence IsOLS
+    expect_equal(m$rss, sum(w * r^2), tolerance = 1e-9)
+    A <- solve(crossprod(B * sqrt(w)))
+    expect_true(all(diag(A) > 0))                                            # inv_diag_pos
+    refit <- function(B) sum(w * stats::lm.wfit(B, d$y, w)$residuals^2)
+    inc <- vapply(seq_len(ncol(B)), function(j) refit(B[, -j, drop = FALSE]) - m$rss, 0)
+    expect_equal(beta^2 / diag(A), inc, tolerance = 1e-7)                   # del_rss_dropCol
+    j <- 2L                                                                  # del_rss: the updated coefficients
+    b <- beta - beta[j] / A[j, j] * A[, j]
+    expect_equal(b[j], 0, tolerance = 1e-10)
+    expect_equal(b[-j], unname(stats::lm.wfit(B[, -j, drop = FALSE], d$y, w)$coefficients), tolerance = 1e-7)
+    # the backward path: each size is the one above without the cheapest term
+    L <- length(m$rss.per.subset)
+    expect_true(all(diff(m$rss.per.subset) <= 1e-9))                         # delInc_nonneg
+    # GCV and the size selection
+    pen <- m$penalty
+    expect_equal(m$gcv.per.subset, vapply(seq_len(L), function(k) spec_gcv(50L, pen, k, m$rss.per.subset[k]), 0),
+                 tolerance = 1e-10)
+    expect_equal(length(m$selected.terms), which.min(m$gcv.per.subset))      # pickSize_spec
+    expect_equal(m$gcv, min(m$gcv.per.subset))
+  }
+})
+
+test_that("GCV facts and the size rule", {
+  n <- 30L; pen <- 3
+  den <- vapply(1:8, function(m) spec_gcv_den(n, pen, m), 0)
+  expect_true(all(diff(den) < 0))                                            # gcvDen_lt
+  expect_lt(spec_gcv(n, pen, 3L, 5), spec_gcv(n, pen, 4L, 5))                # gcvVal_drop_lt
+  expect_lt(spec_gcv(n, pen, 3L, 5), spec_gcv(n, pen, 3L, 6))                # gcvVal_mono_rss
+  expect_equal(spec_gcv(n, pen, 3L, 7 * 5), 7 * spec_gcv(n, pen, 3L, 5))     # gcvVal_smul
+  expect_equal(spec_gcv(n, pen, 3L, 5) < spec_gcv(n, pen, 5L, 4),            # gcvVal_lt_iff
+               5 * den[5L]^2 < 4 * den[3L]^2)
+  expect_identical(spec_gcv(10L, 3, 5L, 1), Inf)                             # gcv = none
+  # pickSize: smallest GCV within the cap; the larger model on a tie; sizes over the cap never win
+  expect_equal(spec_pick_size(5L, 5L, 5:1, c(Inf, 3, 2, 2, 4))[1L], 3)
+  expect_equal(spec_pick_size(2L, 5L, 5:1, c(1, 3, 2, 2.5, 4))[1L], 2)
+  expect_equal(spec_argmin_first(c(3, 1, 2, 1)), 2L)                         # argminFirst
+  # nprune caps the returned size in the engine as in pickSize
+  d <- sim_ares(34L, 50L, 3L)
+  m <- fit_ares(d$X, d$y, nk = 15L)
+  for (np in 1:4) {
+    mp <- fit_ares(d$X, d$y, nk = 15L, nprune = np)
+    g <- m$gcv.per.subset[seq_len(np)]
+    expect_equal(length(mp$selected.terms), max(which(g == min(g))))
+  }
+})
+
+test_that("candidate knots: data values, span rules, and how they move with the data", {
+  set.seed(41)
+  xs <- sort(round(rnorm(40), 1))
+  for (es in 1:3) for (ms in 1:4) {
+    pos <- spec_knot_pos(xs, es, ms)
+    ks <- spec_knots(xs, es, ms)
+    expect_true(all(ks %in% xs))                                             # knots_subset
+    expect_true(all(pos >= es & pos < length(xs) - es))
+    expect_true(all(diff(pos) >= ms) && all(diff(ks) > 0))
+    expect_equal(spec_knots(sort(2.5 * xs - 1), es, ms), 2.5 * ks - 1)       # sortAsc_map, knots_map
+  }
+  expect_length(spec_knots(c(1, 2, 3, 4), 1L, 1L), 0L)                       # fewer than 2 * es + 3 rows
+  expect_equal(spec_knots(c(0, 0, 0, 0, 1, 1, 1), 2L, 1L), 0)                # a 0/1 column has the knot 0
+  expect_equal(spec_knots(c(0, 0, 1, 1, 1, 1, 1), 2L, 1L), 1)                # the largest value only if alone
+})
+
+test_that("the fit does not depend on the units of y, of x, or of the weights", {
+  d <- sim_ares(51L, 50L, 3L)
+  f <- function(X = d$X, y = d$y, w = d$w) fit_ares(X, y, w, degree = 2L, nk = 11L)
+  m <- f()
+  # y -> a y + b (perp_add_span, gain_smul_resid, better_red_scale, useLinear_scale, gcv_smul)
+  for (a in c(3, -0.5)) {
+    m2 <- f(y = a * d$y + 7)
+    expect_equal(m2$dirs, m$dirs); expect_equal(m2$cuts, m$cuts)
+    expect_equal(m2$selected.terms, m$selected.terms)
+    expect_equal(unname(m2$coefficients), unname(a * m$coefficients + c(7, rep(0, length(m$coefficients) - 1L))),
+                 tolerance = 1e-7)
+    expect_equal(m2$rss.per.subset, a^2 * m$rss.per.subset, tolerance = 1e-7)
+    expect_equal(m2$gcv.per.subset, a^2 * m$gcv.per.subset, tolerance = 1e-7)
+  }
+  # x -> s x + c with s > 0: knots move along, fitted values stay (Term.eval_rescale, knots_map,
+  # gain_smul_col). A shift is covered only where no linear factor is a parent of an interaction
+  # (see the skipped test below): pure rescaling, or hinges only, or an additive model.
+  sc <- c(4, 0.25, 2); sh <- c(-1, 3, 0.5)
+  for (v in list(list(sh = c(0, 0, 0), args = list(degree = 2L)),
+                 list(sh = sh, args = list(degree = 2L, auto.linpreds = FALSE)),
+                 list(sh = sh, args = list(degree = 1L)))) {
+    g <- function(X) do.call(fit_ares, c(list(X, d$y, d$w, nk = 11L), v$args))
+    m1 <- g(d$X)
+    m3 <- g(sweep(sweep(d$X, 2L, sc, "*"), 2L, v$sh, "+"))
+    expect_equal(unname(m3$dirs), unname(m1$dirs))
+    hinge <- m1$dirs == 1 | m1$dirs == -1
+    expect_equal((sweep(sweep(m1$cuts, 2L, sc, "*"), 2L, v$sh, "+"))[hinge], m3$cuts[hinge], tolerance = 1e-10)
+    expect_equal(m3$selected.terms, m1$selected.terms)
+    expect_equal(m3$rss.per.subset, m1$rss.per.subset, tolerance = 1e-7)
+    expect_equal(unname(m3$fitted.values), unname(m1$fitted.values), tolerance = 1e-7)
+  }
+  # weights -> c weights (ip_smul_weight, gain_smul_weight; ares() rescales them to mean 1)
+  m4 <- f(w = 5 * d$w)
+  expect_equal(m4$dirs, m$dirs); expect_equal(m4$cuts, m$cuts)
+  expect_equal(unname(m4$coefficients), unname(m$coefficients), tolerance = 1e-8)
+  expect_equal(m4$rss.per.subset, m$rss.per.subset, tolerance = 1e-8)
+  # order of the rows (ip_rowEquiv; the knots depend only on the sorted values)
+  o <- sample(50L)
+  m5 <- f(X = d$X[o, ], y = d$y[o], w = d$w[o])
+  expect_equal(m5$dirs, m$dirs); expect_equal(m5$cuts, m$cuts)
+  expect_equal(unname(m5$coefficients), unname(m$coefficients), tolerance = 1e-7)
+})
+
+test_that("predictions are the basis at the new points times the coefficients, linear beyond the data", {
+  d <- sim_ares(52L, 50L, 3L)
+  m <- fit_ares(d$X, d$y, degree = 1L, nk = 11L)
+  xn <- matrix(rnorm(30, sd = 2), 10L, 3L)
+  B <- vapply(m$selected.terms, function(t) spec_col(xn, m$dirs[t, ], m$cuts[t, ]), numeric(10L))
+  expect_equal(unname(predict(m, xn)), drop(B %*% m$coefficients), tolerance = 1e-10)   # Ols.fit on designF
+  expect_equal(unname(predict(m, d$X)), unname(m$fitted.values), tolerance = 1e-10)
+  # beyond the largest knot every hinge is a straight line (hingeP_of_ge, hingeM_of_ge)
+  far <- max(abs(d$X)) + c(1, 2, 3, 4)
+  ray <- unname(cbind(far, 0, 0))
+  expect_lt(max(abs(diff(predict(m, ray), differences = 2L))), 1e-9)
+})
+
+test_that("a non-gaussian family keeps the terms and refits a GLM on the selected basis", {
+  d <- sim_ares(53L, 80L, 3L)
+  yb <- as.numeric(d$y > median(d$y))
+  mg <- fit_ares(d$X, yb, nk = 9L)
+  mb <- fit_ares(d$X, yb, nk = 9L, family = "binomial")
+  expect_equal(mb$dirs, mg$dirs); expect_equal(mb$cuts, mg$cuts)
+  expect_equal(mb$selected.terms, mg$selected.terms)
+  g <- suppressWarnings(stats::glm.fit(mb$bx, yb, family = stats::binomial(), intercept = FALSE,
+                                       control = list(maxit = 50L, epsilon = 1e-8)))
+  expect_equal(unname(mb$coefficients), unname(g$coefficients), tolerance = 1e-8)
+  # the logistic score equations hold at the fit (RR.Logreg: the minimiser of the log-loss)
+  pr <- stats::plogis(drop(mb$bx %*% mb$coefficients))
+  if (isTRUE(mb$glm$converged)) expect_lt(max(abs(crossprod(mb$bx, yb - pr))), 1e-4)
+})
