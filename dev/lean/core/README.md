@@ -27,6 +27,7 @@ accuracy work something fixed to check against.
 | `frf()` (regression, classification and probability forests) | `RR/Frf/` | [README-frf.md](README-frf.md) | `tests/testthat/test-lean-frf.R` |
 | `boosted_trees()` (the fit without random draws; target statistics) | `RR/Boost/` | [README-boost.md](README-boost.md) | `tests/testthat/test-lean-boost.R` |
 | `bgam()` (B-spline basis, penalty, the boosting step for both families, degrees of freedom) | `RR/Bgam/` | [README-bgam.md](README-bgam.md) | `tests/testthat/test-lean-bgam.R` |
+| `bart()` (leaf conjugacy, tree prior, the acceptance ratios of all moves for both proposals, the sigma draw, scaling) | `RR/Bart/` | [README-bart.md](README-bart.md) | `tests/testthat/test-lean-bart.R` |
 
 ## Layout
 
