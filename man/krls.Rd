@@ -108,7 +108,8 @@ used internally (a value of \code{1} corresponds to one unit of
 \code{sd(X[, k])}).}
 
 \item{lambda}{Optional ridge penalty.  If \code{NULL} (default), selected
-by golden-section search on the LOO error.}
+by golden-section search on the LOO error. A supplied value is used as
+given, also with \code{approx = "nystrom"}.}
 
 \item{derivative}{Logical.  If \code{TRUE} (default), compute pointwise
 marginal effects and their average per variable.  Requires \code{vcov}.}
@@ -122,21 +123,31 @@ effects are replaced by predicted-Y first differences (matches
 covariance and the variance of average marginal effects.}
 
 \item{weights}{Optional vector of observation weights (length \code{n},
-strictly positive). Internally normalised to mean 1. Implements
-weighted KRLS via a \verb{D K D} transform where \code{D = diag(sqrt(w))}.
-\code{weights = rep(1, n)} is byte-identical to the unweighted path.}
+strictly positive). Internally normalised to mean 1, so their scale
+does not matter. They are case weights: the columns of \code{X} and \code{y} are
+centred and scaled by their weighted means and weighted standard
+deviations, and the fit minimises the weighted squared error (weighted
+KRLS via a \verb{D K D} transform where \code{D = diag(sqrt(w))}). Whole-number
+weights act as numbers of copies of the rows, up to a conversion of
+\code{lambda} and \code{sigma}; see \emph{Weights} in Details.
+\code{weights = rep(1, n)} is byte-identical to the unweighted path, and so
+are any equal weights up to rounding. Not available with
+\code{approx = "nystrom"}.}
 
 \item{L, U}{Optional lower / upper bracket for the lambda search.  If
-\code{NULL}, defaults follow \code{KRLS::krls()}.}
+\code{NULL}, defaults follow \code{KRLS::krls()}. With \code{approx = "nystrom"} they
+bound its leave-one-out search in the same way.}
 
 \item{tol}{Tolerance for the lambda golden section.  Default \code{1e-6}
 (fixed, independent of \code{n}; was \code{1e-3 * n} in earlier versions).
 A fixed small tolerance gives 6-digit lambda precision regardless
-of sample size.}
+of sample size. Also the tolerance of the search of
+\code{approx = "nystrom"}.}
 
 \item{eigtrunc}{Optional eigenvalue truncation cutoff in \verb{(0, 1]}.
 When set, eigenvalues below \code{eigtrunc * max(d)} are dropped from
-the solve.  \code{NULL} (default) keeps all eigenvalues.}
+the solve.  \code{NULL} (default) keeps all eigenvalues. Not available
+with \code{approx = "nystrom"} (an error).}
 
 \item{lambda.method}{Lambda-selection rule. \code{"loo"} (default) uses
 the closed-form leave-one-out golden-section search; \code{"cv"}
@@ -145,8 +156,9 @@ the closed-form generalised cross-validation criterion (Craven &
 Wahba 1979) using the same eigendecomposition; recommended when
 \code{n} is large or LOO behaves unstably. \code{"mll"} (since v0.0.0.9049)
 selects lambda by minimising the negative Type-II marginal log-
-likelihood in the same eigenbasis. Incompatible with
-\code{approx = "nystrom"}.}
+likelihood in the same eigenbasis. \code{approx = "nystrom"} chooses
+lambda by leave-one-out error only: \code{"cv"}, \code{"gcv"} and \code{"mll"} give an
+error with it.}
 
 \item{lambda.grid}{Optional numeric vector of lambda candidates for
 \code{lambda.method = "cv"}. \code{NULL} (default) auto-generates a
@@ -346,7 +358,9 @@ of squared leave-one-out residuals on the \emph{standardised} \code{y} scale
 multiplied by \code{sd(y)}, so its units are \verb{[y^2 / sd_y] = [y]}.  This
 is preserved for downstream compatibility with code that consumed
 \code{KRLS::krls()} output; it is \strong{not} the LOO MSE in raw-\code{y}
-squared units.
+squared units. With \code{weights} each squared residual is multiplied by
+its weight (rescaled to mean one) and \code{sd(y)} is the weighted standard
+deviation; see \emph{Weights} in Details.
 }
 \description{
 Fits a Kernel Regularized Least Squares model with Gaussian kernel,
@@ -422,9 +436,39 @@ among 0 (one width for all columns), 0.5 and 1 (a width for each column, \code{a
 \code{poly_c} for a polynomial kernel. Trials are scored by leave-one-out error. Of the
 trials within 1\% of the best, the one with the widest kernel is used: with little signal,
 a very narrow kernel scores as well as any while it reproduces the training rows.
+
+\strong{Weights}
+
+With \code{weights}, write \code{w} for the weights divided by their mean. Each column
+of \code{X}, and \code{y}, is centred at its weighted mean \code{m = sum(w * x) / n} and
+divided by its weighted standard deviation
+\code{sqrt(sum(w * (x - m)^2) / (n - 1))}; the coefficients then minimise
+\code{sum(w * (ys - K c)^2) + lambda * sum(c * K c)} on the standardised data.
+Multiplying all weights by a constant changes nothing, and equal weights
+give the unweighted fit.
+
+Whole-number weights are numbers of copies. Let the data with row \code{i}
+repeated \code{weights[i]} times have \code{N} rows, and
+\code{kappa = N * (n - 1) / (n * (N - 1))}. The unweighted fit to the repeated
+data with \code{sigma = s} and \code{lambda = l} and the weighted fit to the distinct
+rows with \code{sigma = s * kappa} and \code{lambda = l * n / N} have the same
+predictions and marginal effects. (For \code{whichkernel = "linear"} and
+\code{"poly1"} to \code{"poly4"}, of degree \code{d}: \code{poly_c * kappa} and
+\code{lambda = l * n / N * kappa^d}.) The conversion is there because the weights
+are rescaled to mean one and both fits use the divisor \code{n - 1}, of their
+own number of rows, in the standard deviations. The default \code{sigma} and the
+leave-one-out choice of \code{lambda} count each row once, whatever its weight
+(the left-out unit is a row with its whole weight), so at the defaults the
+two fits agree only approximately.
+
+\code{Looe} is then \code{sd(y)} times the sum of \code{w[i]} times the squared
+leave-one-out residual of row \code{i} on the standardised scale, with \code{sd(y)}
+the weighted standard deviation. \code{R2} is computed without the weights.
+Fits with unequal \code{weights} made before v0.0.0.9107 standardised without
+the weights.
 }
 \note{
-At a fixed \verb{(sigma, lambda)} fits remain byte-identical to all earlier
+At a fixed \verb{(sigma, lambda)} unweighted fits remain byte-identical to all earlier
 versions of roadrunner KRLS.  The four defaults changed in v0.0.0.9040
 (\code{sigma}, \code{tol} and two of tuning) only affect results
 when those arguments are left at \code{NULL} / at their default.  Restore any
@@ -436,8 +480,10 @@ restore the v0.0.0.9040 median anchor, pass
 \code{sigma = stats::median(as.numeric(stats::dist(scale(X)))^2)}.
 
 \code{approx = "nystrom"} is currently incompatible with observation
-\code{weights} and with user-supplied lambda-search bracket \code{L}/\code{U}/\code{tol}.
-Both error with a clear message at fit time. \code{vcov = TRUE} is
+\code{weights}, with \code{eigtrunc} and with \code{lambda.method} other than \code{"loo"}.
+Each errors with a clear message at fit time. A supplied \code{lambda} is used
+as given, and \code{L}, \code{U}, \code{tol} bound and stop its leave-one-out search as
+on the exact route. \code{vcov = TRUE} is
 supported in the single-fit Nystrom path but the resulting \code{vcov}
 is for the m-length dual coefficients, not the n-length kernel
 coefficients. Phase 3 may extend these.

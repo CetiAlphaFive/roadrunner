@@ -35,6 +35,28 @@ was made against the specification: the Lean definition and worked examples were
   within the rank are identical bit for bit. Cross-validation over `K` no longer sees the repeated direction as a
   different model, so on data with fewer predictors than `G - 1` the chosen `lambda` and `K` can change (in 41 of 132
   such random problems; in those 41 the error on fresh data fell from 0.508 to 0.482 on average).
+- **`krls(approx = "nystrom")` no longer ignores `lambda`, `L`, `U`, `tol`, `lambda.method = "cv"` and `eigtrunc`.**
+  All six were dropped without a message: a supplied `lambda` was replaced by the searched one, and the documentation
+  said `L`/`U`/`tol` give an error, which they did not. A supplied `lambda` is now used as given (the fit is ridge
+  regression on the Nystrom features with that penalty, as specified), `L` and `U` bound the leave-one-out search and
+  `tol` stops it, as on the exact route, and `lambda.method = "cv"` and `eigtrunc`, which that route does not have,
+  are errors. Calls that supply none of them give the same fit bit for bit.
+- **`krls()` weights now enter the standardisation, so they are case weights.** With `weights`, the columns of `X`
+  and `y` were centred and scaled by their unweighted means and standard deviations, and only the squared error was
+  weighted. A fit with weights `c(3, 1, ...)` was therefore not the fit to the data with the first row repeated three
+  times, for any `lambda` and `sigma`. The means and standard
+  deviations are now the weighted ones (`sum(w * x) / n` and `sqrt(sum(w * (x - m)^2) / (n - 1))` for the weights
+  `w` rescaled to mean one), also for `loss = "logistic"`, bagging and `ard = "cheap"`. With whole-number weights the
+  fit now equals the fit to the repeated rows exactly once `lambda` and `sigma` are converted (`?krls`, *Weights*: the
+  weights are rescaled to mean one and both fits divide by their own `n - 1`); the default `sigma` and the
+  leave-one-out choice of `lambda` still count each row once. **Every fit with unequal weights changes**; unweighted
+  fits and fits with equal weights do not. A weighted fit stores its means and standard deviations in `$std`, which
+  `predict()` uses; fits saved by earlier versions predict as before. In simulations at the default settings the test
+  error fell where the weights are precision weights related to the predictors (by 5% to 21%); in the other settings
+  tried it moved by between 2% down and 5% up.
+- **`?krls` now says what `Looe` is with weights**: `sd(y)` times the sum over rows of the weight (rescaled to mean
+  one) times the squared leave-one-out residual of that row, with `sd(y)` the weighted standard deviation `y` is
+  standardised with. The formula is unchanged; its value changes with the standardisation above.
 
 # roadrunner 0.0.0.9106
 

@@ -2,6 +2,7 @@ import RR.Krls.Basic
 import RR.Krls.Eigen
 import RR.Krls.Kernel
 import RR.Krls.Nystrom
+import RR.Krls.Weights
 
 /-!
 # Worked kernel regularised least squares examples with exact answers
@@ -21,7 +22,9 @@ Four small examples on the rationals.
   predictions on the original scale, `Looe`, marginal effects, posterior
   variances, covariance of the coefficients.
 * `exC`: `krls(X, y, whichkernel = "linear", weights = w, lambda = 1)` with two
-  identical rows: the weighted stationarity condition, optimality, the fit
+  identical rows: the weighted means and standard deviations the data are
+  standardised with (they differ from the unweighted ones), the whole fit
+  (`Fit`), the weighted stationarity condition, optimality, the fit
   without each observation and the weighted leave-one-out shortcut.
 * `exD`: the Nystrom algebra for given `C`, `U`, `D`: features, ridge
   coefficients, `α`, fitted values, and their agreement with kernel ridge on
@@ -223,39 +226,61 @@ theorem exB.trace_eq : (exB.K * exB.Gi).trace = 4362/1003 := by decide +kernel
 
 /-! ### Example `exC` -/
 
-def exC.X : Fin 5 → Fin 2 → ℚ := ![![0, 1], ![0, 1], ![2, (-1)], ![4, 0], ![4, (-1)]]
-def exC.y : Fin 5 → ℚ := ![(-1), 3, 6, 3, (-1)]
-def exC.w : Fin 5 → ℚ := ![1/2, 3/2, 1, 1, 1]
-def exC.μ : Fin 2 → ℚ := ![2, 0]
-def exC.s : Fin 2 → ℚ := ![2, 1]
-def exC.my : ℚ := 2
-def exC.sy : ℚ := 3
-def exC.Xs : Fin 5 → Fin 2 → ℚ := ![![(-1), 1], ![(-1), 1], ![0, (-1)], ![1, 0], ![1, (-1)]]
-def exC.ys : Fin 5 → ℚ := ![(-1), 1/3, 4/3, 1/3, (-1)]
-def exC.K : Matrix (Fin 5) (Fin 5) ℚ := ![![2, 2, (-1), (-1), (-2)], ![2, 2, (-1), (-1), (-2)],
-  ![(-1), (-1), 1, 0, 1], ![(-1), (-1), 0, 1, 1], ![(-2), (-2), 1, 1, 2]]
+def exC.X : Fin 5 → Fin 2 → ℚ := ![![(-3), (-2)], ![(-3), (-2)], ![2, (-2)], ![(-1), (-1)], ![3,
+  1]]
+def exC.y : Fin 5 → ℚ := ![(-4), (-2), 3, 1, 1]
+def exC.wraw : Fin 5 → ℚ := ![1, 3, 2, 1, 3]
+def exC.w : Fin 5 → ℚ := ![1/2, 3/2, 1, 1/2, 3/2]
+def exC.μ : Fin 2 → ℚ := ![0, (-1)]
+def exC.s : Fin 2 → ℚ := ![3, 3/2]
+def exC.my : ℚ := 0
+def exC.sy : ℚ := 5/2
+def exC.Xs : Fin 5 → Fin 2 → ℚ := ![![(-1), (-2/3)], ![(-1), (-2/3)], ![2/3, (-2/3)], ![(-1/3), 0],
+  ![1, 4/3]]
+def exC.ys : Fin 5 → ℚ := ![(-8/5), (-4/5), 6/5, 2/5, 2/5]
+def exC.K : Matrix (Fin 5) (Fin 5) ℚ := ![![13/9, 13/9, (-2/9), 1/3, (-17/9)], ![13/9, 13/9,
+  (-2/9), 1/3, (-17/9)], ![(-2/9), (-2/9), 8/9, (-2/9), (-2/9)], ![1/3, 1/3, (-2/9), 1/9, (-1/3)],
+  ![(-17/9), (-17/9), (-2/9), (-1/3), 25/9]]
 def exC.lam : ℚ := 1
-def exC.Hi : Matrix (Fin 5) (Fin 5) ℚ := ![![7/8, (-1/8), 1/16, 1/16, 1/8], ![(-3/8), 5/8, 3/16,
-  3/16, 3/8], ![1/8, 1/8, 11/16, 3/16, (-1/8)], ![1/8, 1/8, 3/16, 11/16, (-1/8)], ![1/4, 1/4,
-  (-1/8), (-1/8), 3/4]]
-def exC.c : Fin 5 → ℚ := ![(-25/48), 7/16, 53/48, 29/48, (-23/24)]
-def exC.fitted : Fin 5 → ℚ := ![17/8, 17/8, 43/16, 19/16, 15/8]
-def exC.looB : Fin 5 → Fin 5 → ℚ := ![![0, 3/14, 33/28, 19/28, (-17/21)], ![(-13/30), 0, 61/60,
-  31/60, (-17/15)], ![(-41/66), 3/22, 0, 10/33, (-25/33)], ![(-19/33), 3/11, 31/33, 0, (-28/33)],
-  ![(-13/36), 11/12, 17/18, 4/9, 0]]
-def exC.loo : Fin 5 → ℚ := ![(-25/21), 7/15, 53/33, 29/33, (-23/18)]
-def exC.slope : Fin 2 → ℚ := ![(-13/32), (-11/16)]
+def exC.Hi : Matrix (Fin 5) (Fin 5) ℚ := ![![2425/2698, (-273/2698), 1/19, (-83/2698), 297/2698],
+  ![(-819/2698), 1879/2698, 3/19, (-249/2698), 891/2698], ![2/19, 2/19, 11/19, 2/19, 2/19],
+  ![(-83/2698), (-83/2698), 1/19, 2653/2698, 31/2698], ![891/2698, 891/2698, 3/19, 93/2698,
+  1195/2698]]
+def exC.c : Fin 5 → ℚ := ![(-3201/6745), (-1509/6745), 54/95, 2214/6745, (-1338/6745)]
+def exC.fitted : Fin 5 → ℚ := ![(-2195/1349), (-2195/1349), 30/19, (-865/1349), 1795/1349]
+def exC.looB : Fin 5 → Fin 5 → ℚ := ![![0, (-48/125), 78/125, 39/125, (-3/125)], ![(-4764/9395), 0,
+  5658/9395, 2991/9395, (-867/9395)], ![(-411/781), (-1479/3905), 0, 216/781, (-276/781)],
+  ![(-6159/13265), (-2559/13265), 7074/13265, 0, (-2784/13265)], ![(-2541/5975), (-453/5975),
+  3678/5975, 1992/5975, 0]]
+def exC.loo : Fin 5 → ℚ := ![(-132/125), (-2012/9395), 54/55, 8856/13265, (-1784/5975)]
+def exC.slope : Fin 2 → ℚ := ![865/1349, (-400/1349)]
 def exC.Xnew : Fin 2 → Fin 2 → ℚ := ![![1, 0], ![3, 2]]
-def exC.predNew : Fin 2 → ℚ := ![77/32, 7/32]
+def exC.predNew : Fin 2 → ℚ := ![465/1349, 1395/1349]
 
-theorem exC.mean_x : ∀ k, 5 * exC.μ k = ∑ i, exC.X i k := by decide +kernel
+theorem exC.w_eq : wnorm exC.wraw = exC.w := by unfold wnorm; decide +kernel
+
+theorem exC.mean_x :
+    ∀ k, exC.μ k = wmean exC.wraw fun i => exC.X i k := by unfold wmean; decide +kernel
 
 theorem exC.sd_x :
-    ∀ k, 0 < exC.s k ∧ 4 * exC.s k ^ 2 = ∑ i, (exC.X i k - exC.μ k) ^ 2 := by decide +kernel
+    ∀ k, 0 < exC.s k ∧ exC.s k ^ 2 = wvar exC.wraw fun i => exC.X i k := by unfold wvar wss wmean; decide +kernel
 
-theorem exC.mean_y : 5 * exC.my = ∑ i, exC.y i := by decide +kernel
+theorem exC.mean_y : exC.my = wmean exC.wraw exC.y := by unfold wmean; decide +kernel
 
-theorem exC.sd_y : 0 < exC.sy ∧ 4 * exC.sy ^ 2 = ∑ i, (exC.y i - exC.my) ^ 2 := by decide +kernel
+theorem exC.sd_y :
+    0 < exC.sy ∧ exC.sy ^ 2 = wvar exC.wraw exC.y := by unfold wvar wss wmean; decide +kernel
+
+theorem exC.mean_x_code : ∀ k, 5 * exC.μ k = ∑ i, exC.w i * exC.X i k := by decide +kernel
+
+theorem exC.sd_x_code :
+    ∀ k, 4 * exC.s k ^ 2 = ∑ i, exC.w i * (exC.X i k - exC.μ k) ^ 2 := by decide +kernel
+
+theorem exC.mean_y_code : 5 * exC.my = ∑ i, exC.w i * exC.y i := by decide +kernel
+
+theorem exC.sd_y_code : 4 * exC.sy ^ 2 = ∑ i, exC.w i * (exC.y i - exC.my) ^ 2 := by decide +kernel
+
+theorem exC.unweighted_differs :
+    5 * exC.μ 0 ≠ ∑ i, exC.X i 0 ∧ 5 * exC.my ≠ ∑ i, exC.y i := by decide +kernel
 
 theorem exC.w_pos : (∀ i, 0 < exC.w i) ∧ ∑ i, exC.w i = 5 := by decide +kernel
 
@@ -274,6 +299,9 @@ theorem exC.coef_eq : exC.Hi *ᵥ (fun i => exC.w i * exC.ys i) = exC.c := by de
 
 theorem exC.stat : Stat exC.w exC.K exC.ys exC.lam exC.c := by unfold Stat; decide +kernel
 
+theorem exC.fit :
+    Fit linKer exC.wraw exC.X exC.y exC.lam exC.μ exC.s exC.my exC.sy exC.c := ⟨exC.mean_x, exC.sd_x, exC.mean_y, exC.sd_y, by rw [exC.w_eq, exC.Xs_eq, exC.ys_eq, exC.K_eq]; exact exC.stat⟩
+
 theorem exC.isMin :
     IsMin exC.w exC.K exC.ys exC.lam exC.c := isMin_of_stat exC.psd (fun i => (exC.w_pos.1 i).le) (by decide +kernel) exC.stat
 
@@ -290,7 +318,8 @@ theorem exC.loo_eq : (fun i => exC.ys i - (exC.K *ᵥ exC.looB i) i) = exC.loo :
 
 theorem exC.loo_shortcut : ∀ i, exC.w i * exC.loo i * exC.Hi i i = exC.c i := by decide +kernel
 
-theorem exC.looLoss_eq : ∑ i, exC.w i * exC.loo i ^ 2 = 289095409/48024900 := by decide +kernel
+theorem exC.looLoss_eq :
+    ∑ i, exC.w i * exC.loo i ^ 2 = 5224869499632873259418148/2683670908634422770765625 := by decide +kernel
 
 theorem exC.slope_eq :
     (fun k => exC.sy / exC.s k * ∑ j, exC.Xs j k * exC.c j) = exC.slope := by decide +kernel

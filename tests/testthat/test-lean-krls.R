@@ -88,12 +88,30 @@ spec_ridgeCoef <- function(B, Phi, y) mulVec(B, mulVec(t(Phi), y))     # ridgeCo
 spec_nysPhi <- function(C, U, r) C %*% U %*% diag(r, length(r))        # nysPhi
 spec_nysAlpha <- function(U, r, beta) mulVec(U, r * beta)              # nysAlpha
 
+# ---- RR/Krls/Weights.lean ----------------------------------------------------
+spec_wnorm <- function(w) w * length(w) / sum(w)                       # RR.Krls.wnorm
+spec_wmean <- function(w, x) sum(w * x) / sum(w)                       # RR.Krls.wmean
+spec_wss <- function(w, x) sum(w * (x - spec_wmean(w, x))^2)           # RR.Krls.wss
+spec_wvar <- function(w, x) {                                          # RR.Krls.wvar
+  n <- length(x)
+  spec_wss(w, x) / sum(w) * n / (n - 1)
+}
+spec_fiberSum <- function(g, v) as.numeric(tapply(v, g, sum))          # RR.Krls.fiberSum
+
 # ---- helpers ------------------------------------------------------------------
 un <- function(x) { dimnames(x) <- NULL; x }
-stdise <- function(X, y) {       # what krls.default() does before anything else
-  mu <- colMeans(X); s <- apply(X, 2L, stats::sd)
-  list(mu = mu, s = s, my = mean(y), sy = stats::sd(y),
-       Xs = sweep(sweep(X, 2L, mu), 2L, s, "/"), ys = (y - mean(y)) / stats::sd(y))
+# what krls.default() does before anything else: mean() and sd(), or with
+# weights the weighted mean and standard deviation (RR.Krls.Fit)
+stdise <- function(X, y, w = NULL) {
+  if (is.null(w)) {
+    mu <- colMeans(X); s <- apply(X, 2L, stats::sd); my <- mean(y); sy <- stats::sd(y)
+  } else {
+    mu <- apply(X, 2L, function(v) spec_wmean(w, v))
+    s <- apply(X, 2L, function(v) sqrt(spec_wvar(w, v)))
+    my <- spec_wmean(w, y); sy <- sqrt(spec_wvar(w, y))
+  }
+  list(mu = mu, s = s, my = my, sy = sy,
+       Xs = sweep(sweep(X, 2L, mu), 2L, s, "/"), ys = (y - my) / sy)
 }
 # random data with tied predictor values and two identical rows
 rand_data <- function(seed, n = 30L, p = 3L) {
@@ -195,7 +213,16 @@ test_that("krls() reproduces exB (poly2 kernel) from the raw data (Golden.lean)"
 test_that("krls() reproduces exC (linear kernel, weights, tied rows) (Golden.lean)", {
   e <- golden()$exC
   f <- kfit(e$x, e$y, whichkernel = "linear", weights = e$weights, lambda = e$lambda)
-  expect_equal(f$weights, e$w)                                          # exC.w_pos
+  expect_equal(f$weights, e$w)                                          # exC.w_eq, exC.w_pos
+  expect_equal(spec_wnorm(e$weights), e$w)
+  # the weighted means and standard deviations: exC.mean_x, exC.sd_x, exC.mean_y, exC.sd_y
+  expect_equal(unname(f$std$X_means), e$mu, tolerance = 1e-14)
+  expect_equal(unname(f$std$X_sds), e$s, tolerance = 1e-14)
+  expect_equal(c(f$std$y_mean, f$std$y_sd), c(e$my, e$sy), tolerance = 1e-14)
+  s <- stdise(e$x, e$y, e$weights)
+  expect_equal(unname(c(s$mu, s$s, s$my, s$sy)), c(e$mu, e$s, e$my, e$sy), tolerance = 1e-14)
+  expect_equal(s$ys, e$ys, tolerance = 1e-14)                           # exC.ys_eq
+  expect_false(isTRUE(all.equal(unname(colMeans(e$x)), e$mu)))          # exC.unweighted_differs
   expect_equal(un(f$K), e$K, tolerance = 1e-13)                         # exC.K_eq
   expect_equal(as.numeric(f$coeffs), e$coef, tolerance = 1e-12)         # exC.coef_eq
   expect_equal(as.numeric(f$fitted), e$fitted, tolerance = 1e-12)       # exC.fit_eq
@@ -314,7 +341,7 @@ test_that("the leave-one-out shortcut equals real refits (loo_resid, looCoef_sta
   n <- nrow(d$x)
   for (weighted in c(FALSE, TRUE)) {
     f <- kfit(d$x, d$y, lambda = 0.2, weights = if (weighted) d$w)
-    s <- stdise(d$x, d$y)
+    s <- stdise(d$x, d$y, if (weighted) d$w)
     K <- un(f$K)
     w <- if (weighted) f$weights else rep(1, n)
     cf <- as.numeric(f$coeffs)
@@ -336,7 +363,9 @@ test_that("the leave-one-out shortcut equals real refits (loo_resid, looCoef_sta
         expect_equal((s$ys[i] - mulVec(S, s$ys)[i]) / (1 - S[i, i]), r[i], tolerance = 1e-8)
       }
     }
-    # what the code reports: sd(y) * sum of weighted squared leave-one-out residuals
+    # what the code reports: sd(y) * sum of weighted squared leave-one-out
+    # residuals, with the weights rescaled to mean one and sd(y) the (weighted)
+    # standard deviation y was standardised with
     expect_equal(f$Looe, s$sy * sum(w * r^2), tolerance = 1e-8)
     expect_true(all(diag(Hi) > 0))                                         # ginv_diag_pos
   }
@@ -348,7 +377,7 @@ test_that("the coefficients minimise the objective (obj_gap, isMin_of_stat, obj_
   for (weighted in c(FALSE, TRUE)) for (kern in c("gaussian", "linear")) {
     info <- paste(weighted, kern)
     f <- kfit(d$x, d$y, lambda = 0.25, whichkernel = kern, weights = if (weighted) d$w)
-    s <- stdise(d$x, d$y)
+    s <- stdise(d$x, d$y, if (weighted) d$w)
     K <- un(f$K)
     w <- if (weighted) f$weights else rep(1, n)
     cf <- as.numeric(f$coeffs)
@@ -471,63 +500,213 @@ test_that("linear-kernel krls() is ridge regression on the standardised data (ri
 test_that("the Nystrom route is kernel ridge on C W^-1 C' (Nystrom.lean)", {
   d <- rand_data(9, n = 40L)
   n <- nrow(d$x); p <- ncol(d$x)
-  f <- kfit(d$x, d$y, approx = "nystrom", nystrom_m = 8, landmark_seed = 3, sigma = 4)
   s <- stdise(d$x, d$y)
-  Z <- f$landmarks
-  m <- nrow(Z)
-  expect_equal(un(Z), s$Xs[f$landmark_indices, ], tolerance = 1e-14)
-  kg <- function(a, b) exp(-spec_sqdist(a, b) / f$sigma)                    # gaussKer_const
-  C <- outer(seq_len(n), seq_len(m), Vectorize(function(i, j) kg(s$Xs[i, ], Z[j, ])))
-  W <- spec_kmat(kg, Z)
-  U <- f$W_eigen$vectors
-  D <- as.numeric(f$W_eigen$values)
-  expect_equal(spec_eigM(U, D), W, tolerance = 1e-10)
-  Dreg <- pmax(D, f$nystrom_eps * max(D))
-  r <- as.numeric(f$Dinvsqrt)
-  expect_equal(r, 1 / sqrt(Dreg), tolerance = 1e-12)
-  Phi <- spec_nysPhi(C, U, r)
-  lam <- f$lambda
-  B <- solve(crossprod(Phi) + lam * diag(m))
-  beta <- spec_ridgeCoef(B, Phi, s$ys)
-  alpha <- spec_nysAlpha(U, r, beta)
-  expect_equal(as.numeric(f$coeffs), alpha, tolerance = 1e-7)
-  expect_equal(as.numeric(f$fitted), s$my + s$sy * mulVec(C, alpha), tolerance = 1e-9)  # nys_fit
-  # nys_kernel, nys_winv, ridge_fit_dual, nys_alpha_dual
-  Winv <- spec_eigM(U, r^2)
-  expect_equal(spec_eigM(U, Dreg) %*% Winv, diag(m), tolerance = 1e-8)
-  Kt <- C %*% Winv %*% t(C)
-  expect_equal(tcrossprod(Phi), Kt, tolerance = 1e-9)
-  Gi <- solve(Kt + lam * diag(n))
-  ck <- spec_coef(Gi, s$ys)
-  expect_equal(as.numeric(f$fitted), s$my + s$sy * mulVec(Kt, ck), tolerance = 1e-8)
-  expect_equal(as.numeric(f$coeffs), mulVec(Winv, mulVec(t(C), ck)), tolerance = 1e-6)
-  # ridge_loo: the hat-matrix form of the leave-one-out residuals
-  S <- Phi %*% B %*% t(Phi)
-  expect_equal((s$ys - mulVec(S, s$ys)) / (1 - diag(S)), ck / diag(Gi), tolerance = 1e-8)
-  # nys_pred: predictions at new rows
-  pr <- as.numeric(predict(f, d$newx)$fit)
-  for (i in seq_len(nrow(d$newx))) {
-    xs <- spec_stdX(s$mu, s$s, d$newx[i, ])
-    kz <- vapply(seq_len(m), function(j) kg(xs, Z[j, ]), 1)
-    expect_equal(pr[i], s$my + s$sy * sum(kz * alpha), tolerance = 1e-9)
-    expect_equal(pr[i], s$my + s$sy * sum(mulVec(C %*% Winv, kz) * ck), tolerance = 1e-7)
+  # with the penalty searched (leave-one-out) and with a supplied one, which is
+  # used as given; the landmarks are fixed rows in both
+  lm_rows <- c(2L, 7L, 11L, 16L, 23L, 29L, 34L, 38L)
+  for (lam0 in list(NULL, 0.37)) {
+    f <- kfit(d$x, d$y, approx = "nystrom", landmarks = lm_rows, sigma = 4, lambda = lam0)
+    if (!is.null(lam0)) expect_identical(f$lambda, lam0)
+    expect_identical(f$landmark_indices, lm_rows)
+    Z <- f$landmarks
+    m <- nrow(Z)
+    expect_equal(un(Z), s$Xs[f$landmark_indices, ], tolerance = 1e-14)
+    kg <- function(a, b) exp(-spec_sqdist(a, b) / f$sigma)                    # gaussKer_const
+    C <- outer(seq_len(n), seq_len(m), Vectorize(function(i, j) kg(s$Xs[i, ], Z[j, ])))
+    W <- spec_kmat(kg, Z)
+    U <- f$W_eigen$vectors
+    D <- as.numeric(f$W_eigen$values)
+    expect_equal(spec_eigM(U, D), W, tolerance = 1e-10)
+    Dreg <- pmax(D, f$nystrom_eps * max(D))
+    r <- as.numeric(f$Dinvsqrt)
+    expect_equal(r, 1 / sqrt(Dreg), tolerance = 1e-12)
+    Phi <- spec_nysPhi(C, U, r)
+    lam <- f$lambda
+    B <- solve(crossprod(Phi) + lam * diag(m))
+    beta <- spec_ridgeCoef(B, Phi, s$ys)
+    alpha <- spec_nysAlpha(U, r, beta)
+    expect_equal(as.numeric(f$coeffs), alpha, tolerance = 1e-7)
+    expect_equal(as.numeric(f$fitted), s$my + s$sy * mulVec(C, alpha), tolerance = 1e-9)  # nys_fit
+    # nys_kernel, nys_winv, ridge_fit_dual, nys_alpha_dual
+    Winv <- spec_eigM(U, r^2)
+    expect_equal(spec_eigM(U, Dreg) %*% Winv, diag(m), tolerance = 1e-8)
+    Kt <- C %*% Winv %*% t(C)
+    expect_equal(tcrossprod(Phi), Kt, tolerance = 1e-9)
+    Gi <- solve(Kt + lam * diag(n))
+    ck <- spec_coef(Gi, s$ys)
+    expect_equal(as.numeric(f$fitted), s$my + s$sy * mulVec(Kt, ck), tolerance = 1e-8)
+    expect_equal(as.numeric(f$coeffs), mulVec(Winv, mulVec(t(C), ck)), tolerance = 1e-6)
+    # ridge_loo: the hat-matrix form of the leave-one-out residuals
+    S <- Phi %*% B %*% t(Phi)
+    expect_equal((s$ys - mulVec(S, s$ys)) / (1 - diag(S)), ck / diag(Gi), tolerance = 1e-8)
+    # nys_pred: predictions at new rows
+    pr <- as.numeric(predict(f, d$newx)$fit)
+    for (i in seq_len(nrow(d$newx))) {
+      xs <- spec_stdX(s$mu, s$s, d$newx[i, ])
+      kz <- vapply(seq_len(m), function(j) kg(xs, Z[j, ]), 1)
+      expect_equal(pr[i], s$my + s$sy * sum(kz * alpha), tolerance = 1e-9)
+      expect_equal(pr[i], s$my + s$sy * sum(mulVec(C %*% Winv, kz) * ck), tolerance = 1e-7)
+    }
+    # specified, not proved: effective degrees of freedom and the covariance of alpha
+    expect_equal(f$Neffective, sum(diag(S)), tolerance = 1e-8)
+    s2 <- sum((s$ys - mulVec(C, alpha))^2) / n
+    A <- U %*% diag(r)
+    expect_equal(un(f$vcov_alpha), s2 * A %*% B %*% crossprod(Phi) %*% B %*% t(A), tolerance = 1e-6)
+    # the leave-one-out loss of the code's search is looLoss of that kernel ridge problem
+    expect_equal(sum(((s$ys - mulVec(S, s$ys)) / (1 - diag(S)))^2), spec_looLoss(Gi, s$ys),
+                 tolerance = 1e-8)
   }
-  # specified, not proved: effective degrees of freedom and the covariance of alpha
-  expect_equal(f$Neffective, sum(diag(S)), tolerance = 1e-8)
-  s2 <- sum((s$ys - mulVec(C, alpha))^2) / n
-  A <- U %*% diag(r)
-  expect_equal(un(f$vcov_alpha), s2 * A %*% B %*% crossprod(Phi) %*% B %*% t(A), tolerance = 1e-6)
 })
 
-test_that("approx = 'nystrom' rejects the lambda arguments its documentation says it rejects", {
-  skip(paste("known issue: with approx = 'nystrom', krls() silently ignores `lambda`, `L`, `U`",
-             "and `tol` (the documentation says L/U/tol give an error)"))
+test_that("approx = 'nystrom' uses lambda, L, U, tol and refuses what it cannot do", {
   d <- rand_data(9, n = 40L)
-  expect_error(kfit(d$x, d$y, approx = "nystrom", nystrom_m = 8, landmark_seed = 3, sigma = 4,
-                    L = 0.1, U = 5, tol = 1e-3))
-  f <- kfit(d$x, d$y, approx = "nystrom", nystrom_m = 8, landmark_seed = 3, sigma = 4,
-            lambda = 0.5)
-  expect_equal(f$lambda, 0.5)
+  nys <- function(...) kfit(d$x, d$y, approx = "nystrom", nystrom_m = 8, landmark_seed = 3,
+                            sigma = 4, ...)
+  f0 <- nys()
+  # a supplied penalty is used as given; the fit differs from the searched one
+  f <- nys(lambda = 0.5)
+  expect_identical(f$lambda, 0.5)
+  expect_false(isTRUE(all.equal(as.numeric(f$fitted), as.numeric(f0$fitted))))
+  expect_error(nys(lambda = -1))
+  # L and U bound the search, tol stops it
+  g <- nys(L = 0.1, U = 5)
+  expect_true(g$lambda >= 0.1 && g$lambda <= 5)
+  g2 <- nys(L = 2, U = 5)
+  expect_true(g2$lambda >= 2 && g2$lambda <= 5)
+  expect_false(isTRUE(all.equal(g2$lambda, f0$lambda)))
+  expect_false(identical(nys(tol = 1e-1)$lambda, f0$lambda))
+  expect_equal(nys(tol = 1e-12)$lambda, f0$lambda, tolerance = 1e-3)
+  expect_error(nys(L = 5, U = 1), "bounds")
+  # the search minimises the leave-one-out loss of the Nystrom ridge problem
+  # within its bounds (compared on a grid)
+  s <- stdise(d$x, d$y)
+  loo <- function(fit, lam) {
+    Phi <- spec_nysPhi(exp(-outer(seq_len(nrow(d$x)), seq_len(8), Vectorize(function(i, j)
+      spec_sqdist(s$Xs[i, ], fit$landmarks[j, ]))) / fit$sigma), fit$W_eigen$vectors,
+      as.numeric(fit$Dinvsqrt))
+    S <- Phi %*% solve(crossprod(Phi) + lam * diag(8), t(Phi))
+    sum(((s$ys - mulVec(S, s$ys)) / (1 - diag(S)))^2)
+  }
+  grid <- seq(0.1, 5, length.out = 200)
+  expect_lte(loo(g, g$lambda), min(vapply(grid, function(l) loo(g, l), 1)) + 1e-5)
+  # not available on this route: an error, never silently ignored
+  expect_error(nys(lambda.method = "cv", nfold = 3), "not available with approx = 'nystrom'")
+  expect_error(nys(eigtrunc = 0.5), "not available with approx = 'nystrom'")
+  expect_error(nys(lambda.method = "gcv"), "nystrom")
+  expect_error(nys(lambda.method = "mll"), "nystrom")
+  expect_error(nys(weights = d$w), "weights")
+  # the default call is unchanged by passing the defaults explicitly
+  expect_identical(nys(lambda = NULL, L = NULL, U = NULL, tol = NULL)$coeffs, f0$coeffs)
+})
+
+# ==============================================================================
+test_that("weights enter the standardisation; repeated rows are weights (Weights.lean)", {
+  one_thread()
+  d <- rand_data(12)
+  n <- nrow(d$x); p <- ncol(d$x)
+  f <- kfit(d$x, d$y, weights = d$w, lambda = 0.3, sigma = 2.5)
+  # wnorm, wmean, wvar and the forms the code evaluates (wmean_code, wvar_code)
+  w <- spec_wnorm(d$w)
+  expect_equal(f$weights, w, tolerance = 1e-14)
+  s <- stdise(d$x, d$y, d$w)
+  expect_equal(unname(f$std$X_means), unname(s$mu), tolerance = 1e-13)
+  expect_equal(unname(f$std$X_sds), unname(s$s), tolerance = 1e-13)
+  expect_equal(c(f$std$y_mean, f$std$y_sd), c(s$my, s$sy), tolerance = 1e-13)
+  expect_equal(sum(w * d$y) / n, spec_wmean(d$w, d$y), tolerance = 1e-14)
+  expect_equal(sum(w * (d$y - s$my)^2) / (n - 1), spec_wvar(d$w, d$y), tolerance = 1e-14)
+  # they are not the unweighted ones
+  expect_gt(max(abs(s$mu - colMeans(d$x))), 1e-3)
+  # the fit: kernel matrix of the weighted-standardised rows, Stat with wnorm (Fit)
+  ker <- spec_gaussKer(rep(2.5, p))
+  K <- spec_kmat(ker, s$Xs)
+  expect_equal(un(f$K), K, tolerance = 1e-13)
+  cf <- as.numeric(f$coeffs)
+  expect_lt(max(abs(spec_stat(w, K, s$ys, 0.3, cf))), 1e-10)
+  expect_equal(as.numeric(f$fitted), s$my + s$sy * mulVec(K, cf), tolerance = 1e-12)
+  pr <- predict(f, d$newx, se.fit = TRUE)
+  for (i in seq_len(nrow(d$newx))) {
+    expect_equal(pr$fit[i], spec_pred(ker, s$mu, s$s, s$my, s$sy, s$Xs, cf, d$newx[i, ]),
+                 tolerance = 1e-12)
+    ks <- vapply(seq_len(n), function(j) ker(spec_stdX(s$mu, s$s, d$newx[i, ]), s$Xs[j, ]), 1)
+    expect_equal(pr$se.fit[i], sqrt(sum(ks * mulVec(un(f$vcov.c), ks))), tolerance = 1e-9)
+  }
+  expect_equal(as.numeric(predict(f, d$x)$fit), as.numeric(f$fitted), tolerance = 1e-12)
+  # marginal effects are slopes of predict() (hasDerivAt_unstd with the weighted scales)
+  h <- 1e-5
+  for (k in seq_len(p)) {
+    xp <- xm <- d$x; xp[, k] <- xp[, k] + h; xm[, k] <- xm[, k] - h
+    expect_equal(un(f$derivatives)[, k],
+                 as.numeric(predict(f, xp)$fit - predict(f, xm)$fit) / (2 * h), tolerance = 1e-6)
+  }
+  # the default width is that of the weighted-standardised rows
+  fd <- kfit(d$x, d$y, weights = d$w)
+  expect_equal(fd$sigma, sqrt(stats::median(as.numeric(stats::dist(s$Xs))^2) * p),
+               tolerance = 1e-13)
+  # wmean_smul, wvar_smul, wnorm_smul: the scale of the weights does not matter
+  f7 <- kfit(d$x, d$y, weights = 7 * d$w, lambda = 0.3, sigma = 2.5)
+  expect_equal(f7$std, f$std, tolerance = 1e-13)
+  expect_equal(as.numeric(f7$coeffs), cf, tolerance = 1e-10)
+  expect_equal(f7$Looe, f$Looe, tolerance = 1e-10)
+  # wmean_one, wvar_one: equal weights are no weights, bit for bit
+  f1 <- kfit(d$x, d$y, lambda = 0.3, sigma = 2.5)
+  for (cw in c(1, 2, 0.1)) {
+    fe <- kfit(d$x, d$y, weights = rep(cw, n), lambda = 0.3, sigma = 2.5)
+    expect_null(fe$std)
+    expect_identical(fe$K, f1$K)
+    expect_equal(as.numeric(fe$coeffs), as.numeric(f1$coeffs), tolerance = 1e-12)
+    expect_equal(as.numeric(predict(fe, d$newx)$fit), as.numeric(predict(f1, d$newx)$fit),
+                 tolerance = 1e-12)
+  }
+  expect_identical(kfit(d$x, d$y, weights = rep(1, n), lambda = 0.3, sigma = 2.5)$coeffs,
+                   kfit(d$x, d$y, weights = rep(4, n), lambda = 0.3, sigma = 2.5)$coeffs)
+
+  # wmean_fiber, wss_fiber, wvar_fiber: row i repeated cnt[i] times
+  cnt <- c(3, 1, 2, rep(1, n - 6), 4, 1, 2)
+  g <- rep(seq_len(n), cnt)
+  N <- length(g)
+  expect_equal(spec_fiberSum(g, rep(1, N)), cnt)
+  kap <- N * (n - 1) / (n * (N - 1))
+  for (k in seq_len(p)) {
+    expect_equal(mean(d$x[g, k]), spec_wmean(cnt, d$x[, k]), tolerance = 1e-13)
+    expect_equal(stats::var(d$x[g, k]), spec_wvar(cnt, d$x[, k]) * kap, tolerance = 1e-13)
+  }
+  # fit_fiber: the fit on the repeated rows is the fit on the distinct rows
+  # with the numbers of copies as weights, when lambda is multiplied by
+  # n / (N t) and the kernel absorbs r^2 = kap (gaussKer_rescale: sigma * kap,
+  # t = 1; linKer_rescale, polyKer_rescale: t = 1 / kap^deg, poly_c * kap)
+  r <- sqrt(kap)
+  cases <- list(
+    list(kern = "gaussian", deg = 0, rep = list(sigma = 2.5), w = list(sigma = 2.5 * kap)),
+    list(kern = "linear", deg = 1, rep = list(), w = list()),
+    list(kern = "poly2", deg = 2, rep = list(poly_c = 1.3), w = list(poly_c = 1.3 * kap)))
+  for (cs in cases) {
+    t <- 1 / kap^cs$deg
+    lamr <- 0.4
+    fr <- do.call(kfit, c(list(d$x[g, ], d$y[g], lambda = lamr, whichkernel = cs$kern), cs$rep))
+    fw <- do.call(kfit, c(list(d$x, d$y, weights = cnt, lambda = lamr * n / (N * t),
+                               whichkernel = cs$kern), cs$w))
+    sr <- stdise(d$x[g, ], d$y[g])
+    expect_equal(unname(fw$std$X_means), unname(sr$mu), tolerance = 1e-12, info = cs$kern)
+    expect_equal(unname(fw$std$X_sds), unname(sr$s) / r, tolerance = 1e-12, info = cs$kern)
+    expect_equal(c(fw$std$y_mean, fw$std$y_sd), c(sr$my, sr$sy / r), tolerance = 1e-12)
+    expect_equal(as.numeric(fw$coeffs), t * r * spec_fiberSum(g, as.numeric(fr$coeffs)),
+                 tolerance = 1e-8, info = cs$kern)
+    expect_equal(as.numeric(predict(fw, d$newx)$fit), as.numeric(predict(fr, d$newx)$fit),
+                 tolerance = 1e-9, info = cs$kern)
+    expect_equal(as.numeric(fw$fitted), as.numeric(fr$fitted)[!duplicated(g)],
+                 tolerance = 1e-9, info = cs$kern)
+    expect_equal(un(fw$derivatives), un(fr$derivatives)[!duplicated(g), ], tolerance = 1e-7,
+                 info = cs$kern)
+  }
+  # without the weights in the standardisation this did not hold: the fit with
+  # weights standardised by mean() and sd() predicts differently
+  su <- stdise(d$x, d$y)
+  Ku <- spec_kmat(spec_gaussKer(rep(2.5 * kap, p)), su$Xs)
+  wn <- spec_wnorm(cnt)
+  cu <- solve(diag(wn) %*% Ku + 0.4 * n / N * diag(n), wn * su$ys)
+  fr <- kfit(d$x[g, ], d$y[g], lambda = 0.4, sigma = 2.5)
+  expect_gt(max(abs(su$my + su$sy * mulVec(Ku, cu) - as.numeric(fr$fitted)[!duplicated(g)])),
+            1e-3)
 })
 
 # ==============================================================================

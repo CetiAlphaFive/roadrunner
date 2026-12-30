@@ -878,7 +878,14 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
   while (arma::sum(Sigma2 / (Sigma2 + L_lam)) > q_R && L_lam < Smax) {
     L_lam += 0.05;
   }
-  if (!(L_lam < U_lam)) {
+  // Optional user bracket (`L`, `U` of krls()); absent by default, and then
+  // the bounds above are used unchanged.
+  if (lambda_args.containsElementNamed("L")) L_lam = Rcpp::as<double>(lambda_args["L"]);
+  if (lambda_args.containsElementNamed("U")) U_lam = Rcpp::as<double>(lambda_args["U"]);
+  // A penalty supplied by the user (`lambda` of krls()) is used as given:
+  // no search.
+  const bool lambda_given = lambda_args.containsElementNamed("lambda");
+  if (!lambda_given && !(L_lam < U_lam)) {
     Rcpp::stop("krls_nystrom_fit_cpp: lambda bounds collapsed; "
                "supply L and U explicitly");
   }
@@ -893,7 +900,7 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
   double S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
   double S2 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X2);
   int it = 0;
-  while (std::abs(S1 - S2) > tol && it < 1000) {
+  while (!lambda_given && std::abs(S1 - S2) > tol && it < 1000) {
     if (S1 < S2) {
       U_lam = X2; X2 = X1; X1 = L_lam + gr * (U_lam - L_lam);
       S2 = S1; S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
@@ -906,6 +913,7 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
   // Reference returns whichever of X1/X2 has the smaller objective; not
   // the midpoint. Matching that to keep the parity test tight.
   double lambda = (S1 < S2) ? X1 : X2;
+  if (lambda_given) lambda = Rcpp::as<double>(lambda_args["lambda"]);
 
   // Solve beta + alpha
   // Uty reused from hoisted declaration above
