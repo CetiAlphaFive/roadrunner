@@ -1,0 +1,10 @@
+name = "RR"
+defaultTargets = ["RR"]
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "21daec3045c2cc9e9a92164cc95a9defd72ebcaa"
+
+[[lean_lib]]
+name = "RR"
