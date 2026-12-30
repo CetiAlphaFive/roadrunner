@@ -50,9 +50,13 @@ struct SurvScratch {
   std::vector<std::pair<uint32_t, uint32_t>> ord;  // (code, local row)
   std::vector<uint32_t> list, bin;  // present codes; per code: 1 + index (zero between)
   std::vector<double> lsum, fl;     // grf fast: per local row lambda; per-code sums
+  std::vector<double> C, CY;       // per g: cumulated c_k and c_k Y_k (surv_scan)
+  std::vector<double> fwA;         // surv_scan: two Fenwick trees over the levels, in pairs
+  std::vector<uint32_t> lev;       // surv_node: level of each grid time
   std::vector<int64_t> diff;       // C rule: per split position
   std::vector<uint64_t> nleft;     // C rule: left counts per split position
   uint32_t K = 0;                  // number of node event levels
+  uint32_t wmax = 1;               // largest row weight in the node
   uint64_t N = 0;                  // node weight
   uint64_t F = 0;                  // grf: failures in the node
   uint64_t mf = 0;                 // grf: failures per child

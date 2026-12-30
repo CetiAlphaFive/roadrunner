@@ -1855,9 +1855,8 @@ uint64_t* TreeBuilder::radix_sort_fused(uint64_t* keys, uint32_t m, uint32_t mn,
   return keys;
 }
 
-template <bool kNA>
-void TreeBuilder::scan_sorted(uint32_t pos, uint32_t m, uint32_t mn, uint32_t range,
-                              uint32_t hdb) {
+// Sorts keys_[0..m) (built by gather_codes) by the full key; returns the sorted array.
+uint64_t* TreeBuilder::sort_keys(uint32_t m, uint32_t mn, uint32_t range, uint32_t hdb) {
   uint64_t* keys = keys_.data();  // code << 32 | low, built by gather_codes
   PROF_ONLY(const uint64_t prof_t0 = ::frf::prof::now_ns(); int prof_kind = 0;)
   if (m <= kInsertionSortMax) {
@@ -1885,6 +1884,13 @@ void TreeBuilder::scan_sorted(uint32_t pos, uint32_t m, uint32_t mn, uint32_t ra
                : radix_sort(keys, m, mn, range);
   }
   PROF_ONLY(::frf::prof::add(prof_kind, ::frf::prof::now_ns() - prof_t0);)
+  return keys;
+}
+
+template <bool kNA>
+void TreeBuilder::scan_sorted(uint32_t pos, uint32_t m, uint32_t mn, uint32_t range,
+                              uint32_t hdb) {
+  const uint64_t* keys = sort_keys(m, mn, range, hdb);
   PROF_SCOPE(T_SCAN_SORTED);
   if (!P_.classification) {
     scan_sorted_reg<kNA>(pos, keys, m);

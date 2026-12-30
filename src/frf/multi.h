@@ -63,7 +63,9 @@ struct MultiScratch {
   std::vector<double> minc;   // K: alpha * size_node_k
   std::vector<double> ybar, wbar, Amat, Ainv, Bmat, beta, dw, aw;  // relabelling
   uint32_t kmin = 1;          // unstabilised: max(ceil(alpha n), 1)
-  std::vector<double> qy, qc; // kMultiQuant: the node's sorted outcomes and cutoffs
+  std::vector<double> qy, qc; // kMultiQuant: the node's outcomes (scratch) and cutoffs
+  std::vector<uint32_t> qk;   // kMultiQuant: per local row its class
+  std::vector<uint64_t> qL, qR;  // kMultiQuant: class counts left and right of a threshold
   std::vector<double> llfit, llM, llP, llb, lltmp;  // kLLSplit: fitted values, ridge
   std::vector<uint32_t> lltr;
 };
