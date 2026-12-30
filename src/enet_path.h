@@ -42,6 +42,8 @@ const int kPoisson = 2;
 const int kCox = 3;
 const int kGlm = 4;              // any other link and variance (enet_loss.h)
 const int kCovMax = 256;         // gaussian: most predictors solved on their cross products
+const int kCovSparse = 1024;     // the same for a sparse design with at least
+const double kCovCells = 0.125;  // this many nonzero cells per column and predictor
 const double kCancel = 64.0;     // gaussian: largest mean square / variance taken from the sums
 const double kCancelSse = 1024.0;  // gaussian: largest squared terms / held-out squared error, same
 const double kCrossCost = 150.0;   // hal(): solve on cross products when X'q costs at most this
@@ -533,7 +535,11 @@ class PathFitter {
     thr_ = s_.thresh * nulldev_;
     if (lazy_) null_gradient();
     else correlate(all);
-    cov_ = gauss_ && pc_ <= kCovMax && n_ >= pc_;
+    // An update costs pc operations on the cross products and two passes over a
+    // column's nonzero cells without them.
+    cov_ = gauss_ && n_ >= pc_ &&
+      (pc_ <= kCovMax || (sp() && pc_ <= kCovSparse &&
+        static_cast<double>(sx_->row.size()) >= kCovCells * pc_ * pc_));
     if (cov_) form_gram();
     // The cross products of a member of E cost one X'q, and an update on them
     // is over the members instead of the rows: worth it when X'q is cheap and
