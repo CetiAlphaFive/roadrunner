@@ -61,6 +61,25 @@ spec_var_link <- function(V, x) sum(x * as.numeric(V %*% x))         # RR.Logreg
 spec_se_resp <- function(V, x, mu) sqrt(spec_var_link(V, x)) * (mu * (1 - mu))  # RR.Logreg.seResp
 spec_wmean <- function(w, y) sum(w * y) / sum(w)    # RR.Logreg.wmean
 spec_null_dev <- function(w, y, mu0) spec_deviance(w, y, rep(mu0, length(y)))  # nullDeviance
+spec_margin <- function(X, y, d) (2 * y - 1) * spec_fit(X, d)        # RR.Logreg.margin
+spec_complete_sep <- function(X, y, d) all(0 < spec_margin(X, y, d)) # RR.Logreg.CompleteSep
+spec_quasi_sep <- function(X, y, d) {               # RR.Logreg.QuasiSep
+  m <- spec_margin(X, y, d)
+  all(0 <= m) && any(0 < m)
+}
+spec_sep_rule <- function(tau, c, X, y, d) {        # RR.Logreg.SepRule
+  m <- spec_margin(X, y, d)
+  any(vapply(seq_along(m), function(i0) c <= m[i0] && all(-(tau * m[i0]) <= m), NA))
+}
+# What logreg_separation() reports for the point a fit returns: 1 when the
+# coefficients separate completely, 2 when the next scoring step passes the
+# rule with tolerance 1e-6 and threshold 1/2, else 0.
+spec_separation <- function(X, y, w, fit) {
+  if (spec_complete_sep(X, y, fit$coefficients)) return(1L)
+  d <- spec_newton(fit$XtWXinv, w, X, y, fit$fitted, fit$coefficients) - fit$coefficients
+  if (spec_sep_rule(1e-6, 1 / 2, X, y, d)) 2L else 0L
+}
+sep_names <- c("none", "complete", "quasi")
 
 # The iteration of logreg_scoring() / logreg_fit_qr(), made of the pieces
 # above: start at zero, step with the clamped probabilities, stop on the
@@ -82,6 +101,16 @@ spec_irls <- function(X, y, w, maxit = 25L, tol = 1e-8, eps = 1e-10) {
   list(coefficients = beta, fitted = mu, eta = spec_fit(X, beta), working = working,
        deviance = dev, iter = iter, converged = conv,
        XtWXinv = solve(spec_info(w, mu, X)))
+}
+
+# Runs `expr`, returns its value and the warnings it gave.
+with_warnings <- function(expr) {
+  msgs <- character(0)
+  value <- withCallingHandlers(expr, warning = function(cnd) {
+    msgs <<- c(msgs, conditionMessage(cnd))
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, warnings = msgs)
 }
 
 hc_types <- c("HC0", "HC1", "HC2", "HC3")
@@ -434,22 +463,239 @@ test_that("separated data have no estimate (not_isMLE_of_quasiSep); what the cod
   expect_lt(2 * spec_nll(rep(1, 8), XS, g$exS$y, 80 * g$exS$d), 1e-12)
   XQ <- cbind(1, g$exQ$x)
   expect_gt(2 * spec_nll(rep(1, 8), XQ, g$exQ$y, 30 * g$exQ$d), 4 * log(2))
-  # Behaviour recorded, not proved: complete separation runs into `maxit` with
-  # the default settings and warns; quasi-complete separation meets the
-  # stopping rule (the deviance settles at 4 log 2) and is returned as
-  # converged, without a warning, although no estimate exists.
-  expect_warning(fS <- logreg(g$exS$x, g$exS$y, nthreads = 1), "did not converge")
-  expect_false(fS$converged)
-  fQ <- logreg(g$exQ$x, g$exQ$y, nthreads = 1)
+})
+
+test_that("separation is detected at the returned point (RR/Logreg/Separation.lean)", {
+  g <- golden()
+  XS <- cbind(1, g$exS$x)
+  XQ <- cbind(1, g$exQ$x)
+  w8 <- rep(1, 8)
+  # <ex>.sepRule: the golden directions pass the rule with tolerance zero
+  expect_true(spec_sep_rule(0, 1 / 2, XQ, g$exQ$y, g$exQ$d))
+  expect_true(spec_sep_rule(0, 1 / 2, XS, g$exS$y, g$exS$d))
+  # quasiSep_of_sepRule / sepRule_of_quasiSep, sepRule_iff_max, SepRule.mono,
+  # not_sepRule_zero on random directions
+  set.seed(61)
+  for (k in 1:200) {
+    d <- round(stats::rnorm(2, sd = 3))
+    for (e in list(g$exQ, g$exS)) {
+      X <- cbind(1, e$x)
+      m <- spec_margin(X, e$y, d)
+      expect_identical(spec_quasi_sep(X, e$y, d),
+                       any(m > 0) && spec_sep_rule(0, min(m[m > 0]), X, e$y, d))
+      for (tau in c(0, 1e-6, 0.3)) for (c0 in c(0.5, 2)) {
+        fires <- spec_sep_rule(tau, c0, X, e$y, d)
+        expect_identical(fires, max(m) >= c0 && min(m) >= -tau * max(m))
+        if (fires) expect_true(spec_sep_rule(tau + 0.1, c0 / 2, X, e$y, d))
+      }
+    }
+  }
+  expect_false(spec_sep_rule(1, 1e-300, XQ, g$exQ$y, c(0, 0)))
+  # completeSep_of_nll_lt: a loss below log 2 times the smallest weight means
+  # the point separates completely
+  set.seed(62)
+  hits <- 0L
+  for (k in 1:300) {
+    b <- stats::rnorm(1, 3, 3) * g$exS$d + stats::rnorm(2, sd = 0.5)
+    w <- stats::runif(8, 0.5, 2)
+    if (spec_nll(w, XS, g$exS$y, b) < min(w) * log(2)) {
+      hits <- hits + 1L
+      expect_true(spec_complete_sep(XS, g$exS$y, b))
+    }
+  }
+  expect_gt(hits, 20L)
+
+  # The code. Complete separation: the default settings run into `maxit`, with
+  # maxit = 100 the stopping rule is met after 28 steps; either way the
+  # returned coefficients separate completely and one warning says so.
+  r <- with_warnings(logreg(g$exS$x, g$exS$y, nthreads = 1))
+  expect_length(r$warnings, 1L)
+  expect_match(r$warnings, "did not converge in 25 iteration.*complete separation")
+  expect_false(r$value$converged)
+  expect_identical(r$value$separation, "complete")
+  expect_true(spec_complete_sep(XS, g$exS$y, r$value$coefficients))
+  r <- with_warnings(logreg(g$exS$x, g$exS$y, nthreads = 1, maxit = 100))
+  expect_length(r$warnings, 1L)
+  expect_match(r$warnings, "^logreg: complete separation")
+  expect_true(r$value$converged)
+  expect_identical(r$value$iter, 28L)
+  expect_identical(r$value$separation, "complete")
+  # Quasi-complete separation: the stopping rule is met after 21 steps (the
+  # deviance settles at 4 log 2) and the fit is still returned as converged,
+  # but the next step passes the rule and one warning says so.
+  r <- with_warnings(logreg(g$exQ$x, g$exQ$y, nthreads = 1))
+  fQ <- r$value
+  expect_length(r$warnings, 1L)
+  expect_match(r$warnings, "^logreg: quasi-complete separation suspected")
   expect_true(fQ$converged)
+  expect_identical(fQ$iter, 21L)
+  expect_identical(fQ$separation, "quasi")
   expect_equal(fQ$deviance, 4 * log(2), tolerance = 1e-6)
   expect_gt(abs(fQ$coefficients[2]), 10)
+  expect_false(spec_complete_sep(XQ, g$exQ$y, fQ$coefficients))
+  # the step that passes: large, and against no row beyond rounding
+  d <- spec_newton(fQ$XtWXinv, w8, XQ, g$exQ$y, fQ$fitted.values, unname(fQ$coefficients)) -
+    unname(fQ$coefficients)
+  m <- spec_margin(XQ, g$exQ$y, d)
+  expect_gte(max(m), 0.5)
+  expect_gte(min(m), -1e-6 * max(m))
+  # the engine's code is the rule applied to what the engine returns
+  for (nm in c("exQ", "exS")) for (maxit in c(3L, 25L, 100L)) {
+    e <- g[[nm]]
+    X <- cbind(1, e$x)
+    eng <- roadrunner:::logreg_fit_cpp(X, e$y, w8, maxit, 1e-8, TRUE, 1L)
+    eng$coefficients <- as.numeric(eng$coefficients)
+    eng$fitted <- as.numeric(eng$fitted)
+    expect_identical(eng$separation, spec_separation(X, e$y, w8, eng), info = paste(nm, maxit))
+  }
+})
+
+test_that("the separation rules do not fire when an estimate exists", {
+  g <- golden()
+  # the worked examples with an estimate, at every stage of the iteration
+  for (nm in c("exA", "exB", "exC")) for (maxit in c(1L, 2L, 3L, 25L, 100L)) {
+    e <- g[[nm]]
+    r <- with_warnings(logreg(e$x, e$y, weights = e$w, intercept = e$intercept, nthreads = 1,
+                              maxit = maxit))
+    expect_identical(r$value$separation, "none", info = paste(nm, maxit))
+    expect_false(any(grepl("separation:|separation suspected", r$warnings)))
+  }
+  # not_sepRule_newton_of_isMLE: at the fit the scoring step is zero to
+  # rounding, far below the threshold of the rule
+  for (kind in c("plain", "collinear")) for (seed in 1:6) {
+    d <- rand_data(seed, kind = kind)
+    f <- tight(d$x, d$y, weights = d$w)
+    X <- cbind(1, d$x)
+    step <- spec_newton(f$XtWXinv, d$w, X, d$y, f$fitted.values, unname(f$coefficients)) -
+      unname(f$coefficients)
+    expect_lt(max(abs(spec_fit(X, step))), 1e-6)
+    expect_identical(f$separation, "none")
+    # and the engine agrees with the rule at every stage
+    for (maxit in c(1L, 2L, 4L, 25L)) {
+      eng <- roadrunner:::logreg_fit_cpp(X, d$y, d$w, maxit, 1e-8, TRUE, 1L)
+      eng$coefficients <- as.numeric(eng$coefficients)
+      eng$fitted <- as.numeric(eng$fitted)
+      expect_identical(eng$separation, 0L, info = paste(kind, seed, maxit))
+      expect_identical(eng$separation, spec_separation(X, d$y, d$w, eng))
+    }
+  }
+  # strong signal, classes that overlap: an estimate exists, nothing is flagged
+  set.seed(63)
+  for (b in c(1, 3, 6, 10, 30)) {
+    x <- matrix(stats::rnorm(2000 * 3), 2000)
+    y <- stats::rbinom(2000, 1, stats::plogis(b * x[, 1] - b * x[, 2]))
+    r <- with_warnings(logreg(x, y, nthreads = 1, maxit = 100))
+    expect_identical(r$value$separation, "none", info = b)
+    expect_length(r$warnings, 0L)
+    # not_isMLE_of_completeSep, read the other way: the fit misclassifies a row
+    expect_false(spec_complete_sep(cbind(1, x), y, r$value$coefficients))
+  }
+})
+
+test_that("$separation agrees with a search for a separating line", {
+  # Two predictors and an intercept: the classes can be separated at least
+  # weakly (QuasiSep for some d) exactly when a line through two of the points
+  # does it, which a search over all pairs decides. Coordinates are multiples
+  # of 0.1, so points on the line give a cross product below 1e-9.
+  separable <- function(x, y) {
+    s <- 2 * y - 1
+    n <- nrow(x)
+    for (i in 1:(n - 1)) for (j in (i + 1):n) {
+      v <- x[j, ] - x[i, ]
+      if (all(v == 0)) next
+      m <- s * as.numeric((x - rep(x[i, ], each = n)) %*% c(-v[2], v[1]))
+      m[abs(m) < 1e-9] <- 0
+      if ((all(m >= 0) && any(m > 0)) || (all(m <= 0) && any(m < 0))) return(TRUE)
+    }
+    FALSE
+  }
+  set.seed(66)
+  seen <- c(none = 0L, complete = 0L, quasi = 0L)
+  for (r in 1:400) {
+    n <- sample(c(8L, 12L, 20L, 40L), 1)
+    x <- matrix(round(stats::rnorm(n * 2), 1), n)
+    y <- stats::rbinom(n, 1, stats::plogis(sample(c(1, 3, 6), 1) * x[, 1]))
+    if (length(unique(y)) < 2L) next
+    f <- tryCatch(suppressWarnings(logreg(x, y, nthreads = 1)), error = function(e) NULL)
+    if (is.null(f)) next                      # rank-deficient design
+    seen[f$separation] <- seen[f$separation] + 1L
+    expect_identical(f$separation != "none", separable(x, y), info = r)
+    if (f$separation == "complete")           # the certificate itself
+      expect_true(spec_complete_sep(cbind(1, x), y, f$coefficients))
+  }
+  expect_true(all(seen >= 3L))
+})
+
+test_that("a positive tolerance is not a certificate (exT, sepRule_not_certificate)", {
+  e <- golden()$exT
+  X <- cbind(1, e$x)
+  expect_equal(spec_score_at(e$w, X, e$y, rep(1 / 2, 4)), c(0, 0))   # exT.score
+  expect_true(spec_sep_rule(e$tau, e$c, X, e$y, e$d))                # exT.sepRule
+  expect_false(spec_sep_rule(0, e$c, X, e$y, e$d))                   # exT.not_sepRule_zero
+  expect_false(spec_quasi_sep(X, e$y, e$d))
+  # exT.isMLE: the estimate is zero. The code finds it and flags nothing,
+  # because it applies the rule to the scoring step, which is zero here.
+  r <- with_warnings(logreg(e$x, e$y, weights = e$w, nthreads = 1))
+  expect_length(r$warnings, 0L)
+  expect_true(r$value$converged)
+  expect_lt(max(abs(r$value$coefficients)), 1e-9)
+  expect_identical(r$value$separation, "none")
+  # exT.not_quasiSep: no direction separates, even weakly
+  set.seed(64)
+  for (k in 1:200) expect_false(spec_quasi_sep(X, e$y, stats::rnorm(2) * c(1e6, 1)))
+})
+
+test_that("quasi-complete separation with a fitted part, weights, factors, bagging", {
+  # x1 separates the rows where it is not zero; on the rows with x1 = 0 the
+  # model in x2 has an ordinary fit, so the returned coefficients do not
+  # classify every row and only the direction of the step shows the separation
+  set.seed(65)
+  n <- 400
+  x1 <- c(stats::rnorm(200)^2 + 0.1, -stats::rnorm(100)^2 - 0.1, rep(0, 100))
+  x2 <- stats::rnorm(n)
+  y <- c(rep(1, 200), rep(0, 100), stats::rbinom(100, 1, stats::plogis(0.5 + x2[301:400])))
+  X <- cbind(1, x1, x2)
+  expect_true(spec_quasi_sep(X, y, c(0, 1, 0)))
+  w <- stats::runif(n, 0.5, 2)
+  for (tol in c(1e-8, 1e-6, 1e-12)) {
+    r <- with_warnings(logreg(cbind(x1, x2), y, weights = w, nthreads = 1, tol = tol, maxit = 300))
+    expect_identical(r$value$separation, "quasi", info = tol)
+    expect_length(r$warnings, 1L)
+    expect_false(spec_complete_sep(X, y, r$value$coefficients))
+  }
+  # the fitted part is the fit of the rows with x1 = 0 on their own
+  sub <- logreg(cbind(x2 = x2[301:400]), y[301:400], weights = w[301:400], nthreads = 1)
+  expect_identical(sub$separation, "none")
+  expect_equal(unname(r$value$coefficients[c(1, 3)]), unname(sub$coefficients), tolerance = 1e-6)
+  # a factor level in which every response is 1; formula interface
+  gq <- factor(rep(c("a", "b"), c(300, 100)))
+  yq <- stats::rbinom(n, 1, stats::plogis(x2))
+  yq[gq == "b"] <- 1
+  r <- with_warnings(logreg(yq ~ gq + x2, data = data.frame(yq, gq, x2), nthreads = 1))
+  expect_identical(r$value$separation, "quasi")
+  expect_match(r$warnings, "quasi-complete separation suspected")
+  # singular.ok: the rule is applied to the fitted columns
+  r <- with_warnings(logreg(cbind(g = as.numeric(gq == "b"), x2, x2b = 2 * x2), yq, nthreads = 1,
+                            singular.ok = TRUE))
+  expect_identical(r$value$separation, "quasi")
+  # bagging: one warning for the fit, none per replicate
+  r <- with_warnings(logreg(cbind(as.numeric(gq == "b"), x2), yq, nthreads = 1, n.boot = 20, seed = 1))
+  expect_length(r$warnings, 1L)
+  expect_identical(r$value$separation, "quasi")
 })
 
 test_that("predict.logreg() default type is the documented one", {
-  skip("known issue: ?predict.logreg documents type = \"response\" as the default, the code defaults to \"link\"")
+  # ?predict.logreg: the default is type = "link", as in predict.glm()
   g <- golden()
   e <- g$exA
   f <- logreg(e$x, e$y, nthreads = 1)
-  expect_equal(as.numeric(predict(f, e$newx)), e$mu_new, tolerance = 1e-6)
+  expect_identical(predict(f, e$newx), predict(f, e$newx, type = "link"))
+  expect_equal(as.numeric(predict(f, e$newx)), log(e$odds_new), tolerance = 1e-6)
+  expect_identical(predict(f), f$linear.predictors)
+  expect_equal(as.numeric(predict(f, e$newx, type = "response")), e$mu_new, tolerance = 1e-6)
+  rd <- testthat::test_path("..", "..", "man", "predict.logreg.Rd")
+  skip_if_not(file.exists(rd))
+  txt <- paste(readLines(rd), collapse = "\n")
+  expect_match(txt, '\\code{"link"} (default)', fixed = TRUE)
+  expect_no_match(txt, '\\code{"response"} (default)', fixed = TRUE)
 })

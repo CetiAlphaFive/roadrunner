@@ -22,8 +22,9 @@
 
 \item{type}{Prediction scale.
 \itemize{
-\item \code{"link"}: the linear predictor (log-odds).
-\item \code{"response"} (default): the fitted probability.
+\item \code{"link"} (default): the linear predictor (log-odds), as in
+\code{\link[stats:predict.glm]{stats::predict.glm()}}.
+\item \code{"response"}: the fitted probability.
 \item \code{"class"}: a hard 0/1 (or factor) label obtained by thresholding
 the fitted probability at \code{threshold}.
 }}

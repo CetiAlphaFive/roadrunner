@@ -6,6 +6,20 @@
 `README` files; `tests/testthat/test-lean-*.R` tie the code to it). Writing them turned up the faults below. Each fix
 was made against the specification: the Lean definition and worked examples were settled first, then the code.
 
+- **`logreg()` now detects separation.** On quasi-separated data (a predictor that splits the classes apart from tied
+  rows, or a factor level in which every response is the same) the fit was returned as `converged = TRUE` without a
+  warning, with coefficients such as (-74.8, 18.7) and standard errors near 1e4, although no maximum-likelihood
+  estimate exists; with complete separation the same happened once `maxit` was large enough. The fit now has
+  `$separation` (`"none"`, `"complete"` or `"quasi"`) and gives one warning when it is not `"none"`. `"complete"`
+  means the returned coefficients classify every row, which proves that no estimate exists. `"quasi"` means the next
+  scoring step is still large and moves no row towards the wrong class beyond rounding; that is a numerical test, and
+  it cannot fire at an estimate, where the step is zero. Coefficients, standard errors, `converged` and every other
+  number are unchanged; a fit that reaches `maxit` on separated data gives one warning that says both. Bootstrap
+  replicates (`n.boot`) are not tested one by one.
+- **`?predict.logreg` named the wrong default.** It said `type = "response"` is the default; the code has always
+  defaulted to `"link"` (log-odds), as `predict.glm()` does. The documentation is corrected; the code is unchanged.
+  `?logreg` now also says that `$working.weights` are those of the last step taken, as in `glm()`.
+
 # roadrunner 0.0.0.9106
 
 ## New: `hal()`, the highly adaptive lasso, with a specification checked in Lean
