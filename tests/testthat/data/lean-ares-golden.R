@@ -2,7 +2,10 @@
 # dev/lean/core/RR/Ares/Golden.lean. Do not edit by hand.
 # Terms, predictors and parents are numbered from 1 here; `dirs` and `cuts` are the
 # terms of the forward pass in the fit's coding; `rss`, `gcv` and `sets` are indexed
-# by the number of terms; `w` are the weights as given to ares().
+# by the number of terms; `w` are the weights as given to ares(). `exact`: the response
+# is fitted exactly (up to a perturbation standing for rounding); `raw_size` is the size
+# the GCV rule alone returns, `raw_terms` the number of terms after each step listed in
+# `cand_red` if it were taken without the tolerance (0: no step).
 list(
   exA = list(
     x = matrix(c(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), 10, 1, byrow = TRUE),
@@ -12,6 +15,9 @@ list(
     dirs = matrix(c(0, 1, -1, 1, 1, 1), 6, 1, byrow = TRUE),
     cuts = matrix(c(0, 3, 3, 8, 6, 4), 6, 1, byrow = TRUE),
     rss0 = 272/5,
+    exact = FALSE,
+    raw_size = 3,
+    raw_terms = c(3, 4, 5, 6),
     forward_rss = c(272/5, 43999/3290, 407/90, 6769/2070, 73/35),
     forward_terms = c(1, 3, 4, 5, 6),
     step_red = c(134977/3290, 131044/14805, 144/115, 17161/14490),
@@ -36,6 +42,9 @@ list(
     dirs = matrix(c(0, 0, 0, 1, 0, -1, 2, 0, 2, 2, 0, 1), 6, 2, byrow = TRUE),
     cuts = matrix(c(0, 0, 0, 2, 0, 2, 0, 0, 0, 0, 0, 3), 6, 2, byrow = TRUE),
     rss0 = 1797/20,
+    exact = FALSE,
+    raw_size = 4,
+    raw_terms = c(3, 4, 5, 6),
     forward_rss = c(1797/20, 480783/10180, 4244662/126635, 14267889/601280, 3035538/523165),
     forward_terms = c(1, 3, 4, 5, 6),
     step_red = c(43389/1018, 7068543/417380, 19955765416/1012446825, 1127850372009/62913730240),
@@ -60,6 +69,9 @@ list(
     dirs = matrix(c(0, 0, 0, 2, 1, 0, -1, 0, 1, 0, 1, 0), 6, 2, byrow = TRUE),
     cuts = matrix(c(0, 0, 0, 0, 1, 0, 1, 0, 4, 0, 3, 0), 6, 2, byrow = TRUE),
     rss0 = 104,
+    exact = FALSE,
+    raw_size = 2,
+    raw_terms = c(2, 4, 5, 6),
     forward_rss = c(104, 1581/28, 78115/1452, 1383/31, 223/5),
     forward_terms = c(1, 2, 4, 5, 6),
     step_red = c(1331/28, 13549/5082, 413449/45012, 2/155),
@@ -84,6 +96,9 @@ list(
     dirs = matrix(c(0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1, 1, 0, 0), 6, 3, byrow = TRUE),
     cuts = matrix(c(0, 0, 0, 2, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 1, 4, 0, 0), 6, 3, byrow = TRUE),
     rss0 = 731/12,
+    exact = FALSE,
+    raw_size = 3,
+    raw_terms = c(3, 5, 6),
     forward_rss = c(731/12, 3694/131, 25853/1858, 23188/3287),
     forward_terms = c(1, 3, 5, 6),
     step_red = c(51433/1572, 3476709/243398, 41895507/6107246),
@@ -108,6 +123,9 @@ list(
     dirs = matrix(c(0, 0, 0, 2, 1, 2, -1, 2), 4, 2, byrow = TRUE),
     cuts = matrix(c(0, 0, 0, 0, 1, 0, 1, 0), 4, 2, byrow = TRUE),
     rss0 = 609/10,
+    exact = FALSE,
+    raw_size = 2,
+    raw_terms = c(2, 4),
     forward_rss = c(609/10, 3140/89, 642/227),
     forward_terms = c(1, 2, 4),
     step_red = c(4659/110, 655642/20203),
@@ -132,6 +150,9 @@ list(
     dirs = matrix(c(0, 0, 0, 2, 1, 2, -1, 2), 4, 2, byrow = TRUE),
     cuts = matrix(c(0, 0, 0, 0, 3, 0, 3, 0), 4, 2, byrow = TRUE),
     rss0 = 609/10,
+    exact = FALSE,
+    raw_size = 3,
+    raw_terms = c(2, 4),
     forward_rss = c(609/10, 3140/89, 18244/10255),
     forward_terms = c(1, 2, 4),
     step_red = c(4659/110, 30576984/912695),
@@ -147,5 +168,32 @@ list(
     coef = c(-242/129, 405/344, 1223/1032),
     newx = matrix(c(3, 2, 6, 3, 5/2, 4), 3, 2, byrow = TRUE),
     pred = c(247/516, 3179/258, 17/6)
+  ),
+  exG = list(
+    x = matrix(c(0, 3, 1, 0, 2, 4, 3, 1, 4, 5, 5, 2, 6, 0, 7, 3, 8, 1, 9, 4, 10, 2, 11, 5), 12, 2, byrow = TRUE),
+    y = c(2000001/1000000, 2, 2, 2, 2, 2, 5, 8, 11, 14, 17, 20),
+    w = NULL,
+    degree = 1L, nk = 7L, thresh = 1/1000, minspan = 1L, endspan = 1L, adjust = 2L, auto_lin = FALSE, penalty = 2, nprune = 7L,
+    dirs = matrix(c(0, 0, 1, 0, -1, 0), 3, 2, byrow = TRUE),
+    cuts = matrix(c(0, 0, 5, 0, 5, 0), 3, 2, byrow = TRUE),
+    rss0 = 5858999874000011/12000000000000,
+    exact = TRUE,
+    raw_size = 3,
+    raw_terms = c(3, 4),
+    forward_rss = c(5858999874000011/12000000000000, 11/21900000000000),
+    forward_terms = c(1, 3),
+    step_red = c(142568996934000121/292000000000000),
+    step_var = c(1),
+    step_cut = c(5),
+    step_parent = c(1),
+    step_linear = c(FALSE),
+    cand_red = list(c(56888998614000121/132000000000000, 88229398194000143/196000000000000, 114071997774000143/244000000000000, 664334986770000671/1380000000000000, 142568996934000121/292000000000000, 984752975598000737/2044000000000000, 113372996755500077/241500000000000, 333008989134000209/732000000000000, 431084984190000253/980000000000000, 56078997714000031/132000000000000, 5625000150000001/140000000000000, 2700000090000001/60000000000000, 821250034500001/19000000000000, 3284999958000017/76000000000000, 675000000000001/15000000000000), c(11/21900000000000, 529/1622425000000000, 1369/7037200000000000, 7/68437500000000, 0, 1/38325000000000, 7/368193750000000, 63/4945750000000000, 7/901093750000000, 7/1866975000000000, 12943/1187877900000000000, 598099/10982120000000000000, 2584259/25317276000000000000, 199501/1265863800000000000, 20541/686382500000000000)),
+    rss = c(5858999874000011/12000000000000, 1/1162500000000, 11/21900000000000),
+    gcv = c(5858999874000011/121000000000000, 1/7846875000000, 11/89425000000000),
+    sets = list(c(1), c(1, 2), c(1, 2, 3)),
+    selected = c(1, 2),
+    coef = c(186000013/93000000, 92999999/31000000),
+    newx = matrix(c(-2, 1, 13/2, 0, 15, 7), 3, 2, byrow = TRUE),
+    pred = c(186000013/93000000, 1209000017/186000000, 2975999983/93000000)
   )
 )

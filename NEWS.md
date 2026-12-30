@@ -54,6 +54,21 @@ The items left open in 0.0.0.9107. As before, the Lean definition and worked exa
   numeric prediction and the column names of a `newdata` matrix were not looked at (columns in another order gave wrong
   predictions without a message); both now behave as on the exact route. The fit has `Looe`, as documented. Fits and
   predictions of calls that use none of these are identical to before; `Looe` is one more element of the fit.
+- **`ares()` no longer adds or keeps a term on a response it already fits exactly.** When the model reproduces the
+  response (`y` exactly linear in a predictor, an exact hinge function, very few rows), the residual sum of squares is
+  rounding error, around `1e-30` of the total, and it was tested against zero as it came out. The forward pass added one
+  more term or pair, because some candidate "lowered" `4e-29` to `3.9e-29`, and the backward pass chose among the sizes
+  that fit exactly by GCV values that differ in the last digit: `y = 1 + x / 2` on 8 rows came back as intercept, `x`
+  and a hinge at 4, and the terms could change with the order of the rows. A sum of squares now counts as zero when it
+  is at most `1e-14` of the total sum of squares of `y` about its mean (rounding stayed below `1e-17` and the smallest
+  residual sum of squares with anything left to fit was `6e-13` in 400 test fits): the forward pass stops there, a
+  candidate that lowers the residual sum of squares by no more than that is not added, and of the sizes that fit
+  exactly the smallest is returned. `y = a + b * x` gives one linear term (one hinge pair with `auto.linpreds = FALSE`)
+  and an exact hinge gives that hinge, for any order of the rows and number of threads; where the knots coincide
+  these are the terms of `earth`. Fits of responses that are not reproduced are unchanged: 2,335 of 2,336 comparison
+  fits are bit-identical. The one that differs is a 0/1 response on a predictor with 19 distinct values (`cars`), where
+  the forward pass had added a twelfth term whose improvement was `1e-16` of the total; it has the same selected terms
+  and coefficients. `rss.per.subset` and `gcv.per.subset` are reported as computed.
 
 # roadrunner 0.0.0.9107
 

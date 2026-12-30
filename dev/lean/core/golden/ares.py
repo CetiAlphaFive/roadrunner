@@ -146,6 +146,7 @@ def append(w, X, S, T):
 LIN_TOL = F(1, 10 ** 9)
 KNOT_TOL = F(1, 10 ** 9)    # kKnotTieTol of src/ares.cpp
 TIE_TOL = F(1, 10 ** 6)     # kTieTol
+EXACT_TOL = F(1, 10 ** 14)  # kExactTol
 
 def use_linear(auto_lin, boundary, gl, red, rss, n, M):
     return (auto_lin and boundary and gl > 0 and
@@ -156,7 +157,7 @@ def emit(w, X, S, T, v, cut, linear):
         return append(w, X, S, update(T, v, lin(0)))
     return append(w, X, append(w, X, S, update(T, v, pos(cut))), update(T, v, neg(cut)))
 
-def step(P, w, X, rss0, S, info=None):
+def step_raw(P, w, X, rss0, S, info=None):
     cs = cands(P, w, X, S)
     b = choose(P, w, X, S)
     if info is not None:
@@ -175,6 +176,24 @@ def step(P, w, X, rss0, S, info=None):
     if len(S2["terms"]) == len(S["terms"]):
         return None
     return S2, P["thresh"] <= (rss - ip(w, S2["r"], S2["r"])) / rss0
+
+def step(P, w, X, rss0, S, info=None):
+    raw_info = {}
+    raw = step_raw(P, w, X, rss0, S, raw_info)
+    if info is not None:
+        info.update(raw_info, raw=raw)
+    if ip(w, S["r"], S["r"]) <= P["exactTol"] * rss0:
+        if info is not None:
+            info["stop"] = "exact"
+        return None
+    b = choose(P, w, X, S)
+    if b is None:
+        return None
+    if b["red"] <= P["exactTol"] * rss0:
+        if info is not None:
+            info["stop"] = "gain"
+        return None
+    return raw
 
 def nk_cap(nk, n):
     return min(3, n - 1) if min(nk, n - 1) < 3 else min(nk, n - 1)
@@ -248,10 +267,19 @@ def pick_size(cap, M, l):
             best = c
     return best
 
+def is_exact(n, pen, tol, cap, c):
+    return c[0] <= cap and gcv_den(n, pen, c[0]) > 0 and c[1] <= tol
+
+def pick_size_tol(n, pen, tol, cap, M, l):
+    ex = [c for c in reversed(l) if is_exact(n, pen, tol, cap, c)]
+    if ex:
+        return (ex[0][0], gcv(n, pen, ex[0][0], ex[0][1])), True
+    return pick_size(cap, M, [(c[0], gcv(n, pen, c[0], c[1])) for c in l]), False
+
 def argmin_first(l):
     return first_best(lambda a, b: a[1] < b[1], list(enumerate(l)))
 
-def backward(w, X, y, terms, pen, nprune):
+def backward(w, X, y, terms, pen, nprune, tol):
     n, cur, path = len(X), list(range(len(terms))), []
     while True:
         B = [[term_eval(terms[t], x) for t in cur] for x in X]
@@ -265,8 +293,10 @@ def backward(w, X, y, terms, pen, nprune):
         e["drop"] = argmin_first(incs)[0] + 1
         del cur[e["drop"]]
     M = len(terms)
-    best = pick_size(gcv_cap(nprune, M), M, [(len(e["cur"]), e["gcv"]) for e in path])
-    return path, best
+    best, exact = pick_size_tol(n, pen, tol, gcv_cap(nprune, M), M,
+                                [(len(e["cur"]), e["rss"]) for e in path])
+    raw = pick_size(gcv_cap(nprune, M), M, [(len(e["cur"]), e["gcv"]) for e in path])
+    return path, best, exact, raw
 
 # ---- the examples -----------------------------------------------------------
 fr = lambda xs: [F(v) for v in xs]
@@ -335,6 +365,25 @@ EX = [
          P=dict(degree=2, nk=5, thresh=F(1, 1000), minspan=1, endspan=1, adjust=1, autoLin=True),
          pen=F(3), nprune=5,
          Xnew=rows([[3, 2], [6, 3], [F(5, 2), 4]])),
+    dict(name="exG",
+         note="A response fitted exactly. 12 rows, two predictors, `auto.linpreds` off. The "
+              "response is `2 + 3 max(0, x₀ - 5)` except for one millionth added in the first "
+              "row, which stands for the rounding error of floating point (in exact arithmetic "
+              "an exactly fitted response has residual sum of squares 0 and nothing to show). "
+              "After the first step the residual sum of squares is below `exactTol` times the "
+              "starting one and the forward pass stops (`step_2`, `exact_2`), although a "
+              "candidate still has a positive score and the step without the tolerance would "
+              "add its terms (`raw_2`). In the backward pass the sizes 3 and 2 both fit exactly; "
+              "the size returned is 2, the single hinge (`pick`), although size 3 has the "
+              "smaller GCV and the GCV rule alone would keep the mirror hinge, whose "
+              "coefficient is of the size of the perturbation (`pick_raw`).",
+         X=rows([[0, 3], [1, 0], [2, 4], [3, 1], [4, 5], [5, 2], [6, 0], [7, 3], [8, 1], [9, 4],
+                 [10, 2], [11, 5]]),
+         y=[F(2) + 3 * max(F(0), F(x) - 5) + (F(1, 10 ** 6) if x == 0 else 0) for x in range(12)],
+         w=None,
+         P=dict(degree=1, nk=7, thresh=F(1, 1000), minspan=1, endspan=1, adjust=2, autoLin=False),
+         pen=F(2), nprune=7, exact=True,
+         Xnew=rows([[-2, 1], [F(13, 2), 0], [15, 7]])),
 ]
 
 def margin(a, b):
@@ -346,10 +395,19 @@ def solve(e):
     n, p = len(e["X"]), len(e["X"][0])
     raw = e["w"] if e["w"] is not None else [F(1)] * n
     w = [v * n / sum(raw) for v in raw]         # ares() rescales the weights to mean 1
-    P = dict(e["P"], knotTol=KNOT_TOL, tieTol=TIE_TOL)
+    P = dict(e["P"], knotTol=KNOT_TOL, tieTol=TIE_TOL, exactTol=EXACT_TOL)
     P["nk"] = nk_cap(P["nk"], n)
     states, steps = forward(P, w, e["X"], e["y"])
-    path, best = backward(w, e["X"], e["y"], states[-1]["terms"], e["pen"], e["nprune"])
+    rss0 = rss_start(w, e["y"])
+    path, best, exact, raw_best = backward(w, e["X"], e["y"], states[-1]["terms"], e["pen"],
+                                           e["nprune"], EXACT_TOL * rss0)
+    # the tolerance acts in the example made for it and nowhere else
+    assert exact == bool(e.get("exact")) and (exact or best == raw_best)
+    assert all(("stop" in s) == bool(e.get("exact")) for s in steps[-1:])
+    assert not any("stop" in s for s in steps[:-1])
+    if exact:
+        assert steps[-1]["stop"] == "exact" and steps[-1]["raw"] is not None
+        assert best[0] < raw_best[0]
     sel = next(q for q in path if len(q["cur"]) == best[0])
     terms = states[-1]["terms"]
     sel_terms = [terms[t] for t in sel["cur"]]
@@ -359,7 +417,7 @@ def solve(e):
     # or far apart)
     gaps, ties = [], 0
     for s in steps:
-        if s["best"] is None:
+        if s["best"] is None or "stop" in s:
             continue
         assert s["best"] == s["exact"], "the band rule and the exact rule differ"
         grp = next(g for g in s["groups"] if s["best"] in g)
@@ -372,8 +430,14 @@ def solve(e):
         if len(srt) > 1:
             gaps.append(margin(srt[0], srt[1]))
     g = sorted(q["gcv"] for q in path if q["gcv"] is not None)
-    gaps.append(margin(g[0], g[1]))
-    e.update(n=n, p=p, wn=w, Pn=P, states=states, steps=steps, path=path, best=best, sel=sel,
+    if not exact:
+        gaps.append(margin(g[0], g[1]))
+    else:
+        # sizes are either fitted exactly, far below the tolerance, or far above it
+        tol = EXACT_TOL * rss0
+        assert all(q["rss"] < tol / 2 or q["rss"] > 1000 * tol for q in path)
+        assert ip(w, states[-1]["r"], states[-1]["r"]) < tol / 2
+    e.update(raw_best=raw_best, n=n, p=p, wn=w, Pn=P, states=states, steps=steps, path=path, best=best, sel=sel,
              sel_terms=sel_terms, pred=pred, rss0=rss_start(w, e["y"]), gap=min(gaps), ties=ties)
     return e
 
@@ -400,7 +464,7 @@ HEADER = r"""import RR.Ares.Backward
 /-!
 # Worked MARS fits with exact answers
 
-Six small data sets on the rationals. For each one this file proves, from
+Seven small data sets on the rationals. For each one this file proves, from
 the definitions of `Forward.lean` and `Backward.lean`:
 
 * the starting state and residual sum of squares (`init`, `rssStart`);
@@ -415,7 +479,7 @@ the definitions of `Forward.lean` and `Backward.lean`:
   deleting each term (`incs_m`), the term removed (`choice_m`), and that the
   next size is the current one without that term (`drop_m`) with the residual
   sum of squares the deletion shortcut predicts (`rss_step_m`);
-* the size returned (`pick`), that its coefficients minimise the weighted
+* the size returned (`pick`, by `pickSizeTol` with the code's `1e-14`), that its coefficients minimise the weighted
   residual sum of squares (`isOLS`), and predictions at three new points, two
   of them outside the range of the data (`pred_eq`).
 
@@ -426,13 +490,18 @@ the engine sees: rescaled to mean 1. The same numbers are in
 predictor and a copy of it in other units). `exE` and `exF` are the same data
 up to a shift of the predictors and have different fits
 (`shift_changes_fit`): with `auto.linpreds` and `degree ≥ 2` the fit depends
-on the origin of a predictor. The file is generated by
+on the origin of a predictor. `exG` is a response fitted exactly up to a
+perturbation that stands for rounding error: the forward pass stops and the
+smallest exactly fitted size is returned, where the rules without the
+tolerance add a term and keep one (`exG.raw_2`, `exG.pick_raw`). The file is generated by
 `dev/lean/core/golden/ares.py`; do not edit it by hand.
 -/
 
 namespace RR.Ares
 
 """
+
+rss_list = lambda e: ", ".join(f"({len(qd['cur'])}, {q(qd['rss'])})" for qd in e["path"])
 
 def lean_example(e):
     nm, n, p, P = e["name"], e["n"], e["p"], e["Pn"]
@@ -444,7 +513,7 @@ def lean_example(e):
     d("w", f"Fin {n} → ℚ", vec(e["wn"]))
     d("P", "Params ℚ", f"⟨{P['degree']}, {P['nk']}, {q(P['thresh'])}, {P['minspan']}, "
       f"{P['endspan']}, {P['adjust']}, {'true' if P['autoLin'] else 'false'}, "
-      f"{q(P['knotTol'])}, {q(P['tieTol'])}⟩")
+      f"{q(P['knotTol'])}, {q(P['tieTol'])}, {q(P['exactTol'])}⟩")
     d("rss0", "ℚ", q(e["rss0"]))
     for k, S in enumerate(e["states"]):
         d(f"S{k}", f"State {n} {p} ℚ", "\n  " + state(S))
@@ -463,6 +532,21 @@ def lean_example(e):
         if s["res"] is None:
             t(f"step_{k}", f"step {a} {nm}.rss0 {nm}.S{k-1} = none")
             chain.append(f"forward_stop _ {hl} {nm}.step_{k}")
+            if s.get("stop") == "exact":
+                rs = ip(e["wn"], e["states"][k-1]["r"], e["states"][k-1]["r"])
+                L.append(f"\n/-- The residual sum of squares after step {k-1}, positive and below the "
+                         f"tolerance:\nthe response counts as fitted exactly. -/")
+                L.append(f"theorem {nm}.exact_{k} :\n    ip {nm}.w {nm}.S{k-1}.r {nm}.S{k-1}.r = {q(rs)} ∧ "
+                         f"(0 : ℚ) < {q(rs)} ∧\n      ({q(rs)} : ℚ) ≤ {nm}.P.exactTol * {nm}.rss0 := by"
+                         f"\n  refine ⟨by decide +kernel, by norm_num, ?_⟩\n"
+                         f"  rw [show {nm}.P.exactTol = {q(P['exactTol'])} from rfl, "
+                         f"show {nm}.rss0 = {q(e['rss0'])} from rfl]\n  norm_num")
+                d(f"S{k}raw", f"State {n} {p} ℚ", "\n  " + state(s["raw"][0]))
+                L.append(f"\n/-- Without the tolerance the step would add the terms of the candidate above, "
+                         f"which\nlowers the residual sum of squares by {float(s['best']['red']):.3g}: "
+                         f"the term the code added before. -/")
+                L.append(f"theorem {nm}.raw_{k} :\n    stepRaw {a} {nm}.rss0 {nm}.S{k-1} = "
+                         f"some ({nm}.S{k}raw, {'true' if s['raw'][1] else 'false'}) := by decide +kernel")
         else:
             go = "true" if s["res"] else "false"
             t(f"step_{k}", f"step {a} {nm}.rss0 {nm}.S{k-1} = some ({nm}.S{k}, {go})")
@@ -503,7 +587,14 @@ def lean_example(e):
               "by norm_num")
     lst = ", ".join(f"({len(qd['cur'])}, {opt(qd['gcv'])})" for qd in e["path"])
     b = e["best"]
-    t("pick", f"pickSize (gcvCap {e['nprune']} {M}) {M} ([{lst}] : List (ℕ × Option ℚ)) = ({b[0]}, {opt(b[1])})")
+    t("pick", f"pickSizeTol {n} ({q(e['pen'])} : ℚ) ({nm}.P.exactTol * {nm}.rss0) (gcvCap {e['nprune']} {M}) {M}\n"
+      f"      [{rss_list(e)}] = ({b[0]}, {opt(b[1])})")
+    if e.get("exact"):
+        rb = e["raw_best"]
+        L.append(f"\n/-- The GCV rule alone would return size {rb[0]}: its GCV is the smaller one, by a "
+                 f"difference\nthat is the perturbation's. -/")
+        L.append(f"theorem {nm}.pick_raw :\n    pickSize (gcvCap {e['nprune']} {M}) {M} "
+                 f"([{lst}] : List (ℕ × Option ℚ)) = ({rb[0]}, {opt(rb[1])}) := by decide +kernel")
     m = b[0]
     D = f"{nm}.w (designF {nm}.X {nm}.ts{m})"
     t("isOLS", f"Ols.IsOLS {D} {nm}.y {nm}.β{m}",
@@ -549,10 +640,10 @@ theorem shift_changes_fit :
 
 /-- The sizes returned differ as well: {e['best'][0]} terms and {f['best'][0]} terms. -/
 theorem shift_changes_size :
-    (pickSize (gcvCap {e['nprune']} {len(e['states'][-1]['terms'])}) {len(e['states'][-1]['terms'])}
-        ([{", ".join(f"({len(qd['cur'])}, {opt(qd['gcv'])})" for qd in e["path"])}] : List (ℕ × Option ℚ))).1
-      ≠ (pickSize (gcvCap {f['nprune']} {len(f['states'][-1]['terms'])}) {len(f['states'][-1]['terms'])}
-        ([{", ".join(f"({len(qd['cur'])}, {opt(qd['gcv'])})" for qd in f["path"])}] : List (ℕ × Option ℚ))).1 := by
+    (pickSizeTol {n} ({q(e['pen'])} : ℚ) (exE.P.exactTol * exE.rss0) (gcvCap {e['nprune']} {len(e['states'][-1]['terms'])}) {len(e['states'][-1]['terms'])}
+        [{rss_list(e)}]).1
+      ≠ (pickSizeTol {n} ({q(f['pen'])} : ℚ) (exF.P.exactTol * exF.rss0) (gcvCap {f['nprune']} {len(f['states'][-1]['terms'])}) {len(f['states'][-1]['terms'])}
+        [{rss_list(f)}]).1 := by
   rw [exE.pick, exF.pick]; decide
 """
 
@@ -565,7 +656,7 @@ def r_example(e):
     terms = e["states"][-1]["terms"]
     P = e["P"]
     by_size = sorted(e["path"], key=lambda qd: len(qd["cur"]))
-    steps = [s for s in e["steps"] if s["res"] is not None]
+    steps = [s for s in e["steps"] if s["res"] is not None]   # the steps taken
     lines = [
         f"x = {rmat(e['X'])}", f"y = {rvec(e['y'])}",
         "w = " + ("NULL" if e["w"] is None else rvec(e["w"])),
@@ -575,6 +666,9 @@ def r_example(e):
         f"dirs = {rmat([[F(DIR[f[0]]) for f in T] for T in terms])}",
         f"cuts = {rmat([[f[1] if len(f) > 1 else F(0) for f in T] for T in terms])}",
         f"rss0 = {q(e['rss0'])}",
+        f"exact = {'TRUE' if e.get('exact') else 'FALSE'}",
+        f"raw_size = {e['raw_best'][0]}",
+        "raw_terms = " + rvec([F(len(s['raw'][0]['terms']) if s.get('raw') else 0) for s in e['steps']]),
         "forward_rss = " + rvec([ip(e["wn"], S["r"], S["r"]) for S in e["states"]]),
         "forward_terms = " + rvec([F(len(S["terms"])) for S in e["states"]]),
         "step_red = " + rvec([s["best"]["red"] for s in steps]),
@@ -605,7 +699,10 @@ if __name__ == "__main__":
                 "# dev/lean/core/RR/Ares/Golden.lean. Do not edit by hand.\n"
                 "# Terms, predictors and parents are numbered from 1 here; `dirs` and `cuts` are the\n"
                 "# terms of the forward pass in the fit's coding; `rss`, `gcv` and `sets` are indexed\n"
-                "# by the number of terms; `w` are the weights as given to ares().\n"
+                "# by the number of terms; `w` are the weights as given to ares(). `exact`: the response\n"
+                "# is fitted exactly (up to a perturbation standing for rounding); `raw_size` is the size\n"
+                "# the GCV rule alone returns, `raw_terms` the number of terms after each step listed in\n"
+                "# `cand_red` if it were taken without the tolerance (0: no step).\n"
                 "list(\n" + ",\n".join(r_example(e) for e in EX) + "\n)\n")
     for e in EX:
         print(e["name"], "forward terms", len(e["states"][-1]["terms"]), "returned size", e["best"][0])

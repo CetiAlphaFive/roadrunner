@@ -297,6 +297,39 @@ static const double kKnotTieTol = 1e-9;
 // Lowest score that is tied with the largest score `mx`.
 inline double tie_floor(double mx, double tol) { return mx - tol * std::fabs(mx); }
 
+// A response fitted exactly. Once the model reproduces the response the
+// residual sum of squares is rounding error (measured: below 1e-17 of the
+// total sum of squares about the mean, and below 1e-15 with the rounding of a
+// response whose mean is a million standard deviations from 0), and tests of
+// it against zero were decided by
+// rounding: the forward pass added one more pair that "improved" 1e-28 to
+// 1e-30, and the backward pass chose among the exactly fitted sizes by GCV
+// values that differed in rounding only. A sum of squares therefore counts as
+// zero when it is at most kExactTol times the total sum of squares:
+//   - the forward pass stops when the residual sum of squares is that small,
+//     and a candidate whose reduction is that small is no improvement;
+//   - of the sizes of the backward pass whose residual sum of squares is that
+//     small the smallest is returned (same fit, fewer terms); when there is
+//     none the choice is by GCV as before.
+// The smallest residual sum of squares with structure left in it was 6e-13
+// of the total in the same measurements, and 1e-6 on data with noise.
+static const double kExactTol = 1e-14;
+
+// The smallest size (number of terms, 1-based) within `cap` that fits the
+// response exactly and has a finite GCV; 0 when there is none.
+// rss[m - 1] is the residual sum of squares of size m, rss[0] the total one.
+inline int exact_fit_size(const std::vector<double>& rss, int cap, int n,
+                          double penalty) {
+  if (rss.empty() || !std::isfinite(rss[0])) return 0;
+  const double floor = kExactTol * rss[0];
+  for (int m = 1; m <= cap && m <= (int)rss.size(); ++m) {
+    double C = double(m) + penalty * (double(m) - 1.0) / 2.0;
+    if (1.0 - C / double(n) <= 0.0) continue;
+    if (std::isfinite(rss[m - 1]) && rss[m - 1] <= floor) return m;
+  }
+  return 0;
+}
+
 // The choice among tied candidates: smallest var, then cut, then parent.
 inline bool preferred(const Candidate& a, const Candidate& b) {
   if (a.var     != b.var    ) return a.var     < b.var;
@@ -998,6 +1031,12 @@ List mars_fit_cpp(const NumericMatrix& x_in,
   double rss = sum_y2 - Qty[0] * Qty[0];
   double rss0 = rss;
   if (rss0 <= 0.0) rss0 = 1.0; // pathological all-zero y
+  // The total sum of squares about the mean from the residuals (rss above is a
+  // difference of two large numbers when the mean of y is far from 0), and the
+  // level at or below which a sum of squares counts as zero (see kExactTol).
+  double tss = 0.0;
+  for (int i = 0; i < n; ++i) tss += resid[i] * resid[i];
+  const double exact_floor = kExactTol * tss;
 
   // Lambda: append one column c (length n) to the maintained QR. Returns
   // true if the column was accepted (full-rank) and Q1/R/Qty/resid/rss
@@ -1133,6 +1172,8 @@ List mars_fit_cpp(const NumericMatrix& x_in,
 
   // --- Forward pass ---
   while (M < nk_cap - 1) {
+    // The response is fitted exactly: nothing is left to explain.
+    if (rss <= exact_floor || tss <= 0.0) break;
     // Build candidate (parent, var) pairs
     std::vector<std::pair<int,int>> pairs;
     std::vector<int> pair_endspans;     // per-pair endspan (Adjust.endspan applied)
@@ -1277,7 +1318,9 @@ List mars_fit_cpp(const NumericMatrix& x_in,
       int ci = parent_global * p + var_j;
       if (cache_age[ci] >= 0) cache_age[ci]++;
     }
-    if (best.rss_red <= 0.0 || best.parent < 0) break;
+    // No candidate improves the fit (a reduction at the level of rounding is
+    // none: see kExactTol).
+    if (best.rss_red <= exact_floor || best.parent < 0) break;
 
     // Emission. Default is the hinge pair (s=+1 then s=-1). When
     // Auto.linpreds is enabled and the best knot was at the variable's
@@ -1562,6 +1605,17 @@ List mars_fit_cpp(const NumericMatrix& x_in,
         best_size = M_active;
         best_set = cur;
         best_beta = beta_active;
+      }
+    }
+    // Exactly fitted sizes: the smallest one, whatever their GCV values,
+    // which differ by rounding only (see kExactTol).
+    {
+      int ex = exact_fit_size(rss_per_subset, gcv_cap, n, penalty);
+      if (ex > 0 && ex != best_size && !path_subsets[ex - 1].empty()) {
+        best_size = ex;
+        best_gcv  = gcv_per_subset[ex - 1];
+        best_set  = path_subsets[ex - 1];
+        best_beta = path_betas[ex - 1];
       }
     }
     // pmethod="cv" (force_size > 0) overrides the GCV-best pick: use the
@@ -1965,6 +2019,17 @@ List mars_backward_only_cpp(const NumericMatrix& x_in,
       }
     }
 
+    // Exactly fitted sizes: the smallest one, whatever their GCV values,
+    // which differ by rounding only (see kExactTol).
+    {
+      int ex = exact_fit_size(rss_per_subset, gcv_cap, n, penalty);
+      if (ex > 0 && ex != best_size && !path_subsets[ex - 1].empty()) {
+        best_size = ex;
+        best_gcv  = gcv_per_subset[ex - 1];
+        best_set  = path_subsets[ex - 1];
+        best_beta = path_betas[ex - 1];
+      }
+    }
     if (force_size > 0 && force_size <= M &&
         !path_subsets[force_size - 1].empty()) {
       selected_idx = path_subsets[force_size - 1];

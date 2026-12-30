@@ -27,7 +27,8 @@ basis `Q` of their columns and the residual `r`. One step (`step`):
    same order (`better`, `firstBest`; `twoStage_eq_flat`). The tolerances are
    there because the code computes in floating point, where scores that are
    equal in exact arithmetic differ in their last digits. Stop if the chosen
-   score is not positive.
+   score is not positive, or is at most `exactTol` times the starting residual
+   sum of squares.
 4. With `auto.linpreds`, if the knot is the first or last candidate knot of
    its (parent, predictor) and the single column `parent * x` gains something
    and the pair is not clearly better (`useLinear`), add that linear term;
@@ -35,6 +36,14 @@ basis `Q` of their columns and the residual `r`. One step (`step`):
    model is not added (`State.append`).
 5. Stop if nothing was added, or if the residual sum of squares fell by less
    than `thresh` times the starting one (the step's terms are kept).
+
+Before any of this the step stops if the residual sum of squares is at most
+`exactTol` times the starting one: the response is fitted exactly and nothing
+is left to explain. `stepRaw` is the step without the two `exactTol` tests.
+In exact arithmetic they add nothing when `exactTol = 0` (`step_eq_stepRaw`,
+`stepRaw_of_rss_zero`); they are there because in floating point a residual
+sum of squares that is zero comes out as rounding error, of which a candidate
+can remove a part (`step_exact`, `step_some`).
 
 `forward` repeats the step while the model has fewer than `nk - 1` terms.
 
@@ -747,6 +756,9 @@ structure Params (K : Type*) where
   knotTol : K
   /-- Tie band among the (parent, predictor) winners: `1e-6` in the code. -/
   tieTol : K
+  /-- A sum of squares at most this fraction of the starting residual sum of
+  squares counts as zero: `1e-14` in the code. -/
+  exactTol : K
 
 /-- `nk_cap` of `mars_fit_cpp`: at most `n - 1` terms, and room for at least
 one pair when `n` allows it. -/
@@ -847,11 +859,11 @@ def emit (w : Fin n → K) (X : Fin n → Fin p → K) (S : State n p K) (T : Te
   if lin then S.append w X (Function.update T v (.lin 0))
   else (S.append w X (Function.update T v (.pos cut))).append w X (Function.update T v (.neg cut))
 
-/-- One forward step. `none`: stop, nothing added. `some (S', go)`: the new
-state, and whether the pass goes on (`go = false` when the relative
-improvement is below `thresh`). `rss0` is the starting residual sum of
-squares. -/
-def step (P : Params K) (w : Fin n → K) (X : Fin n → Fin p → K) (rss0 : K) (S : State n p K) :
+/-- One forward step without the tests for an exactly fitted response. `none`:
+stop, nothing added. `some (S', go)`: the new state, and whether the pass goes
+on (`go = false` when the relative improvement is below `thresh`). `rss0` is
+the starting residual sum of squares. -/
+def stepRaw (P : Params K) (w : Fin n → K) (X : Fin n → Fin p → K) (rss0 : K) (S : State n p K) :
     Option (State n p K × Bool) :=
   match choose P w X S with
   | none => none
@@ -875,6 +887,64 @@ def step (P : Params K) (w : Fin n → K) (X : Fin n → Fin p → K) (rss0 : K)
               (useLinear P.autoLin b.boundary
                 (gain1 w S.Q S.r fun i => col X (S.terms.getD b.parent Term.one) i * X i b.var)
                 b.red (ip w S.r S.r) n S.terms.length)).r) / rss0))
+
+/-- One forward step. Stop when the response is fitted exactly (the residual
+sum of squares is at most `exactTol * rss0`) and when the chosen candidate
+lowers it by at most that much; otherwise `stepRaw`. -/
+def step (P : Params K) (w : Fin n → K) (X : Fin n → Fin p → K) (rss0 : K) (S : State n p K) :
+    Option (State n p K × Bool) :=
+  if ip w S.r S.r ≤ P.exactTol * rss0 then none
+  else
+    match choose P w X S with
+    | none => none
+    | some b => if b.red ≤ P.exactTol * rss0 then none else stepRaw P w X rss0 S
+
+/-- A response that is fitted exactly gets no further term. -/
+theorem step_exact {P : Params K} {w : Fin n → K} {X : Fin n → Fin p → K} {rss0 : K}
+    {S : State n p K} (h : ip w S.r S.r ≤ P.exactTol * rss0) : step P w X rss0 S = none := by
+  unfold step; rw [ite_eq_left h]
+
+/-- A candidate whose score is within the tolerance of zero is not added. -/
+theorem step_no_gain {P : Params K} {w : Fin n → K} {X : Fin n → Fin p → K} {rss0 : K}
+    {S : State n p K} {b : Cand p K} (hb : choose P w X S = some b)
+    (h : b.red ≤ P.exactTol * rss0) : step P w X rss0 S = none := by
+  unfold step; split_ifs
+  · rfl
+  · rw [hb]; simp only [h, ↓reduceIte]
+
+/-- A step that adds terms is a step of `stepRaw`, taken from a residual sum of
+squares above the tolerance with a candidate whose score is above it. -/
+theorem step_some {P : Params K} {w : Fin n → K} {X : Fin n → Fin p → K} {rss0 : K}
+    {S : State n p K} {a : State n p K × Bool} (h : step P w X rss0 S = some a) :
+    stepRaw P w X rss0 S = some a ∧ P.exactTol * rss0 < ip w S.r S.r ∧
+      ∃ b, choose P w X S = some b ∧ P.exactTol * rss0 < b.red := by
+  unfold step at h
+  split_ifs at h with h1
+  cases hc : choose P w X S with
+  | none => rw [hc] at h; simp at h
+  | some b =>
+    rw [hc] at h
+    simp only at h
+    split_ifs at h with h2
+    exact ⟨h, not_le.mp h1, b, rfl, not_le.mp h2⟩
+
+/-- Nothing changes where no sum of squares is near zero: if the residual sum
+of squares is above the tolerance and the chosen score is not in `(0, tol]`,
+the step is `stepRaw`. -/
+theorem step_eq_stepRaw {P : Params K} {w : Fin n → K} {X : Fin n → Fin p → K} {rss0 : K}
+    {S : State n p K} (h1 : P.exactTol * rss0 < ip w S.r S.r)
+    (h2 : ∀ b, choose P w X S = some b → b.red ≤ 0 ∨ P.exactTol * rss0 < b.red) :
+    step P w X rss0 S = stepRaw P w X rss0 S := by
+  unfold step
+  rw [ite_eq_right (not_le.mpr h1)]
+  cases hc : choose P w X S with
+  | none => simp only [stepRaw, hc]
+  | some b =>
+    simp only
+    rcases h2 b hc with h | h
+    · have : stepRaw P w X rss0 S = none := by simp only [stepRaw, hc, h, ↓reduceIte]
+      rw [this]; split_ifs <;> rfl
+    · rw [ite_eq_right (not_le.mpr h)]
 
 /-- The forward pass: repeat the step while the model has fewer than `nk - 1`
 terms (the first argument bounds the number of steps; `nk` is enough). -/
@@ -971,7 +1041,8 @@ theorem emit_valid {w : Fin n → K} (hw : ∀ i, 0 < w i) {X : Fin n → Fin p 
 theorem step_valid {P : Params K} {w : Fin n → K} (hw : ∀ i, 0 < w i) {X : Fin n → Fin p → K}
     {y : Fin n → K} {rss0 : K} {S S' : State n p K} {go : Bool} (hS : S.Valid w X y)
     (h : step P w X rss0 S = some (S', go)) : S'.Valid w X y := by
-  unfold step at h
+  replace h := (step_some h).1
+  unfold stepRaw at h
   split at h
   · simp at h
   · split_ifs at h
@@ -1150,5 +1221,38 @@ theorem chosen_rss {P : Params K} (hK : 0 ≤ P.knotTol) (hK1 : P.knotTol ≤ 1)
   rw [cands_red_eq_rss hS hc, hS.rss_eq, sub_nonneg, Cand.rssAfter]
   have hw' : ∀ i, 0 ≤ w i := fun i => (hw i).le
   exact le_trans (rss_push_le hw' (orth_push hS.1 _) _ _) (rss_push_le hw' hS.1 _ _)
+
+/-- In exact arithmetic the test for an exactly fitted response is implied by
+the test on the score: when the residual sum of squares is zero every
+candidate has score zero and `stepRaw` stops as well. -/
+theorem stepRaw_of_rss_zero {P : Params K} {w : Fin n → K} (hw : ∀ i, 0 < w i)
+    {X : Fin n → Fin p → K} {rss0 : K} {S : State n p K} (h : ip w S.r S.r ≤ 0) :
+    stepRaw P w X rss0 S = none := by
+  have hr : S.r = 0 :=
+    ip_self_eq_zero hw (le_antisymm h (ip_self_nonneg (fun i => (hw i).le) _))
+  unfold stepRaw
+  cases hc : choose P w X S with
+  | none => rfl
+  | some b =>
+    have hb := choose_mem_cands hc
+    obtain ⟨g, hg, hbg⟩ := List.mem_flatten.mp hb
+    obtain ⟨m, v, es, rfl⟩ := mem_pairGroups hg
+    obtain ⟨h1, _, _⟩ := mem_scanPair hbg
+    have h0 : b.red = 0 := by
+      rw [h1, hr]; unfold scanGain gs2
+      simp
+    simp only [h0, le_refl, ↓reduceIte]
+
+/-- Hence with `exactTol = 0` the step is `stepRaw`: the tolerance is the only
+difference between the two. -/
+theorem step_eq_stepRaw_zero {P : Params K} (hP : P.exactTol = 0) {w : Fin n → K}
+    (hw : ∀ i, 0 < w i) {X : Fin n → Fin p → K} {rss0 : K} {S : State n p K} :
+    step P w X rss0 S = stepRaw P w X rss0 S := by
+  by_cases h : ip w S.r S.r ≤ 0
+  · rw [stepRaw_of_rss_zero hw h]
+    exact step_exact (by rw [hP, zero_mul]; exact h)
+  · refine step_eq_stepRaw (by rw [hP, zero_mul]; exact not_le.mp h) fun b _ => ?_
+    rw [hP, zero_mul]
+    exact le_or_gt _ _
 
 end RR.Ares
