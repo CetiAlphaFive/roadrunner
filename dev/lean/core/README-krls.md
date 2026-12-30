@@ -37,7 +37,11 @@ the real numbers.
    `Σ i, (c i / Gi i i)²` with `Gi = (K + lambda I)⁻¹`. `$Looe` is that sum
    times `sd(y)`. With weights the loss is `Σ i, w i * r i²`, `r i` the
    residual of row `i` in the fit without it, and `sd(y)` is the weighted
-   standard deviation of step 1.
+   standard deviation of step 1. With `cluster` the residual of a row is
+   taken in the fit without its whole cluster: for the rows `B` of a cluster
+   the residuals are `(Gi[B, B])⁻¹ c[B]`, again without refitting, and the
+   search and `$Looe` use the sum of their squares (times the weights, with
+   weights).
 5. `K` is decomposed once, `K = Q diag(d) Q'`; everything above is a sum over
    the eigenvalues, for every `lambda` tried.
 6. A prediction is `mean(y) + sd(y) * Σ j, k(xs, Xs j) * c j` with `xs` the new
@@ -67,6 +71,10 @@ the real numbers.
 | `avgDeriv`, `derivU`, `varAvgDeriv` | average marginal effect; the vector `u` and the variance formula of the code | `$avgderivatives`, `krls_avg_deriv_var_cpp()` |
 | `ridgeCoef B Φ y` | ridge coefficients `(Φ'Φ + lam I)⁻¹ Φ' y` on features `Φ` | `beta_coef` in `krls_nystrom_fit_cpp()` |
 | `nysPhi C U r`, `nysAlpha U r β` | Nystrom features `C U diag(r)`; reported coefficients `U diag(r) β` | `Phi`, `alpha` in `krls_nystrom_fit_cpp()` |
+| `dropW w S`, `onSet S e` | the weights with those of the rows in `S` set to zero (the fit without `S`); a vector set to zero outside `S` | |
+| `IsBlockResid Gi y S e`, `lcoCoef Gi y S e` | `Σ k ∈ S, Gi j k * e k = c j` for `j ∈ S`; the fit without the rows in `S`, `c - Gi e_S` | `krls_lco_cpp()` |
+| `clusterOf cl j`, `IsLcoResid Gi y cl e`, `lcoLoss e` | the rows of the cluster of row `j`; `e` solves the block system of every cluster; `Σ e i²` | `krls(cluster = )`: `.krls_lco_resid()`, `.krls_lco_loss()`; `$Looe / sd(y)` |
+| `eigGinvBlock Q d lam j k` | `Σ m, Q j m * Q k m / (d m + lam)`, an entry of `Gi` | the block `krls_lco_cpp()` builds |
 | `wnorm w` | the weights divided by their mean | `$weights` |
 | `wmean w x`, `wss w x`, `wvar w x` | weighted mean; weighted sum of squares about it; the weighted variance `Σ wnorm i * (x i - m)² / (n - 1)` | `.krls_wscale()`; `$std` of a weighted fit |
 | `fiberSum g v` | sums of `v` over the copies of each distinct row | |
@@ -129,6 +137,28 @@ Features and the Nystrom route (`Nystrom.lean`)
 | `nys_kernel`, `nys_winv`, `nys_psd` | the kernel matrix of the Nystrom features is `C W⁻¹ C'` (with `W` after the eigenvalue floor), positive semidefinite |
 | `nys_fit`, `nys_alpha_dual`, `nys_pred` | fitted values are `C α`; `α = W⁻¹ C' c`; a prediction `k(x, Z) α` is the kernel ridge prediction with the approximate kernel `k(x, Z) W⁻¹ k(Z, x i)` |
 
+Leaving a cluster of rows out (`Block.lean`)
+
+| Theorem | Statement |
+|---|---|
+| `lco_resid` | **the leave-cluster-out shortcut**, with weights: if `b` is the fit with the observations in `S` given weight zero, then `Σ k ∈ S, Hi j k * (w k * (y k - (K b) k)) = c j` for every `j ∈ S`, `Hi = (W K + lam I)⁻¹` (`lam ≠ 0`). Without weights the residuals are `(Gi_SS)⁻¹ c_S` |
+| `loo_of_lco`, `dropW_singleton` | the leave-one-out shortcut `loo_resid` is the block of one row |
+| `lcoCoef_stat`, `lco_resid_coef` | the fit without the rows in `S` exists and is `c - Gi e_S`, with `e` the solution of the block system; its residuals on `S` are `e` |
+| `isBlockResid_singleton`, `lcoCoef_singleton` | for one row the system is `Gi i i * e i = c i` and the fit is `looCoef` |
+| `PD.inv`, `block_unique` | the inverse of a positive definite matrix is positive definite, so the block system has one solution on `S` |
+| `lco_honest`, `lco_unique` | **what `krls(cluster = )` minimises is the leave-cluster-out error**: if `e` solves the block system of every cluster, `e j` is the residual of row `j` in the fit without the cluster of `j`, and there is only one such `e` |
+| `lco_eq_loo`, `lcoLoss_eq_looLoss` | with one row per cluster the residuals are `c i / Gi i i` and the loss is `looLoss` |
+| `eig_ginv_block` | the entries of `Gi` as sums over the eigenvalues |
+| `stat_twist_drop`, `lco_twist`, `lco_twist_sq` | with weights the code solves the block system of `(D K D + lam I)⁻¹` and `D y`; the solution is `sqrt(w j)` times the residual of row `j` in the weighted fit without the block, so its square is `w j * residual²` |
+| `lco_hat`, `ridge_lco` | the smoother-matrix form of the Nystrom route, `Σ k ∈ S, (1 - H) j k * e k = y j - fit j`, has the same solutions as the block system of kernel ridge on `Φ Φ'` (`lam ≠ 0`) |
+
+In `RR/Meep/InnerKrls.lean` the two rules are read as cross-validation inside
+the learner (`oof` of `RR/Meep/Crossfit.lean`, with the rows or the clusters
+as folds): `lco_inner_honest` and `nested_lco_honest` say that the
+leave-cluster-out prediction of a row depends on no row of its cluster (nor,
+inside `meep()`, on the outer fold); `loo_inner_leak` that leave-one-out does
+not have that property.
+
 Weights and repeated rows (`Weights.lean`)
 
 | Theorem | Statement |
@@ -156,6 +186,9 @@ Worked examples (`Golden.lean`, generated by `golden/krls.py`)
 | `exB` | `krls(whichkernel = "poly2", lambda = 1/2)` from raw data, 5 rows, 2 columns: means, standard deviations, kernel matrix with an `L D L'` factorisation (so it is positive semidefinite), coefficients, optimality, fitted values, predictions at 3 new rows, `Looe`, marginal effects, posterior variances, covariance of the coefficients |
 | `exC` | `krls(whichkernel = "linear", weights =, lambda = 1)` with two identical rows: the weighted means and standard deviations (which differ from the unweighted ones), the whole `Fit`, weighted stationarity, optimality, the fit without each observation, the weighted shortcut, `Looe`, slopes, predictions |
 | `exD` | the Nystrom algebra for a given `C`, orthogonal `U` and `D`: features, `β`, `α`, fitted values, and agreement with kernel ridge on `C W⁻¹ C'` |
+| `exE` | `exA`'s kernel matrix with rows `{0, 2}` and `{1, 3}` as clusters: the residuals from the two block systems, the two fits without a cluster (stationary with weight zero on it, equal to `lcoCoef`), their residuals, the blocks by the eigen route, the loss `125/16` (the leave-one-out loss is `2644/529`) |
+| `exF` | `exC` (weights, two identical rows) with the identical rows in one cluster: the weighted fits without each cluster, their residuals, the weighted shortcut `lco_resid`, the loss `Σ w r²` |
+| `exG` | `exD` (the Nystrom algebra) with clusters `{0, 1}`, `{2, 3}`, `{4}`: the residuals from the smoother-matrix form, proved to solve the block system of kernel ridge on `C W⁻¹ C'`, and the loss |
 
 ## What is not proved, only tested
 
@@ -178,6 +211,17 @@ Lean does not read the C++ or R code. The link is
 * The leave-one-out shortcut against refits by the engine, with and without
   weights; with weights `Looe` is `sd(y) * Σ w i * r i²`, `sd(y)` the weighted
   standard deviation.
+* Leaving clusters out (`test-lean-krls.R`, `test-bug-059-krls-cluster.R`):
+  the engine reproduces `exE` and, through `krls(weights =, cluster = )`,
+  `exF`; the R copies reproduce `exG`. On random data the block formula equals
+  real refits without each cluster, with and without weights and on the
+  Nystrom route (kernel ridge on `C W⁻¹ C'`); `$Looe` is `sd(y)` times the sum
+  of their squares (times the weights); the `lambda` chosen is no worse than a
+  grid for that loss; one row per cluster gives the fit without `cluster` bit
+  for bit; with exact copies in a cluster leave-one-out chooses a penalty
+  more than twenty times smaller. `lambda.method = "cv"` deals whole clusters
+  into its folds; `meep()` and `rr_tune()` hand every `krls` fit the clusters
+  of its rows.
 * Weights: `$std` of a weighted fit equals `wmean` and `sqrt(wvar)`; the fit,
   `predict()`, `se.fit` and the marginal effects use them; the scale of the
   weights does not matter; equal weights give the unweighted fit;
@@ -196,6 +240,16 @@ Lean does not read the C++ or R code. The link is
   `L`, `U` bound the search and `tol` stops it; within `[L, U]` the result is
   no worse than a grid; `lambda.method = "cv"`, `"gcv"`, `"mll"`, `eigtrunc`
   and `weights` are errors.
+* The rest of the Nystrom route (`test-bug-058-krls-nystrom-args.R`): a
+  bootstrap replicate of `n.boot` is kernel ridge on `C W⁻¹ C'` of the drawn
+  rows, with the landmarks of the central fit; `predict()` averages the
+  central fit and the replicates; `varmod`, `se.fit`
+  (`sd(y)² k(x, Z) vcov_alpha k(Z, x)`) and prediction intervals equal their
+  formulas, and with every row a landmark they equal the exact route's;
+  `$Looe` is `sd(y)` times `looLoss` of that kernel ridge problem;
+  `type = "class"`, the column names of `newdata` and `trace` work as on the
+  exact route; `derivative = TRUE`, `ard`, a vector `sigma`, other kernels,
+  the logistic loss and `type = "variance"` are errors.
 * Invariance to row order, to `a y + b` (also `a < 0`), to `a k x + b k`, and
   the repeated-rows statement of `obj_fiber`.
 
@@ -220,7 +274,15 @@ Things that are true but not proved here:
   is specified (`gcvLoss`, `eig_rss`), without the floor `1e-8`.
 * `eigtrunc`, `loss = "logistic"`, `ard = "cheap"`, `tune`, `autotune`,
   bagging (`n.boot`), `varmod` and prediction intervals, `type = "prob"` and
-  `"class"`, the formula interface, factor encoding, missing values.
+  `"class"`, the formula interface, factor encoding, missing values. (Bagging,
+  `varmod`, `se.fit` and intervals on the Nystrom route are tested against
+  their formulas, not specified in Lean.)
+* With `cluster`: the folds of `lambda.method = "cv"` (they are dealt by
+  `.rr_cluster_folds()`, specified in `RR/Meep/Inner.lean`); the logistic
+  loss, whose leave-one-out deviance has no leave-cluster-out form here
+  (`cluster` is an error with it unless `lambda.method = "cv"`). On the
+  Nystrom route the landmarks are held fixed when a cluster is left out: a
+  landmark that is a row of the cluster stays a landmark.
 * First differences for two-valued columns (`binary = TRUE`) and their
   variances: tested against `predict()`, not specified.
 * The sampling of 500 rows for the default `sigma` when `n > 500`; the choice
@@ -247,11 +309,50 @@ Things that are true but not proved here:
   its weight, so at the defaults a weighted fit and the fit to repeated rows
   agree only approximately. `R2` is computed without the weights. First
   differences for two-valued columns are averaged without the weights.
-* `approx = "nystrom"` returns before `n.boot`, `varmod`, `derivative` and
-  `binary` are looked at: they have no effect on that route (not changed).
+* Fixed in 0.0.0.9108: `approx = "nystrom"` returned before `n.boot`,
+  `varmod`, `trace` and `derivative` were looked at, and `predict()` on such a
+  fit ignored `type = "class"` and the column names of `newdata`. `n.boot`
+  now bags Nystrom fits (the landmarks of the central fit; only the rows are
+  redrawn, so `landmark_seed` and `seed.cv` keep their meanings), `varmod`,
+  `se.fit`, `interval = "pint"`, `type = "class"`, the column names and
+  `trace` work as on the exact route, and `derivative = TRUE` given
+  explicitly is an error: the route has no marginal effects, and left at its
+  default the argument (and `binary`) is not used. The fit now has `$Looe`.
+  Arguments of the Nystrom route, one by one, are in the table below.
+* New in 0.0.0.9108: `cluster`. Before, inside `meep(cluster = )`, `krls`
+  chose `lambda` by leave-one-row-out, so the other rows of a cluster informed
+  the held-out prediction of a row (`RR.Meep.loo_inner_leak`). `meep()` and
+  `rr_tune()` now pass the clusters of the rows of every fit. Not for a
+  binomial nuisance (logistic loss), where the choice of `lambda` is still
+  over the rows.
 * `exD` cannot be run through `krls()`: a Gaussian kernel matrix of data has
   irrational entries. The package is tied to it through the R copies of the
   definitions, at a supplied `lambda` as well.
+
+## The arguments of `krls()` with `approx = "nystrom"`
+
+| Argument | On the Nystrom route |
+|---|---|
+| `X`, `y`, `data`, `subset`, `na.action`, `encoding`, `encoding_spec` | as on the exact route (handled before the routes part) |
+| `sigma` | scalar or default: used; a vector: error |
+| `lambda`, `L`, `U`, `tol` | used (0.0.0.9107) |
+| `lambda.method` | `"loo"`; `"cv"`, `"gcv"`, `"mll"`: error |
+| `lambda.grid`, `nfold`, `ncross`, `stratify`, `cv.1se` | belong to `lambda.method = "cv"`, which is an error; without it they are unused on both routes |
+| `seed.cv` | the bootstrap samples of `n.boot`, as on the exact route |
+| `eigtrunc`, `weights` | error |
+| `vcov` | `vcov_alpha`, the covariance of the `m` coefficients; `se.fit` and intervals in `predict()` use it |
+| `derivative` | explicit `TRUE`: error; default: not used (no marginal effects) |
+| `binary` | concerns marginal effects only; not used, as on the exact route with `derivative = FALSE` |
+| `varmod`, `n.boot` | used (0.0.0.9108) |
+| `cluster` | used: whole clusters are left out (0.0.0.9108) |
+| `ard = "cheap"`, `whichkernel` other than `"gaussian"`, `loss = "logistic"` | error (`ard.alpha`, `ard.cap`, `ard.imp`, `poly_c` belong to them) |
+| `nystrom_m`, `landmarks`, `landmark_method`, `landmark_seed`, `nystrom_eps` | used |
+| `tune`, `autotune` | the search by `rr_tune()`, as on the exact route (scored on folds, not by `Looe`) |
+| `trace` | `> 1` prints the chosen `lambda` (0.0.0.9108); the golden-section progress of `> 2` is for the exact route |
+| `nthreads`, `print.level` | as on the exact route |
+| `predict()`: `se.fit`, `interval`, `level` | used (0.0.0.9108) |
+| `predict()`: `type` | `"response"`, `"link"`, `"prob"`, `"class"` (0.0.0.9108); `"variance"` (and so `unscale`): error |
+| `predict()`: column names of `newdata` | checked and put in the training order (0.0.0.9108) |
 
 ## Checking
 

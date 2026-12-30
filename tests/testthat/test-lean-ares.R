@@ -98,6 +98,7 @@ spec_band_best <- function(tol, l) {
 }
 spec_knot_tol <- 1e-9                                # kKnotTieTol of src/ares.cpp
 spec_tie_tol <- 1e-6                                 # kTieTol
+spec_exact_tol <- 1e-14                              # kExactTol
 spec_knot_pos <- function(xs, es, ms) {                               # RR.Ares.knotPos (from 0)
   n <- length(xs)
   if (n < 2 * es + 3) return(integer(0))
@@ -157,7 +158,7 @@ spec_emit <- function(w, X, S, m, v, cut, lin) {                      # RR.Ares.
   a <- upd(1, cut); b <- upd(-1, cut)
   spec_append(w, X, spec_append(w, X, S, a[[1L]], a[[2L]]), b[[1L]], b[[2L]])
 }
-spec_step <- function(P, w, X, rss0, S) {                             # RR.Ares.step
+spec_step_raw <- function(P, w, X, rss0, S) {                         # RR.Ares.stepRaw
   b <- spec_choose(P, w, X, S)
   if (is.null(b) || b$red <= 0) return(NULL)
   par <- spec_col(X, S$dirs[b$parent, ], S$cuts[b$parent, ])
@@ -167,6 +168,12 @@ spec_step <- function(P, w, X, rss0, S) {                             # RR.Ares.
                   spec_use_linear(P$autoLin, b$boundary, gl, b$red, rss, nrow(X), nrow(S$dirs)))
   if (nrow(S2$dirs) == nrow(S$dirs)) return(NULL)
   list(S = S2, go = P$thresh <= (rss - spec_ip(w, S2$r, S2$r)) / rss0, best = b)
+}
+spec_step <- function(P, w, X, rss0, S) {                             # RR.Ares.step
+  if (spec_ip(w, S$r, S$r) <= P$exactTol * rss0) return(NULL)        # fitted exactly
+  b <- spec_choose(P, w, X, S)
+  if (is.null(b) || b$red <= P$exactTol * rss0) return(NULL)         # no improvement
+  spec_step_raw(P, w, X, rss0, S)
 }
 spec_nk_cap <- function(nk, n) if (min(nk, n - 1) < 3) min(3, n - 1) else min(nk, n - 1)  # RR.Ares.nkCap
 spec_init <- function(w, X, y) {                                      # RR.Ares.State.init
@@ -206,6 +213,15 @@ spec_pick_size <- function(cap, M, sizes, gcvs) {                     # RR.Ares.
   for (i in seq_along(sizes)) if (sizes[i] <= cap && gcvs[i] < best[2L]) best <- c(sizes[i], gcvs[i])
   best
 }
+# RR.Ares.isExact, pickSizeTol: `sizes` from the full model down, with their
+# residual sums of squares; the smallest exactly fitted size if there is one.
+spec_is_exact <- function(n, pen, tol, cap, size, rss)
+  size <= cap && spec_gcv_den(n, pen, size) > 0 && rss <= tol
+spec_pick_size_tol <- function(n, pen, tol, cap, M, sizes, rss) {
+  ex <- which(vapply(seq_along(sizes), function(i) spec_is_exact(n, pen, tol, cap, sizes[i], rss[i]), NA))
+  if (length(ex)) { i <- ex[length(ex)]; return(c(sizes[i], spec_gcv(n, pen, sizes[i], rss[i]))) }
+  spec_pick_size(cap, M, sizes, vapply(seq_along(sizes), function(i) spec_gcv(n, pen, sizes[i], rss[i]), 0))
+}
 spec_argmin_first <- function(l) {                                    # RR.Ares.argminFirst
   b <- 1L
   for (i in seq_along(l)) if (l[i] < l[b]) b <- i
@@ -227,8 +243,10 @@ spec_backward <- function(w, X, y, S, pen, nprune) {
     cur <- cur[-(spec_argmin_first(spec_del_incs(A, beta)) + 1L)]
   }
   gcvs <- vapply(seq_len(M), function(m) spec_gcv(n, pen, m, rss[m]), 0)
-  best <- spec_pick_size(spec_gcv_cap(nprune, M), M, rev(seq_len(M)), rev(gcvs))
-  list(sets = sets, betas = betas, rss = rss, gcv = gcvs, size = best[1L])
+  best <- spec_pick_size_tol(n, pen, spec_exact_tol * rss[1L], spec_gcv_cap(nprune, M), M,
+                             rev(seq_len(M)), rev(rss))
+  raw <- spec_pick_size(spec_gcv_cap(nprune, M), M, rev(seq_len(M)), rev(gcvs))
+  list(sets = sets, betas = betas, rss = rss, gcv = gcvs, size = best[1L], raw_size = raw[1L])
 }
 
 # The automatic spans (formulas with logarithms; inputs of the Lean definitions).
@@ -250,12 +268,13 @@ spec_ares <- function(X, y, w = NULL, degree = 1L, nk = NULL, penalty = NULL, th
   P <- list(degree = degree, nk = spec_nk_cap(nk, n), thresh = thresh,
             minspan = if (minspan > 0) minspan else spec_auto_minspan(p, n),
             endspan = if (endspan > 0) endspan else spec_auto_endspan(p, n),
-            adjust = adjust, autoLin = auto_lin, knotTol = spec_knot_tol, tieTol = spec_tie_tol)
+            adjust = adjust, autoLin = auto_lin, knotTol = spec_knot_tol, tieTol = spec_tie_tol,
+            exactTol = spec_exact_tol)
   S <- spec_forward(P, w, X, y)
   B <- spec_backward(w, X, y, S, penalty, nprune)
   sel <- B$sets[[B$size]]
   list(dirs = S$dirs, cuts = S$cuts, selected = sel, coef = B$betas[[B$size]], rss = B$rss,
-       gcv = B$gcv, state = S, w = w, P = P, trace = S$trace,
+       gcv = B$gcv, state = S, w = w, P = P, trace = S$trace, raw_size = B$raw_size,
        predict = function(Xn) drop(vapply(sel, function(t) spec_col(Xn, S$dirs[t, ], S$cuts[t, ]),
                                           numeric(nrow(Xn))) %*% B$betas[[B$size]]))
 }
@@ -288,20 +307,30 @@ test_that("ares() reproduces the worked examples proved in Lean", {
     m <- ares(g$x, g$y, degree = g$degree, nk = g$nk, penalty = g$penalty, thresh = g$thresh,
               minspan = g$minspan, endspan = g$endspan, adjust.endspan = g$adjust, auto.linpreds = g$auto_lin,
               nprune = g$nprune, weights = g$w, fast.k = fk, nthreads = 1L)
+    # `exG`: residual sums of squares of the size of the perturbation (1e-13)
+    # are differences of numbers near 10, so they carry about 6 digits
+    tl <- if (g$exact) 1e-5 else 1e-9
     expect_equal(unname(m$dirs), g$dirs, ignore_attr = TRUE)
     expect_equal(unname(m$cuts), g$cuts, tolerance = 1e-12, ignore_attr = TRUE)
     expect_equal(as.numeric(m$selected.terms), g$selected)
     expect_equal(unname(m$coefficients), g$coef, tolerance = 1e-9)
     expect_equal(m$rss.per.subset, g$rss, tolerance = 1e-9)
     expect_equal(m$gcv.per.subset, g$gcv, tolerance = 1e-9)
-    expect_equal(m$rss, g$rss[length(g$selected)], tolerance = 1e-9)
-    expect_equal(m$gcv, g$gcv[length(g$selected)], tolerance = 1e-9)
+    expect_equal(m$rss, g$rss[length(g$selected)], tolerance = tl)
+    expect_equal(m$gcv, g$gcv[length(g$selected)], tolerance = tl)
+    if (g$exact) {
+      expect_equal(m$rss.per.subset[-1L], g$rss[-1L], tolerance = tl)
+      expect_true(all(m$rss.per.subset[-1L] > 0))
+      expect_lt(length(m$selected.terms), g$raw_size)   # the GCV rule alone keeps a term more
+      expect_equal(which.min(m$gcv.per.subset), g$raw_size)
+    }
     expect_equal(unname(predict(m, g$newx)), g$pred, tolerance = 1e-9)
     # with no pruning the fit is the forward model, whose RSS the forward pass tracked
     m0 <- ares(g$x, g$y, degree = g$degree, nk = g$nk, penalty = g$penalty, thresh = g$thresh,
                minspan = g$minspan, endspan = g$endspan, adjust.endspan = g$adjust, auto.linpreds = g$auto_lin,
                pmethod = "none", weights = g$w, fast.k = fk, nthreads = 1L)
-    expect_equal(m0$rss, g$forward_rss[length(g$forward_rss)], tolerance = 1e-9)
+    expect_equal(m0$rss, g$forward_rss[length(g$forward_rss)], tolerance = tl)
+    expect_equal(nrow(m0$dirs), g$forward_terms[length(g$forward_terms)])
   }
 })
 
@@ -310,9 +339,11 @@ test_that("the R copies of the Lean definitions reproduce the worked examples st
     s <- spec_ares(g$x, g$y, g$w, degree = g$degree, nk = g$nk, penalty = g$penalty, thresh = g$thresh,
                    minspan = g$minspan, endspan = g$endspan, adjust = g$adjust, auto_lin = g$auto_lin,
                    nprune = g$nprune)
+    tl <- if (g$exact) 1e-5 else 1e-9
     expect_equal(unname(s$dirs), g$dirs, ignore_attr = TRUE)
     expect_equal(unname(s$cuts), g$cuts, ignore_attr = TRUE)
     expect_equal(s$selected, g$selected)
+    expect_equal(s$raw_size, g$raw_size)
     expect_equal(s$coef, g$coef, tolerance = 1e-9)
     expect_equal(s$rss, g$rss, tolerance = 1e-9)
     expect_equal(s$gcv, g$gcv, tolerance = 1e-9)
@@ -325,10 +356,17 @@ test_that("the R copies of the Lean definitions reproduce the worked examples st
     # replay the forward pass: scores of all candidates and the RSS after every step
     S <- spec_init(s$w, g$x, g$y)
     for (k in seq_along(g$cand_red)) {
-      expect_equal(spec_ip(s$w, S$r, S$r), g$forward_rss[k], tolerance = 1e-9)
+      expect_equal(spec_ip(s$w, S$r, S$r), g$forward_rss[k], tolerance = tl)
       expect_equal(nrow(S$dirs), g$forward_terms[k])
-      expect_equal(vapply(spec_cands(s$P, s$w, g$x, S), function(c) c$red, 0), g$cand_red[[k]], tolerance = 1e-8)
+      expect_equal(vapply(spec_cands(s$P, s$w, g$x, S), function(c) c$red, 0), g$cand_red[[k]],
+                   tolerance = max(tl, 1e-8))
       st <- spec_step(s$P, s$w, g$x, g$rss0, S)
+      # the step without the tolerance (stepRaw): the same step, except where the
+      # response is fitted exactly, where it would add a term
+      raw <- spec_step_raw(s$P, s$w, g$x, g$rss0, S)
+      expect_equal(if (is.null(raw)) 0L else nrow(raw$S$dirs), g$raw_terms[k])
+      if (!is.null(st)) expect_equal(nrow(st$S$dirs), g$raw_terms[k])
+      else if (g$exact) expect_gt(g$raw_terms[k], nrow(S$dirs))
       if (!is.null(st)) S <- st$S
     }
   }
@@ -583,6 +621,33 @@ test_that("GCV facts and the size rule", {
   expect_equal(spec_pick_size(5L, 5L, 5:1, c(Inf, 3, 2, 2, 4))[1L], 3)
   expect_equal(spec_pick_size(2L, 5L, 5:1, c(1, 3, 2, 2.5, 4))[1L], 2)
   expect_equal(spec_argmin_first(c(3, 1, 2, 1)), 2L)                         # argminFirst
+  # pickSizeTol: the smallest size within the cap whose RSS is within the tolerance
+  # (pickSizeTol_exact), whatever the GCV values; the GCV rule when there is none
+  # (pickSizeTol_eq_pickSize) or the tolerance is negative (pickSizeTol_neg)
+  rs <- c(2e-9, 1e-9, 3e-9, 4, 50)                                           # sizes 5:1
+  gv <- vapply(1:5, function(i) spec_gcv(n, pen, (5:1)[i], rs[i]), 0)
+  expect_equal(spec_pick_size(5L, 5L, 5:1, gv)[1L], 4)
+  expect_equal(spec_pick_size_tol(n, pen, 1e-8, 5L, 5L, 5:1, rs), c(3, gv[3L]))
+  expect_equal(spec_pick_size_tol(n, pen, 1e-8, 2L, 5L, 5:1, rs)[1L], 2)     # none within the cap
+  expect_equal(spec_pick_size_tol(n, pen, 1e-10, 5L, 5L, 5:1, rs), spec_pick_size(5L, 5L, 5:1, gv))
+  expect_equal(spec_pick_size_tol(n, pen, -1, 5L, 5L, 5:1, rs), spec_pick_size(5L, 5L, 5:1, gv))
+  expect_equal(spec_pick_size_tol(n, pen, 1e-8, 5L, 5L, 5:1, c(0, 0, 0, 0, 0))[1L], 1)
+  # a size with an infinite GCV (here 5) is not returned for its zero RSS
+  expect_equal(spec_pick_size_tol(10L, 3, 0.1, 5L, 5L, 5:1, c(0, 0, 7, 7, 7))[1L], 4)
+  expect_equal(spec_pick_size_tol(10L, 3, 0.1, 5L, 5L, 5:1, c(0, 6, 7, 7, 7))[1L],
+               spec_pick_size(5L, 5L, 5:1, vapply(1:5, function(i) spec_gcv(10L, 3, (5:1)[i], c(0, 6, 7, 7, 7)[i]), 0))[1L])
+  for (i in 1:200) {                                                         # pickSizeTol_rss_le, _gcv_le
+    M <- sample(2:8, 1L); r <- sort(c(runif(M - 1L) * 10^sample(-12:0, M - 1L, TRUE), 20), decreasing = TRUE)   # by size
+    tol <- 10^sample(-10:-2, 1L)
+    cap <- sample(M, 1L); b <- spec_pick_size_tol(40L, 2, tol, cap, M, M:1, rev(r))
+    ex <- which(r[seq_len(cap)] <= tol)
+    if (length(ex)) {
+      expect_equal(b[1L], min(ex))
+      expect_true(all(r[b[1L]] <= r + tol))
+      g <- vapply(1:M, function(m) spec_gcv(40L, 2, m, r[m]), 0)
+      expect_true(all(b[2L] <= g + tol / (40 * spec_gcv_den(40L, 2, b[1L])^2)))
+    } else expect_equal(b, spec_pick_size(cap, M, M:1, rev(vapply(1:M, function(m) spec_gcv(40L, 2, m, r[m]), 0))))
+  }
   # nprune caps the returned size in the engine as in pickSize
   d <- sim_ares(34L, 50L, 3L)
   m <- fit_ares(d$X, d$y, nk = 15L)

@@ -11,7 +11,9 @@ gives the same fit whenever a step has at most 20 candidates (parent,
 predictor) that were not just created. Tolerances of the code ("this column is
 in the span of the model") are exact tests here. The tie bands of the candidate
 choice are part of the specification (`knotTol`, `tieTol` of `Params`; the code
-uses `1e-9` and `1e-6`).
+uses `1e-9` and `1e-6`), and so is the tolerance below which a sum of squares
+counts as zero (`exactTol`, `1e-14` of the total sum of squares about the
+mean): it decides when a response is fitted exactly.
 
 ## What is defined
 
@@ -30,11 +32,12 @@ uses `1e-9` and `1e-6`).
 | `pairGroups`, `cands`, `pairWinners`, `choose` | the candidates of a step by (parent, predictor); all of them; the first stage (per pair, band `knotTol`: the smallest knot within the band); the choice of the step (among the winners, band `tieTol`) | `KnotScanner::run` (`kKnotTieTol`), the reduction loop (`kTieTol`) |
 | `Cand.rssAfter` | the residual sum of squares after adding the two columns of a candidate | |
 | `useLinear` | the `auto.linpreds` rule | `use_linear` in `mars_fit_cpp` |
-| `State`, `State.init`, `State.append`, `emit`, `cands`, `step`, `forward`, `forwardFit`, `nkCap`, `rssStart` | the forward pass | the forward loop of `mars_fit_cpp` |
+| `State`, `State.init`, `State.append`, `emit`, `cands`, `stepRaw`, `step`, `forward`, `forwardFit`, `nkCap`, `rssStart` | the forward pass. `step` stops when the residual sum of squares is at most `exactTol` times the starting one (the response is fitted exactly) or the chosen candidate lowers it by at most that much; otherwise it is `stepRaw`, the step with the test "score not positive" | the forward loop of `mars_fit_cpp` (`kExactTol`, `exact_floor`) |
 | `State.Valid` | `Q` orthogonal, spans the terms' columns, `r` is the residual of `y` | the invariant the code maintains |
 | `effParams`, `gcvDen`, `gcvVal`, `gcv`, `defaultPenalty` | `C = m + penalty (m - 1) / 2`, `GCV = RSS / (n (1 - C/n)²)`, infinite when `1 - C/n ≤ 0` | `compute_gcv`, `$gcv`, `$gcv.per.subset` |
 | `delInc`, `delIncs`, `argminFirst`, `backChoice` | increase in RSS from deleting a term, `β j² / A j j`; the first smallest; the term removed | the backward loop (`qr_downdate_col` trials) |
-| `gcvCap`, `optLt`, `pickSize` | the size returned: smallest GCV within `nprune`, the larger model on a tie | `best_size` in `mars_fit_cpp` |
+| `gcvCap`, `optLt`, `pickSize` | the size by GCV: smallest GCV within `nprune`, the larger model on a tie | `best_size` in the backward loop of `mars_fit_cpp` |
+| `isExact`, `pickSizeTol` | the size returned: if sizes within `nprune` with a finite GCV have a residual sum of squares of at most the tolerance (`exactTol` times that of the intercept alone), the smallest of them; otherwise `pickSize` | `exact_fit_size` and its use after the backward loop |
 | `design`, `designF`, `dropCol` | design matrix of a list of terms; without one column | `$bx` |
 
 The fitted values and predictions are `RR.Ols.fit` on `designF` at the
@@ -81,6 +84,10 @@ Forward pass (`Forward.lean`)
 | `State.Valid.exists_isOLS` | hence the residual it tracks is that of the least-squares fit on the current terms, and its RSS the minimum |
 | `State.Valid.scanGain_eq_rss` | hence every candidate's score is the true drop in that minimum |
 | `append_rss_le` | adding a term never raises RSS |
+| `step_exact`, `step_no_gain` | a response fitted exactly (RSS within the tolerance) gets no further term; a candidate whose score is within the tolerance of zero is not added |
+| `step_some` | every step taken is a step of `stepRaw`, from an RSS above the tolerance, with a score above it |
+| `step_eq_stepRaw` | where the RSS is above the tolerance and the chosen score is not in `(0, tol]`, `step` is `stepRaw`: nothing changes for a response that is not fitted exactly |
+| `stepRaw_of_rss_zero`, `step_eq_stepRaw_zero` | in exact arithmetic an RSS of zero makes every score zero, so `stepRaw` stops by itself and with `exactTol = 0` the two are the same function: the tolerance is for floating point only |
 
 Backward pass and GCV (`Backward.lean`)
 
@@ -90,7 +97,10 @@ Backward pass and GCV (`Backward.lean`)
 | `inv_diag_pos`, `delInc_nonneg` | `A j j > 0`; removing a term never lowers RSS |
 | `argminFirst_le` | the term removed has the smallest increase |
 | `gcvVal_mono_rss`, `gcvVal_lt_iff`, `gcvVal_drop_lt`, `gcvDen_lt` | GCV orders models of one size by RSS; comparison without division; a term whose removal costs nothing is worth removing |
-| `pickSize_spec` | the returned size has the smallest GCV among sizes within the cap and is the first such size visited (the largest) |
+| `pickSize_spec` | the size by GCV has the smallest GCV among sizes within the cap and is the first such size visited (the largest) |
+| `pickSizeTol_exact`, `pickSizeTol_exists` | if some listed size is fitted exactly, the size returned is one: listed, within the cap, GCV finite, RSS at most the tolerance, and no size listed after it (no smaller one) is fitted exactly |
+| `pickSizeTol_rss_le`, `pickSizeTol_gcv_le` | its RSS exceeds that of no other size by more than the tolerance, and its GCV that of no other size by more than `tol / (n (1 - C/n)²)` |
+| `pickSizeTol_eq_pickSize`, `pickSizeTol_neg` | when no size within the cap with a finite GCV has an RSS within the tolerance (always, for a negative tolerance), the size returned is `pickSize`'s |
 
 Invariances (`Invariance.lean`)
 
@@ -113,11 +123,12 @@ Worked examples (`Golden.lean`, generated by `golden/ares.py`)
 | `exC` | 11 rows, a numeric and a 0/1 predictor, `minspan = endspan = 2`, `nprune = 3`; stops on `thresh` |
 | `exD` | 12 rows, three predictors, the second is the first in other units: exact ties between candidates, decided by the rule; the copy never enters |
 | `exE`, `exF` | 10 rows, `degree = 2`, `auto.linpreds`; `exF` is `exE` with the predictors shifted by (2, 1): a linear term is the parent of a hinge pair, and the two fits differ |
+| `exG` | 12 rows, two predictors, the response is `2 + 3 max(0, x - 5)` plus one millionth in one row, which stands for rounding error (in exact arithmetic an exact fit has RSS 0 and both rules agree). After one step the RSS is `5.0e-13`, a `1e-15` of the starting one: the pass stops (`step_2`, `exact_2`), while `stepRaw` adds a term that lowers it by `5.0e-13` (`raw_2`). Sizes 3 and 2 are both fitted exactly; size 2 is returned (`pick`), while the GCV rule returns size 3 with the mirror hinge (`pick_raw`) |
 
 For each: every forward step (all scored candidates, the one chosen, the new
-state: `cands_k`, `best_k` (by `choose`, with the code's bands), `step_k`), the whole forward pass (`forward`,
+state: `cands_k`, `best_k` (by `choose`, with the code's bands), `step_k` (by `step`, with the code's `exactTol`)), the whole forward pass (`forward`,
 `valid`), every backward size (`inv_m`, `normal_m`, `rss_m`, `gcv_m`, `incs_m`,
-`choice_m`, `drop_m`, `rss_step_m`), the size returned (`pick`), optimality of
+`choice_m`, `drop_m`, `rss_step_m`), the size returned (`pick`, by `pickSizeTol`), optimality of
 its coefficients (`isOLS`) and predictions at new points (`pred_eq`).
 
 ## What is not proved, only tested
@@ -125,9 +136,11 @@ its coefficients (`isOLS`) and predictions at new points (`pred_eq`).
 Lean does not read the C++ or R code. The link is
 `tests/testthat/test-lean-ares.R`:
 
-* `ares()` must reproduce the three worked examples (terms, knots, selected
+* `ares()` must reproduce the worked examples (terms, knots, selected
   terms, coefficients, RSS and GCV of every size, predictions), with
-  `fast.k = 0` and with the default.
+  `fast.k = 0` and with the default. For `exG` this means stopping after one
+  step and returning size 2 where the GCV values of the fit itself are
+  smallest at size 3; the previous code fails it.
 * Line-by-line R copies of the definitions must give the same fit as the
   engine on random data with tied predictor values, 0/1 predictors, weights,
   `degree` 1 to 3 and all the controls, and reproduce the examples step by
@@ -140,6 +153,15 @@ Lean does not read the C++ or R code. The link is
   knot, or a linear term with `auto.linpreds`; the properties of `bandBest`
   (membership, band, order of the list, agreement with the exact rule) on
   random candidate lists (`test-lean-ares.R`, `test-bug-053-ares-tie-band.R`).
+* Exact fits (`test-bug-060-ares-exact-fit.R`): a response exactly linear in a
+  predictor gets one linear term, or one hinge pair without `auto.linpreds`,
+  and the forward pass holds nothing else; an exact hinge (every data value a
+  knot) is returned alone; a sum of two hinges is fitted exactly by the
+  smallest size on the backward path that does so; the same terms for any
+  order of the rows and any number of threads; 3, 5 and 8 rows; weights; a
+  constant response in the engine; a candidate with a rounding-level score on
+  a response that is not fitted exactly; the properties of `pickSizeTol` on
+  random lists; and on fits that are not exact the size is the GCV rule's.
 * Shifts: fits with `degree = 1` or without `auto.linpreds` do not change
   when predictors are shifted; `exE` / `exF` are reproduced and differ;
   rescaling never changes a fit; earth depends on the origin in the same
@@ -185,19 +207,58 @@ Lean does not read the C++ or R code. The link is
   the real ones, geometric mean), so the code is unchanged; the comment and
   `?ares` now say precisely when the origin matters, and Lean proves it by
   example (`shift_changes_fit`).
-* Looked at and left alone: the backward pass. Equal deletion increments or
-  equal GCV values would need a coincidence in the data; in 600 random fits
-  (rounded predictors, 0/1 and two-level columns, a predictor in two units,
-  weights) the two smallest increments were never closer than `7e-5`
-  relatively, nor the two best GCV values. The one place where rounding picks
-  is a response the model fits exactly (residual sum of squares zero up to
-  rounding, where the exact pass would have stopped): no band can help
-  there, and it is out of scope below.
+* Exactly fitted responses (fixed). When the model reproduces the response
+  (it is exactly linear in a predictor, an exact hinge function, or `n` is
+  tiny) the residual sum of squares is rounding error, and two tests of it
+  against zero were decided by rounding. (a) The forward pass had four ways to
+  stop: `nk` terms, no candidate with a positive score, nothing appended, and
+  a step whose improvement is below `thresh` times the starting RSS (the
+  terms of that step are kept). A candidate that "improved" an RSS of `4e-29`
+  to `3.9e-29` passed the second test, so one more term or pair was added
+  before the fourth test stopped the pass. (b) The same happened without an
+  exact fit once every useful knot of a predictor with few values was in the
+  model: a score of `1e-16` of the total sum of squares was "positive"
+  (`cars`, a 0/1 response on `speed`: a twelfth term). (c) The backward pass
+  compared GCV values of the exactly fitted sizes, which differ by rounding,
+  and returned the junk term in some cases (`y = 1 + x / 2` on 8 rows:
+  intercept, `x` and a hinge at 4; and the terms depended on the order of the
+  rows). Now a sum of squares counts as zero when it is at most `1e-14` of
+  the total sum of squares about the mean (`exactTol`): `step` stops on an
+  RSS that small and does not take a candidate with a score that small, and
+  `pickSizeTol` returns the smallest exactly fitted size. The size of the
+  tolerance is measured on 400 exactly fitted or nearly fitted responses (up
+  to 5,000 rows, `degree` 1 to 3, weights, a response whose mean is up to a
+  million standard deviations from 0), telling rounding from structure by
+  refitting with the rows in another order: an RSS that is rounding error was
+  at most `3e-18` of the total (`2e-25` when the mean of the response is near
+  0); the rounding of the response itself to double precision, when its mean
+  is a million standard deviations away, left up to `7e-16`; the smallest RSS
+  with structure left in it was `6e-13`. With the tolerance none of the 400
+  fits changed its terms when the rows were reordered. In 2,336 fits of
+  simulated and bundled data that are not exact the smallest RSS of any size
+  was `1.4e-6` of the total.
+  earth has two more stopping rules, an RSq of `1 - thresh = 0.999` and a GRSq
+  below -10, and discards the terms of the step that falls below `thresh`;
+  `ares()` has neither and keeps them, as before (adopting them would change
+  ordinary fits). On exactly fitted data the two packages now return the same
+  terms where their knots coincide (a linear response with `auto.linpreds`, an
+  exact hinge with `minspan = endspan = 1`); a linear response without
+  `auto.linpreds` is one hinge at the smallest value in earth and a pair at the
+  smallest eligible knot here; a sum of two hinges is fitted exactly here and
+  to an RSq of 0.999 by earth.
+* Looked at and left alone: equal deletion increments or equal GCV values
+  between sizes that are not fitted exactly. They would need a coincidence in
+  the data; in 600 random fits (rounded predictors, 0/1 and two-level columns,
+  a predictor in two units, weights) the two smallest increments were never
+  closer than `7e-5` relatively, nor the two best GCV values.
 
 ## Out of scope
 
 * Floating-point rounding (that scores equal in exact arithmetic come out
-  within the tie bands is measured, not proved); the tolerances (`1e-10` of a column's squared
+  within the tie bands, and that the residual sum of squares of an exact fit
+  comes out below `exactTol`, is measured, not proved; a response whose mean
+  is more than about ten million standard deviations from 0 is outside what
+  was measured, and there the old behaviour can return); the tolerances (`1e-10` of a column's squared
   length for "in the span", the absolute floors of the knot scan); the guard
   against a blown-up RSS; the `Units` rescaling of columns in extreme units.
 * The Fast-MARS cache (`fast.k`, `fast.beta`) when it skips candidates.

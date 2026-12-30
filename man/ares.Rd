@@ -72,7 +72,10 @@ scales with \code{ncol(x)}: \code{min(200, max(20, 2 * ncol(x))) + 1}.}
 \code{3} otherwise. Larger values produce sparser fits.}
 
 \item{thresh}{Forward-pass early-stop threshold on relative RSS
-improvement. Default \code{0.001}.}
+improvement. Default \code{0.001}. The step whose improvement is below it is
+the last one; its terms are kept for the backward pass. The forward pass
+also stops at \code{nk} terms, when no candidate improves the fit, and when
+the response is fitted exactly (see Details).}
 
 \item{minspan}{Minimum gap between knots along a variable. \code{0}
 (default) picks an automatic value from \code{n} and \code{p}.}
@@ -253,6 +256,18 @@ twice in different units enters through its first column, and a response
 that is exactly linear in a predictor gets a linear term. The term chosen
 lowers the residual sum of squares by at least \code{1 - 1e-6} times what the
 best candidate would.
+
+A response that the model reproduces is treated as fitted exactly: a sum
+of squares of at most \code{1e-14} times the total sum of squares of \code{y} about
+its (weighted) mean counts as zero. The forward pass stops when the
+residual sum of squares is that small, a candidate that lowers it by no
+more than that is no improvement, and when several sizes of the backward
+pass fit exactly the smallest of them is returned rather than the one whose
+GCV happens to be smallest in the last digit. So \code{y = a + b * x} gives the
+intercept and one linear term (one hinge pair with
+\code{auto.linpreds = FALSE}), and an exact hinge function gives that hinge,
+whatever the order of the rows. Fits of responses that are not reproduced
+are not affected.
 
 Changing the units of a predictor (\code{a * x + b} with \code{a > 0}) moves the
 knots along and leaves the fitted values unchanged, with one exception:

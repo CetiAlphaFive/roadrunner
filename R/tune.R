@@ -595,7 +595,9 @@ print.rr_tune_control <- function(x, ...) {
 #'   `list(family = "binomial")`.
 #' @param weights Observation weights, used by the fits and by the loss.
 #' @param cluster Vector that names a cluster for each row. Rows of a cluster are never
-#'   split between training and held-out rows.
+#'   split between training and held-out rows. `krls` (squared-error loss) is also given
+#'   the clusters of the rows of every fit, and chooses its `lambda` by leaving whole
+#'   clusters out (its `cluster` argument).
 #' @param control The options of the search, from [rr_tune_control()].
 #' @param ... Options of the search by name, in place of `control`:
 #'   `rr_tune("ares", x, y, method = "random", trials = 60)`.
@@ -869,6 +871,8 @@ rr_tune_space <- function(learner, x, y, args = list()) {
   a <- utils::modifyList(ctx$args, best)
   d <- ctx$fit %||% list(x = ctx$x, y = ctx$y, w = ctx$w)
   if (!is.null(d$w)) a[[ctx$L$weights_arg]] <- d$w
+  ca <- .tune_cluster_arg(ctx)
+  if (!is.null(ca) && length(ctx$cluster) == NROW(d$x)) a[[ca]] <- ctx$cluster
   ctx$final <- TRUE
   ctx$L$fit(ctx, d$x, d$y, a)
 }

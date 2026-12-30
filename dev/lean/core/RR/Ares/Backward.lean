@@ -10,7 +10,12 @@ sum of squares least (the first such term on a tie), records the residual sum
 of squares and the GCV of every size, and returns the size with the smallest
 GCV among the sizes of at most `nprune` terms; on a tie the larger model wins,
 because sizes are visited from large to small and only a strictly smaller GCV
-replaces the current best.
+replaces the current best. One case comes first (`pickSizeTol`): sizes whose
+residual sum of squares is at most a tolerance (in the code `1e-14` times the
+total sum of squares, the residual sum of squares of the intercept alone) fit
+the response exactly; if there are such sizes within the cap, the smallest of
+them is returned, because their GCV values differ by rounding only and the
+smallest has the same fit with the fewest terms.
 
   `GCV = RSS / (n * (1 - C / n)²)`,  `C = m + penalty * (m - 1) / 2`
 
@@ -30,6 +35,12 @@ This file defines these rules (`effParams`, `gcvDen`, `gcvVal`, `gcv`,
   nothing is always worth removing;
 * `pickSize_spec`: the returned size has the smallest GCV among the sizes
   allowed, and is the first such size visited;
+* `pickSizeTol_exact`, `pickSizeTol_rss_le`, `pickSizeTol_gcv_le`,
+  `pickSizeTol_eq_pickSize`, `pickSizeTol_neg`: the rule for exactly fitted
+  sizes returns a listed size within the cap whose residual sum of squares is
+  within the tolerance of that of every size, the last (smallest) such size,
+  with a GCV within `tol / (n (1 - C/n)²)` of every other; and where no size
+  is fitted exactly it is `pickSize`;
 * `argminFirst_le`: the term removed has the smallest increase.
 -/
 
@@ -205,6 +216,99 @@ theorem pickSize_spec (cap M : ℕ) (l : List (ℕ × Option K)) :
   rcases h3 with h3 | ⟨l1, l2, hl, hcap, _, hall⟩
   · exact Or.inl h3
   · exact Or.inr ⟨l1, l2, hl, hcap, hall⟩
+
+/-! ### Exactly fitted sizes -/
+
+/-- A size that may be returned and fits the response exactly: within the
+cap, with a finite GCV, and a residual sum of squares of at most `tol`. -/
+def isExact (n : ℕ) (pen tol : K) (cap : ℕ) (c : ℕ × K) : Bool :=
+  decide (c.1 ≤ cap ∧ 0 < gcvDen n pen c.1 ∧ c.2 ≤ tol)
+
+/-- The size selection of the code. `l` lists (size, residual sum of squares)
+from the full model down to the intercept. If some size is fitted exactly
+(`isExact`), the last such size listed, which is the smallest; otherwise the
+size with the smallest GCV (`pickSize`). -/
+def pickSizeTol (n : ℕ) (pen tol : K) (cap M : ℕ) (l : List (ℕ × K)) : ℕ × Option K :=
+  match l.reverse.find? (isExact n pen tol cap) with
+  | some c => (c.1, gcv n pen c.1 c.2)
+  | none => pickSize cap M (l.map fun c => (c.1, gcv n pen c.1 c.2))
+
+/-- The exact-fit case: the size returned is listed, within the cap, has a
+finite GCV and a residual sum of squares of at most `tol`, and no size listed
+after it (no smaller size) is fitted exactly. -/
+theorem pickSizeTol_exact {n : ℕ} {pen tol : K} {cap M : ℕ} {l : List (ℕ × K)} {c : ℕ × K}
+    (h : l.reverse.find? (isExact n pen tol cap) = some c) :
+    pickSizeTol n pen tol cap M l = (c.1, some (gcvVal n pen c.1 c.2)) ∧
+      c.1 ≤ cap ∧ 0 < gcvDen n pen c.1 ∧ c.2 ≤ tol ∧
+      ∃ l1 l2, l = l1 ++ c :: l2 ∧ ∀ x ∈ l2, isExact n pen tol cap x = false := by
+  obtain ⟨hc, as, bs, hl, has⟩ := List.find?_eq_some_iff_append.mp h
+  have hc' : c.1 ≤ cap ∧ 0 < gcvDen n pen c.1 ∧ c.2 ≤ tol := by
+    simpa [isExact] using hc
+  refine ⟨?_, hc'.1, hc'.2.1, hc'.2.2, bs.reverse, as.reverse, ?_, ?_⟩
+  · unfold pickSizeTol; rw [h]; simp only [gcv, hc'.2.1, ↓reduceIte]
+  · have := congrArg List.reverse hl
+    simpa using this
+  · intro x hx
+    have := has x (List.mem_reverse.mp hx)
+    simpa using this
+
+/-- Whenever some listed size is fitted exactly, the rule is in that case. -/
+theorem pickSizeTol_exists {n : ℕ} {pen tol : K} {cap : ℕ} {l : List (ℕ × K)} {x : ℕ × K}
+    (hx : x ∈ l) (he : isExact n pen tol cap x = true) :
+    ∃ c, l.reverse.find? (isExact n pen tol cap) = some c := by
+  cases h : l.reverse.find? (isExact n pen tol cap) with
+  | some c => exact ⟨c, rfl⟩
+  | none =>
+    have := List.find?_eq_none.mp h x (List.mem_reverse.mpr hx)
+    exact absurd he this
+
+/-- In the exact-fit case the size returned fits as well as any size, up to
+the tolerance: its residual sum of squares exceeds no other by more than
+`tol` (residual sums of squares are not negative). -/
+theorem pickSizeTol_rss_le {n : ℕ} {pen tol : K} {cap : ℕ} {l : List (ℕ × K)} {c : ℕ × K}
+    (h : l.reverse.find? (isExact n pen tol cap) = some c) (hl : ∀ x ∈ l, 0 ≤ x.2) :
+    ∀ x ∈ l, c.2 ≤ x.2 + tol := by
+  intro x hx
+  obtain ⟨_, _, _, hc, _⟩ := pickSizeTol_exact (M := 0) h
+  linarith [hl x hx]
+
+/-- In the exact-fit case the GCV of the size returned exceeds that of no
+other size by more than `tol / (n (1 - C/n)²)`: nothing measurable is given
+up by returning the smallest exactly fitted size. -/
+theorem pickSizeTol_gcv_le {n : ℕ} {pen tol : K} {cap : ℕ} {l : List (ℕ × K)} {c : ℕ × K}
+    (h : l.reverse.find? (isExact n pen tol cap) = some c) (hl : ∀ x ∈ l, 0 ≤ x.2) :
+    ∀ x ∈ l, gcvVal n pen c.1 c.2 ≤ gcvVal n pen x.1 x.2 + tol / (n * gcvDen n pen c.1 ^ 2) := by
+  intro x hx
+  obtain ⟨_, _, hd, hc, _⟩ := pickSizeTol_exact (M := 0) h
+  have h1 : gcvVal n pen c.1 c.2 ≤ tol / (n * gcvDen n pen c.1 ^ 2) := by
+    unfold gcvVal
+    exact div_le_div_of_nonneg_right hc (mul_nonneg (Nat.cast_nonneg n) (sq_nonneg _))
+  linarith [gcvVal_nonneg n pen x.1 (hl x hx)]
+
+/-- Where no size within the cap with a finite GCV has a residual sum of
+squares within the tolerance, the rule is the GCV rule `pickSize`: nothing
+changes for a response that is not fitted exactly. -/
+theorem pickSizeTol_eq_pickSize {n : ℕ} {pen tol : K} {cap M : ℕ} {l : List (ℕ × K)}
+    (h : ∀ x ∈ l, x.1 ≤ cap → 0 < gcvDen n pen x.1 → tol < x.2) :
+    pickSizeTol n pen tol cap M l
+      = pickSize cap M (l.map fun c => (c.1, gcv n pen c.1 c.2)) := by
+  have hn : l.reverse.find? (isExact n pen tol cap) = none := by
+    rw [List.find?_eq_none]
+    intro x hx
+    have hx' := List.mem_reverse.mp hx
+    simp only [isExact, decide_eq_true_eq, not_and, not_le]
+    exact fun h1 h2 => h x hx' h1 h2
+  unfold pickSizeTol; rw [hn]
+
+/-- In particular with a negative tolerance, residual sums of squares being
+non-negative. (With tolerance 0 the two rules differ exactly when several
+sizes have residual sum of squares 0, hence GCV 0: `pickSize` returns the
+largest of them, `pickSizeTol` the smallest.) -/
+theorem pickSizeTol_neg {n : ℕ} {pen tol : K} {cap M : ℕ} {l : List (ℕ × K)} (ht : tol < 0)
+    (hl : ∀ x ∈ l, 0 ≤ x.2) :
+    pickSizeTol n pen tol cap M l
+      = pickSize cap M (l.map fun c => (c.1, gcv n pen c.1 c.2)) :=
+  pickSizeTol_eq_pickSize fun x hx _ _ => lt_of_lt_of_le ht (hl x hx)
 
 /-! ### Which term to remove -/
 

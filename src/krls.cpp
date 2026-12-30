@@ -460,6 +460,57 @@ double krls_loo_loss_cpp(const arma::vec& d, const arma::mat& V,
   return arma::dot(r, r);
 }
 
+// Leave-cluster-out residuals (krls(cluster = )), from the same quantities.
+//
+// The rows are given cluster by cluster: `Vt` is t(V) with its columns (the
+// observations) in that order, and cluster g holds the columns
+// starts[g] .. starts[g + 1] - 1. For a cluster B the residuals of its rows
+// in the fit without B are (G^-1_BB)^-1 c_B (Lean: `lco_resid`,
+// `lco_resid_coef` in RR/Krls/Block.lean), with
+//   G^-1_BB = V_B diag(1 / (d + lambda)) V_B'   (`eig_ginv_block`)
+//   c_B     = V_B ((V'y) / (d + lambda)).
+// A cluster of one row gives c_i / G^-1_ii, the leave-one-out residual.
+// With observation weights the caller passes the quantities of D K D and D y
+// and the result is sqrt(w_i) times the residual (`lco_twist`).
+// Returns the residuals in the order of the columns of `Vt`; NaN for a
+// cluster whose block could not be solved.
+// [[Rcpp::export]]
+arma::vec krls_lco_cpp(const arma::vec& d, const arma::mat& Vt,
+                       const arma::vec& Vty, double lambda,
+                       const Rcpp::IntegerVector& starts) {
+  const arma::uword n = Vt.n_cols;
+  if (Vt.n_rows != d.n_elem || Vty.n_elem != d.n_elem)
+    Rcpp::stop("krls_lco_cpp: d, Vty and the rows of Vt must have the same length");
+  const int G = starts.size() - 1;
+  if (G < 1 || starts[0] != 0 || (arma::uword)starts[G] != n)
+    Rcpp::stop("krls_lco_cpp: starts must run from 0 to the number of rows");
+  const arma::vec inv  = 1.0 / (d + lambda);
+  const arma::vec a    = Vty % inv;
+  const arma::vec sinv = arma::sqrt(inv);
+  arma::vec e(n);
+  for (int g = 0; g < G; ++g) {
+    const arma::uword lo = (arma::uword)starts[g], hi = (arma::uword)starts[g + 1];
+    if (hi <= lo) Rcpp::stop("krls_lco_cpp: empty cluster");
+    const arma::uword s = hi - lo;
+    if (s == 1) {
+      const arma::vec v = Vt.col(lo);
+      e(lo) = arma::dot(v, a) / arma::dot(arma::square(v), inv);
+      continue;
+    }
+    arma::mat M = Vt.cols(lo, hi - 1);            // r x s
+    const arma::vec cB = M.t() * a;
+    M.each_col() %= sinv;
+    const arma::mat A = M.t() * M;                // G^-1_BB, s x s
+    arma::vec eB;
+    const bool ok = arma::solve(eB, A, cB,
+                                arma::solve_opts::likely_sympd +
+                                arma::solve_opts::no_approx);
+    if (ok) e.subvec(lo, hi - 1) = eB;
+    else    e.subvec(lo, hi - 1).fill(arma::datum::nan);
+  }
+  return e;
+}
+
 // GCV loss (Craven & Wahba 1979) on the SAME eigenbasis used by LOO.
 //
 //   trH(lam)   = sum d / (d + lam)
@@ -800,6 +851,45 @@ static double nystrom_loo_loss(const arma::mat& U_phi,
   return arma::dot(resid, resid);
 }
 
+// The same loss with whole clusters left out (krls(cluster = ) on the Nystrom
+// route). For a cluster B the residuals of its rows in the ridge fit without
+// B, features held fixed, solve (I - S_BB) e_B = (y - fit)_B, with S the
+// smoother matrix U_phi diag(w) U_phi' (Lean: `ridge_lco` in
+// RR/Krls/Block.lean). A cluster of one row gives resid_i / (1 - S_ii).
+static double nystrom_lco_loss(const arma::mat& U_phi,
+                               const arma::vec& Uty,
+                               const arma::vec& Sigma2,
+                               const arma::vec& y,
+                               double lambda,
+                               const std::vector<arma::uvec>& groups) {
+  const double big = std::numeric_limits<double>::max();
+  const arma::vec w    = Sigma2 / (Sigma2 + lambda);
+  const arma::vec r    = y - U_phi * (w % Uty);
+  const arma::rowvec sw = arma::sqrt(w).t();
+  double loss = 0.0;
+  for (const arma::uvec& idx : groups) {
+    arma::mat Ub = U_phi.rows(idx);               // s x m
+    Ub.each_row() %= sw;
+    if (idx.n_elem == 1) {
+      const double denom = 1.0 - arma::dot(Ub.row(0), Ub.row(0));
+      if (denom <= std::numeric_limits<double>::epsilon()) return big;
+      const double e = r(idx(0)) / denom;
+      loss += e * e;
+      continue;
+    }
+    arma::mat A = -(Ub * Ub.t());
+    A.diag() += 1.0;
+    arma::vec eB;
+    const arma::vec rB = r.elem(idx);
+    const bool ok = arma::solve(eB, A, rB,
+                                arma::solve_opts::likely_sympd +
+                                arma::solve_opts::no_approx);
+    if (!ok || !eB.is_finite()) return big;
+    loss += arma::dot(eB, eB);
+  }
+  return loss;
+}
+
 // [[Rcpp::export]]
 Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
                                 const arma::vec& y_tr, double sigma,
@@ -897,16 +987,38 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
   double X2 = U_lam - gr * (U_lam - L_lam);
   arma::vec Uty = U_phi.t() * y_tr;     // lambda-invariant; hoisted
   arma::mat Usq = arma::square(U_phi);  // lambda-invariant; hoisted
-  double S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
-  double S2 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X2);
+  // With `cluster` (codes 1..G, one per row) whole clusters are left out;
+  // absent by default, and then the loss is the leave-one-out loss as before.
+  std::vector<arma::uvec> groups;
+  if (lambda_args.containsElementNamed("cluster")) {
+    Rcpp::IntegerVector cl = lambda_args["cluster"];
+    if ((arma::uword)cl.size() != n)
+      Rcpp::stop("krls_nystrom_fit_cpp: cluster must have one code per row");
+    int G = 0;
+    for (int i = 0; i < cl.size(); ++i) {
+      if (cl[i] < 1) Rcpp::stop("krls_nystrom_fit_cpp: cluster codes must be positive");
+      if (cl[i] > G) G = cl[i];
+    }
+    std::vector<std::vector<arma::uword>> members(G);
+    for (int i = 0; i < cl.size(); ++i) members[cl[i] - 1].push_back((arma::uword)i);
+    for (const auto& mb : members)
+      if (!mb.empty()) groups.push_back(arma::uvec(mb));
+  }
+  const bool by_cluster = !groups.empty();
+  auto loss_at = [&](double lam) {
+    return by_cluster ? nystrom_lco_loss(U_phi, Uty, Sigma2, y_tr, lam, groups)
+                      : nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, lam);
+  };
+  double S1 = loss_at(X1);
+  double S2 = loss_at(X2);
   int it = 0;
   while (!lambda_given && std::abs(S1 - S2) > tol && it < 1000) {
     if (S1 < S2) {
       U_lam = X2; X2 = X1; X1 = L_lam + gr * (U_lam - L_lam);
-      S2 = S1; S1 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X1);
+      S2 = S1; S1 = loss_at(X1);
     } else {
       L_lam = X1; X1 = X2; X2 = U_lam - gr * (U_lam - L_lam);
-      S1 = S2; S2 = nystrom_loo_loss(U_phi, Usq, Uty, Sigma2, y_tr, X2);
+      S1 = S2; S2 = loss_at(X2);
     }
     ++it;
   }
@@ -914,6 +1026,9 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
   // the midpoint. Matching that to keep the parity test tight.
   double lambda = (S1 < S2) ? X1 : X2;
   if (lambda_given) lambda = Rcpp::as<double>(lambda_args["lambda"]);
+  // The loss at the penalty used: sum of squared leave-one-out (leave-
+  // cluster-out with `cluster`) residuals on the standardised scale.
+  const double loo_loss = loss_at(lambda);
 
   // Solve beta + alpha
   // Uty reused from hoisted declaration above
@@ -948,6 +1063,7 @@ Rcpp::List krls_nystrom_fit_cpp(const arma::mat& X_tr, const arma::mat& Z,
     Rcpp::Named("coeffs")           = coeffs_mat,
     Rcpp::Named("fitted_std")       = yfit,
     Rcpp::Named("lambda")           = lambda,
+    Rcpp::Named("loo_loss")         = loo_loss,
     Rcpp::Named("landmarks")        = Z,
     Rcpp::Named("W_eigen")          = W_eigen,
     Rcpp::Named("Dinvsqrt")         = Dinv2,

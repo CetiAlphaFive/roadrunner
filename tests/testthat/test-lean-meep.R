@@ -730,3 +730,64 @@ test_that("meep() stops when a fold vector splits a cluster, and is honest when 
   fit2 <- run(d$X, y2, folds = f2, cluster = cl)
   expect_equal(fit2$oof_matrix$outcome[i, ], fit$oof_matrix$outcome[i, ], tolerance = 1e-12)
 })
+
+# =============================================================================
+# Inner folds of a learner that cross-validates inside its own fit (was a finding:
+# bgam() and plda() drew them over the rows, also when meep() had clusters)
+test_that("golden exL: inner folds deal the clusters of the training rows (subFold)", {
+  g <- golden()$exL
+  sp_on <- function(cl, f)                             # RespectsClustersOn, on the rows given
+    all(outer(seq_along(cl), seq_along(cl), function(i, j) cl[i] != cl[j] | f[i] == f[j]))
+  tr <- which(g$outer != g$k)                          # trainRows exL.outer univ 1
+  expect_equal(tr, g$train)                            # exL.tr_eq
+  cl <- g$cluster[tr]
+  # the orders of the golden example are the ones R draws
+  set.seed(0); expect_equal(sample.int(length(unique(cl))), g$ord)
+  set.seed(1); expect_equal(sample.int(length(tr)), g$row_ord)
+  # R copy of subFold: position of each cluster present, modulo K
+  sp_sub <- function(cl, ord, K) { ucl <- unique(cl); pos <- match(seq_along(ucl), ord) - 1L
+                                   pos[match(cl, ucl)] %% K + 1L }
+  expect_equal(sp_sub(cl, g$ord, g$K), g$inner)        # exL.inner_eq
+  expect_true(sp_on(cl, g$inner))                      # exL.inner_respects
+  expect_equal(as.integer(table(tapply(g$inner, cl, `[`, 1L))), c(2L, 2L))   # exL.inner_counts
+  # the helper, bgam() and plda() deal exactly these folds
+  set.seed(0)
+  expect_equal(roadrunner:::.rr_cluster_folds(cl, g$K, "test"), g$inner)
+  set.seed(12)
+  x <- matrix(rnorm(12 * 2), 12, 2)[tr, ]; y <- rnorm(12)[tr]
+  # (bgam() needs ten rows: every row twice, which leaves the clusters and their order)
+  two <- rep(seq_along(tr), each = 2L)
+  fb <- bgam(x[two, ], y[two] + rnorm(14), cluster = cl[two], nfold = g$K, seed.cv = 0,
+             mstop_max = 20, nknots = 2)
+  expect_equal(fb$cv$foldid, g$inner[two])
+  yc <- factor(c("a", "b", "a", "b", "a", "b", "a"))
+  fp <- plda(x, yc, cluster = cl, nfold = g$K)         # plda() always deals from seed 0
+  expect_equal(fp$cv$foldid, g$inner)
+  # the folds bgam() drew over the rows before (seed.cv = 1) split a cluster
+  rf <- integer(length(tr)); rf[g$row_ord] <- rep_len(seq_len(g$K), length(tr))
+  expect_equal(rf, g$row_inner)
+  expect_false(sp_on(cl, g$row_inner))                 # exL.rowFold_splits
+})
+
+test_that("inner validation predictions do not move with a row's own cluster (inner_honest_cluster)", {
+  # R copy of `oof` on the rows given, with the least-squares learner
+  inner_oof <- function(x, y, fold) vapply(seq_along(y), function(i) {
+    trn <- fold != fold[i]
+    sum(cbind(1, x[i, , drop = FALSE]) * stats::lm.fit(cbind(1, x[trn, , drop = FALSE]), y[trn])$coefficients)
+  }, 0)
+  set.seed(31)
+  for (r in 1:20) {
+    G <- sample(6:10, 1); cl <- rep(seq_len(G), times = sample(2:4, G, TRUE)); n <- length(cl)
+    x <- matrix(rnorm(n * 2), n, 2); y <- rnorm(n)
+    K <- sample(2:4, 1)
+    fold <- roadrunner:::.rr_cluster_folds(cl, K, "test")              # subFold
+    rowf <- integer(n); rowf[sample.int(n)] <- rep_len(seq_len(K), n)   # folds over the rows
+    i <- sample.int(n, 1)
+    y2 <- y; own <- cl == cl[i]; y2[own] <- y2[own] + rnorm(sum(own), sd = 5)
+    x2 <- x; x2[own & seq_len(n) != i, ] <- rnorm(2 * (sum(own) - 1))
+    expect_equal(inner_oof(x2, y2, fold)[i], inner_oof(x, y, fold)[i], tolerance = 1e-12)
+    # inner_cluster_leak: with row folds that put a row of i's cluster elsewhere, it moves
+    if (any(own & rowf != rowf[i]))
+      expect_gt(abs(inner_oof(x2, y2, rowf)[i] - inner_oof(x, y, rowf)[i]), 1e-8)
+  }
+})

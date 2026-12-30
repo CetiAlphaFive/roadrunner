@@ -174,9 +174,21 @@ every cluster, and \code{meep()} stops, naming a cluster, when it is not
 (otherwise rows of a cluster would train the model that predicts the
 others). The clusters are also passed to the tuning by \code{\link[=rr_tune]{rr_tune()}}
 (\code{ares} and \code{krls} by default, every tuned learner with \code{tune.control}),
-which keeps them together in its own folds; the cross-validation that
-\code{bgam} and \code{plda} run inside their own fit when no \code{tune.control} is
-given does not know about them.}
+which keeps them together in its own folds, and to the cross-validation
+that \code{bgam}, \code{plda}, \code{enet}, \code{lasso} and \code{ridge} run inside their own fit
+(of \code{mstop}, of \code{lambda} and \code{K}, of \code{lambda}): there too whole clusters
+are dealt into the folds, among the rows the learner is fitted on, in
+every fold, for \code{tune = "once"} and in the fits that \code{predict()} uses.
+\code{krls} chooses its \code{lambda} by leaving whole clusters out instead of
+single rows (its \code{cluster} argument), in the same fits and in those that
+\code{\link[=rr_tune]{rr_tune()}} makes for it; not for a binomial nuisance (its logistic
+loss chooses \code{lambda} by a leave-one-out deviance over the rows, unless
+\code{krls_args} has \code{lambda.method = "cv"}), nor with \code{lambda.method = "gcv"}
+or \code{"mll"} in \code{krls_args}.
+A learner's own \code{cluster} or \code{foldid} in its \verb{*_args} is not needed. With
+too few clusters among the rows of a fit for that (fewer than two, three
+for \code{enet}), or when \code{plda} would have to validate on every row of a
+class, that learner fails there and is reported in \code{fold_failures}.}
 
 \item{weights}{Optional length-n case weights, forwarded to every base
 fit and into the NNLS stacking objective. Not supported by \code{plda} or
@@ -381,7 +393,8 @@ Nothing is tuned; \code{bgam} runs \code{mstop_max} (300) steps unless \code{bga
 }
 
 By default \code{ares} and \code{krls} are tuned by \code{\link[=rr_tune]{rr_tune()}}, and \code{bgam} and \code{plda} choose \code{mstop}
-and \code{lambda} by cross-validation, as they do on their own; the others are not tuned.
+and \code{lambda} by cross-validation, as they do on their own (with \code{cluster}, in folds of whole
+clusters); the others are not tuned.
 With \code{tune.control} every learner that has settings is tuned by \code{\link[=rr_tune]{rr_tune()}}, also
 \code{frf}, \code{bart}, \code{boosted_trees} and \code{enet}: once per family of nuisance on all rows
 (\code{"once"}), or separately in every fold (\code{"per_fold"}). Arguments in a learner's \verb{*_args}

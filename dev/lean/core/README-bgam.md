@@ -256,6 +256,15 @@ floating-point rounding.
   variances that decide whether a predictor is near-constant, and `sigma2`.
 * The cross-validation folds are fitted with the `lambda` calibrated on all
   rows.
+* With `cluster` the folds of the cross-validation of `mstop` are a dealing
+  of whole clusters (`RR.Meep.subFold` in `RR/Meep/Inner.lean`: every cluster
+  in one fold, equally many clusters per fold up to one), so a held-out
+  prediction does not depend on any row of its own cluster
+  (`RR.Meep.inner_honest_cluster`); without it they are dealt over the rows
+  (stratified by class for `family = "binomial"`), as before. Tested in
+  `test-bug-057-meep-inner-cluster.R` and by golden `exL` of
+  `README-meep.md`. The rest of the cross-validation (the grid, the early
+  stop) is not modelled.
 * The penalty is the derivative-based one on clamped knots, although the
   documentation calls it a difference penalty; with `dpen = 1` a straight line
   *is* shrunk.

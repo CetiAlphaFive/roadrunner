@@ -211,8 +211,16 @@ of inputs and were decided by rounding. They are now decided by the rules of
 
 ## Out of scope
 
-* The choice of `lambda` and `K` by cross-validation (fold assignment, the
-  tie-breaking towards the largest `lambda` and smallest `K`).
+* The choice of `lambda` and `K` by cross-validation (the class-stratified
+  fold assignment, the tie-breaking towards the largest `lambda` and smallest
+  `K`). One part is specified: with `cluster` the folds are a dealing of
+  whole clusters (`RR.Meep.subFold` in `RR/Meep/Inner.lean`: every cluster in
+  one fold, equally many clusters per fold up to one), so a held-out
+  prediction does not depend on any row of its own cluster
+  (`RR.Meep.inner_honest_cluster`). Tested in
+  `test-bug-057-meep-inner-cluster.R` and by golden `exL` of
+  `README-meep.md`. These folds are not stratified by class; `plda()` stops
+  when one would hold every row of a class.
 * Input handling: factor encoding, missing values, the formula interface.
 * Threads, bitwise reproducibility, floating-point behaviour.
 * Statistical properties of the estimator.

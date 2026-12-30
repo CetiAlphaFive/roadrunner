@@ -1,5 +1,6 @@
 import RR.Meep.Crossfit
 import RR.Meep.Folds
+import RR.Meep.Inner
 import RR.Meep.Stack
 import RR.Meep.Calibrate
 import RR.Meep.Simple
@@ -28,6 +29,9 @@ import RR.Meep.Simple
   vector in the small units.
 * `exK`: a fold vector with clusters: one that keeps them together, one that
   does not.
+* `exL`: the inner folds of a learner called for one outer fold, with
+  clusters: the clusters present among its training rows dealt into two inner
+  folds, and row-level inner folds that split a cluster.
 
 The same numbers are in `tests/testthat/data/lean-meep-golden.R`, and the
 package tests require `meep()` and its internal functions to reproduce them.
@@ -671,5 +675,72 @@ theorem exK.bad_splits : ¬ RespectsClusters exK.cl exK.bad := by
 /-- Row 1, of the cluster of row 0, trains the model that predicts row 0. -/
 theorem exK.bad_leak : exK.cl 0 = exK.cl 1 ∧ (1 : Fin 6) ∈ trainRows exK.bad univ (exK.bad 0) := by
   decide +kernel
+
+/-! ### Example `exL`: inner folds with clusters -/
+
+def exL.cl : Fin 12 → Fin 6 := ![0, 0, 1, 1, 1, 2, 3, 3, 4, 4, 5, 5]
+/-- The outer folds; they keep the clusters together. -/
+def exL.outer : Fin 12 → Fin 2 := ![0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0]
+/-- The rows the learner is given for outer fold 1. -/
+abbrev exL.tr : Finset (Fin 12) := trainRows exL.outer univ 1
+
+theorem exL.outer_respects : RespectsClusters exL.cl exL.outer := by
+  unfold RespectsClusters; decide +kernel
+
+theorem exL.tr_eq : exL.tr = {0, 1, 5, 6, 7, 10, 11} := by decide +kernel
+
+/-- The clusters present among those rows. -/
+theorem exL.clusters : exL.tr.image exL.cl = {0, 2, 3, 5} := by
+  decide +kernel
+
+/-- The position (from zero) of each cluster present in the shuffled order of
+those clusters (the entries for the two absent clusters are not used). -/
+def exL.cpos : {c // c ∈ exL.tr.image exL.cl} ≃ Fin 4 where
+  toFun c := (![1, 0, 0, 3, 0, 2] : Fin 6 → Fin 4) c.1
+  invFun := ![⟨2, by decide +kernel⟩, ⟨0, by decide +kernel⟩, ⟨5, by decide +kernel⟩, ⟨3, by decide +kernel⟩]
+  left_inv := by decide +kernel
+  right_inv := by decide +kernel
+
+/-- The inner folds (zero for the rows of outer fold 1, which are not given). -/
+def exL.inner : Fin 12 → ℕ := ![1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]
+
+theorem exL.inner_eq : ∀ i, subFold 2 exL.tr exL.cl exL.cpos i = exL.inner i := by
+  decide +kernel
+
+/-- They keep the clusters of the training rows together (`subFold_respects`,
+here checked directly). -/
+theorem exL.inner_respects : RespectsClustersOn exL.tr exL.cl exL.inner := by
+  unfold RespectsClustersOn; decide +kernel
+
+/-- Each inner fold holds two of the four clusters (`card_subFold`). -/
+theorem exL.inner_counts : ∀ k : Fin 2,
+    (univ.filter fun c : {c // c ∈ exL.tr.image exL.cl} => (exL.cpos c).val % 2 = k.val).card
+      = (![2, 2] : Fin 2 → ℕ) k := by
+  decide +kernel
+
+/-- Inner folds dealt over the seven rows, as before the clusters were passed on. -/
+def exL.rowFold : Fin 12 → ℕ := ![0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0]
+
+/-- They split a cluster. -/
+theorem exL.rowFold_splits : ¬ RespectsClustersOn exL.tr exL.cl exL.rowFold := by
+  unfold RespectsClustersOn; decide +kernel
+
+/-- Rows 0 and 1 are of one cluster, and row 1 trains the inner model that
+predicts row 0: `inner_cluster_leak` applies. -/
+theorem exL.rowFold_leak : exL.cl 0 = exL.cl 1 ∧
+    (1 : Fin 12) ∈ trainRows exL.rowFold exL.tr (exL.rowFold 0) ∧
+    2 ≤ (trainRows exL.rowFold exL.tr (exL.rowFold 0)).card := by
+  decide +kernel
+
+/-- With the cluster-level inner folds, whatever is done to the data of the
+rows of row 0's cluster and of the outer fold, the inner validation
+prediction of row 0 stays the same, for every learner that uses its training
+rows only. -/
+theorem exL.honest {D α P : Type*} {L : Learner (Fin 12) D α P} (hL : L.Local)
+    {d d' : Fin 12 → D} (x : Fin 12 → α)
+    (hd : ∀ j, exL.outer j ≠ 1 → exL.cl j ≠ exL.cl 0 → d j = d' j) :
+    oof L (subFold 2 exL.tr exL.cl exL.cpos) exL.tr d x 0
+      = oof L (subFold 2 exL.tr exL.cl exL.cpos) exL.tr d' x 0 :=
+  nested_subFold_honest hL exL.outer univ 1 2 exL.cpos x (by decide +kernel) hd
 
 end RR.Meep

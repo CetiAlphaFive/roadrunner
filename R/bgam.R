@@ -151,6 +151,16 @@
 #' @param foldid Optional fold numbers, one per row, for the cross-validation of `mstop`, or a
 #'   logical vector with `TRUE` for the rows of one validation set that chooses it,
 #'   in place of `nfold` and `seed.cv`.
+#' @param cluster Optional vector that names a cluster for each row (no missing values), for
+#'   the cross-validation of `mstop`: whole clusters are dealt into the `nfold` folds, so
+#'   that the rows of a cluster are never split between the fitting and the held-out part
+#'   of a fold. Use it when rows of a cluster are dependent (repeated measurements,
+#'   duplicated rows): with folds drawn over the rows the held-out loss is then too low and
+#'   too many steps are chosen. The folds hold equally many clusters, up to one, and are
+#'   not stratified by class; with fewer clusters than `nfold` every cluster is a fold.
+#'   The folds used are returned in `$cv$foldid`. Not together with `foldid`; ignored when
+#'   `mstop` is supplied. `NULL` (default): folds are drawn over the rows. [meep()] passes
+#'   its `cluster` here.
 #' @param nthreads Number of threads.  `0` (the default) uses
 #'   `getOption("roadrunner.nthreads")` when that is set and every available
 #'   thread otherwise; `1` = serial execution.  Threads run the cross-validation folds
@@ -317,7 +327,11 @@ bgam.default <- function(x, y,
                          seed          = NULL,
                          nthreads      = 0L,
                          foldid        = NULL,
+                         cluster       = NULL,
                          tune = NULL, ...) {
+  if (!is.null(tune) && !identical(tune, FALSE) && !is.null(cluster))
+    stop("bgam: with `tune`, give the clusters to rr_tune() (its `cluster` argument), ",
+         "which keeps them together in its folds.", call. = FALSE)
   if (!is.null(tune) && !identical(tune, FALSE))
     return(.tune_from_fitter("bgam", tune, match.call(), environment(), x, y))
   na_force <- isTRUE(attr(x, "rr_na_force"))   # set by the formula method
@@ -436,6 +450,14 @@ bgam.default <- function(x, y,
     if (!is.null(na_res$keep)) foldid <- foldid[na_res$keep]
     # fold 0 is never held out
     foldid <- if (is.logical(foldid)) as.integer(foldid) else match(foldid, sort(unique(foldid)))
+  }
+  if (!is.null(cluster)) {
+    if (!is.null(foldid))
+      stop("bgam: give `cluster` or `foldid`, not both.", call. = FALSE)
+    if (length(cluster) != length(na_res$keep %||% y) || anyNA(cluster))
+      stop("bgam: cluster must have one value per row and no missing values.",
+           call. = FALSE)
+    if (!is.null(na_res$keep)) cluster <- cluster[na_res$keep]
   }
   na_medians <- na_res$na.medians
   na_idx <- if (!is.null(na_res$keep)) which(!na_res$keep) else NULL
@@ -642,7 +664,7 @@ bgam.default <- function(x, y,
       B_list = band_list, DtD_list = DtD_list, lambda_vec = lambda_vec,
       F0_scalar = if (any(foldid == 0L)) start_at(which(foldid == 0L)) else F0_scalar,
       nthreads = nthreads, weights = weights,
-      degree = degree, foldid = foldid
+      degree = degree, foldid = foldid, cluster = cluster
     )
     mstop_opt <- cv_result$mstop_opt
     mstop_use <- mstop_opt
@@ -870,7 +892,7 @@ bgam.default <- function(x, y,
 .bgam_cv_mstop <- function(x, y, family, nu, mstop_max, nfold, seed.cv,
                             B_list, DtD_list,
                             lambda_vec, F0_scalar, nthreads, weights,
-                            degree, foldid = NULL) {
+                            degree, foldid = NULL, cluster = NULL) {
   n <- nrow(x)
   p <- length(B_list)
   fam_int <- if (identical(family, "binomial")) 1L else 0L
@@ -883,6 +905,12 @@ bgam.default <- function(x, y,
   if (!is.null(foldid)) {
     fold_id <- foldid
     nfold <- max(foldid)
+  } else if (!is.null(cluster)) {
+    # Whole clusters are dealt into the folds, as meep() deals its own (Lean: `subFold`,
+    # `subFold_respects`, `inner_honest_cluster` in RR/Meep/Inner.lean). Not stratified by
+    # class: a cluster can hold both.
+    fold_id <- .rr_cluster_folds(cluster, nfold, "bgam")
+    nfold <- max(fold_id)
   } else if (identical(family, "binomial")) {
     # Stratified: assign folds within each class
     idx0 <- which(y == 0)
@@ -939,11 +967,11 @@ bgam.default <- function(x, y,
   grid_trimmed    <- grid[seq_len(last_valid)]
   mstop_opt       <- grid_trimmed[which.min(cv_loss_trimmed)]
 
-  list(
+  c(list(
     grid       = grid_trimmed,
     cv_loss    = cv_loss_trimmed,
     mstop_opt  = mstop_opt
-  )
+  ), if (!is.null(cluster)) list(foldid = fold_id))
 }
 
 # ============================================================================
