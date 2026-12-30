@@ -347,12 +347,55 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   as.integer(cl_fold[cl])
 }
 
+# A fold vector given together with `cluster`: every cluster must lie in one
+# fold. This is `RespectsClusters cl f` of dev/lean/core/RR/Meep/Crossfit.lean,
+# the hypothesis of `oof_honest_cluster`; when it fails, a row of a cluster
+# trains the model that predicts another row of that cluster
+# (`respectsClusters_iff`, `oof_cluster_leak`), so this stops.
+.meep_check_fold_clusters <- function(fold_id, cluster) {
+  n <- length(fold_id)
+  if (length(cluster) != n)
+    stop("meep: `cluster` must have length n = ", n, " (got ",
+         length(cluster), ").", call. = FALSE)
+  g <- match(cluster, unique(cluster))
+  first <- fold_id[match(seq_len(max(g)), g)]      # fold of each cluster's first row
+  bad <- fold_id != first[g]
+  if (!any(bad)) return(invisible(TRUE))
+  split <- unique(g[bad])
+  c1 <- split[1L]
+  stop("meep: the `folds` vector puts cluster '", format(unique(cluster)[c1]),
+       "' in more than one fold (folds ",
+       paste(sort(unique(fold_id[g == c1])), collapse = ", "), ")",
+       if (length(split) > 1L)
+         paste0("; ", length(split) - 1L, " more cluster",
+                if (length(split) > 2L) "s are" else " is", " split as well"),
+       ". With `cluster`, all rows of a cluster must be in the same fold, or ",
+       "rows of a cluster would train the model that predicts the others. ",
+       "Give `folds` as a single number K to have whole clusters dealt into K ",
+       "folds, supply a fold vector that is constant within every cluster, ",
+       "or drop `cluster`.", call. = FALSE)
+}
+
 # ----------------------------------------------------------------------------
 #  .meep_nnls() -- non-negative least squares (Lawson-Hanson active set)
 # ----------------------------------------------------------------------------
 #
 # Solves   min_w ||A w - b||^2   s.t.   w >= 0
 # Hand-rolled, no dependencies. Standard Lawson & Hanson (1974) algorithm.
+#
+# `tol` is relative, so that the answer does not depend on the units of `A` or
+# `b` (dev/lean/core/RR/Meep/Stack.lean: `LHStopRel`, `lhStopRel_unit`):
+#   * a column j outside the passive set enters while its score
+#     a_j'(b - A w) exceeds  tol * ||a_j|| * ||b||   (`RelSmall`);
+#   * a passive coefficient counts as positive when it exceeds
+#     tol * ||b|| / ||a_j||                          (`RelPos`).
+# Both sides of each comparison scale alike when the columns are multiplied by
+# a > 0 and `b` by b > 0, so the solution is multiplied by b / a (exactly for
+# powers of two, to rounding otherwise). The column that enters passes the
+# second test (`lh_enter_rel`). `lh_stop_rel_gap` bounds the distance from the
+# optimum at the stopping state. A column of zeros never enters. The iteration
+# cap is a count, and the fallback solve works on a system scaled to unit
+# diagonal: neither depends on units.
 
 .meep_nnls <- function(A, b, tol = 1e-10, maxit = NULL) {
   A <- as.matrix(A)
@@ -362,12 +405,19 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   P <- logical(p)                       # passive (free) set membership
   AtA <- crossprod(A)
   Atb <- as.numeric(crossprod(A, b))
+  nrm <- sqrt(diag(AtA))                # ||a_j||
+  nb <- sqrt(sum(b^2))                  # ||b||
+  tol_grad <- tol * nrm * nb            # for the score of column j
+  tol_coef <- tol * nb / nrm            # for the coefficient of column j (Inf
+                                        # for a column of zeros, never passive)
   grad <- Atb - as.numeric(AtA %*% w)   # negative gradient of 0.5||Aw-b||^2
   iter <- 0L
-  while (any(!P) && max(grad[!P]) > tol && iter < 30L * maxit) {
+  # (max() of the comparisons, not any(): a non-finite score must stop with an
+  # error here, as before, for .meep_combine() to fall back to equal weights)
+  while (any(!P) && max((grad > tol_grad)[!P]) > 0 && iter < 30L * maxit) {
     iter <- iter + 1L
     # move the most-violating variable into the passive set
-    cand <- which(!P)
+    cand <- which(!P & grad > tol_grad)
     j <- cand[which.max(grad[cand])]
     P[j] <- TRUE
     # inner loop: solve unconstrained LS on the passive set
@@ -383,15 +433,15 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
         sol <- .meep_solve_scaled(AtA[idx, idx, drop = FALSE], Atb[idx])
       }
       z[idx] <- sol
-      if (all(z[idx] > tol)) {
+      if (all(z[idx] > tol_coef[idx])) {
         w <- z
         break
       }
       # some passive coefficient went non-positive: step back
-      neg <- idx[z[idx] <= tol]
+      neg <- idx[z[idx] <= tol_coef[idx]]
       alpha <- min(w[neg] / (w[neg] - z[neg]))
       w <- w + alpha * (z - w)
-      P[abs(w) < tol] <- FALSE
+      P[abs(w) < tol_coef] <- FALSE
       if (!any(P)) { w <- z; break }
     }
     grad <- Atb - as.numeric(AtA %*% w)
@@ -1118,7 +1168,41 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' prediction matrix already comes from a model that never saw the row it
 #' predicts, the stacking ensemble (`ensemble = "stack"`) can fit
 #' non-negative least squares directly on that matrix without a second
-#' layer of nesting -- leakage is already purged column-wise.
+#' layer of nesting -- leakage is already purged column-wise. What that does
+#' and does not give is in *What is honest, and the stacking weights*.
+#'
+#' @section What is honest, and the stacking weights:
+#' Each **column** of an out-of-fold matrix is honest: with `tune = "none"` or
+#' `"per_fold"`, a learner's prediction for a row does not change when the
+#' responses, weights or predictors of the rows of that row's fold are changed
+#' (with `cluster`: of any row of its cluster).
+#'
+#' * `tune = "once"` (the default) chooses the settings from **all** rows,
+#'   the row being predicted included, and then uses them in every fold. A
+#'   row's response can therefore reach its own out-of-fold prediction through
+#'   the settings chosen, and the statement above no longer holds exactly. Use
+#'   `"per_fold"` or `"none"` when it must.
+#' * The **combination** is fitted on all rows. The weights of
+#'   `ensemble = "stack"`, the choice of `ensemble = "best"` and the isotonic
+#'   calibration are computed from the whole out-of-fold matrix and every
+#'   response, so `y_hat_oof` for a row depends on that row's own response
+#'   through these few numbers, although every column is honest.
+#' * The guard against absurd predictions (see *Graceful degradation*) compares
+#'   with the largest absolute response over all rows, so it also looks at the
+#'   responses of the fold being predicted.
+#'
+#' The stacking weights are the non-negative least-squares coefficients of the
+#' response on the out-of-fold columns (no intercept, squared error also for a
+#' binomial nuisance), **divided by their sum**. Before that division the
+#' stack fits the out-of-fold data at least as well as every single learner
+#' and every average of learners. After it that need not be so: a learner that
+#' predicts twice the response gets the coefficient 1/2 and then the weight 1,
+#' and the stack is worse in sample than another learner that would have done
+#' better alone. `$learner_cv_perf` shows each learner's loss for comparison.
+#' The weights do not depend on the units of the response (multiplying a
+#' continuous `y` or `treatment` by a positive number leaves them unchanged up
+#' to rounding, as far as the learners themselves follow the change of units),
+#' but they do change when a constant is added to it.
 #'
 #' @section Family auto-detection:
 #' When `family` is `NULL`, a binary `y` (exactly two distinct values)
@@ -1146,8 +1230,11 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   every fold. Standard DML practice: fit honesty (cross-fitting) is what
 #'   protects inference; freezing hyperparameters is a deliberate, second-
 #'   order compromise.
-#' * `"per_fold"` -- tune independently inside every fold. Purist
-#'   option; slower.
+#'   The settings are chosen from all rows, so with `"once"` an out-of-fold
+#'   prediction is not strictly independent of the responses of its own fold
+#'   (see *What is honest, and the stacking weights*).
+#' * `"per_fold"` -- tune independently inside every fold, on the training
+#'   rows of that fold only. Purist option; slower.
 #' * `"none"` -- the fast path. Call [ares()] and [krls()] with their own
 #'   default arguments (plus anything passed via `ares_args` / `krls_args`).
 #'   Nothing is tuned; `bgam` runs `mstop_max` (300) steps unless `bgam_args` has `mstop`.
@@ -1388,7 +1475,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'
 #' Nothing a learner returns can abort the stacking step. An out-of-fold
 #' prediction that is non-finite, or absurdly large (more than 1e6 times the
-#' largest absolute response, at least 1), is set to `NA` and the learner is
+#' largest absolute response over all rows of the nuisance, at least 1e6), is
+#' set to `NA` and the learner is
 #' named in `$fold_failures` (reason beginning "predict:"), so a misbehaving
 #' learner is visible rather than quietly down-weighted. If the non-negative
 #' least-squares solve of `ensemble = "stack"` still fails, `meep()` warns,
@@ -1421,7 +1509,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' @param treatment Optional length-n treatment / exposure vector. `NULL`
 #'   gives an outcome-only fit (no `d_hat_oof`, no arm models).
 #' @param folds Either a single integer `K` (number of folds), or a
-#'   length-n integer vector of fold ids that is honored verbatim.
+#'   length-n integer vector of fold ids that is honored verbatim. Given
+#'   together with `cluster`, a fold vector must keep every cluster in one
+#'   fold (see `cluster`).
 #' @param learners Character subset of `c("ares", "krls", "ols",
 #'   "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet",
 #'   "lasso", "ridge", "tabpfn")` (see *Learners by name*), or a named list of adapter closures
@@ -1456,8 +1546,9 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   resolve to the same learner). Cannot be combined with a custom list of
 #'   `learners`.
 #' @param ensemble How to combine learners: `"stack"` (non-negative least
-#'   squares on the OOF matrix), `"average"` (equal weights), or `"best"`
-#'   (pick the single lowest-OOF-loss learner). If a learner fails on some
+#'   squares on the OOF matrix, the coefficients then divided by their sum;
+#'   see *What is honest, and the stacking weights*), `"average"` (equal
+#'   weights), or `"best"` (pick the single lowest-OOF-loss learner). If a learner fails on some
 #'   folds and `"stack"` gives every learner that predicted a row zero weight,
 #'   those out-of-fold values are `NA` and `meep()` warns (only when a learner
 #'   fit failed for that nuisance; rows dropped by `na.action = "omit"` do not
@@ -1519,7 +1610,15 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   mandatory: isotonic regression emits exactly 0 / 1 in its end blocks,
 #'   which would let an inverse-propensity weight blow up.
 #' @param cluster Optional length-n grouping vector. Folds are assigned at
-#'   the cluster level so each cluster lands entirely within one fold.
+#'   the cluster level so each cluster lands entirely within one fold. When
+#'   `folds` is a vector, it is checked instead: it must be constant within
+#'   every cluster, and `meep()` stops, naming a cluster, when it is not
+#'   (otherwise rows of a cluster would train the model that predicts the
+#'   others). The clusters are also passed to the tuning by [rr_tune()]
+#'   (`ares` and `krls` by default, every tuned learner with `tune.control`),
+#'   which keeps them together in its own folds; the cross-validation that
+#'   `bgam` and `plda` run inside their own fit when no `tune.control` is
+#'   given does not know about them.
 #' @param weights Optional length-n case weights, forwarded to every base
 #'   fit and into the NNLS stacking objective. Not supported by `plda` or
 #'   `tabpfn`, nor by `bart` for a binomial nuisance (an error before any
@@ -2111,6 +2210,8 @@ meep <- function(X, y, treatment = NULL,
     if (K < 2L)
       stop("meep: user-supplied `folds` must contain >= 2 distinct folds.",
            call. = FALSE)
+    # with `cluster`, the folds given must keep every cluster in one fold
+    if (!is.null(cluster)) .meep_check_fold_clusters(fold_id, cluster)
     # `build_folds()` seeds R's generator from `seed`; with a fold vector it is
     # never called, so the tuning and the internal CV of `ares` / `krls`
     # would draw from whatever state the session happens to be in.

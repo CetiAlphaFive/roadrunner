@@ -112,6 +112,28 @@ was made against the specification: the Lean definition and worked examples were
   predictor, or from its mean) and both fitted worse on a benchmark of 10 simulated and 17 real data sets (test error
   8% and 6% higher on the simulated sets, about 1% on the real ones), so the code is unchanged. `?ares` (Details)
   states when the origin matters; the Lean specification proves it by a worked example.
+- **`meep()`: the stacking weights no longer depend on the units of the response.** The non-negative least-squares
+  solver behind `ensemble = "stack"` compared each learner's score with a fixed `1e-10`. For a response in small units
+  every score is below that, the solver returned all zeros, and `meep()` fell back to equal weights: multiplying `y`
+  by `1e-6` changed the weights of one fit from (0.23, 0.77) to (0, 1). Both tolerances of the solver are now relative
+  (a learner enters while its score exceeds `1e-10 * ||z_j|| * ||y||`; a coefficient counts as positive above
+  `1e-10 * ||y|| / ||z_j||`), so multiplying the response and the predictions by a positive number leaves the weights
+  unchanged: bit for bit when the number is a power of two, to rounding otherwise. The same holds for the units of
+  `weights`. For a response of ordinary size the weights are as before: identical on all 18,077 random stacking
+  problems compared, except when two learners make nearly the same predictions (differing by about `1e-9`), where the
+  weights are not determined and the fitted values agree to `1.4e-7`.
+- **`meep()` checks a `folds` vector against `cluster`.** `cluster` is documented to keep each cluster in one fold, but
+  with a fold vector it was not looked at: `meep(X, y, folds = rep_len(1:3, 30), cluster = rep(1:10, each = 3))` put
+  every cluster in three folds without a word, so rows of a cluster trained the model that predicted the others. A
+  fold vector given together with `cluster` must now be constant within every cluster; otherwise `meep()` stops and
+  names a split cluster. Folds that keep clusters together are used as given, and `folds = K` with `cluster` is
+  unchanged.
+- **`?meep` says what is honest and what is not.** A new section states that each out-of-fold column is honest; that
+  `tune = "once"` chooses settings from all rows, so this no longer holds exactly; that the stacking weights, the
+  choice of `"best"` and the calibration are fitted on all rows, so a row's stacked prediction depends on its own
+  response through them; that dividing the stacking coefficients by their sum can leave the stack worse in sample than
+  the best single learner; and that the cross-validation `bgam` and `plda` run inside their own fit does not know the
+  clusters (the tuning by `rr_tune()` does). Documentation only.
 
 # roadrunner 0.0.0.9106
 

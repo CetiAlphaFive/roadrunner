@@ -198,6 +198,263 @@ theorem lh_stop_isNNLS {w : ι → K} (hw : ∀ i, 0 ≤ w i) {Z : ι → κ →
     {P : Finset κ} {β : κ → K} (h : LHStop 0 w Z y P β) : IsNNLS w Z y β :=
   ⟨h.nonNeg, fun β' hβ' => by have := lh_stop_gap le_rfl hw h hβ'; simpa using this⟩
 
+/-! ### The relative stopping rule
+
+`.meep_nnls()` does not compare the score of a column with a fixed number: a
+fixed number has units. It stops when no column `j` outside the passive set
+has a score above `tol * ‖z_j‖ * ‖y‖`, with `‖z_j‖² = Σ i, w i * Z i j ^ 2`
+(`nz2`, the diagonal of `crossprod(A)`) and `‖y‖² = Σ i, w i * y i ^ 2`
+(`ny2`), and it keeps a passive coefficient only when it is above
+`tol * ‖y‖ / ‖z_j‖`. Both rules are stated here without square roots, so that
+they make sense over any ordered field. -/
+
+/-- `‖z_j‖²`: the weighted sum of squares of column `j`. -/
+def nz2 (w : ι → K) (Z : ι → κ → K) (j : κ) : K := ∑ i, w i * Z i j ^ 2
+
+/-- `‖y‖²`: the weighted sum of squares of the response. -/
+def ny2 (w : ι → K) (y : ι → K) : K := ∑ i, w i * y i ^ 2
+
+/-- The score of column `j` is at most `tol * ‖z_j‖ * ‖y‖` (written with
+squares): `grad[j] > tol * nrm[j] * nb` fails in `.meep_nnls()`. -/
+def RelSmall (tol : K) (w : ι → K) (Z : ι → κ → K) (y : ι → K) (β : κ → K) (j : κ) : Prop :=
+  score w Z y β j ≤ 0 ∨ score w Z y β j ^ 2 ≤ tol ^ 2 * (nz2 w Z j * ny2 w y)
+
+/-- The coefficient of column `j` is above `tol * ‖y‖ / ‖z_j‖` (written with
+squares): `z[j] > tol * nb / nrm[j]` in `.meep_nnls()`. -/
+def RelPos (tol : K) (w : ι → K) (Z : ι → κ → K) (y : ι → K) (β : κ → K) (j : κ) : Prop :=
+  0 < β j ∧ tol ^ 2 * ny2 w y < β j ^ 2 * nz2 w Z j
+
+/-- The state in which the outer loop of `.meep_nnls()` stops, with the
+relative tolerance: least squares on the passive set, positive there, and
+every column outside it has a score of at most `tol * ‖z_j‖ * ‖y‖`. -/
+structure LHStopRel (tol : K) (w : ι → K) (Z : ι → κ → K) (y : ι → K) (P : Finset κ)
+    (β : κ → K) : Prop where
+  ls : LSOn w Z y P β
+  pos : ∀ j ∈ P, 0 < β j
+  small : ∀ j, j ∉ P → RelSmall tol w Z y β j
+
+theorem LHStopRel.nonNeg {tol : K} {w : ι → K} {Z : ι → κ → K} {y : ι → K} {P : Finset κ}
+    {β : κ → K} (h : LHStopRel tol w Z y P β) : NonNeg β := fun j => by
+  by_cases hj : j ∈ P
+  · exact (h.pos j hj).le
+  · exact (h.ls.1 j hj).ge
+
+/-- With bounds `c j` on `‖z_j‖` and `m` on `‖y‖`, a relatively small score is
+at most `tol * c j * m`. -/
+theorem RelSmall.le {tol : K} (htol : 0 ≤ tol) {w : ι → K} {Z : ι → κ → K} {y : ι → K}
+    {β : κ → K} {j : κ} (h : RelSmall tol w Z y β j) {c m : K} (hc : 0 ≤ c) (hm : 0 ≤ m)
+    (hcz : nz2 w Z j ≤ c ^ 2) (hmy : ny2 w y ≤ m ^ 2)
+    (hz0 : 0 ≤ nz2 w Z j) (hy0 : 0 ≤ ny2 w y) :
+    score w Z y β j ≤ tol * c * m := by
+  have hb : 0 ≤ tol * c * m := mul_nonneg (mul_nonneg htol hc) hm
+  rcases h with h | h
+  · exact h.trans hb
+  · have h1 : nz2 w Z j * ny2 w y ≤ c ^ 2 * m ^ 2 := mul_le_mul hcz hmy hy0 (sq_nonneg c)
+    have h2 : score w Z y β j ^ 2 ≤ (tol * c * m) ^ 2 := by
+      calc score w Z y β j ^ 2 ≤ tol ^ 2 * (nz2 w Z j * ny2 w y) := h
+        _ ≤ tol ^ 2 * (c ^ 2 * m ^ 2) := mul_le_mul_of_nonneg_left h1 (sq_nonneg tol)
+        _ = (tol * c * m) ^ 2 := by ring
+    exact le_of_sq_le_sq h2 hb
+
+/-- **The relative stopping state is optimal up to the tolerance, in relative
+form**: for `c j ≥ ‖z_j‖` and `m ≥ ‖y‖` the objective is within
+`2 * tol * m * Σ β' j * c j` of that of any `β' ≥ 0`. Every term of the bound
+has the units of the objective (response squared), whatever the units of the
+response and of each column. -/
+theorem lh_stop_rel_gap {tol : K} (htol : 0 ≤ tol) {w : ι → K} (hw : ∀ i, 0 ≤ w i)
+    {Z : ι → κ → K} {y : ι → K} {P : Finset κ} {β : κ → K} (h : LHStopRel tol w Z y P β)
+    {c : κ → K} {m : K} (hc : ∀ j, 0 ≤ c j) (hm : 0 ≤ m)
+    (hcz : ∀ j, nz2 w Z j ≤ c j ^ 2) (hmy : ny2 w y ≤ m ^ 2)
+    {β' : κ → K} (hβ' : NonNeg β') :
+    wrss w Z y β ≤ wrss w Z y β' + 2 * tol * m * ∑ j, β' j * c j := by
+  have hz0 : ∀ j, 0 ≤ nz2 w Z j := fun j =>
+    sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  have hy0 : 0 ≤ ny2 w y := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  have hs : ∀ j, score w Z y β j ≤ tol * c j * m := fun j => by
+    by_cases hj : j ∈ P
+    · rw [h.ls.2 j hj]; exact mul_nonneg (mul_nonneg htol (hc j)) hm
+    · exact (h.small j hj).le htol (hc j) hm (hcz j) hmy (hz0 j) hy0
+  have hg := nnls_gap hw Z y β β'
+  have h0 : ∑ j, β j * score w Z y β j = 0 := sum_eq_zero fun j _ => by
+    by_cases hj : j ∈ P
+    · rw [h.ls.2 j hj, mul_zero]
+    · rw [h.ls.1 j hj, zero_mul]
+  have h1 : ∑ j, β' j * score w Z y β j ≤ tol * m * ∑ j, β' j * c j := by
+    rw [mul_sum]
+    exact sum_le_sum fun j _ => by
+      have := mul_le_mul_of_nonneg_left (hs j) (hβ' j)
+      calc β' j * score w Z y β j ≤ β' j * (tol * c j * m) := this
+        _ = tol * m * (β' j * c j) := by ring
+  rw [h0] at hg
+  linarith
+
+/-- Over the reals the bound reads `2 * tol * ‖y‖ * Σ β' j * ‖z_j‖`. -/
+theorem lh_stop_rel_gap_real {ι κ : Type*} [Fintype ι] [Fintype κ] {tol : ℝ} (htol : 0 ≤ tol)
+    {w : ι → ℝ} (hw : ∀ i, 0 ≤ w i) {Z : ι → κ → ℝ} {y : ι → ℝ} {P : Finset κ} {β : κ → ℝ}
+    (h : LHStopRel tol w Z y P β) {β' : κ → ℝ} (hβ' : NonNeg β') :
+    wrss w Z y β ≤ wrss w Z y β'
+      + 2 * tol * Real.sqrt (ny2 w y) * ∑ j, β' j * Real.sqrt (nz2 w Z j) := by
+  have hz0 : ∀ j, 0 ≤ nz2 w Z j := fun j =>
+    sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  have hy0 : 0 ≤ ny2 w y := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  exact lh_stop_rel_gap htol hw h (fun j => Real.sqrt_nonneg _) (Real.sqrt_nonneg _)
+    (fun j => (Real.sq_sqrt (hz0 j)).ge) (Real.sq_sqrt hy0).ge hβ'
+
+/-- With tolerance zero the relative stopping state is an exact solution. -/
+theorem lh_stop_rel_isNNLS {w : ι → K} (hw : ∀ i, 0 ≤ w i) {Z : ι → κ → K} {y : ι → K}
+    {P : Finset κ} {β : κ → K} (h : LHStopRel 0 w Z y P β) : IsNNLS w Z y β :=
+  ⟨h.nonNeg, fun β' hβ' => by
+    have := lh_stop_rel_gap (c := fun j => nz2 w Z j + 1) (m := ny2 w y + 1) le_rfl hw h
+      (fun j => by
+        have : 0 ≤ nz2 w Z j := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+        linarith)
+      (by have : 0 ≤ ny2 w y := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+          linarith)
+      (fun j => by
+        have : 0 ≤ nz2 w Z j := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+        nlinarith)
+      (by have : 0 ≤ ny2 w y := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+          nlinarith)
+      hβ'
+    simpa using this⟩
+
+/-! #### The relative rule does not depend on units
+
+Column `j` of `Z` is multiplied by `a j > 0` and the response by `b > 0`
+(for `meep()`: a change of units of the response multiplies it and every
+out-of-fold column by the same number). The solution is multiplied by
+`b / a j`, and so is every quantity the rule compares. -/
+
+theorem fit_unit (Z : ι → κ → K) (β : κ → K) {a : κ → K} (ha : ∀ j, 0 < a j) (b : K) (i : ι) :
+    fit (fun i j => a j * Z i j) (fun j => b / a j * β j) i = b * fit Z β i := by
+  unfold fit
+  rw [mul_sum]
+  exact sum_congr rfl fun j _ => by have := (ha j).ne'; field_simp
+
+theorem score_unit (w : ι → K) (Z : ι → κ → K) (y : ι → K) (β : κ → K) {a : κ → K}
+    (ha : ∀ j, 0 < a j) (b : K) (j : κ) :
+    score w (fun i j => a j * Z i j) (fun i => b * y i) (fun j => b / a j * β j) j
+      = a j * b * score w Z y β j := by
+  unfold score resid
+  simp only [fit_unit Z β ha b]
+  rw [mul_sum]
+  exact sum_congr rfl fun i _ => by ring
+
+theorem nz2_unit (w : ι → K) (Z : ι → κ → K) (a : κ → K) (j : κ) :
+    nz2 w (fun i j => a j * Z i j) j = a j ^ 2 * nz2 w Z j := by
+  unfold nz2; rw [mul_sum]; exact sum_congr rfl fun i _ => by ring
+
+theorem ny2_unit (w : ι → K) (y : ι → K) (b : K) :
+    ny2 w (fun i => b * y i) = b ^ 2 * ny2 w y := by
+  unfold ny2; rw [mul_sum]; exact sum_congr rfl fun i _ => by ring
+
+/-- **The relative test of the score does not depend on units.** -/
+theorem relSmall_unit (tol : K) (w : ι → K) (Z : ι → κ → K) (y : ι → K) (β : κ → K)
+    {a : κ → K} (ha : ∀ j, 0 < a j) {b : K} (hb : 0 < b) (j : κ) :
+    RelSmall tol w (fun i j => a j * Z i j) (fun i => b * y i) (fun j => b / a j * β j) j
+      ↔ RelSmall tol w Z y β j := by
+  unfold RelSmall
+  rw [score_unit w Z y β ha b, nz2_unit, ny2_unit]
+  have hab : 0 < a j * b := mul_pos (ha j) hb
+  have e : tol ^ 2 * (a j ^ 2 * nz2 w Z j * (b ^ 2 * ny2 w y))
+      = (a j * b) ^ 2 * (tol ^ 2 * (nz2 w Z j * ny2 w y)) := by ring
+  rw [e, mul_pow, mul_le_mul_iff_right₀ (pow_pos hab 2)]
+  constructor
+  · rintro (h | h)
+    · exact Or.inl (nonpos_of_mul_nonpos_right h hab)
+    · exact Or.inr h
+  · rintro (h | h)
+    · exact Or.inl (mul_nonpos_of_nonneg_of_nonpos hab.le h)
+    · exact Or.inr h
+
+/-- **The relative test of a coefficient does not depend on units.** -/
+theorem relPos_unit (tol : K) (w : ι → K) (Z : ι → κ → K) (y : ι → K) (β : κ → K)
+    {a : κ → K} (ha : ∀ j, 0 < a j) {b : K} (hb : 0 < b) (j : κ) :
+    RelPos tol w (fun i j => a j * Z i j) (fun i => b * y i) (fun j => b / a j * β j) j
+      ↔ RelPos tol w Z y β j := by
+  unfold RelPos
+  rw [nz2_unit, ny2_unit]
+  have haj := ha j
+  have hba : 0 < b / a j := div_pos hb haj
+  have e1 : tol ^ 2 * (b ^ 2 * ny2 w y) = b ^ 2 * (tol ^ 2 * ny2 w y) := by ring
+  have e2 : (b / a j * β j) ^ 2 * (a j ^ 2 * nz2 w Z j) = b ^ 2 * (β j ^ 2 * nz2 w Z j) := by
+    have := haj.ne'; field_simp
+  rw [e1, e2, mul_lt_mul_iff_right₀ (pow_pos hb 2), mul_pos_iff_of_pos_left hba]
+
+/-- **The set of states in which the loop may stop is equivariant**: `β` is
+a stopping state for `(Z, y)` exactly when `b / a j * β j` is one for the
+columns multiplied by `a j` and the response by `b`, with the same passive
+set and the same `tol`. With `a j = a` for all `j`: the solution is
+multiplied by `b / a`; with `a = b`, the change of units of `meep()`, it is
+unchanged. -/
+theorem lhStopRel_unit (tol : K) (w : ι → K) (Z : ι → κ → K) (y : ι → K) (P : Finset κ)
+    (β : κ → K) {a : κ → K} (ha : ∀ j, 0 < a j) {b : K} (hb : 0 < b) :
+    LHStopRel tol w (fun i j => a j * Z i j) (fun i => b * y i) P (fun j => b / a j * β j)
+      ↔ LHStopRel tol w Z y P β := by
+  have hba : ∀ j, 0 < b / a j := fun j => div_pos hb (ha j)
+  have hs : ∀ j, score w (fun i j => a j * Z i j) (fun i => b * y i) (fun j => b / a j * β j) j
+      = 0 ↔ score w Z y β j = 0 := fun j => by
+    rw [score_unit w Z y β ha b]
+    constructor
+    · intro h; rcases mul_eq_zero.mp h with h | h
+      · exact absurd h (mul_pos (ha j) hb).ne'
+      · exact h
+    · intro h; rw [h, mul_zero]
+  constructor
+  · rintro ⟨⟨h1, h2⟩, h3, h4⟩
+    refine ⟨⟨fun j hj => ?_, fun j hj => (hs j).mp (h2 j hj)⟩, fun j hj => ?_, fun j hj => ?_⟩
+    · rcases mul_eq_zero.mp (h1 j hj) with h | h
+      · exact absurd h (hba j).ne'
+      · exact h
+    · exact (mul_pos_iff_of_pos_left (hba j)).mp (h3 j hj)
+    · exact (relSmall_unit tol w Z y β ha hb j).mp (h4 j hj)
+  · rintro ⟨⟨h1, h2⟩, h3, h4⟩
+    refine ⟨⟨fun j hj => ?_, fun j hj => (hs j).mpr (h2 j hj)⟩, fun j hj => ?_, fun j hj => ?_⟩
+    · show b / a j * β j = 0
+      rw [h1 j hj, mul_zero]
+    · exact mul_pos (hba j) (h3 j hj)
+    · exact (relSmall_unit tol w Z y β ha hb j).mpr (h4 j hj)
+
+/-- The change of units of `meep()`: response and every column multiplied by
+the same `a > 0`. The stopping states, and so the weights, are the same. -/
+theorem lhStopRel_scale (tol : K) (w : ι → K) (Z : ι → κ → K) (y : ι → K) (P : Finset κ)
+    (β : κ → K) {a : K} (ha : 0 < a) :
+    LHStopRel tol w (fun i j => a * Z i j) (fun i => a * y i) P β ↔ LHStopRel tol w Z y P β := by
+  have h := lhStopRel_unit tol w Z y P β (a := fun _ => a) (fun _ => ha) ha
+  have e : (fun j => a / a * β j) = β := by funext j; rw [div_self ha.ne', one_mul]
+  rwa [e] at h
+
+/-- Weighted Cauchy-Schwarz without square roots. -/
+theorem wsum_mul_sq_le {w : ι → K} (hw : ∀ i, 0 ≤ w i) (f g : ι → K) :
+    (∑ i, w i * f i * g i) ^ 2 ≤ (∑ i, w i * f i ^ 2) * ∑ i, w i * g i ^ 2 := by
+  set A := ∑ i, w i * f i ^ 2
+  set B := ∑ i, w i * g i ^ 2
+  set C := ∑ i, w i * f i * g i
+  have hA : 0 ≤ A := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  have hB : 0 ≤ B := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  have key : ∀ s t : K, 0 ≤ s ^ 2 * A - 2 * s * t * C + t ^ 2 * B := by
+    intro s t
+    have : s ^ 2 * A - 2 * s * t * C + t ^ 2 * B = ∑ i, w i * (s * f i - t * g i) ^ 2 := by
+      simp only [A, B, C, mul_sum, ← sum_sub_distrib, ← sum_add_distrib]
+      exact sum_congr rfl fun i _ => by ring
+    rw [this]
+    exact sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  by_cases hB0 : B = 0
+  · rw [hB0]
+    have hC : C = 0 := by
+      by_contra hne
+      have h3 := key 1 ((A + 1) / C)
+      rw [hB0] at h3
+      have e : 2 * 1 * ((A + 1) / C) * C = 2 * (A + 1) := by field_simp
+      rw [e] at h3
+      linarith
+    rw [hC]; simp
+  · have hBpos : 0 < B := lt_of_le_of_ne hB (Ne.symm hB0)
+    have h := key B C
+    have : 0 ≤ B * (A * B - C ^ 2) := by nlinarith
+    have := nonneg_of_mul_nonneg_right this hBpos
+    linarith
+
 /-- A least-squares solution on `P` is at least as good as every vector
 that is zero outside `P`. -/
 theorem lsOn_min {w : ι → K} (hw : ∀ i, 0 ≤ w i) {Z : ι → κ → K} {y : ι → K}
@@ -272,6 +529,76 @@ theorem lh_enter_pos {w : ι → K} (hw : ∀ i, 0 ≤ w i) {Z : ι → κ → K
   by_contra hneg
   have : z j * s ≤ 0 := mul_nonpos_of_nonpos_of_nonneg (not_lt.mp hneg) hs.le
   linarith
+
+/-- **The two relative rules fit together.** If column `j` outside the
+passive set fails the relative test of the score (so it enters), its
+coefficient in the least-squares solution on the enlarged set passes the
+relative test of a coefficient with the same `tol`: in exact arithmetic the
+variable that enters is never thrown out again at once. With the absolute
+tolerance this was false for a column of norm above one. -/
+theorem lh_enter_rel {tol : K} {w : ι → K} (hw : ∀ i, 0 ≤ w i) {Z : ι → κ → K} {y : ι → K}
+    {P : Finset κ} {β z : κ → K} (hβ : LSOn w Z y P β) {j : κ} (hj : j ∉ P)
+    (hs : ¬ RelSmall tol w Z y β j) (hz : LSOn w Z y (insert j P) z) :
+    RelPos tol w Z y z j := by
+  unfold RelSmall at hs
+  rw [not_or, not_le, not_le] at hs
+  obtain ⟨hs0, hs2⟩ := hs
+  have hzj : 0 < z j := (lh_enter_pos hw hβ hj hs0 hz).2
+  set s := score w Z y β j with hsdef
+  set Q := ∑ i, w i * fit Z (z - β) i ^ 2 with hQ
+  -- `z j * s = Q`
+  have hd1 := Ols.wrss_diff w Z y β z
+  have hd2 := Ols.wrss_diff w Z y z β
+  have h3 : ∑ k, (z - β) k * score w Z y β k = z j * s := by
+    rw [sum_eq_single j]
+    · simp [hsdef, hβ.1 j hj]
+    · intro k _ hk
+      by_cases hkP : k ∈ P
+      · rw [hβ.2 k hkP, mul_zero]
+      · have hk' : k ∉ insert j P := by rw [mem_insert, not_or]; exact ⟨hk, hkP⟩
+        rw [Pi.sub_apply, hz.1 k hk', hβ.1 k hkP, sub_zero, zero_mul]
+    · intro h; exact absurd (mem_univ j) h
+  have h4 : ∑ k, (β - z) k * score w Z y z k = 0 := sum_eq_zero fun k _ => by
+    by_cases hk : k ∈ insert j P
+    · rw [hz.2 k hk, mul_zero]
+    · have hkP : k ∉ P := fun h => hk (mem_insert_of_mem h)
+      rw [Pi.sub_apply, hz.1 k hk, hβ.1 k hkP, sub_zero, zero_mul]
+  have h5 : ∑ i, w i * fit Z (β - z) i ^ 2 = Q := by
+    rw [hQ]
+    exact sum_congr rfl fun i _ => by rw [Ols.fit_sub, Ols.fit_sub]; ring
+  rw [h3] at hd1
+  rw [h4, h5] at hd2
+  have hzs : z j * s = Q := by linarith
+  -- `s = Σ w Z_ij fit (z - β)`, because the score of `z` vanishes at `j`
+  have hsc : s = ∑ i, w i * Z i j * fit Z (z - β) i := by
+    have h0 : score w Z y z j = 0 := hz.2 j (mem_insert_self j P)
+    have : score w Z y z j = s - ∑ i, w i * Z i j * fit Z (z - β) i := by
+      rw [hsdef]
+      unfold score
+      rw [← sum_sub_distrib]
+      exact sum_congr rfl fun i _ => by rw [Ols.resid_sub Z y β z i]; ring
+    linarith
+  have hcs : s ^ 2 ≤ nz2 w Z j * Q := by
+    rw [hsc]
+    have := wsum_mul_sq_le hw (fun i => Z i j) (fun i => fit Z (z - β) i)
+    simpa [nz2, hQ] using this
+  have hn0 : 0 ≤ nz2 w Z j := sum_nonneg fun i _ => mul_nonneg (hw i) (sq_nonneg _)
+  rw [← hzs] at hcs
+  have hle : s ≤ nz2 w Z j * z j := by
+    have : s * s ≤ s * (nz2 w Z j * z j) := by nlinarith
+    exact le_of_mul_le_mul_left this hs0
+  have hnpos : 0 < nz2 w Z j := by
+    rcases hn0.lt_or_eq with h | h
+    · exact h
+    · rw [← h, zero_mul] at hle; exact absurd hs0 (not_lt.mpr hle)
+  refine ⟨hzj, ?_⟩
+  have h6 : s ^ 2 ≤ (nz2 w Z j * z j) ^ 2 := pow_le_pow_left₀ hs0.le hle 2
+  have h7 : nz2 w Z j * (tol ^ 2 * ny2 w y) < nz2 w Z j * (z j ^ 2 * nz2 w Z j) := by
+    calc nz2 w Z j * (tol ^ 2 * ny2 w y) = tol ^ 2 * (nz2 w Z j * ny2 w y) := by ring
+      _ < s ^ 2 := hs2
+      _ ≤ (nz2 w Z j * z j) ^ 2 := h6
+      _ = nz2 w Z j * (z j ^ 2 * nz2 w Z j) := by ring
+  exact lt_of_mul_lt_mul_left h7 hn0
 
 /-- The point the inner loop steps back to: `w + alpha * (z - w)`. -/
 def stepBack (α : K) (β z : κ → K) : κ → K := fun k => β k + α * (z k - β k)

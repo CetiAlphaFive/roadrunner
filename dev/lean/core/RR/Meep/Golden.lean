@@ -23,6 +23,11 @@ import RR.Meep.Simple
 * `exG`: dealing folds along a shuffled order.
 * `exH`: a row with a missing prediction.
 * `exI`: an isotonic regression and the calibration map.
+* `exJ`: a change of units: the relative stopping rule of `.meep_nnls()`
+  accepts the solution in both units; an absolute tolerance accepts the zero
+  vector in the small units.
+* `exK`: a fold vector with clusters: one that keeps them together, one that
+  does not.
 
 The same numbers are in `tests/testthat/data/lean-meep-golden.R`, and the
 package tests require `meep()` and its internal functions to reproduce them.
@@ -568,6 +573,103 @@ theorem exI.isIso : IsIso exI.y exI.yf := by
     hg (show (0 : Fin 6) ≤ 1 by decide), hg (show (1 : Fin 6) ≤ 2 by decide), hg (show (2 : Fin 6) ≤ 3 by decide), hg (show (3 : Fin 6) ≤ 4 by decide), hg (show (4 : Fin 6) ≤ 5 by decide)]
 
 theorem exI.cal_eq : ∀ k, calibrate exI.xs exI.yf (1/1000) (999/1000) (exI.newp k) = exI.cal k := by
+  decide +kernel
+
+/-! ### Example `exJ`: units and the stopping rule -/
+
+def exJ.w : Fin 3 → ℚ := ![1, 1, 1]
+def exJ.Z : Fin 3 → Fin 2 → ℚ := ![![1, 1], ![2, 1], ![3, 1]]
+def exJ.y : Fin 3 → ℚ := ![1, 2, 3]
+def exJ.β : Fin 2 → ℚ := ![1, 0]
+def exJ.v : Fin 2 → ℚ := ![1, 0]
+def exJ.pred : Fin 3 → ℚ := ![1, 2, 3]
+def exJ.res : Fin 3 → ℚ := ![0, 0, 0]
+def exJ.perf : Fin 2 → ℚ := ![0, 5/3]
+
+theorem exJ.kkt : NNKKT exJ.w exJ.Z exJ.y exJ.β := by
+  unfold NNKKT; decide +kernel
+
+theorem exJ.isNNLS : IsNNLS exJ.w exJ.Z exJ.y exJ.β :=
+  (isNNLS_iff_kkt (by decide +kernel)).mpr exJ.kkt
+
+theorem exJ.stackW_eq : stackW univ exJ.β = exJ.v := by decide +kernel
+
+theorem exJ.pred_eq : ∀ i, applyW (fun j => some (exJ.Z i j)) exJ.v = some (exJ.pred i) := by
+  decide +kernel
+
+theorem exJ.fit_eq : Ols.fit exJ.Z exJ.v = exJ.pred := by decide +kernel
+
+theorem exJ.res_eq : residual exJ.y exJ.pred = exJ.res := by decide +kernel
+
+theorem exJ.perf_eq : ∀ j, mse exJ.w exJ.y (fun i => exJ.Z i j) = exJ.perf j := by
+  decide +kernel
+
+theorem exJ.best : IsBest (fun j => ((exJ.perf j : ℚ) : WithTop ℚ)) 0 := by
+  unfold IsBest; decide +kernel
+
+theorem exJ.wrss_raw : Ols.wrss exJ.w exJ.Z exJ.y exJ.β = 0 := by decide +kernel
+
+theorem exJ.wrss_norm : Ols.wrss exJ.w exJ.Z exJ.y exJ.v = 0 := by decide +kernel
+
+def exJ.scale : ℚ := 1/1000000
+def exJ.tol : ℚ := 1/10000000000
+/-- The same problem in units a million times smaller. -/
+def exJ.s.Z : Fin 3 → Fin 2 → ℚ := fun i j => exJ.scale * exJ.Z i j
+def exJ.s.y : Fin 3 → ℚ := fun i => exJ.scale * exJ.y i
+
+/-- In the original units the loop stops at the solution, with the relative
+tolerance of `.meep_nnls()`. -/
+theorem exJ.stop : LHStopRel exJ.tol exJ.w exJ.Z exJ.y {0} exJ.β :=
+  ⟨⟨by unfold SuppIn; decide +kernel, by decide +kernel⟩, by decide +kernel,
+    by unfold RelSmall; decide +kernel⟩
+
+/-- So it does in the small units (`lhStopRel_scale`). -/
+theorem exJ.s.stop : LHStopRel exJ.tol exJ.w exJ.s.Z exJ.s.y {0} exJ.β :=
+  (lhStopRel_scale exJ.tol exJ.w exJ.Z exJ.y {0} exJ.β (by decide +kernel)).mpr exJ.stop
+
+/-- The zero vector, with which the loop starts, is not a stopping state in
+either units. -/
+theorem exJ.zero_not_stop : ¬ LHStopRel exJ.tol exJ.w exJ.Z exJ.y ∅ 0 ∧
+    ¬ LHStopRel exJ.tol exJ.w exJ.s.Z exJ.s.y ∅ 0 := by
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have := h.small 0 (by decide)
+    revert this; unfold RelSmall; decide +kernel
+  · have := h.small 0 (by decide)
+    revert this; unfold RelSmall; decide +kernel
+
+/-- **An absolute tolerance depends on units**: with the fixed `1e-10` the
+package used before, the zero vector is a stopping state in the small units
+(every score is below the tolerance), and it is not in the original units.
+`.meep_nnls()` returned zero there and `meep()` fell back to equal weights. -/
+theorem exJ.absolute_depends_on_units :
+    LHStop exJ.tol exJ.w exJ.s.Z exJ.s.y ∅ 0 ∧ ¬ LHStop exJ.tol exJ.w exJ.Z exJ.y ∅ 0 := by
+  refine ⟨⟨⟨by unfold SuppIn; decide +kernel, by decide +kernel⟩, by decide +kernel,
+    by decide +kernel⟩, fun h => ?_⟩
+  have := h.small 0 (by decide)
+  revert this; decide +kernel
+
+/-- The entering column passes the relative test of a coefficient
+(`lh_enter_rel`), here checked directly. -/
+theorem exJ.relPos : RelPos exJ.tol exJ.w exJ.Z exJ.y exJ.β 0 ∧
+    RelPos exJ.tol exJ.w exJ.s.Z exJ.s.y exJ.β 0 := by
+  unfold RelPos; decide +kernel
+
+/-! ### Example `exK`: a fold vector and clusters -/
+
+def exK.cl : Fin 6 → Fin 3 := ![0, 0, 1, 1, 2, 2]
+def exK.good : Fin 6 → Fin 2 := ![0, 0, 1, 1, 0, 0]
+def exK.bad : Fin 6 → Fin 2 := ![0, 1, 0, 1, 0, 1]
+
+/-- These folds keep the clusters together: `meep()` goes on. -/
+theorem exK.good_respects : RespectsClusters exK.cl exK.good := by
+  unfold RespectsClusters; decide +kernel
+
+/-- These do not (cluster 0 is in both folds): `meep()` stops. -/
+theorem exK.bad_splits : ¬ RespectsClusters exK.cl exK.bad := by
+  unfold RespectsClusters; decide +kernel
+
+/-- Row 1, of the cluster of row 0, trains the model that predicts row 0. -/
+theorem exK.bad_leak : exK.cl 0 = exK.cl 1 ∧ (1 : Fin 6) ∈ trainRows exK.bad univ (exK.bad 0) := by
   decide +kernel
 
 end RR.Meep

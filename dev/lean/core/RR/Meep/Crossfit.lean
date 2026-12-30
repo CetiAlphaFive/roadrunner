@@ -27,7 +27,9 @@ This file proves
   own fold are changed in any way; `oofMat_honest`: so is every column of the
   matrix;
 * `oof_honest_cluster`: when folds keep clusters together, it does not depend
-  on any row of `i`'s cluster;
+  on any row of `i`'s cluster; `respectsClusters_iff`, `oof_cluster_leak`:
+  what `meep()` checks for a fold vector given together with `cluster`, and
+  that the condition is needed;
 * `tuned_not_honest`: with settings chosen on all rows (`tune = "once"`) that
   is no longer so in general, as the documentation says;
 * `oof_relabel`, `oof_rowEquiv`, `oof_equivariant`: fold labels and the order
@@ -120,6 +122,50 @@ theorem oof_honest_cluster {γ : Type*} {L : Learner ι D α P} (hL : L.Local) {
     (i : ι) (hd : ∀ j, cl j ≠ cl i → d j = d' j) :
     oof L f rows d x i = oof L f rows d' x i :=
   oof_honest hL f x i (fun j hj => hd j fun h => hj (hf j i h)) (fun _ _ => Iff.rfl)
+
+/-- **What `meep()` checks when it is given both a fold vector and
+`cluster`**: the folds keep clusters together exactly when no row has a row
+of its own cluster among the training rows of its fold. -/
+theorem respectsClusters_iff [Fintype ι] {γ : Type*} (cl : ι → γ) (f : ι → φ) :
+    RespectsClusters cl f ↔ ∀ i j, cl i = cl j → j ∉ trainRows f univ (f i) := by
+  unfold RespectsClusters trainRows
+  constructor
+  · intro h i j hc hj
+    exact (mem_filter.mp hj).2 (h j i hc.symm)
+  · intro h i j hc
+    by_contra hne
+    exact h j i hc.symm (mem_filter.mpr ⟨mem_univ i, hne⟩)
+
+/-- The learner that hands back the data of its training rows. -/
+def recallL : Learner ι D α (ι → Option D) := fun s d _ j => if j ∈ s then some (d j) else none
+
+theorem recallL_local : (recallL : Learner ι D α (ι → Option D)).Local := fun s d d' h => by
+  funext x j
+  unfold recallL
+  split_ifs with hj
+  · rw [h j hj]
+  · rfl
+
+/-- **The condition is needed**: when rows `i` and `j` of one cluster are in
+different folds (and at least two rows train the model for `i`'s fold), there
+is a learner that uses its training rows only whose out-of-fold prediction of
+row `i` changes when the data of row `j` alone change. So with folds that
+split a cluster the guarantee of `oof_honest_cluster` is lost, and `meep()`
+stops instead of going on. -/
+theorem oof_cluster_leak [Fintype ι] {γ : Type*} {cl : ι → γ} {f : ι → φ} {i j : ι}
+    (hc : cl i = cl j) (hf : f j ≠ f i) (h2 : 2 ≤ (trainRows f univ (f i)).card)
+    {d d' : ι → D} (hd : d j ≠ d' j) (x : ι → α) :
+    (∀ k, cl k ≠ cl i → d k = d' k) →
+      oof (recallL : Learner ι D α (ι → Option D)) f univ d x i
+        ≠ oof (recallL : Learner ι D α (ι → Option D)) f univ d' x i := by
+  intro _ h
+  unfold oof at h
+  rw [ite_eq_right (not_lt.mpr h2), ite_eq_right (not_lt.mpr h2)] at h
+  have hj : j ∈ trainRows f univ (f i) := mem_filter.mpr ⟨mem_univ j, hf⟩
+  have := congrFun (Option.some.inj h) j
+  unfold recallL at this
+  rw [ite_eq_left hj, ite_eq_left hj] at this
+  exact hd (Option.some.inj this)
 
 /-! ### Settings chosen on all rows -/
 

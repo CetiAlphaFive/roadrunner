@@ -56,7 +56,9 @@ as they are.}
 gives an outcome-only fit (no \code{d_hat_oof}, no arm models).}
 
 \item{folds}{Either a single integer \code{K} (number of folds), or a
-length-n integer vector of fold ids that is honored verbatim.}
+length-n integer vector of fold ids that is honored verbatim. Given
+together with \code{cluster}, a fold vector must keep every cluster in one
+fold (see \code{cluster}).}
 
 \item{learners}{Character subset of \code{c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "tabpfn")} (see \emph{Learners by name}), or a named list of adapter closures
 (extensibility hook). The default is
@@ -92,8 +94,9 @@ resolve to the same learner). Cannot be combined with a custom list of
 \code{learners}.}
 
 \item{ensemble}{How to combine learners: \code{"stack"} (non-negative least
-squares on the OOF matrix), \code{"average"} (equal weights), or \code{"best"}
-(pick the single lowest-OOF-loss learner). If a learner fails on some
+squares on the OOF matrix, the coefficients then divided by their sum;
+see \emph{What is honest, and the stacking weights}), \code{"average"} (equal
+weights), or \code{"best"} (pick the single lowest-OOF-loss learner). If a learner fails on some
 folds and \code{"stack"} gives every learner that predicted a row zero weight,
 those out-of-fold values are \code{NA} and \code{meep()} warns (only when a learner
 fit failed for that nuisance; rows dropped by \code{na.action = "omit"} do not
@@ -165,7 +168,15 @@ mandatory: isotonic regression emits exactly 0 / 1 in its end blocks,
 which would let an inverse-propensity weight blow up.}
 
 \item{cluster}{Optional length-n grouping vector. Folds are assigned at
-the cluster level so each cluster lands entirely within one fold.}
+the cluster level so each cluster lands entirely within one fold. When
+\code{folds} is a vector, it is checked instead: it must be constant within
+every cluster, and \code{meep()} stops, naming a cluster, when it is not
+(otherwise rows of a cluster would train the model that predicts the
+others). The clusters are also passed to the tuning by \code{\link[=rr_tune]{rr_tune()}}
+(\code{ares} and \code{krls} by default, every tuned learner with \code{tune.control}),
+which keeps them together in its own folds; the cross-validation that
+\code{bgam} and \code{plda} run inside their own fit when no \code{tune.control} is
+given does not know about them.}
 
 \item{weights}{Optional length-n case weights, forwarded to every base
 fit and into the NNLS stacking objective. Not supported by \code{plda} or
@@ -290,8 +301,45 @@ predictions are meant to be handed to a downstream DML estimator or to
 prediction matrix already comes from a model that never saw the row it
 predicts, the stacking ensemble (\code{ensemble = "stack"}) can fit
 non-negative least squares directly on that matrix without a second
-layer of nesting -- leakage is already purged column-wise.
+layer of nesting -- leakage is already purged column-wise. What that does
+and does not give is in \emph{What is honest, and the stacking weights}.
 }
+\section{What is honest, and the stacking weights}{
+
+Each \strong{column} of an out-of-fold matrix is honest: with \code{tune = "none"} or
+\code{"per_fold"}, a learner's prediction for a row does not change when the
+responses, weights or predictors of the rows of that row's fold are changed
+(with \code{cluster}: of any row of its cluster).
+\itemize{
+\item \code{tune = "once"} (the default) chooses the settings from \strong{all} rows,
+the row being predicted included, and then uses them in every fold. A
+row's response can therefore reach its own out-of-fold prediction through
+the settings chosen, and the statement above no longer holds exactly. Use
+\code{"per_fold"} or \code{"none"} when it must.
+\item The \strong{combination} is fitted on all rows. The weights of
+\code{ensemble = "stack"}, the choice of \code{ensemble = "best"} and the isotonic
+calibration are computed from the whole out-of-fold matrix and every
+response, so \code{y_hat_oof} for a row depends on that row's own response
+through these few numbers, although every column is honest.
+\item The guard against absurd predictions (see \emph{Graceful degradation}) compares
+with the largest absolute response over all rows, so it also looks at the
+responses of the fold being predicted.
+}
+
+The stacking weights are the non-negative least-squares coefficients of the
+response on the out-of-fold columns (no intercept, squared error also for a
+binomial nuisance), \strong{divided by their sum}. Before that division the
+stack fits the out-of-fold data at least as well as every single learner
+and every average of learners. After it that need not be so: a learner that
+predicts twice the response gets the coefficient 1/2 and then the weight 1,
+and the stack is worse in sample than another learner that would have done
+better alone. \verb{$learner_cv_perf} shows each learner's loss for comparison.
+The weights do not depend on the units of the response (multiplying a
+continuous \code{y} or \code{treatment} by a positive number leaves them unchanged up
+to rounding, as far as the learners themselves follow the change of units),
+but they do change when a constant is added to it.
+}
+
 \section{Family auto-detection}{
 
 When \code{family} is \code{NULL}, a binary \code{y} (exactly two distinct values)
@@ -322,8 +370,11 @@ the resulting hyperparameters, and refit those frozen settings within
 every fold. Standard DML practice: fit honesty (cross-fitting) is what
 protects inference; freezing hyperparameters is a deliberate, second-
 order compromise.
-\item \code{"per_fold"} -- tune independently inside every fold. Purist
-option; slower.
+The settings are chosen from all rows, so with \code{"once"} an out-of-fold
+prediction is not strictly independent of the responses of its own fold
+(see \emph{What is honest, and the stacking weights}).
+\item \code{"per_fold"} -- tune independently inside every fold, on the training
+rows of that fold only. Purist option; slower.
 \item \code{"none"} -- the fast path. Call \code{\link[=ares]{ares()}} and \code{\link[=krls]{krls()}} with their own
 default arguments (plus anything passed via \code{ares_args} / \code{krls_args}).
 Nothing is tuned; \code{bgam} runs \code{mstop_max} (300) steps unless \code{bgam_args} has \code{mstop}.
@@ -584,7 +635,8 @@ fold, \code{meep()} stops.
 
 Nothing a learner returns can abort the stacking step. An out-of-fold
 prediction that is non-finite, or absurdly large (more than 1e6 times the
-largest absolute response, at least 1), is set to \code{NA} and the learner is
+largest absolute response over all rows of the nuisance, at least 1e6), is
+set to \code{NA} and the learner is
 named in \verb{$fold_failures} (reason beginning "predict:"), so a misbehaving
 learner is visible rather than quietly down-weighted. If the non-negative
 least-squares solve of \code{ensemble = "stack"} still fails, \code{meep()} warns,
