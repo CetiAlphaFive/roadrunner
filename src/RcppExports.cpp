@@ -1137,6 +1137,37 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// hal_design_cpp
+Rcpp::List hal_design_cpp(const Rcpp::NumericMatrix& x, const Rcpp::List& cols, const Rcpp::List& knots, int order, bool reduce, int nthreads);
+RcppExport SEXP _roadrunner_hal_design_cpp(SEXP xSEXP, SEXP colsSEXP, SEXP knotsSEXP, SEXP orderSEXP, SEXP reduceSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type cols(colsSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type knots(knotsSEXP);
+    Rcpp::traits::input_parameter< int >::type order(orderSEXP);
+    Rcpp::traits::input_parameter< bool >::type reduce(reduceSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(hal_design_cpp(x, cols, knots, order, reduce, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// hal_dense_cpp
+Rcpp::NumericMatrix hal_dense_cpp(const Rcpp::IntegerVector& i, const Rcpp::NumericVector& p, const Rcpp::NumericVector& x, int n, int nthreads);
+RcppExport SEXP _roadrunner_hal_dense_cpp(SEXP iSEXP, SEXP pSEXP, SEXP xSEXP, SEXP nSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type i(iSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type p(pSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(hal_dense_cpp(i, p, x, n, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // krls_kernel_cpp
 NumericMatrix krls_kernel_cpp(const NumericMatrix& X, const NumericVector& sigma_vec, int kernel_type, double kernel_c);
 RcppExport SEXP _roadrunner_krls_kernel_cpp(SEXP XSEXP, SEXP sigma_vecSEXP, SEXP kernel_typeSEXP, SEXP kernel_cSEXP) {
@@ -1885,6 +1916,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_frf_cpp_harrell_c", (DL_FUNC) &_roadrunner_frf_cpp_harrell_c, 3},
     {"_roadrunner_frf_cpp_surv_grf_predict", (DL_FUNC) &_roadrunner_frf_cpp_surv_grf_predict, 15},
     {"_roadrunner_frf_cpp_w4_perm", (DL_FUNC) &_roadrunner_frf_cpp_w4_perm, 4},
+    {"_roadrunner_hal_design_cpp", (DL_FUNC) &_roadrunner_hal_design_cpp, 6},
+    {"_roadrunner_hal_dense_cpp", (DL_FUNC) &_roadrunner_hal_dense_cpp, 5},
     {"_roadrunner_krls_kernel_cpp", (DL_FUNC) &_roadrunner_krls_kernel_cpp, 4},
     {"_roadrunner_krls_kernel_pred_cpp", (DL_FUNC) &_roadrunner_krls_kernel_pred_cpp, 5},
     {"_roadrunner_krls_eig_cpp", (DL_FUNC) &_roadrunner_krls_eig_cpp, 2},

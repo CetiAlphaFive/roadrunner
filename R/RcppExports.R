@@ -257,6 +257,14 @@ frf_cpp_w4_perm <- function(seed, which, c, n) {
     .Call(`_roadrunner_frf_cpp_w4_perm`, seed, which, c, n)
 }
 
+hal_design_cpp <- function(x, cols, knots, order, reduce, nthreads = 1L) {
+    .Call(`_roadrunner_hal_design_cpp`, x, cols, knots, order, reduce, nthreads)
+}
+
+hal_dense_cpp <- function(i, p, x, n, nthreads = 1L) {
+    .Call(`_roadrunner_hal_dense_cpp`, i, p, x, n, nthreads)
+}
+
 krls_kernel_cpp <- function(X, sigma_vec, kernel_type = 0L, kernel_c = 1.0) {
     .Call(`_roadrunner_krls_kernel_cpp`, X, sigma_vec, kernel_type, kernel_c)
 }
