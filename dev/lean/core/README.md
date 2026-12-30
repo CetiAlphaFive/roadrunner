@@ -24,6 +24,7 @@ accuracy work something fixed to check against.
 | `krls()` | `RR/Krls/` | [README-krls.md](README-krls.md) | `tests/testthat/test-lean-krls.R` |
 | `cart()` (and the general tree definitions) | `RR/Cart/` | [README-cart.md](README-cart.md) | `tests/testthat/test-lean-cart.R` |
 | `ferns()` | `RR/Ferns/` | [README-ferns.md](README-ferns.md) | `tests/testthat/test-lean-ferns.R` |
+| `frf()` (regression, classification and probability forests) | `RR/Frf/` | [README-frf.md](README-frf.md) | `tests/testthat/test-lean-frf.R` |
 
 ## Layout
 
