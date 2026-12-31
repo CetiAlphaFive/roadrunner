@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9108</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9109</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -32,6 +32,19 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9109" id="roadrunner-0009109">roadrunner 0.0.0.9109<a class="anchor" aria-label="anchor" href="#roadrunner-0009109"></a></h2>
+<div class="section level3">
+<h3 id="faster-survival-and-quantile-forests-ares-and-sparse-enet-0-0-0-9109">Faster survival and quantile forests, <code>ares()</code> and sparse <code>enet()</code>
+<a class="anchor" aria-label="anchor" href="#faster-survival-and-quantile-forests-ares-and-sparse-enet-0-0-0-9109"></a></h3>
+<ul><li>
+<strong>Survival forests</strong> (<code><a href="../reference/survival_frf.html">survival_frf()</a></code> and <code><a href="../reference/frf.html">frf()</a></code> with a survival outcome) <strong>and <code><a href="../reference/quantile_frf.html">quantile_frf()</a></code></strong> search their splits faster. The thresholds of a predictor are visited on radix-sorted codes; the two sums of the logrank statistic are followed from row to row in <code>O(log K)</code> for <code>K</code> event times, and the full statistic, which costs <code>O(K)</code>, is computed only where it can reach the best split so far. Quantile forests keep their class counts as integers. The forests are the same as before, bit for bit. Predictors with missing values take the search used before.</li>
+<li>
+<strong><code><a href="../reference/ares.html">ares()</a></code></strong> keeps the sums of the knot search between forward steps, so a pair of a term and a predictor that is scanned again only adds the basis columns that are new. The sums take at most about 256 MB; pairs beyond that are scanned from the start. Fits are the same as before, bit for bit.</li>
+<li>
+<strong><code><a href="../reference/enet.html">enet()</a></code>, <code><a href="../reference/lasso.html">lasso()</a></code> and <code><a href="../reference/lasso.html">ridge()</a></code> with a sparse <code>x</code> and a continuous outcome</strong> solve designs of up to 1,024 columns on their cross products (256 before) when at least <code>p / 8</code> cells per column are nonzero, and form the products row by row. Above 256 columns coefficients can differ from before within the convergence tolerance.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9108" id="roadrunner-0009108">roadrunner 0.0.0.9108<a class="anchor" aria-label="anchor" href="#roadrunner-0009108"></a></h2>
 <div class="section level3">

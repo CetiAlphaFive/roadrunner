@@ -1,5 +1,38 @@
 # Changelog
 
+## roadrunner 0.0.0.9109
+
+### Faster survival and quantile forests, `ares()` and sparse `enet()`
+
+- **Survival forests**
+  ([`survival_frf()`](https://cetialphafive.github.io/roadrunner/reference/survival_frf.md)
+  and
+  [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
+  with a survival outcome) **and
+  [`quantile_frf()`](https://cetialphafive.github.io/roadrunner/reference/quantile_frf.md)**
+  search their splits faster. The thresholds of a predictor are visited
+  on radix-sorted codes; the two sums of the logrank statistic are
+  followed from row to row in `O(log K)` for `K` event times, and the
+  full statistic, which costs `O(K)`, is computed only where it can
+  reach the best split so far. Quantile forests keep their class counts
+  as integers. The forests are the same as before, bit for bit.
+  Predictors with missing values take the search used before.
+- **[`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md)**
+  keeps the sums of the knot search between forward steps, so a pair of
+  a term and a predictor that is scanned again only adds the basis
+  columns that are new. The sums take at most about 256 MB; pairs beyond
+  that are scanned from the start. Fits are the same as before, bit for
+  bit.
+- **[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),
+  [`lasso()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+  and
+  [`ridge()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md)
+  with a sparse `x` and a continuous outcome** solve designs of up to
+  1,024 columns on their cross products (256 before) when at least
+  `p / 8` cells per column are nonzero, and form the products row by
+  row. Above 256 columns coefficients can differ from before within the
+  convergence tolerance.
+
 ## roadrunner 0.0.0.9108
 
 ### Three more fixes from the Lean specifications
