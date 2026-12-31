@@ -131,8 +131,25 @@ bool TreeBuilder::surv_node(const uint32_t* rows, uint32_t m) {
     for (uint32_t i = 0; i < m; ++i)
       if (st[rows[i]] == 1) X.ev.push_back(static_cast<uint32_t>(tix[rows[i]]));
   }
-  std::sort(X.ev.begin(), X.ev.end());
-  X.ev.erase(std::unique(X.ev.begin(), X.ev.end()), X.ev.end());
+  // The distinct event times and the level of every grid time: by marking the grid when it
+  // is short for the node, by sorting otherwise.
+  const bool grid = D + 1 <= 4 * static_cast<uint64_t>(m);
+  if (grid) {
+    X.lev.assign(static_cast<size_t>(D) + 1, 0);
+    for (uint32_t a : X.ev) X.lev[a] = 1;
+    X.ev.clear();
+    uint32_t run_g = 0;
+    for (uint32_t a = 0; a <= D; ++a) {
+      if (X.lev[a]) {
+        X.ev.push_back(a);
+        ++run_g;
+      }
+      X.lev[a] = run_g;
+    }
+  } else {
+    std::sort(X.ev.begin(), X.ev.end());
+    X.ev.erase(std::unique(X.ev.begin(), X.ev.end()), X.ev.end());
+  }
   const uint32_t K = static_cast<uint32_t>(X.ev.size());
   if (K == 0 || (grf && K <= 1)) return true;
   X.K = K;
@@ -142,7 +159,8 @@ bool TreeBuilder::surv_node(const uint32_t* rows, uint32_t m) {
   for (uint32_t i = 0; i < m; ++i) {
     const uint32_t r = rows[i];
     const uint32_t a = static_cast<uint32_t>(tix[r]);
-    const uint32_t g = static_cast<uint32_t>(std::upper_bound(X.ev.begin(), X.ev.end(), a) - X.ev.begin());
+    const uint32_t g = grid ? X.lev[a]
+                            : static_cast<uint32_t>(std::upper_bound(X.ev.begin(), X.ev.end(), a) - X.ev.begin());
     const uint8_t e = grf ? static_cast<uint8_t>(st[r] == 1) : static_cast<uint8_t>(st[r] == 1 && a < D);
     const uint32_t w = w_[r];
     X.g[i] = g;
@@ -183,6 +201,16 @@ bool TreeBuilder::surv_node(const uint32_t* rows, uint32_t m) {
   } else {
     for (uint32_t t = 1; t <= K; ++t)
       X.lam[t] = X.lam[t - 1] + static_cast<double>(X.dN[t]) / X.Yd[t];
+  }
+  X.C.assign(K + 1, 0.0);
+  X.CY.assign(K + 1, 0.0);
+  X.wmax = 1;
+  for (uint32_t i = 0; i < m; ++i) X.wmax = std::max(X.wmax, X.w[i]);
+  for (uint32_t t = 1; t <= K; ++t) {
+    const double Y = X.Yd[t], d = static_cast<double>(X.dN[t]);
+    const double c = Y < 2 ? 0.0 : (Y - d) / (Y - 1) * d / (Y * Y);
+    X.C[t] = X.C[t - 1] + c;
+    X.CY[t] = X.CY[t - 1] + c * Y;
   }
   X.cL.assign(K + 1, 0);
   X.dL.assign(K + 1, 0);
@@ -263,6 +291,108 @@ inline void sv_add(SurvScratch& X, uint32_t i, uint64_t* c, uint64_t* d) {
 }
 }  // namespace
 
+// The logrank rules on sorted keys (code << 32 | local row), no missing values.
+//
+// surv_eval costs O(K) per threshold.  Here the two sums of the statistic are followed as
+// rows move to the left, at O(log K) per row, and surv_eval is called only at thresholds
+// where they do not rule out reaching the running best.  With y_k, Y_k the numbers at risk
+// on the left and in the node, r_k = d_k / Y_k (cumulated: lam) and
+// c_k = (Y_k - d_k) / (Y_k - 1) * d_k / Y_k^2,
+//   U = sum_k (dl_k - y_k r_k),  V = sum_k c_k y_k (Y_k - y_k);
+// the statistic is |U| / sqrt(V) (ranger) or U^2 / V (grf), the same from either side.  A row
+// of level g and weight w adds w to y_1..y_g, so
+//   U += w (e - lam_g),  V += w (CY_g - w C_g - 2 S_g),  S_g = sum_(k <= g) c_k y_k,
+// and S_g = sum_(moved j) w_j C_min(g, g_j) comes from two Fenwick trees over the levels.
+// The followed sums carry rounding, bounded by E below; the comparison allows for it, and
+// what is kept is always the value of surv_eval, so the split does not change.
+template <bool kGrf>
+void TreeBuilder::surv_scan(uint32_t pos, const uint64_t* keys, uint32_t m) {
+  SurvScratch& X = *sv_;
+  const uint32_t K = X.K;
+  std::fill(X.cL.begin(), X.cL.end(), 0);
+  std::fill(X.dL.begin(), X.dL.end(), 0);
+  X.fwA.assign(2 * (static_cast<size_t>(K) + 1), 0.0);
+  double* fw = X.fwA.data();  // pairs: sum w_j C_(g_j), sum w_j
+  const double* lam = X.lam.data();
+  const double* C = X.C.data();
+  const double* CY = X.CY.data();
+  const double md = m;
+  const double E = 16 * std::numeric_limits<double>::epsilon() * md *
+                   (static_cast<double>(X.F) + 16.0 * X.wmax * lam[K] + 1.0);
+  const bool prune = !adj_;
+  double U = 0, V = 0, moved = 0;
+  uint64_t nL = 0, fL = 0;
+  const auto limit = [&]() {
+    if (!(best_ > 0)) return 0.0;  // nothing kept yet: evaluate
+    return (kGrf ? best_ : best_ * best_) * (1.0 - 1e-9);
+  };
+  double lim = limit();
+  for (uint32_t q = 0; q + 1 < m; ++q) {
+    const uint32_t i = static_cast<uint32_t>(keys[q]);
+    const uint32_t g = X.g[i], w = X.w[i], e = X.e[i];
+    X.cL[g] += w;
+    X.dL[g] += e ? w : 0u;
+    nL += w;
+    fL += e ? w : 0u;
+    if (g > 0) {
+      const double wd = w, wc = wd * C[g];
+      double a = 0, b = 0;
+      for (uint32_t k = g; k > 0; k &= k - 1) {
+        a += fw[2 * k];
+        b += fw[2 * k + 1];
+      }
+      const double Sg = a + C[g] * (moved - b);
+      U += wd * (static_cast<double>(e) - lam[g]);
+      V += wd * (CY[g] - wc - 2 * Sg);
+      moved += wd;
+      for (uint32_t k = g; k <= K; k += k & (0u - k)) {
+        fw[2 * k] += wc;
+        fw[2 * k + 1] += wd;
+      }
+    }
+    const uint32_t ca = static_cast<uint32_t>(keys[q] >> 32);
+    const uint32_t cb = static_cast<uint32_t>(keys[q + 1] >> 32);
+    if (ca == cb) continue;
+    if (kGrf) {
+      if (fL < X.mf) continue;
+      if (X.F - fL < X.mf) break;
+    } else {
+      if (nL < mb_) continue;
+      if (X.N - nL < mb_) break;
+    }
+    if (prune) {
+      const double u = std::fabs(U) + E;
+      if (u * u < lim * (V - E)) continue;
+    }
+    surv_eval(pos, ca, cb, kNaDefault, X.cL.data(), X.dL.data());
+    lim = limit();
+  }
+}
+
+// grf's fast rule on sorted keys: the running sums of surv_search_var in the same order.
+void TreeBuilder::surv_scan_fast(uint32_t pos, const uint64_t* keys, uint32_t m) {
+  SurvScratch& X = *sv_;
+  const bool prune = !adj_;
+  const double gamma = X.gamma;
+  double lu = 0, le = 0;
+  uint64_t lf = 0;
+  for (uint32_t q = 0; q + 1 < m; ++q) {
+    const uint32_t i = static_cast<uint32_t>(keys[q]);
+    lu += static_cast<double>(X.e[i]) - X.lsum[i];
+    le += X.lsum[i];
+    lf += X.e[i];
+    const uint32_t ca = static_cast<uint32_t>(keys[q] >> 32);
+    const uint32_t cb = static_cast<uint32_t>(keys[q + 1] >> 32);
+    if (ca == cb || lf < X.mf) continue;
+    if (X.F - lf < X.mf) break;
+    const double E1 = le, E2 = gamma - E1;
+    if (!(E1 > 0 && E2 > 0)) continue;
+    if (prune && best_ > 0 && lu * lu * gamma < best_ * (1.0 - 1e-9) * (E1 * E2)) continue;
+    const double stat = lu * lu * (1 / E1 + 1 / E2);
+    if (stat > 0) consider(pos, ca, cb, stat, kNaDefault);
+  }
+}
+
 // Numeric variable (logrank-type rules): thresholds between consecutive present codes,
 // SPEC 11.3's NA order.
 void TreeBuilder::surv_search_var(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end) {
@@ -272,6 +402,25 @@ void TreeBuilder::surv_search_var(uint32_t pos, uint32_t var, uint32_t begin, ui
   const uint32_t nc = d_.codes->n_codes[var];
   const bool col_na = has_na_[var] != 0;
   const uint32_t K = X.K;
+  if (!col_na) {
+    uint32_t mn = std::numeric_limits<uint32_t>::max(), mx = 0;
+    with_column(*d_.codes, var, [&](auto col) {
+      const uint32_t* rows = rows_.data() + begin;
+      uint64_t* out = keys_.data();
+      for (uint32_t i = 0; i < m; ++i) {
+        const uint32_t c = col[rows[i]];
+        out[i] = (static_cast<uint64_t>(c) << 32) | i;
+        mn = c < mn ? c : mn;
+        mx = c > mx ? c : mx;
+      }
+    });
+    if (mn >= mx) return;
+    const uint64_t* keys = sort_keys(m, mn, mx - mn + 1);
+    if (fast) surv_scan_fast(pos, keys, m);
+    else if (d_.sspec->rule == kSvGrf) surv_scan<true>(pos, keys, m);
+    else surv_scan<false>(pos, keys, m);
+    return;
+  }
   X.ord.clear();
   uint32_t naN = 0;
   double naU = 0, naE = 0, naF = 0, naR = 0;

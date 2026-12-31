@@ -29,13 +29,19 @@ double quant_relabel(const MultiSpec& S, MultiScratch& X, const uint32_t* rows, 
   std::vector<double>& cut = X.qc;
   ys.resize(m);
   for (uint32_t i = 0; i < m; ++i) ys[i] = S.y[rows[i]];
-  std::sort(ys.begin(), ys.end());
   cut.clear();
+  // order statistics at increasing ranks: each search starts after the one before
+  size_t done = 0;
   for (double q : S.qcut) {
     const size_t idx = static_cast<size_t>(std::ceil(static_cast<double>(m) * q)) - 1;
+    if (idx >= done) {
+      std::nth_element(ys.begin() + done, ys.begin() + idx, ys.end());
+      done = idx + 1;
+    }
     cut.push_back(ys[idx]);
   }
   cut.erase(std::unique(cut.begin(), cut.end()), cut.end());
+  X.qk.resize(m);
   for (uint32_t i = 0; i < m; ++i) {
     double* ra = X.racc.data() + static_cast<size_t>(i) * A;
     ra[0] = 1.0;
@@ -45,6 +51,7 @@ double quant_relabel(const MultiSpec& S, MultiScratch& X, const uint32_t* rows, 
     const size_t k = static_cast<size_t>(
         std::lower_bound(cut.begin(), cut.end(), S.y[rows[i]]) - cut.begin());
     ra[3 + k] = 1.0;
+    X.qk[i] = static_cast<uint32_t>(k);
   }
   return static_cast<double>(m);
 }

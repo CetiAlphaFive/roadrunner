@@ -297,6 +297,7 @@ class TreeBuilder {
   void scan_sorted_reg(uint32_t pos, const uint64_t* keys, uint32_t m);
   uint64_t* bucket_sort(uint64_t* keys, uint32_t m, uint32_t mn, uint32_t range);
   uint64_t* radix_sort(uint64_t* keys, uint32_t m, uint32_t mn, uint32_t range);
+  uint64_t* sort_keys(uint32_t m, uint32_t mn, uint32_t range, uint32_t hdb = 0);
   uint64_t* radix_sort_fused(uint64_t* keys, uint32_t m, uint32_t mn, uint32_t mx, uint32_t hdb);
 #ifdef FRF_XORACLE
   void xoracle(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end);
@@ -350,6 +351,7 @@ class TreeBuilder {
   void multi_accum(uint32_t r, double* s) const;
   void multi_set_leaf(uint32_t node, double m, const double* sums, Tree& out);
   void multi_search_var(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end);
+  void quant_search_var(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end);
   void multi_search_factor(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end);
   void multi_eval(uint32_t pos, uint32_t a, uint32_t b, uint32_t na, const double* L);
   std::shared_ptr<MultiScratch> ms_;
@@ -358,6 +360,9 @@ class TreeBuilder {
   void surv_eval(uint32_t pos, uint32_t a, uint32_t b, uint32_t na, const uint64_t* cL,
                  const uint64_t* dL);
   void surv_search_var(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end);
+  template <bool kGrf>
+  void surv_scan(uint32_t pos, const uint64_t* keys, uint32_t m);
+  void surv_scan_fast(uint32_t pos, const uint64_t* keys, uint32_t m);
   void surv_search_factor(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end);
   void surv_search_c(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end);
   void surv_et_var(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end, Stream& rng);

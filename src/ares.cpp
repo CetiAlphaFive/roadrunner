@@ -10,7 +10,7 @@
 //   1. ares::ares helpers   -- safe_div, auto_minspan/endspan, hinge eval,
 //                              build_term_column, ols_qr.
 //   2. KnotScanner          -- per-(parent, var) joint-hinge scoring via
-//                              Friedman fast-LS prefix sums; AVX2 q-loops.
+//                              Friedman fast-LS prefix sums, kept between steps.
 //   3. ForwardWorker        -- RcppParallel::Worker dispatching the
 //                              KnotScanner across (parent, var) pairs.
 //   4. QR / downdate helpers -- householder_qr_R, qr_downdate_col,
@@ -38,20 +38,12 @@
 #include <Rcpp.h>
 #include <RcppParallel.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <vector>
 #include <numeric>
 
-// AVX2 intrinsics for the KnotScanner q-inner loops. Guarded so the
-// package still compiles on architectures without AVX2; the scalar
-// fallback path stays intact.
-#if defined(__AVX2__)
-#include <immintrin.h>
-#define ARES_HAVE_AVX2 1
-#else
-#define ARES_HAVE_AVX2 0
-#endif
 
 using namespace Rcpp;
 
@@ -182,6 +174,27 @@ struct Units {
     }
   }
 };
+
+// s[c] = sum_i v[i] A_c[i] for the K columns A_c = A + c * ld. Every sum takes
+// its terms in the order of i, as a loop of its own would; side by side they do
+// not wait for each other's additions.
+template <int K>
+inline void dots_block(const double* A, std::size_t ld, const double* v, int n, double* s) {
+  double t[K];
+  for (int c = 0; c < K; ++c) t[c] = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double vi = v[i];
+    for (int c = 0; c < K; ++c) t[c] += vi * A[c * ld + i];
+  }
+  for (int c = 0; c < K; ++c) s[c] = t[c];
+}
+inline void dots(const double* A, std::size_t ld, int k, const double* v, int n, double* s) {
+  int c = 0;
+  for (; c + 8 <= k; c += 8) dots_block<8>(A + c * ld, ld, v, n, s + c);
+  if (c + 4 <= k) { dots_block<4>(A + c * ld, ld, v, n, s + c); c += 4; }
+  if (c + 2 <= k) { dots_block<2>(A + c * ld, ld, v, n, s + c); c += 2; }
+  if (c < k) dots_block<1>(A + c * ld, ld, v, n, s + c);
+}
 
 // OLS least squares via QR (LAPACK dgels-style via Eigen-free hand-rolled QR using
 // Householder reflections). For modest M, plain QR is fine and avoids extra deps.
@@ -356,46 +369,66 @@ inline bool preferred(const Candidate& a, const Candidate& b) {
 //   (Q' h+)_q = sum_{H} Q_{i,q} p_i x_i - t · sum_{H} Q_{i,q} p_i
 //   (Q' h-)_q = t · sum_{L} Q_{i,q} p_i - sum_{L} Q_{i,q} p_i x_i
 // All "sum_{H}" expressions are reconstructed as Total - sum_{L} - row_k.
+//
+// What a forward step has to add. The rows of a pair, their order, the knots
+// and the columns of Q found so far are the same in every step; a step brings
+// a new residual and one or two new columns of Q. The scanner therefore keeps
+// for every pair, per knot, the three sums over q that the score needs,
+//   ||h+||^2 - sum_q (Q'h+)_q^2,  ||h-||^2 - sum_q (Q'h-)_q^2,
+//   - sum_q (Q'h+)_q (Q'h-)_q,
+// and brings them up to date with the new columns only: O(n * new columns)
+// for a rescored pair instead of O(n * Mq). The terms enter in the order of q,
+// so the sums are the same bits as when they are formed from the start.
+struct PairState {
+  std::vector<int> idx;         // eligible rows (parent != 0) in the order of x_j
+  std::vector<int> knot_pos;    // positions in idx of the candidate knots
+  std::vector<double> cp_n2, cm_n2;            // ||h+||^2, ||h-||^2 per knot
+  std::vector<double> cp_perp, cm_perp, cpm;   // the three sums above
+  double x0 = 0.0, tiny = 0.0;
+  int q_done = 0;               // columns of Q in the sums
+  bool ready = false, none = false;            // none: no candidate knot
+  std::size_t bytes() const {
+    return idx.capacity() * sizeof(int) + knot_pos.capacity() * sizeof(int) +
+           5 * knot_pos.size() * sizeof(double);
+  }
+};
+
 struct KnotScanner {
   // inputs
   const double* parent_col;     // n
   const double* xj;             // n
   const double* resid;          // n  (current residual: y - B beta, already orthogonal to span(Q))
-  const double* QT;             // n × QT_stride row-major-over-q layout: QT[r*QT_stride + q] is Q[r,q].
-                                // Per-row Mq slice is contiguous within the QT_stride block →
-                                // unit-stride q-loop, auto-SIMD.
+  const double* QT;             // n x QT_stride, row-major over q: QT[r*QT_stride + q] is Q[r,q]
   const int* var_sort;          // length-n permutation of rows sorted by xj (ascending).
-                                // Built once per variable per forward step (amortises across all
+                                // Built once per variable (amortises across all
                                 // parents sharing this variable). Filter to parent's support is O(n).
   int n;
   int Mq;                       // number of valid Q-cols to scan (cols 0..Mq-1)
-  int QT_stride;                // byte stride between row r and r+1 in QT (≥ Mq)
+  int QT_stride;                // stride between row r and r+1 in QT (>= Mq)
   int minspan_user;             // user override; <=0 means auto via Friedman eq. 43 with N_m = n_eli
   int endspan;
   int p_pred;                   // total #predictors (used in auto_minspan formula)
-  // Scratch buffers owned by the caller (ForwardWorker) and reused across
-  // pairs in the same thread to avoid per-pair allocator churn. KnotScanner
-  // clears them at the start of run().
-  std::vector<int>*    scr_idx;
-  std::vector<int>*    scr_knot_pos;
-  std::vector<double>* scr_TQp;
-  std::vector<double>* scr_TQpx;
-  std::vector<double>* scr_SQp;
-  std::vector<double>* scr_SQpx;
+  // Scratch owned by the caller (ForwardWorker), reused across pairs.
+  std::vector<double>* scr_snap;  // running sums at the knots
   std::vector<double>* scr_red;   // score of each candidate knot
   // output
   Candidate best;
 
-  void run(int parent_idx, int var_idx) {
+  // Rows, knots and the sums without Q or the residual.
+  void prepare(PairState& st) const {
+    st.ready = true;
+    st.none = true;
     // Filter the precomputed `var_sort` (rows sorted by xj) down to those
     // also in this parent's support (parent_col[r] != 0). Linear pass.
-    std::vector<int>& idx = *scr_idx;
-    idx.clear();
+    std::vector<int>& idx = st.idx;
+    idx.resize(n);
+    int n_eli = 0;
     for (int i = 0; i < n; ++i) {
       int r = var_sort[i];
-      if (parent_col[r] != 0.0) idx.push_back(r);
+      idx[n_eli] = r;
+      n_eli += parent_col[r] != 0.0;
     }
-    int n_eli = (int)idx.size();
+    idx.resize(n_eli);
     if (n_eli < 2 * endspan + 3) return;
 
     // Auto-minspan via Friedman/earth conventions.
@@ -409,7 +442,7 @@ struct KnotScanner {
     // few distinct values lost good knots. A knot at the largest value gives a
     // straight line, as one at the smallest does; it is used only when there is
     // no other, so that rounding never has to choose between the two.
-    std::vector<int>& knot_pos = *scr_knot_pos;
+    std::vector<int>& knot_pos = st.knot_pos;
     knot_pos.clear();
     int last_pos = -1;
     for (int k = endspan; k < n_eli - endspan; ++k) {
@@ -420,207 +453,199 @@ struct KnotScanner {
       last_pos = k;
     }
     if (knot_pos.empty()) return;
+    st.none = false;
+
+    // The sums below hold x and x^2, so they lose digits when x is far from
+    // zero for its spread (a time stamp, an id): measure x from its median.
+    const double x0 = st.x0 = xj[idx[n_eli / 2]];
+
+    const std::size_t K = knot_pos.size();
+    st.cp_n2.resize(K);
+    st.cm_n2.resize(K);
+    std::vector<double>& snap = *scr_snap;
+    snap.resize(3 * K);
+    double S_pp = 0.0, S_ppx = 0.0, S_ppxx = 0.0;
+    std::size_t kp = 0;
+    for (int k = 0; k < n_eli; ++k) {
+      if (kp < K && knot_pos[kp] == k) {
+        snap[3 * kp] = S_pp;
+        snap[3 * kp + 1] = S_ppx;
+        snap[3 * kp + 2] = S_ppxx;
+        ++kp;
+      }
+      int r = idx[k];
+      double p = parent_col[r];
+      double xv = xj[r] - x0;
+      double pp = p * p;
+      S_pp   += pp;
+      S_ppx  += pp * xv;
+      S_ppxx += pp * xv * xv;
+    }
+    // Below these a hinge counts as in the span of the basis: what is left of
+    // it is rounding error, of the size of the totals it was subtracted from,
+    // and dividing by it gave a redundant hinge a large RSS reduction.
+    st.tiny = std::max(1e-12, 1e-12 * S_ppxx);
+    for (kp = 0; kp < K; ++kp) {
+      int rk     = idx[knot_pos[kp]];
+      double pk  = parent_col[rk];
+      double t   = xj[rk] - x0;
+      double pk2 = pk * pk;
+      double L_pp = snap[3 * kp], L_ppx = snap[3 * kp + 1], L_ppxx = snap[3 * kp + 2];
+      // High-side sums = Total - low-side - row k.
+      double H_pp   = S_pp   - L_pp   - pk2;
+      double H_ppx  = S_ppx  - L_ppx  - pk2 * t;
+      double H_ppxx = S_ppxx - L_ppxx - pk2 * t * t;
+      st.cp_n2[kp] = H_ppxx - 2.0 * t * H_ppx + t * t * H_pp;
+      st.cm_n2[kp] = t * t * L_pp - 2.0 * t * L_ppx + L_ppxx;
+    }
+    st.cp_perp = st.cp_n2;
+    st.cm_perp = st.cm_n2;
+    st.cpm.assign(K, 0.0);   // h+.h- = 0 (disjoint supports)
+    st.q_done = 0;
+  }
+
+  // One pass over the rows: the running sums of p x r and p r (when `with_r`)
+  // and of Q_q p and Q_q p x for the W columns from q0, each kept as a pair,
+  // written to `snap` at every knot; the totals follow the last knot.
+  template <int W>
+  void sweep(const PairState& st, int q0, double* snap) const {
+    const int n_eli = (int)st.idx.size();
+    const std::size_t K = st.knot_pos.size();
+    const int* idx = st.idx.data();
+    const double x0 = st.x0;
+    double S[2 * W + 2];
+    for (int c = 0; c < 2 * W + 2; ++c) S[c] = 0.0;
+    int k = 0;
+    for (std::size_t kp = 0; kp <= K; ++kp) {
+      const int stop = kp < K ? st.knot_pos[kp] : n_eli;
+      for (; k < stop; ++k) {
+        const int r = idx[k];
+        const double p = parent_col[r];
+        const double xv = xj[r] - x0;
+        const double pxv = p * xv;
+        const double rv = resid[r];
+        S[0] += p * rv;
+        S[1] += pxv * rv;
+        const double* Qr = QT + std::size_t(r) * QT_stride + q0;
+        for (int c = 0; c < W; ++c) {
+          S[2 * c + 2] += Qr[c] * p;
+          S[2 * c + 3] += Qr[c] * pxv;
+        }
+      }
+      for (int c = 0; c < 2 * W + 2; ++c) snap[c] = S[c];
+      snap += 2 * W + 2;
+    }
+  }
+
+  void sweep_w(int W, const PairState& st, int q0, double* snap) const {
+    switch (W) {
+      case 0: sweep<0>(st, q0, snap); break;
+      case 1: sweep<1>(st, q0, snap); break;
+      case 2: sweep<2>(st, q0, snap); break;
+      case 3: sweep<3>(st, q0, snap); break;
+      case 4: sweep<4>(st, q0, snap); break;
+      case 5: sweep<5>(st, q0, snap); break;
+      case 6: sweep<6>(st, q0, snap); break;
+      case 7: sweep<7>(st, q0, snap); break;
+      default: sweep<8>(st, q0, snap); break;
+    }
+  }
+
+  void run(int parent_idx, int var_idx, PairState& st) {
+    if (!st.ready) prepare(st);
+    if (st.none) return;
+    const std::vector<int>& idx = st.idx;
+    const std::vector<int>& knot_pos = st.knot_pos;
+    const std::size_t K = knot_pos.size();
+    const double x0 = st.x0;
 
     // Boundary-knot values: leftmost = xj at knot_pos.front(); rightmost at back().
     // Used at end of scan to flag is_boundary for Auto.linpreds.
     double leftmost_t  = xj[idx[knot_pos.front()]];
     double rightmost_t = xj[idx[knot_pos.back()]];
 
-    // The sums below hold x and x^2, so they lose digits when x is far from
-    // zero for its spread (a time stamp, an id): measure x from its median.
-    const double x0 = xj[idx[n_eli / 2]];
-
-    // ---- Precompute totals over the eligible (parent_col != 0) rows --------
-    double T_pr = 0.0, T_pxr = 0.0;
-    double T_pp = 0.0, T_ppx = 0.0, T_ppxx = 0.0;
-    std::vector<double>& T_Qp  = *scr_TQp;
-    std::vector<double>& T_Qpx = *scr_TQpx;
-    T_Qp.assign(Mq, 0.0);
-    T_Qpx.assign(Mq, 0.0);
-    for (int i = 0; i < n_eli; ++i) {
-      int r = idx[i];
-      double p  = parent_col[r];
-      double xv = xj[r] - x0;
-      double rv = resid[r];
-      double pp = p * p;
-      T_pr   += p * rv;
-      T_pxr  += p * xv * rv;
-      T_pp   += pp;
-      T_ppx  += pp * xv;
-      T_ppxx += pp * xv * xv;
-      const double* QTr = QT + size_t(r) * QT_stride;  // unit-stride Mq slice
-      double pxv = p * xv;
-      int q = 0;
-#if ARES_HAVE_AVX2
-      __m256d vp = _mm256_set1_pd(p);
-      __m256d vpxv = _mm256_set1_pd(pxv);
-      for (; q + 4 <= Mq; q += 4) {
-        __m256d Qq = _mm256_loadu_pd(QTr + q);
-        __m256d Tp = _mm256_loadu_pd(T_Qp.data() + q);
-        __m256d Tpx = _mm256_loadu_pd(T_Qpx.data() + q);
-        Tp  = _mm256_add_pd(Tp,  _mm256_mul_pd(Qq, vp));
-        Tpx = _mm256_add_pd(Tpx, _mm256_mul_pd(Qq, vpxv));
-        _mm256_storeu_pd(T_Qp.data() + q, Tp);
-        _mm256_storeu_pd(T_Qpx.data() + q, Tpx);
-      }
-#endif
-      for (; q < Mq; ++q) {
-        double Qiq = QTr[q];
-        T_Qp[q]  += Qiq * p;
-        T_Qpx[q] += Qiq * pxv;
-      }
-    }
-
-    // ---- Sweep ascending in x_j, scoring knots in order --------------------
-    // S_* = prefix sums over [0..k-1] (the "L" / low-side support at knot k).
-    Candidate local_best;
-    double S_pr = 0.0, S_pxr = 0.0;
-    double S_pp = 0.0, S_ppx = 0.0, S_ppxx = 0.0;
-    std::vector<double>& S_Qp  = *scr_SQp;
-    std::vector<double>& S_Qpx = *scr_SQpx;
-    S_Qp.assign(Mq, 0.0);
-    S_Qpx.assign(Mq, 0.0);
-
-    // Below these a hinge counts as in the span of the basis: what is left of
-    // it is rounding error, of the size of the totals it was subtracted from,
-    // and dividing by it gave a redundant hinge a large RSS reduction.
-    const double tiny = std::max(1e-12, 1e-12 * T_ppxx);
-    size_t kp_pos = 0;  // next index into knot_pos to score
-    std::vector<double>& knot_red = *scr_red;
-    knot_red.assign(knot_pos.size(), -1.0);   // -1: knot not scored
-    double max_red = -1.0;
-
-    for (int k = 0; k < n_eli; ++k) {
-      // If row k is a scoring knot, score using prefix sums *before* incorporating row k.
-      if (kp_pos < knot_pos.size() && knot_pos[kp_pos] == k) {
-        int rk      = idx[k];
-        double pk   = parent_col[rk];
-        double xk   = xj[rk] - x0;
-        double rk_v = resid[rk];
-        double t    = xk;
-        double pk2  = pk * pk;
-
-        // High-side sums = Total - low-side - row k.
-        double H_pr   = T_pr   - S_pr   - pk * rk_v;
-        double H_pxr  = T_pxr  - S_pxr  - pk * xk * rk_v;
-        double H_pp   = T_pp   - S_pp   - pk2;
-        double H_ppx  = T_ppx  - S_ppx  - pk2 * xk;
-        double H_ppxx = T_ppxx - S_ppxx - pk2 * xk * xk;
-
-        // h+ . r and h- . r from precomputed sums.
-        double cp_dot_r = H_pxr - t * H_pr;
-        double cm_dot_r = t * S_pr - S_pxr;
-        // ||h+||^2 and ||h-||^2.
-        double cp_norm2 = H_ppxx - 2.0 * t * H_ppx + t * t * H_pp;
-        double cm_norm2 = t * t * S_pp - 2.0 * t * S_ppx + S_ppxx;
-
-        if (cp_norm2 >= 1e-300 || cm_norm2 >= 1e-300) {
-          // (Q' h+)_q = H_Qpx_q - t * H_Qp_q;  (Q' h-)_q = t * S_Qp_q - S_Qpx_q
-          double cp_perp_norm2 = cp_norm2;
-          double cm_perp_norm2 = cm_norm2;
-          double cp_perp_dot_cm_perp = 0.0;  // h+·h- = 0 (disjoint supports)
-          const double* QTrk = QT + size_t(rk) * QT_stride;  // contiguous Mq slice
-          double pkxk = pk * xk;
-          int q = 0;
-#if ARES_HAVE_AVX2
-          __m256d vpk   = _mm256_set1_pd(pk);
-          __m256d vpkxk = _mm256_set1_pd(pkxk);
-          __m256d vt    = _mm256_set1_pd(t);
-          __m256d acc_pp = _mm256_setzero_pd();
-          __m256d acc_mm = _mm256_setzero_pd();
-          __m256d acc_pm = _mm256_setzero_pd();
-          for (; q + 4 <= Mq; q += 4) {
-            __m256d Qkq = _mm256_loadu_pd(QTrk + q);
-            __m256d Tp  = _mm256_loadu_pd(T_Qp.data() + q);
-            __m256d Tpx = _mm256_loadu_pd(T_Qpx.data() + q);
-            __m256d Sp  = _mm256_loadu_pd(S_Qp.data() + q);
-            __m256d Spx = _mm256_loadu_pd(S_Qpx.data() + q);
-            __m256d HQp  = _mm256_sub_pd(_mm256_sub_pd(Tp, Sp),  _mm256_mul_pd(Qkq, vpk));
-            __m256d HQpx = _mm256_sub_pd(_mm256_sub_pd(Tpx, Spx), _mm256_mul_pd(Qkq, vpkxk));
-            __m256d dp = _mm256_sub_pd(HQpx, _mm256_mul_pd(vt, HQp));
-            __m256d dm = _mm256_sub_pd(_mm256_mul_pd(vt, Sp), Spx);
-            // qcp[q]/qcm[q] used to be stored here; the values are never read
-            // after this loop, so the stores were pure dead code.
-            acc_pp = _mm256_add_pd(acc_pp, _mm256_mul_pd(dp, dp));
-            acc_mm = _mm256_add_pd(acc_mm, _mm256_mul_pd(dm, dm));
-            acc_pm = _mm256_add_pd(acc_pm, _mm256_mul_pd(dp, dm));
-          }
-          alignas(32) double rbuf[4];
-          _mm256_store_pd(rbuf, acc_pp);
-          cp_perp_norm2       -= rbuf[0] + rbuf[1] + rbuf[2] + rbuf[3];
-          _mm256_store_pd(rbuf, acc_mm);
-          cm_perp_norm2       -= rbuf[0] + rbuf[1] + rbuf[2] + rbuf[3];
-          _mm256_store_pd(rbuf, acc_pm);
-          cp_perp_dot_cm_perp -= rbuf[0] + rbuf[1] + rbuf[2] + rbuf[3];
-#endif
-          for (; q < Mq; ++q) {
-            double Qkq = QTrk[q];
-            double H_Qp_q  = T_Qp[q]  - S_Qp[q]  - Qkq * pk;
-            double H_Qpx_q = T_Qpx[q] - S_Qpx[q] - Qkq * pkxk;
-            double dp = H_Qpx_q - t * H_Qp_q;
-            double dm = t * S_Qp[q] - S_Qpx[q];
-            cp_perp_norm2       -= dp * dp;
-            cm_perp_norm2       -= dm * dm;
-            cp_perp_dot_cm_perp -= dp * dm;
-          }
-
-          // Joint reduction via 2-step Gram-Schmidt (same as before).
-          double red_p = 0.0, red_m = 0.0;
-          const double tiny_p = std::max(tiny, kSpanTol * cp_norm2);
-          const double tiny_m = std::max(tiny, kSpanTol * cm_norm2);
-          if (cp_perp_norm2 > tiny_p) {
-            red_p = cp_dot_r * cp_dot_r / cp_perp_norm2;
-            double alpha = cp_perp_dot_cm_perp / cp_perp_norm2;
-            double e2_norm2 = cm_perp_norm2 - alpha * cp_perp_dot_cm_perp;
-            double e2_dot_r = cm_dot_r - alpha * cp_dot_r;
-            if (e2_norm2 > tiny_m) red_m = e2_dot_r * e2_dot_r / e2_norm2;
-          } else if (cm_perp_norm2 > tiny_m) {
-            red_m = cm_dot_r * cm_dot_r / cm_perp_norm2;
-          }
-          double red = red_p + red_m;
-          knot_red[kp_pos] = red;
-          if (red > max_red) max_red = red;
+    // ---- Bring the sums over q up to date, at most eight columns a pass ----
+    std::vector<double>& snap = *scr_snap;
+    int W = 0;
+    do {
+      const int q0 = st.q_done;
+      W = std::min(8, Mq - q0);
+      const std::size_t w = 2 * W + 2;
+      snap.resize((K + 1) * w);
+      sweep_w(W, st, q0, snap.data());
+      const double* Tot = snap.data() + K * w;
+      for (std::size_t kp = 0; kp < K && W > 0; ++kp) {
+        const int rk = idx[knot_pos[kp]];
+        const double pk = parent_col[rk];
+        const double t = xj[rk] - x0;
+        const double pkxk = pk * t;
+        const double* L = snap.data() + kp * w;
+        const double* Qk = QT + std::size_t(rk) * QT_stride + q0;
+        double a = st.cp_perp[kp], b = st.cm_perp[kp], ab = st.cpm[kp];
+        for (int c = 0; c < W; ++c) {
+          // (Q' h+)_q = H_Qpx_q - t * H_Qp_q;  (Q' h-)_q = t * L_Qp_q - L_Qpx_q
+          const double Lp = L[2 * c + 2], Lpx = L[2 * c + 3];
+          const double Hp  = Tot[2 * c + 2] - Lp  - Qk[c] * pk;
+          const double Hpx = Tot[2 * c + 3] - Lpx - Qk[c] * pkxk;
+          const double dp = Hpx - t * Hp;
+          const double dm = t * Lp - Lpx;
+          a  -= dp * dp;
+          b  -= dm * dm;
+          ab -= dp * dm;
         }
-        ++kp_pos;
+        st.cp_perp[kp] = a;
+        st.cm_perp[kp] = b;
+        st.cpm[kp] = ab;
       }
+      st.q_done += W;
+    } while (st.q_done < Mq);
 
-      // Accumulate row k into low-side prefix sums for the NEXT knot.
-      int r    = idx[k];
-      double p = parent_col[r];
-      double xv = xj[r] - x0;
-      double rv = resid[r];
-      double pp = p * p;
-      S_pr   += p * rv;
-      S_pxr  += p * xv * rv;
-      S_pp   += pp;
-      S_ppx  += pp * xv;
-      S_ppxx += pp * xv * xv;
-      const double* QTr2 = QT + size_t(r) * QT_stride;
-      double pxv2 = p * xv;
-      int q2 = 0;
-#if ARES_HAVE_AVX2
-      __m256d vp2 = _mm256_set1_pd(p);
-      __m256d vpxv2 = _mm256_set1_pd(pxv2);
-      for (; q2 + 4 <= Mq; q2 += 4) {
-        __m256d Qq = _mm256_loadu_pd(QTr2 + q2);
-        __m256d Sp = _mm256_loadu_pd(S_Qp.data() + q2);
-        __m256d Spx = _mm256_loadu_pd(S_Qpx.data() + q2);
-        Sp  = _mm256_add_pd(Sp,  _mm256_mul_pd(Qq, vp2));
-        Spx = _mm256_add_pd(Spx, _mm256_mul_pd(Qq, vpxv2));
-        _mm256_storeu_pd(S_Qp.data() + q2, Sp);
-        _mm256_storeu_pd(S_Qpx.data() + q2, Spx);
+    // ---- Score the knots, in ascending order --------------------------------
+    // `snap` still holds the sums with the residual, in its first two columns.
+    const std::size_t w = 2 * W + 2;
+    const double T_pr = snap[K * w], T_pxr = snap[K * w + 1];
+    std::vector<double>& knot_red = *scr_red;
+    knot_red.assign(K, -1.0);   // -1: knot not scored
+    double max_red = -1.0;
+    for (std::size_t kp = 0; kp < K; ++kp) {
+      const double cp_norm2 = st.cp_n2[kp], cm_norm2 = st.cm_n2[kp];
+      if (!(cp_norm2 >= 1e-300 || cm_norm2 >= 1e-300)) continue;
+      const int rk = idx[knot_pos[kp]];
+      const double pk = parent_col[rk];
+      const double t = xj[rk] - x0;
+      const double rk_v = resid[rk];
+      const double S_pr = snap[kp * w], S_pxr = snap[kp * w + 1];
+      const double H_pr  = T_pr  - S_pr  - pk * rk_v;
+      const double H_pxr = T_pxr - S_pxr - pk * t * rk_v;
+      // h+ . r and h- . r
+      const double cp_dot_r = H_pxr - t * H_pr;
+      const double cm_dot_r = t * S_pr - S_pxr;
+      const double cp_perp_norm2 = st.cp_perp[kp];
+      const double cm_perp_norm2 = st.cm_perp[kp];
+      const double cp_perp_dot_cm_perp = st.cpm[kp];
+      // Joint reduction via 2-step Gram-Schmidt.
+      double red_p = 0.0, red_m = 0.0;
+      const double tiny_p = std::max(st.tiny, kSpanTol * cp_norm2);
+      const double tiny_m = std::max(st.tiny, kSpanTol * cm_norm2);
+      if (cp_perp_norm2 > tiny_p) {
+        red_p = cp_dot_r * cp_dot_r / cp_perp_norm2;
+        double alpha = cp_perp_dot_cm_perp / cp_perp_norm2;
+        double e2_norm2 = cm_perp_norm2 - alpha * cp_perp_dot_cm_perp;
+        double e2_dot_r = cm_dot_r - alpha * cp_dot_r;
+        if (e2_norm2 > tiny_m) red_m = e2_dot_r * e2_dot_r / e2_norm2;
+      } else if (cm_perp_norm2 > tiny_m) {
+        red_m = cm_dot_r * cm_dot_r / cm_perp_norm2;
       }
-#endif
-      for (; q2 < Mq; ++q2) {
-        double Qiq = QTr2[q2];
-        S_Qp[q2]  += Qiq * p;
-        S_Qpx[q2] += Qiq * pxv2;
-      }
+      const double red = red_p + red_m;
+      knot_red[kp] = red;
+      if (red > max_red) max_red = red;
     }
+
     // The knot: the smallest one whose score is tied with the largest (see
-    // kKnotTieTol). Knots were scored in ascending order.
+    // kKnotTieTol).
+    Candidate local_best;
     const double floor = tie_floor(max_red, kKnotTieTol);
-    for (size_t kp = 0; kp < knot_pos.size(); ++kp) {
+    for (std::size_t kp = 0; kp < K; ++kp) {
       if (!(knot_red[kp] >= 0.0) || !(knot_red[kp] >= floor)) continue;
       local_best.rss_red = knot_red[kp];
       local_best.parent  = parent_idx;
@@ -636,6 +661,10 @@ struct KnotScanner {
   }
 };
 
+// The kept states take about 10 n bytes a pair. Beyond this many bytes in all
+// a pair is scanned from the start each time instead (same result).
+static const std::size_t kPairStateBytes = std::size_t(256) << 20;
+
 struct ForwardWorker : public RcppParallel::Worker {
   const double* x;             // n*p flat column-major
   const double* B_cols;         // n*M_active flat column-major (parent columns, in same order as parent_global_idx)
@@ -650,6 +679,8 @@ struct ForwardWorker : public RcppParallel::Worker {
   int n, p;
   int minspan_user;             // minspan_user <=0 ⇒ auto per parent
   std::vector<Candidate>* out;  // size = pairs->size()
+  std::vector<PairState>* states;         // per (parent term, variable): term * p + var
+  std::atomic<std::size_t>* state_bytes;  // held by `states`
 
   ForwardWorker(const double* x_, const double* B_, const double* r_,
                 const double* QT_, int Mq_, int QT_stride_,
@@ -658,22 +689,20 @@ struct ForwardWorker : public RcppParallel::Worker {
                 const std::vector<int>& pair_endspans_,
                 const int* var_sort_flat_,
                 int n_, int p_, int ms_,
-                std::vector<Candidate>& out_)
+                std::vector<Candidate>& out_, std::vector<PairState>& states_,
+                std::atomic<std::size_t>& state_bytes_)
     : x(x_), B_cols(B_), resid(r_), QT(QT_), Mq(Mq_), QT_stride(QT_stride_),
       pairs(&pairs_), parent_global_idx(&parent_global_),
       pair_endspans(&pair_endspans_),
       var_sort_flat(var_sort_flat_),
-      n(n_), p(p_), minspan_user(ms_), out(&out_) {}
+      n(n_), p(p_), minspan_user(ms_), out(&out_), states(&states_),
+      state_bytes(&state_bytes_) {}
 
   void operator()(std::size_t begin, std::size_t end) override {
     // Per-thread scratch buffers, reused across pairs in this thread to
     // eliminate the per-pair allocator churn.
-    std::vector<int>    sc_idx; sc_idx.reserve(n);
-    std::vector<int>    sc_knot_pos; sc_knot_pos.reserve(n / 2 + 1);
-    std::vector<double> sc_TQp; sc_TQp.reserve(Mq);
-    std::vector<double> sc_TQpx; sc_TQpx.reserve(Mq);
-    std::vector<double> sc_SQp; sc_SQp.reserve(Mq);
-    std::vector<double> sc_SQpx; sc_SQpx.reserve(Mq);
+    std::vector<double> sc_snap;
+    PairState sc_state;
     std::vector<double> sc_red; sc_red.reserve(n / 2 + 1);
     for (std::size_t i = begin; i < end; ++i) {
       int parent_local = (*pairs)[i].first;
@@ -685,10 +714,19 @@ struct ForwardWorker : public RcppParallel::Worker {
         resid, QT,
         var_sort_flat + size_t(var_idx) * n,
         n, Mq, QT_stride, minspan_user, es_pair, p,
-        &sc_idx, &sc_knot_pos, &sc_TQp, &sc_TQpx, &sc_SQp, &sc_SQpx,
-        &sc_red, Candidate{}
+        &sc_snap, &sc_red, Candidate{}
       };
-      sc.run((*parent_global_idx)[parent_local], var_idx);
+      const int parent_global = (*parent_global_idx)[parent_local];
+      PairState& kept = (*states)[size_t(parent_global) * p + var_idx];
+      if (kept.ready) {
+        sc.run(parent_global, var_idx, kept);
+      } else if (state_bytes->load(std::memory_order_relaxed) < kPairStateBytes) {
+        sc.run(parent_global, var_idx, kept);
+        state_bytes->fetch_add(kept.bytes(), std::memory_order_relaxed);
+      } else {
+        sc_state.ready = false;
+        sc.run(parent_global, var_idx, sc_state);
+      }
       (*out)[i] = sc.best;
     }
   }
@@ -732,6 +770,7 @@ static void recompute_residual(const double* B, int n, int M,
 static void householder_qr_R(double* B, int n, int M, double* y,
                              double* R_out, int R_stride,
                              double* Qty, double& rss) {
+  std::vector<double> dt(M);
   for (int k = 0; k < M; ++k) {
     double norm_x = 0.0;
     for (int i = k; i < n; ++i) norm_x += B[i + size_t(k)*n] * B[i + size_t(k)*n];
@@ -744,10 +783,9 @@ static void householder_qr_R(double* B, int n, int M, double* y,
     for (int i = k; i < n; ++i) v_norm_sq += B[i + size_t(k)*n] * B[i + size_t(k)*n];
     if (v_norm_sq == 0.0) continue;
     double tau = 2.0 / v_norm_sq;
+    dots(B + k + size_t(k + 1)*n, n, M - k - 1, B + k + size_t(k)*n, n - k, dt.data());
     for (int j = k + 1; j < M; ++j) {
-      double dot = 0.0;
-      for (int i = k; i < n; ++i) dot += B[i + size_t(k)*n] * B[i + size_t(j)*n];
-      dot *= tau;
+      const double dot = dt[j - k - 1] * tau;
       for (int i = k; i < n; ++i) B[i + size_t(j)*n] -= dot * B[i + size_t(k)*n];
     }
     double dot_y = 0.0;
@@ -1060,13 +1098,8 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     std::copy(c, c + n, Qcol_new);
     std::vector<double> u(M_now, 0.0), du(M_now, 0.0);
     for (int pass = 0; pass < 2; ++pass) {
-      for (int q = 0; q < M_now; ++q) {
-        const double* Qcol = Q1.data() + size_t(q) * n;
-        double s = 0.0;
-        for (int i = 0; i < n; ++i) s += Qcol[i] * Qcol_new[i];
-        du[q] = s;
-        u[q] += s;
-      }
+      ares::dots(Q1.data(), n, M_now, Qcol_new, n, du.data());
+      for (int q = 0; q < M_now; ++q) u[q] += du[q];
       for (int q = 0; q < M_now; ++q) {
         const double* Qcol = Q1.data() + size_t(q) * n;
         for (int i = 0; i < n; ++i) Qcol_new[i] -= Qcol[i] * du[q];
@@ -1105,10 +1138,11 @@ List mars_fit_cpp(const NumericMatrix& x_in,
     std::vector<double> cp(c, c + n);
     double c_norm2 = 0.0;
     for (int i = 0; i < n; ++i) c_norm2 += c[i] * c[i];
+    std::vector<double> u(M, 0.0);
+    ares::dots(Q1.data(), n, M, c, n, u.data());
     for (int q = 0; q < M; ++q) {
       const double* Qcol = Q1.data() + size_t(q) * n;
-      double s = 0.0;
-      for (int i = 0; i < n; ++i) s += Qcol[i] * c[i];
+      const double s = u[q];
       for (int i = 0; i < n; ++i) cp[i] -= Qcol[i] * s;
     }
     double d2 = 0.0, cr = 0.0;
@@ -1169,6 +1203,10 @@ List mars_fit_cpp(const NumericMatrix& x_in,
   std::vector<Candidate> cache_cand(size_t(nk_cap) * p);
   std::vector<int>       cache_age(size_t(nk_cap) * p, -1);   // -1 = never scored
   std::vector<int>       last_added_global = { 0 };           // intercept = "freshly added"
+
+  // What the knot scan keeps per (term, variable) between steps (PairState).
+  std::vector<PairState> pair_states(size_t(nk_cap) * p);
+  std::atomic<std::size_t> pair_state_bytes{0};
 
   // --- Forward pass ---
   while (M < nk_cap - 1) {
@@ -1275,7 +1313,7 @@ List mars_fit_cpp(const NumericMatrix& x_in,
                       QT.data(), Mq, nk_cap,
                       rescore_pairs, parent_global_idx, rescore_endspans,
                       var_sort_flat.data(),
-                      n, p, ms, rescore_out);
+                      n, p, ms, rescore_out, pair_states, pair_state_bytes);
       if (nthreads <= 1) {
         w(0, rescore_pairs.size());
       } else {

@@ -486,6 +486,63 @@ void TreeBuilder::multi_search_var(uint32_t pos, uint32_t var, uint32_t begin, u
   }
 }
 
+// kMultiQuant, a numeric variable without missing values in the node: multi_search_var with
+// the class counts kept as integers.  The rows are sorted by code and moved to the left one
+// at a time; sum_k L_k^2 and sum_k R_k^2 follow in O(1) per row.  Every sum of
+// multi_search_var is a whole number that a double holds exactly, so the criterion, and with
+// it the tied set, is the same bit for bit.  A threshold that cannot reach the running best
+// (compared without dividing, with a margin far above rounding) is passed over.
+void TreeBuilder::quant_search_var(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end) {
+  MultiScratch& X = *ms_;
+  const uint32_t m = end - begin, D = X.D;
+  uint32_t mn = std::numeric_limits<uint32_t>::max(), mx = 0;
+  with_column(*d_.codes, var, [&](auto col) {
+    const uint32_t* rows = rows_.data() + begin;
+    const uint32_t* qk = X.qk.data();
+    uint64_t* out = keys_.data();
+    for (uint32_t i = 0; i < m; ++i) {
+      const uint32_t c = col[rows[i]];
+      out[i] = (static_cast<uint64_t>(c) << 32) | qk[i];
+      mn = c < mn ? c : mn;
+      mx = c > mx ? c : mx;
+    }
+  });
+  if (mn >= mx) return;
+  const uint64_t* keys = sort_keys(m, mn, mx - mn + 1);
+  X.qL.assign(D, 0);
+  X.qR.resize(D);
+  uint64_t* L = X.qL.data();
+  uint64_t* R = X.qR.data();
+  uint64_t s1 = 0, s2 = 0;
+  for (uint32_t k = 0; k < D; ++k) {
+    R[k] = static_cast<uint64_t>(X.node[3 + k]);
+    s2 += R[k] * R[k];
+  }
+  const double lam = P_.imbalance;
+  const bool prune = !adj_;
+  const uint32_t kmin = X.kmin;
+  double thr = (best_ - tol_) * (1.0 - 1e-12);
+  for (uint32_t i = 0; i + 1 < m; ++i) {
+    const uint32_t k = static_cast<uint32_t>(keys[i]);
+    s1 += 2 * L[k] + 1;
+    s2 -= 2 * R[k] - 1;
+    ++L[k];
+    --R[k];
+    const uint32_t a = static_cast<uint32_t>(keys[i] >> 32);
+    const uint32_t b = static_cast<uint32_t>(keys[i + 1] >> 32);
+    const uint32_t nl = i + 1, nr = m - nl;
+    if (a == b || nl < kmin) continue;
+    if (nr < kmin) break;
+    const double nL = nl, nR = nr;
+    const double S1 = static_cast<double>(s1), S2 = static_cast<double>(s2);
+    if (prune && S1 * nR + S2 * nL < thr * (nL * nR)) continue;
+    double dec = S1 / nL + S2 / nR;
+    if (lam > 0) dec -= lam * (1.0 / nL + 1.0 / nR);
+    consider(pos, a, b, dec, kNaDefault);
+    thr = (best_ - tol_) * (1.0 - 1e-12);
+  }
+}
+
 void TreeBuilder::multi_search_factor(uint32_t pos, uint32_t var, uint32_t begin, uint32_t end) {
   // SPEC 11.4 ordered search (SPEC 23.3: categories by the omega-weighted mean of rho's
   // first component; 0 without positive weight; ties by category index).
@@ -572,6 +629,8 @@ void TreeBuilder::process_multi(const StackItem& item, Tree& out) {
     const uint32_t var = vars_[pos];
     if (d_.codes->is_factor[var])
       multi_search_factor(pos, var, item.begin, item.end);
+    else if (d_.mspec->mode == kMultiQuant && !has_na_[var])
+      quant_search_var(pos, var, item.begin, item.end);
     else
       multi_search_var(pos, var, item.begin, item.end);
   }
