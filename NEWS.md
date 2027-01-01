@@ -1,3 +1,15 @@
+# roadrunner 0.0.0.9114
+
+## `krls()`: a penalty at which the fit was rounding error
+
+- **`krls()` could choose a penalty of about 1e-13** when the data have few distinct rows (11 among 200 in the case
+  found). The true leave-one-out error is flat there, but the computed one is rounding error and looked lower, so the
+  search ran on to it. The fit was then off by up to 0.24 standard deviations of `y`. The search, and the default grid
+  of `lambda.method = "cv"`, now start no lower than `sqrt(eps)` times the largest eigenvalue when the kernel matrix is
+  singular to that precision. Of 2,589 random fits the one affected is corrected; 364 others move, by at most 6e-4
+  standard deviations and mostly by less than 1e-6, because the search starts from another point. A `lambda` or `L` you
+  supply is used as given. Found by the weekly check on random data.
+
 # roadrunner 0.0.0.9112
 
 ## New learner: `mlp()`, a neural network
