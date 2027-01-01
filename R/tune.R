@@ -238,7 +238,7 @@ print.rr_param <- function(x, ...) {
 #'   too? Default: yes for rows held out of `x`, no for a set given as a list.
 #' @param metric What to minimise. `"auto"` is squared error (reported as `rmse`) for a
 #'   numeric response, and for classes the log loss, or the Brier score for learners whose
-#'   probabilities can be exactly 0 or 1 (`frf`, `cart`), or the error rate (`ferns`).
+#'   probabilities can be exactly 0 or 1 (`frf`, `cart`), or the error rate (`ferns`, `svm`).
 #'   Others: `"mae"`; `"logloss"`, `"brier"`, `"error"`, `"auc"` (one minus the area is
 #'   minimised, the area is reported; two classes only); `"poisson"` and `"gamma"`
 #'   (deviances). A function `f(y, pred, weights)` that returns a number to minimise also
@@ -577,6 +577,13 @@ print.rr_tune_control <- function(x, ...) {
 #' `thresh`. With three or more classes a relaxed fit refits at most one coefficient per 10
 #' rows (`maxp`), unless you give `relax` or `maxp`.
 #'
+#' `mlp` searches the width of one hidden layer, `alpha` and the activation (relu or tanh).
+#' `svm` searches `cost`, the kernel's `gamma` and, for a numeric response, `epsilon`. Its
+#' classes are scored by the error rate, since a support vector machine gives no
+#' probabilities; with two classes and `probability = TRUE` (or a metric that needs
+#' probabilities) they are scored by the probabilities of [svm()]'s fitted curve, which
+#' costs about four more fits for each fit.
+#'
 #' During the search `frf` grows at most 250 trees and `bart` keeps at most 300 draws. The
 #' final fit uses the numbers you asked for, or the defaults.
 #'
@@ -585,7 +592,7 @@ print.rr_tune_control <- function(x, ...) {
 #' the tuned model, use rows the search has not seen.
 #'
 #' @param learner Name of a learner: `"boosted_trees"`, `"frf"`, `"bart"`, `"ares"`,
-#'   `"krls"`, `"bgam"`, `"enet"`, `"plda"`, `"cart"` or `"ferns"`. Or your own model: a list
+#'   `"krls"`, `"bgam"`, `"enet"`, `"plda"`, `"cart"`, `"ferns"`, `"mlp"` or `"svm"`. Or your own model: a list
 #'   with functions `fit(x, y, weights, ...)`, which gets the settings as further arguments,
 #'   and `predict(object, newdata)`, which returns numbers, probabilities of the second
 #'   class, or a matrix of class probabilities; it needs a `space`.
@@ -806,7 +813,7 @@ rr_tune_space <- function(learner, x, y, args = list()) {
               cluster = cluster, n = n, nfit = nfit, seed = seed, holdout = !is.null(valid),
               rounds_to_best = isTRUE(control$rounds_to_best),
               nthreads = .rr_threads(args[[L$threads_arg %||% "nthreads"]] %||% 0L, "rr_tune"))
-  auto <- L$auto_metric
+  auto <- if (is.function(L$auto_metric)) L$auto_metric(args) else L$auto_metric
   if (task == "reg" && is.character(args$family) && args$family[1L] %in% c("poisson", "gamma"))
     auto <- args$family[1L]
   ctx$metric <- .tune_metric(control$metric, task, auto)

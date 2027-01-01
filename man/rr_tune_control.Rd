@@ -46,7 +46,7 @@ too? Default: yes for rows held out of \code{x}, no for a set given as a list.}
 
 \item{metric}{What to minimise. \code{"auto"} is squared error (reported as \code{rmse}) for a
 numeric response, and for classes the log loss, or the Brier score for learners whose
-probabilities can be exactly 0 or 1 (\code{frf}, \code{cart}), or the error rate (\code{ferns}).
+probabilities can be exactly 0 or 1 (\code{frf}, \code{cart}), or the error rate (\code{ferns}, \code{svm}).
 Others: \code{"mae"}; \code{"logloss"}, \code{"brier"}, \code{"error"}, \code{"auc"} (one minus the area is
 minimised, the area is reported; two classes only); \code{"poisson"} and \code{"gamma"}
 (deviances). A function \code{f(y, pred, weights)} that returns a number to minimise also

@@ -10,6 +10,27 @@
   standard deviations and mostly by less than 1e-6, because the search starts from another point. A `lambda` or `L` you
   supply is used as given. Found by the weekly check on random data.
 
+# roadrunner 0.0.0.9113
+
+## `mlp()` and `svm()` in `meep()` and `rr_tune()`
+
+- **`meep()`** takes `"mlp"` and `"svm"` as learners, for continuous and binary nuisances, with observation weights,
+  `mlp_args` and `svm_args`. Both are opt-in. `meep_learners()` lists them.
+- **`rr_tune()`** tunes both, and both gained `tune =`. `mlp`: the width of one hidden layer, `alpha` and the
+  activation. `svm`: `cost`, `gamma` and, for regression, `epsilon`; classes are scored by the error rate, or by
+  probabilities with `probability = TRUE`. With `tune.control`, `meep()` tunes them like its other learners.
+- **`svm(probability = TRUE)`**: class probabilities for two classes, by `predict(type = "prob")`. A curve turns the
+  decision value into a probability (Platt 2000, in the stable form of Lin, Lin and Weng 2007, as in LIBSVM), fitted
+  to decision values from five machines that each leave out a fifth of the rows. The rows are dealt to the fifths in
+  their order, so nothing is random. This is what `meep()` uses for a binary nuisance. It costs about four more fits.
+  On simulated data the held-out log loss equals that of `e1071::svm(probability = TRUE)` (0.477 against 0.477 over
+  six runs of 1,500 rows) at a third of the time.
+- **Specified in Lean first** (`dev/lean/core/RR/Svm/Platt.lean`). Proved: the probability is strictly between 0 and
+  1 and keeps the order of the decision values; the loss the code sums is the cross-entropy; and where both
+  derivatives of the loss vanish no other curve has a lower loss. Tested, not proved: that the Newton iteration gets
+  there (`tests/testthat/test-lean-svm-platt.R`, also against `glm()`).
+- Not yet: probabilities for three or more classes.
+
 # roadrunner 0.0.0.9112
 
 ## New learner: `mlp()`, a neural network

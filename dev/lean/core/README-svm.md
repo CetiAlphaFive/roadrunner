@@ -130,6 +130,37 @@ rationals with every number proved:
 * `exD`: three classes: the three machines, each proved optimal, and the vote
   for five new rows, with a three-way tie.
 
+## Class probabilities for two classes (`Platt.lean`)
+
+`svm(probability = TRUE)` learns a curve `P(first class | f) = sigmoid(a f + b)`
+of the decision value `f` (Platt 2000, in the stable form of Lin, Lin and Weng
+2007, which is what LIBSVM does). The curve minimises the weighted
+cross-entropy against Platt's targets, on decision values of every row from a
+machine fitted without that row's fold.
+
+* `plattP_pos`, `plattP_lt_one`: the probability is strictly between 0 and 1.
+* `plattP_mono`, `plattP_lt`: with a non-negative (positive) slope the
+  probability keeps the order of the decision values.
+* `plattP_gt_half_iff`: it is above one half exactly where `a f + b > 0`
+  (so with `b` different from 0 the class with the larger probability can
+  differ from the voted class near the boundary, as in LIBSVM).
+* `plattP_libsvm`: LIBSVM's `1 / (1 + exp(A f + B))` is the same curve with
+  `A = -a`, `B = -b`.
+* `tPos_mem`, `tNeg_mem`: the targets lie strictly inside (0, 1).
+* `plattLoss_eq_crossEntropy`: the form the code sums is the cross-entropy.
+* `plattLoss_eq_nll`: the loss is the logistic-regression loss of `RR.Enet`
+  with one predictor and an intercept.
+* `platt_isMin_of_stationary`: **where both derivatives vanish, no other
+  curve has a lower loss.**
+
+Only tested (`tests/testthat/test-lean-svm-platt.R`): that the Newton
+iteration reaches such a point (the test requires both derivatives to be
+within `1e-6` per row of zero, and compares with `glm()`); that the decision
+values come from machines that did not see the row (rebuilt by hand in the
+test); floating point. The fold rule (rows dealt to five folds in their
+order, within each class) is a choice of this package: LIBSVM draws the folds
+at random. Three or more classes are not covered.
+
 ## What is not proved, only tested
 
 * **That the solver stops.** Every step is proved to be strictly downhill and
@@ -163,7 +194,7 @@ rationals with every number proved:
 
 ## Out of scope
 
-`nu`-SVM, one-class SVM, probability outputs (Platt scaling), the sigmoid
+`nu`-SVM, one-class SVM, probabilities for three or more classes, the sigmoid
 kernel (not positive semidefinite), a specialised solver for the linear
 kernel, low-rank approximations of the kernel matrix.
 
@@ -182,6 +213,12 @@ Each was looked up when this was written (January 2027).
 * Platt, J. C. (1999). Fast training of support vector machines using
   sequential minimal optimization. In *Advances in Kernel Methods: Support
   Vector Learning*, 185-208. MIT Press.
+* Platt, J. C. (2000). Probabilistic outputs for support vector machines and
+  comparisons to regularized likelihood methods. In *Advances in Large Margin
+  Classifiers*, 61-74. MIT Press. (The curve and its targets.)
+* Lin, H.-T., Lin, C.-J. and Weng, R. C. (2007). A note on Platt's
+  probabilistic outputs for support vector machines. *Machine Learning* 68,
+  267-276. doi:10.1007/s10994-007-5018-6 (The stable Newton iteration.)
 * Joachims, T. (1999). Making large-scale SVM learning practical. In
   *Advances in Kernel Methods: Support Vector Learning*, 169-184. MIT Press.
   (Shrinking.)
