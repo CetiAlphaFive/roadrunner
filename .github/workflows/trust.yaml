@@ -1,0 +1,134 @@
+# The slow checks behind "why trust roadrunner": too slow for every commit to
+# an R file, so they run every Monday, by hand, and on pull requests that touch
+# the C++ code, the proofs or the checks themselves. See dev/trust/README.md.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'src/**'
+      - 'dev/lean/**'
+      - 'dev/trust/**'
+      - 'tests/testthat/data/*golden.R'
+      - '.github/workflows/trust.yaml'
+
+name: trust
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proofs:
+    name: Lean proofs rebuilt, no unproved step
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: The worked examples are the ones the scripts generate
+        run: |
+          for f in dev/lean/core/golden/*.py dev/lean/hal/golden.py; do python3 "$f"; done
+          git diff --exit-code -- dev/lean tests/testthat/data
+
+      - name: Fetch Mathlib
+        working-directory: dev/lean/core
+        run: lake exe cache get
+
+      - name: Check the proofs of the learners
+        working-directory: dev/lean/core
+        run: |
+          lake build
+          lake env lean --run ../check_axioms.lean RR
+
+      - name: Check the proofs of hal()
+        working-directory: dev/lean/hal
+        run: |
+          # the same pinned Mathlib as the project above: share its copy
+          cmp <(grep '"rev"' lake-manifest.json) <(grep '"rev"' ../core/lake-manifest.json)
+          mkdir -p .lake && ln -s "$PWD/../core/.lake/packages" .lake/packages
+          lake build
+          lake env lean --run ../check_axioms.lean HAL
+
+  memory:
+    name: Tests and random data under the memory checkers
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+      - name: Build with the address and undefined-behaviour sanitizers
+        run: R_MAKEVARS_USER=$PWD/dev/trust/sanitizers.mk MAKEFLAGS=-j4 R CMD INSTALL --no-docs --no-test-load --no-byte-compile .
+      - name: Test suite
+        run: dev/trust/run_tests.sh 4 . --sanitized
+      - name: Random data
+        if: always()
+        run: |
+          export ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0:allocator_may_return_null=1
+          export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+          LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" \
+            Rscript dev/trust/fuzz.R 300 $((GITHUB_RUN_NUMBER * 10000))
+
+  full:
+    name: Every test, slow ones and all reference packages included
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      ARES_FULL_TESTS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+          # penalizedLDA has left CRAN; its last release still installs
+          extra-packages: |
+            any::sandwich
+            any::flsa
+            local::.
+      - name: penalizedLDA from the CRAN archive
+        run: install.packages("https://cran.r-project.org/src/contrib/Archive/penalizedLDA/penalizedLDA_1.1.tar.gz", repos = NULL)
+        shell: Rscript {0}
+      - name: Test suite
+        run: dev/trust/run_tests.sh 4
+
+  calibration:
+    name: bart() intervals are right on simulated data; random data
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: '"hard"'
+          extra-packages: local::.
+      - name: Simulation-based calibration of bart()
+        run: Rscript dev/trust/bart_sbc.R 2000 4
+      - name: Random data
+        if: always()
+        run: Rscript dev/trust/fuzz.R 600 $((GITHUB_RUN_NUMBER * 10000 + 5000))

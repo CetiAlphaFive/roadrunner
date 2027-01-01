@@ -559,6 +559,7 @@ List plda_fit_cpp(const arma::mat& x, const arma::ivec& y, int G, int K,
 // [[Rcpp::export]]
 arma::mat plda_project_cpp(const arma::mat& xnew, const arma::rowvec& mu,
                            const arma::vec& sdw, const arma::mat& discrim) {
+  if (xnew.n_rows == 0) return arma::mat(0, discrim.n_cols);
   arma::mat xs = xnew;
   xs.each_row() -= mu;
   xs.each_row() /= sdw.t();

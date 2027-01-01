@@ -1,3 +1,20 @@
+# roadrunner 0.0.0.9110
+
+## More checks of the answers
+
+No fit changes. New checks, described in
+[`dev/trust`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/trust), most of them run every week:
+
+- **`ols()` against NIST's certified answers** for eleven regression problems made to trip up software. Ten are
+  reproduced, the hardest of them to 6 to 8 digits where double precision runs out; the eleventh is singular to working
+  precision and refused, and solved once its predictor is centred and scaled.
+- **`bart()`** passes simulation-based calibration in 18 designs: both families, both proposals, native factors and
+  learned missing values.
+- **The C++ code** runs the test suite and random data under GCC's address and undefined-behaviour checkers. They
+  found one harmless slip, now fixed: `predict()` for a `plda()` fit with no rows formed a reference to empty memory.
+- **The Lean proofs** are rebuilt automatically, and every theorem is traced to Lean's three standard axioms.
+- **The slow tests and every reference package** now run automatically as well.
+
 # roadrunner 0.0.0.9109
 
 ## Faster survival and quantile forests, `ares()` and sparse `enet()`
