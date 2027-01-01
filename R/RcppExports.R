@@ -437,6 +437,22 @@ rr_simd_math_cpp <- function(x, p) {
     .Call(`_roadrunner_rr_simd_math_cpp`, x, p)
 }
 
+svm_qp_cpp <- function(Q, p, y, C, tol, max_iter, shrinking) {
+    .Call(`_roadrunner_svm_qp_cpp`, Q, p, y, C, tol, max_iter, shrinking)
+}
+
+svm_fit_class_cpp <- function(X, cls, nclass, Crow, ktype, gamma, coef0, degree, tol, max_iter, cache_mb, shrinking, nthreads) {
+    .Call(`_roadrunner_svm_fit_class_cpp`, X, cls, nclass, Crow, ktype, gamma, coef0, degree, tol, max_iter, cache_mb, shrinking, nthreads)
+}
+
+svm_fit_reg_cpp <- function(X, z, Crow, epsilon, ktype, gamma, coef0, degree, tol, max_iter, cache_mb, shrinking, nthreads) {
+    .Call(`_roadrunner_svm_fit_reg_cpp`, X, z, Crow, epsilon, ktype, gamma, coef0, degree, tol, max_iter, cache_mb, shrinking, nthreads)
+}
+
+svm_decision_cpp <- function(Xnew, SV, coef, rho, ktype, gamma, coef0, degree, nthreads) {
+    .Call(`_roadrunner_svm_decision_cpp`, Xnew, SV, coef, rho, ktype, gamma, coef0, degree, nthreads)
+}
+
 tune_unif_cpp <- function(n, seed, which) {
     .Call(`_roadrunner_tune_unif_cpp`, n, seed, which)
 }

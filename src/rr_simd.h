@@ -68,6 +68,13 @@ struct Kernels {
   // out[4 j + e]; work holds HalSet::work4() values
   void (*ramp_sums4)(const RampGrid& s, int nq, const double* q, double* work,
                      double* out);
+  // svm_kernel.h: element-wise passes of the support vector machine solver
+  void (*svm_rbf)(double* o, const double* s, double xs, double g, int m);
+  void (*svm_update)(double* v, const double* ki, const double* kj, double t,
+                     const double* upm, const double* lowm, int m, double* mx, double* mn);
+  double (*svm_score)(const double* v, const double* kd, const double* ki,
+                      const double* lowneg, double mtop, double kii, double tau, int m,
+                      double* sc);
 };
 
 const Kernels& kernels();       // the build for this processor
