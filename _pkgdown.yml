@@ -170,6 +170,12 @@ reference:
   contents:
   - hal
   - predict.hal
+- title: "Neural network: mlp()"
+  desc: "A feed-forward network for tabular data (continuous, binary and multi-class outcomes) trained by L-BFGS or Adam; specified in Lean before it was written, with machine-checked proofs (dev/lean/core/RR/Mlp)."
+  contents:
+  - mlp
+  - predict.mlp
+  - coef.mlp
 - title: "Classification tree: cart()"
   desc: "A single CART classification tree (Gini, pruning at cp) with native factor splits; the same tree as rpart(method = \"class\") on complete data."
   contents:

@@ -381,6 +381,22 @@ logreg_vcov_cpp <- function(X, w, y, mu, XtWXinv, hatdiag, type) {
     .Call(`_roadrunner_logreg_vcov_cpp`, X, w, y, mu, XtWXinv, hatdiag, type)
 }
 
+mlp_grad_cpp <- function(x, y, w, sizes, act, family, alpha, theta, rows, nthreads = 1L) {
+    .Call(`_roadrunner_mlp_grad_cpp`, x, y, w, sizes, act, family, alpha, theta, rows, nthreads)
+}
+
+mlp_predict_cpp <- function(x, sizes, act, theta, nthreads = 1L) {
+    .Call(`_roadrunner_mlp_predict_cpp`, x, sizes, act, theta, nthreads)
+}
+
+mlp_perm_cpp <- function(seed, n, epochs) {
+    .Call(`_roadrunner_mlp_perm_cpp`, seed, n, epochs)
+}
+
+mlp_fit_cpp <- function(x, y, w, sizes, act, family, alpha, theta0, solver, ctrl, nthreads = 1L) {
+    .Call(`_roadrunner_mlp_fit_cpp`, x, y, w, sizes, act, family, alpha, theta0, solver, ctrl, nthreads)
+}
+
 ols_fit_cpp <- function(X, y, w, nthreads = 1L) {
     .Call(`_roadrunner_ols_fit_cpp`, X, y, w, nthreads)
 }

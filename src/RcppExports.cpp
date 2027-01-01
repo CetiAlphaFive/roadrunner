@@ -1608,6 +1608,75 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// mlp_grad_cpp
+Rcpp::List mlp_grad_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& y, const Rcpp::NumericVector& w, const Rcpp::IntegerVector& sizes, int act, int family, double alpha, const Rcpp::NumericVector& theta, const Rcpp::IntegerVector& rows, int nthreads);
+RcppExport SEXP _roadrunner_mlp_grad_cpp(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP sizesSEXP, SEXP actSEXP, SEXP familySEXP, SEXP alphaSEXP, SEXP thetaSEXP, SEXP rowsSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type w(wSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type sizes(sizesSEXP);
+    Rcpp::traits::input_parameter< int >::type act(actSEXP);
+    Rcpp::traits::input_parameter< int >::type family(familySEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type rows(rowsSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(mlp_grad_cpp(x, y, w, sizes, act, family, alpha, theta, rows, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// mlp_predict_cpp
+Rcpp::NumericMatrix mlp_predict_cpp(const Rcpp::NumericMatrix& x, const Rcpp::IntegerVector& sizes, int act, const Rcpp::NumericVector& theta, int nthreads);
+RcppExport SEXP _roadrunner_mlp_predict_cpp(SEXP xSEXP, SEXP sizesSEXP, SEXP actSEXP, SEXP thetaSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type sizes(sizesSEXP);
+    Rcpp::traits::input_parameter< int >::type act(actSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type theta(thetaSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(mlp_predict_cpp(x, sizes, act, theta, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// mlp_perm_cpp
+Rcpp::IntegerMatrix mlp_perm_cpp(int seed, int n, int epochs);
+RcppExport SEXP _roadrunner_mlp_perm_cpp(SEXP seedSEXP, SEXP nSEXP, SEXP epochsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type epochs(epochsSEXP);
+    rcpp_result_gen = Rcpp::wrap(mlp_perm_cpp(seed, n, epochs));
+    return rcpp_result_gen;
+END_RCPP
+}
+// mlp_fit_cpp
+Rcpp::List mlp_fit_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& y, const Rcpp::NumericVector& w, const Rcpp::IntegerVector& sizes, int act, int family, double alpha, const Rcpp::NumericVector& theta0, int solver, const Rcpp::NumericVector& ctrl, int nthreads);
+RcppExport SEXP _roadrunner_mlp_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP wSEXP, SEXP sizesSEXP, SEXP actSEXP, SEXP familySEXP, SEXP alphaSEXP, SEXP theta0SEXP, SEXP solverSEXP, SEXP ctrlSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type w(wSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type sizes(sizesSEXP);
+    Rcpp::traits::input_parameter< int >::type act(actSEXP);
+    Rcpp::traits::input_parameter< int >::type family(familySEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type theta0(theta0SEXP);
+    Rcpp::traits::input_parameter< int >::type solver(solverSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type ctrl(ctrlSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(mlp_fit_cpp(x, y, w, sizes, act, family, alpha, theta0, solver, ctrl, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // ols_fit_cpp
 Rcpp::List ols_fit_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, int nthreads);
 RcppExport SEXP _roadrunner_ols_fit_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP nthreadsSEXP) {
@@ -2044,6 +2113,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_logreg_fit_cpp", (DL_FUNC) &_roadrunner_logreg_fit_cpp, 7},
     {"_roadrunner_logreg_boot_cpp", (DL_FUNC) &_roadrunner_logreg_boot_cpp, 9},
     {"_roadrunner_logreg_vcov_cpp", (DL_FUNC) &_roadrunner_logreg_vcov_cpp, 7},
+    {"_roadrunner_mlp_grad_cpp", (DL_FUNC) &_roadrunner_mlp_grad_cpp, 10},
+    {"_roadrunner_mlp_predict_cpp", (DL_FUNC) &_roadrunner_mlp_predict_cpp, 5},
+    {"_roadrunner_mlp_perm_cpp", (DL_FUNC) &_roadrunner_mlp_perm_cpp, 3},
+    {"_roadrunner_mlp_fit_cpp", (DL_FUNC) &_roadrunner_mlp_fit_cpp, 11},
     {"_roadrunner_ols_fit_cpp", (DL_FUNC) &_roadrunner_ols_fit_cpp, 4},
     {"_roadrunner_ols_boot_cpp", (DL_FUNC) &_roadrunner_ols_boot_cpp, 6},
     {"_roadrunner_ols_vcov_cpp", (DL_FUNC) &_roadrunner_ols_vcov_cpp, 7},
