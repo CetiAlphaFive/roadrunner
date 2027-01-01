@@ -76,6 +76,12 @@ reference:
   - slim_krls
   - unslim_krls
   - get_landmarks
+- title: "Support vector machines: svm()"
+  desc: "Support vector classification and regression with linear, polynomial and Gaussian kernels, solved exactly."
+  contents:
+  - svm
+  - predict.svm_rr
+  - print.svm_rr
 - title: "Causal ensemble: meep()"
   desc: "Cross-fitted, stacked ensemble of the package's base learners (frf, bart, boosted_trees, enet, lasso, ridge and TabPFN by name; optionally ranger/dbarts) for DML and causal-forest nuisance estimation, with a choice of nuisances."
   contents:

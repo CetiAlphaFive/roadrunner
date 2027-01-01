@@ -1821,6 +1821,88 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// svm_qp_cpp
+Rcpp::List svm_qp_cpp(const Rcpp::NumericMatrix& Q, const Rcpp::NumericVector& p, const Rcpp::NumericVector& y, const Rcpp::NumericVector& C, double tol, double max_iter, bool shrinking);
+RcppExport SEXP _roadrunner_svm_qp_cpp(SEXP QSEXP, SEXP pSEXP, SEXP ySEXP, SEXP CSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP shrinkingSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type Q(QSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type p(pSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type C(CSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< double >::type max_iter(max_iterSEXP);
+    Rcpp::traits::input_parameter< bool >::type shrinking(shrinkingSEXP);
+    rcpp_result_gen = Rcpp::wrap(svm_qp_cpp(Q, p, y, C, tol, max_iter, shrinking));
+    return rcpp_result_gen;
+END_RCPP
+}
+// svm_fit_class_cpp
+Rcpp::List svm_fit_class_cpp(const Rcpp::NumericMatrix& X, const Rcpp::IntegerVector& cls, int nclass, const Rcpp::NumericVector& Crow, int ktype, double gamma, double coef0, int degree, double tol, double max_iter, double cache_mb, bool shrinking, int nthreads);
+RcppExport SEXP _roadrunner_svm_fit_class_cpp(SEXP XSEXP, SEXP clsSEXP, SEXP nclassSEXP, SEXP CrowSEXP, SEXP ktypeSEXP, SEXP gammaSEXP, SEXP coef0SEXP, SEXP degreeSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP cache_mbSEXP, SEXP shrinkingSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type cls(clsSEXP);
+    Rcpp::traits::input_parameter< int >::type nclass(nclassSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type Crow(CrowSEXP);
+    Rcpp::traits::input_parameter< int >::type ktype(ktypeSEXP);
+    Rcpp::traits::input_parameter< double >::type gamma(gammaSEXP);
+    Rcpp::traits::input_parameter< double >::type coef0(coef0SEXP);
+    Rcpp::traits::input_parameter< int >::type degree(degreeSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< double >::type max_iter(max_iterSEXP);
+    Rcpp::traits::input_parameter< double >::type cache_mb(cache_mbSEXP);
+    Rcpp::traits::input_parameter< bool >::type shrinking(shrinkingSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(svm_fit_class_cpp(X, cls, nclass, Crow, ktype, gamma, coef0, degree, tol, max_iter, cache_mb, shrinking, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// svm_fit_reg_cpp
+Rcpp::List svm_fit_reg_cpp(const Rcpp::NumericMatrix& X, const Rcpp::NumericVector& z, const Rcpp::NumericVector& Crow, double epsilon, int ktype, double gamma, double coef0, int degree, double tol, double max_iter, double cache_mb, bool shrinking, int nthreads);
+RcppExport SEXP _roadrunner_svm_fit_reg_cpp(SEXP XSEXP, SEXP zSEXP, SEXP CrowSEXP, SEXP epsilonSEXP, SEXP ktypeSEXP, SEXP gammaSEXP, SEXP coef0SEXP, SEXP degreeSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP cache_mbSEXP, SEXP shrinkingSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type z(zSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type Crow(CrowSEXP);
+    Rcpp::traits::input_parameter< double >::type epsilon(epsilonSEXP);
+    Rcpp::traits::input_parameter< int >::type ktype(ktypeSEXP);
+    Rcpp::traits::input_parameter< double >::type gamma(gammaSEXP);
+    Rcpp::traits::input_parameter< double >::type coef0(coef0SEXP);
+    Rcpp::traits::input_parameter< int >::type degree(degreeSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< double >::type max_iter(max_iterSEXP);
+    Rcpp::traits::input_parameter< double >::type cache_mb(cache_mbSEXP);
+    Rcpp::traits::input_parameter< bool >::type shrinking(shrinkingSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(svm_fit_reg_cpp(X, z, Crow, epsilon, ktype, gamma, coef0, degree, tol, max_iter, cache_mb, shrinking, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// svm_decision_cpp
+Rcpp::NumericMatrix svm_decision_cpp(const Rcpp::NumericMatrix& Xnew, const Rcpp::NumericMatrix& SV, const Rcpp::NumericMatrix& coef, const Rcpp::NumericVector& rho, int ktype, double gamma, double coef0, int degree, int nthreads);
+RcppExport SEXP _roadrunner_svm_decision_cpp(SEXP XnewSEXP, SEXP SVSEXP, SEXP coefSEXP, SEXP rhoSEXP, SEXP ktypeSEXP, SEXP gammaSEXP, SEXP coef0SEXP, SEXP degreeSEXP, SEXP nthreadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type Xnew(XnewSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type SV(SVSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type coef(coefSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type rho(rhoSEXP);
+    Rcpp::traits::input_parameter< int >::type ktype(ktypeSEXP);
+    Rcpp::traits::input_parameter< double >::type gamma(gammaSEXP);
+    Rcpp::traits::input_parameter< double >::type coef0(coef0SEXP);
+    Rcpp::traits::input_parameter< int >::type degree(degreeSEXP);
+    Rcpp::traits::input_parameter< int >::type nthreads(nthreadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(svm_decision_cpp(Xnew, SV, coef, rho, ktype, gamma, coef0, degree, nthreads));
+    return rcpp_result_gen;
+END_RCPP
+}
 // tune_unif_cpp
 Rcpp::NumericVector tune_unif_cpp(int n, double seed, int which);
 RcppExport SEXP _roadrunner_tune_unif_cpp(SEXP nSEXP, SEXP seedSEXP, SEXP whichSEXP) {
@@ -1976,6 +2058,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_rr_simd_use_cpp", (DL_FUNC) &_roadrunner_rr_simd_use_cpp, 1},
     {"_roadrunner_rr_all_finite_cpp", (DL_FUNC) &_roadrunner_rr_all_finite_cpp, 1},
     {"_roadrunner_rr_simd_math_cpp", (DL_FUNC) &_roadrunner_rr_simd_math_cpp, 2},
+    {"_roadrunner_svm_qp_cpp", (DL_FUNC) &_roadrunner_svm_qp_cpp, 7},
+    {"_roadrunner_svm_fit_class_cpp", (DL_FUNC) &_roadrunner_svm_fit_class_cpp, 13},
+    {"_roadrunner_svm_fit_reg_cpp", (DL_FUNC) &_roadrunner_svm_fit_reg_cpp, 13},
+    {"_roadrunner_svm_decision_cpp", (DL_FUNC) &_roadrunner_svm_decision_cpp, 9},
     {"_roadrunner_tune_unif_cpp", (DL_FUNC) &_roadrunner_tune_unif_cpp, 3},
     {"_roadrunner_tune_design_cpp", (DL_FUNC) &_roadrunner_tune_design_cpp, 6},
     {"_roadrunner_tune_propose_cpp", (DL_FUNC) &_roadrunner_tune_propose_cpp, 8},
