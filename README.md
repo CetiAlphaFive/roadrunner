@@ -11,7 +11,7 @@ A project that builds LLM-optimized, low-or-no-dependency versions of classical 
 
 **This is quite experimental for now. Feel free to take from this repo but use at your own risk.**
 
-`roadrunner` ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. For the moment, thirteen algorithms:
+`roadrunner` ships C++ backed implementations of classical ML algorithms with thin, base-R-style interfaces. For the moment, sixteen algorithms:
 
 - **`ares()`** -- Multivariate Adaptive Regression Splines (MARS).
 - **`krls()`** -- Kernel Regularized Least Squares (KRLS).
@@ -23,6 +23,7 @@ A project that builds LLM-optimized, low-or-no-dependency versions of classical 
 - **`ferns()`** -- Random ferns.
 - **`enet()`**, **`ridge()`**, **`lasso()`** -- Penalised regression with a cross-validated penalty, for continuous, binary, count, multi-class, survival and multi-response outcomes and any `glm()` family.
 - **`hal()`** -- The highly adaptive lasso, built on `enet()`, with a machine-checked specification.
+- **`svm()`** -- Support vector machines for classification and regression, with a machine-checked specification.
 - **`mlp()`** -- A feed-forward neural network (multilayer perceptron), with a machine-checked specification.
 - **`cart()`** -- A single classification tree (CART).
 - **`bart()`** -- Bayesian additive regression trees (BART).
@@ -47,67 +48,57 @@ pak::pak("CetiAlphaFive/roadrunner")
 
 ## Speed and accuracy against the reference packages
 
-<img src="man/figures/README-speed.png" alt="Fit time of each reference package divided by roadrunner's, at one thread and at eight" width="100%" />
+<img src="man/figures/README-speed.png" alt="How many times faster each roadrunner learner fits than its reference package, one thread: classification on the left, regression on the right" width="100%" />
 
-Each fitter against the package it is usually compared with, on the same simulated
-data. Bars right of the dashed line mean roadrunner fits faster. In the table each
-cell is roadrunner / reference, and accuracy is measured on held-out rows.
+Each learner against the package it is usually compared with, on the same simulated data: one
+classification and one regression task, where the learner and its reference do both. In the
+table each cell is roadrunner / reference, and accuracy is measured on held-out rows.
 
-| Fitter | Reference | Task | Rows × columns | Fit, 1 thread | Fit, 8 threads | Accuracy |
+| Fitter | Reference | Task | Rows × columns | Fit, 1 thread | Fit, 4 threads | Accuracy |
 |:---|:---|:---|:---|---:|---:|:---|
-| `ares()` | earth | MARS regression, degree 2 | 10,000 × 10 | 61 ms / 313 ms (5.1×) | 24 ms / 311 ms (13×) † | MSE: 1.09 / 1.13 |
-| `krls()` | KRLS | kernel regularised least squares, exact | 1,500 × 5 | 746 ms / 4.4 s (5.9×) | 277 ms / 2.2 s (8.0×) † | MSE: 0.386 / 0.408 |
-| `plda()` | penalizedLDA | penalised LDA, L1, K = 2 | 2,000 × 500 | 1.9 ms / 55 ms (29×) | 0.68 ms / 55 ms (82×) † | misclassification: 0.189 / 0.189 |
-| `ols()` | `lm()` | least squares, formula | 200,000 × 20 | 21 ms / 99 ms (4.6×) | 10 ms / 87 ms (8.4×) † | MSE: 1.35 / 1.35 |
-| `logreg()` | `glm()` | logistic regression, formula | 200,000 × 20 | 107 ms / 544 ms (5.1×) | 42 ms / 548 ms (13×) † | misclassification: 0.252 / 0.252 |
-| `bgam()` | mboost | P-spline boosting, 200 steps | 5,000 × 6 | 10.0 ms / 182 ms (18×) | 10 ms / 178 ms (18×) † | MSE: 2.87 / 2.88 |
-| `bart()` | dbarts | BART, 4 chains of 250 draws | 5,000 × 10 | 3.1 s / 5.4 s (1.7×) | 537 ms / 1.7 s (3.1×) | MSE: 1.11 / 1.10 |
-| `frf()` | ranger | forest, classification | 20,000 × 20 | 4.3 s / 27 s (6.2×) | 587 ms / 3.7 s (6.3×) | misclassification: 0.326 / 0.327 |
-| `frf()` | ranger | forest, regression | 20,000 × 20 | 6.2 s / 28 s (4.5×) | 848 ms / 3.7 s (4.4×) | MSE: 1.39 / 1.44 |
-| `frf()` | ranger | forest, class probabilities | 20,000 × 20 | 4.1 s / 26 s (6.4×) | 566 ms / 3.6 s (6.4×) | Brier score: 0.425 / 0.424 |
-| `frf()` | ranger | forest, survival | 5,000 × 20 | 27 s / 410 s (15×) | 3.5 s / 125 s (36×) | C-index: 0.698 / 0.698 |
-| `frf()` | grf | honest forest, regression | 20,000 × 20 | 5.3 s / 25 s (4.7×) | 695 ms / 3.3 s (4.8×) | MSE: 1.43 / 1.43 |
-| `quantile_frf()` | grf | forest, quantiles | 20,000 × 20 | 22 s / 24 s (1.1×) | 2.9 s / 3.1 s (1.1×) | pinball loss: 0.308 / 0.308 |
-| `probability_frf()` | grf | honest forest, class probabilities | 20,000 × 20 | 9.0 s / 33 s (3.7×) | 1.2 s / 5.2 s (4.3×) | Brier score: 0.421 / 0.421 |
-| `survival_frf()` | grf | honest forest, survival | 5,000 × 20 | 14 s / 15 s (1.0×) | 1.8 s / 1.9 s (1.1×) | C-index: 0.701 / 0.701 |
-| `boosted_trees()` | catboost | boosted trees, 4 factors | 20,000 × 14 | 6.8 s / 12 s (1.7×) | 1.7 s / 3.7 s (2.2×) | MSE: 1.50 / 1.52 |
-| `boosted_trees()` | catboost | boosted trees, 4 factors, binary | 20,000 × 14 | 7.3 s / 17 s (2.4×) | 1.8 s / 5.8 s (3.3×) | log loss: 0.567 / 0.569 |
-| `boosted_trees()` | xgboost | boosted trees, numeric | 20,000 × 20 | 2.6 s / 3.5 s (1.3×) | 741 ms / 905 ms (1.2×) | MSE: 1.06 / 1.16 |
-| `boosted_trees()` | lightgbm | boosted trees, numeric | 20,000 × 20 | 2.6 s / 1.7 s (0.67×) | 741 ms / 573 ms (0.77×) | MSE: 1.06 / 1.15 |
-| `boosted_trees()` | xgboost | boosted trees, 4 factors | 20,000 × 14 | 6.8 s / 7.1 s (1.0×) | 1.7 s / 1.9 s (1.2×) | MSE: 1.50 / 3.03 |
-| `boosted_trees()` | lightgbm | boosted trees, 4 factors | 20,000 × 14 | 6.8 s / 1.8 s (0.27×) | 1.7 s / 913 ms (0.55×) | MSE: 1.50 / 1.87 |
-| `boosted_trees()` | xgboost | boosted trees, 4 factors, binary | 20,000 × 14 | 7.3 s / 6.3 s (0.87×) | 1.8 s / 1.8 s (1.0×) | log loss: 0.567 / 0.982 |
-| `boosted_trees()` | lightgbm | boosted trees, 4 factors, binary | 20,000 × 14 | 7.3 s / 2.0 s (0.28×) | 1.8 s / 916 ms (0.51×) | log loss: 0.567 / 0.665 |
-| `ferns()` | rFerns | random ferns, 500 of depth 5 | 20,000 × 20 | 41 ms / 101 ms (2.5×) | 10 ms / 15 ms (1.5×) | misclassification: 0.344 / 0.349 |
-| `enet()` | glmnet | elastic-net logistic, 5-fold CV | 20,000 × 50 | 336 ms / 862 ms (2.6×) | 160 ms / 847 ms (5.3×) † | log loss: 0.510 / 0.510 |
-| `enet()` | glmnet | elastic-net least squares, 5-fold CV | 20,000 × 50 | 153 ms / 130 ms (0.85×) | 98 ms / 132 ms (1.3×) † | MSE: 1.32 / 1.32 |
-| `cart()` | rpart | classification tree | 20,000 × 20 | 24 ms / 86 ms (3.5×) | 10 ms / 86 ms (8.3×) † | misclassification: 0.389 / 0.389 |
-| `lda()` | MASS | linear discriminant analysis | 20,000 × 50 | 18 ms / 88 ms (5.0×) | 8.0 ms / 78 ms (9.7×) † | misclassification: 0.314 / 0.314 |
-| `qda()` | MASS | quadratic discriminant analysis | 20,000 × 50 | 17 ms / 47 ms (2.7×) | 9.0 ms / 47 ms (5.3×) † | misclassification: 0.322 / 0.322 |
-| `meep()` | SuperLearner | stack of 4 learners, 5 folds | 5,000 × 20 | 5.0 s / 24 s (4.7×) | 773 ms / 4.3 s (5.5×) | MSE: 1.30 / 1.29 |
+| `ares()` | `earth::earth()` | MARS regression, degree 2 | 10,000 × 10 | 59 ms / 522 ms (8.8×) | 38 ms / 789 ms (21×) † | MSE: 1.09 / 1.13 |
+| `ares()` | `earth::earth()` | MARS classification, degree 2 | 10,000 × 10 | 108 ms / 552 ms (5.1×) | 77 ms / 515 ms (6.7×) † | log loss: 0.527 / 0.527 |
+| `krls()` | `KRLS::krls()` | kernel regularised least squares, exact | 1,500 × 5 | 1.1 s / 10 s (9.3×) | 537 ms / 4.9 s (9.2×) † | MSE: 0.386 / 0.408 |
+| `plda()` | `penalizedLDA::PenalizedLDA()` | penalised LDA, L1, K = 2 | 2,000 × 500 | 2.8 ms / 98 ms (35×) | 1.4 ms / 138 ms (98×) † | misclassification: 0.189 / 0.189 |
+| `ols()` | `stats::lm()` | least squares, formula | 200,000 × 20 | 56 ms / 236 ms (4.2×) | 34 ms / 149 ms (4.4×) † | MSE: 1.35 / 1.35 |
+| `logreg()` | `stats::glm()` | logistic regression, formula | 200,000 × 20 | 177 ms / 1.1 s (6.5×) | 98 ms / 814 ms (8.3×) † | misclassification: 0.252 / 0.252 |
+| `bgam()` | `mboost::gamboost()` | P-spline boosting, 200 steps | 5,000 × 6 | 12 ms / 289 ms (25×) | 12 ms / 274 ms (23×) † | MSE: 2.87 / 2.88 |
+| `bgam()` | `mboost::gamboost()` | P-spline boosting, 200 steps, binary | 5,000 × 6 | 43 ms / 337 ms (7.8×) | 43 ms / 343 ms (7.9×) † | log loss: 0.542 / 0.540 |
+| `bart()` | `dbarts::bart()` | BART, 4 chains of 250 draws | 5,000 × 10 | 3.7 s / 9.0 s (2.4×) | 1.2 s / 3.0 s (2.5×) | MSE: 1.11 / 1.10 |
+| `bart()` | `dbarts::bart()` | BART, 4 chains of 250 draws, binary | 5,000 × 10 | 4.6 s / 9.3 s (2.0×) | 1.8 s / 3.0 s (1.7×) | log loss: 0.535 / 0.536 |
+| `frf()` | `ranger::ranger()` | forest, classification | 20,000 × 20 | 5.7 s / 44 s (7.7×) | 1.4 s / 12 s (8.6×) | misclassification: 0.326 / 0.327 |
+| `frf()` | `ranger::ranger()` | forest, regression | 20,000 × 20 | 10 s / 60 s (5.8×) | 2.4 s / 14 s (5.8×) | MSE: 1.39 / 1.44 |
+| `boosted_trees()` | `catboost::catboost.train()` | boosted trees, 4 factors | 20,000 × 14 | 5.5 s / 17 s (3.2×) | 2.3 s / 8.1 s (3.6×) | MSE: 1.50 / 1.52 |
+| `boosted_trees()` | `catboost::catboost.train()` | boosted trees, 4 factors, binary | 20,000 × 14 | 5.6 s / 25 s (4.5×) | 2.1 s / 12 s (5.5×) | log loss: 0.567 / 0.569 |
+| `ferns()` | `rFerns::rFerns()` | random ferns, 500 of depth 5 | 20,000 × 20 | 55 ms / 134 ms (2.4×) | 27 ms / 56 ms (2.1×) | misclassification: 0.344 / 0.349 |
+| `enet()` | `glmnet::cv.glmnet()` | elastic-net logistic, 5-fold CV | 20,000 × 50 | 530 ms / 1.2 s (2.2×) | 187 ms / 1.2 s (6.4×) † | log loss: 0.510 / 0.510 |
+| `enet()` | `glmnet::cv.glmnet()` | elastic-net least squares, 5-fold CV | 20,000 × 50 | 17 ms / 262 ms (16×) | 12 ms / 278 ms (23×) † | MSE: 1.32 / 1.32 |
+| `hal()` | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV | 300 × 4 | 890 ms / 5.5 s (6.2×) | 246 ms / 5.6 s (23×) † | MSE: 3.22 / 3.17 |
+| `hal()` | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV, binary | 300 × 4 | 3.4 s / 36 s (10×) | 1.0 s / 36 s (35×) † | log loss: 0.560 / 0.555 |
+| `svm()` | `e1071::svm()` | support vector regression, Gaussian kernel | 5,000 × 10 | 425 ms / 1.3 s (3.1×) | 404 ms / 1.3 s (3.2×) † | MSE: 1.49 / 1.49 |
+| `svm()` | `e1071::svm()` | support vector classification, Gaussian kernel | 5,000 × 10 | 209 ms / 1.0 s (4.9×) | 218 ms / 894 ms (4.1×) † | misclassification: 0.280 / 0.280 |
+| `mlp()` | `nnet::nnet()` | neural net, 20 hidden units, regression | 5,000 × 10 | 312 ms / 1.6 s (5.0×) | 90 ms / 1.5 s (17×) † | MSE: 1.11 / 1.18 |
+| `mlp()` | `nnet::nnet()` | neural net, 20 hidden units, binary | 5,000 × 10 | 404 ms / 1.4 s (3.4×) | 100 ms / 1.4 s (14×) † | log loss: 0.552 / 0.553 |
+| `cart()` | `rpart::rpart()` | classification tree | 20,000 × 20 | 39 ms / 114 ms (2.9×) | 20 ms / 109 ms (5.5×) † | misclassification: 0.389 / 0.389 |
+| `lda()` | `MASS::lda()` | linear discriminant analysis | 20,000 × 50 | 27 ms / 179 ms (6.6×) | 16 ms / 155 ms (9.9×) † | misclassification: 0.314 / 0.314 |
+| `qda()` | `MASS::qda()` | quadratic discriminant analysis | 20,000 × 50 | 26 ms / 84 ms (3.3×) | 13 ms / 82 ms (6.2×) † | misclassification: 0.322 / 0.322 |
+| `meep()` | `SuperLearner::SuperLearner()` | stack of 4 learners, 5 folds | 5,000 × 20 | 6.1 s / 34 s (5.5×) | 1.7 s / 10 s (6.1×) | MSE: 1.27 / 1.29 |
+| `meep()` | `SuperLearner::SuperLearner()` | stack of 4 learners, 5 folds, binary | 5,000 × 20 | 5.9 s / 29 s (5.0×) | 1.8 s / 11 s (6.0×) | log loss: 0.498 / 0.511 |
 
 † The reference has no thread option of its own; only the math library can use the extra
-threads. Times are medians of three runs on a desktop with an 8-core Intel Core i7-10700K and
-OpenBLAS, a tuned math library, held to the thread count of the column. roadrunner is version
-0.0.0.9095, except `krls()`, timed at 0.0.0.9096.
+threads. Times are from a single run on a shared cloud machine (4 cores of an Intel Xeon,
+OpenBLAS) with roadrunner 0.0.0.9112, and will be replaced by medians of three runs on a desktop.
 
-**Where roadrunner is slower.** In fitting: `boosted_trees()` takes 1.5 to 3.7 times as long as
-LightGBM on one thread and 1.3 to 2.0 times as long on eight; against XGBoost it is about 15% slower on
-the binary outcome on one thread; `enet()` on a continuous outcome takes about 17% longer than glmnet on
-one thread. `survival_frf()` and `quantile_frf()` are within 10% of grf, too close to call. In prediction (not in the table):
-`ols()` and `logreg()` take about twice as long as `lm()` and `glm()`, about 4 ms against 2 ms
-for 20,000 rows.
+**Where roadrunner is slower.** In fitting, nowhere in this table. In prediction (not shown),
+`ols()` and `logreg()` take two to three times as long as `lm()` and `glm()`, about 9 ms against
+4 ms for 20,000 rows. LightGBM, which is not in the table, fits faster than `boosted_trees()` on
+data with factors, with a larger error at the settings tried.
 
 **Reading the rows.** `krls()` and KRLS choose different default kernel widths and
-penalties, hence the accuracy gap. XGBoost and LightGBM get the same number of trees (1,000),
-learning rate and depth as `boosted_trees()`, untuned; at their own defaults of 100 trees they fit several times
-faster, with a larger error than `boosted_trees()` in all three data sets. The factors, one of them with 1,000 levels,
-favour the CatBoost-style encoding that `boosted_trees()` uses.
-
-The machine and its math library matter: with R's plain reference library on an Arm machine, an
-earlier version was 30 times as fast as KRLS and 102 times as fast as `MASS::lda()` on one thread, against 5.9
-and 5.0 times here. Results from all three machines tried, with settings, package versions and scripts, are in
-[`dev/bench`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench).
+penalties, hence the accuracy gap. The factors in the boosted trees rows, one of them with 1,000
+levels, are the kind of data that CatBoost and `boosted_trees()` are made for. Settings, package
+versions, scripts and earlier runs on other machines, with more references (grf, XGBoost,
+LightGBM), are in [`dev/bench`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench).
 
 ## Usage
 
@@ -269,6 +260,20 @@ coef(fit)      # the basis functions that were kept, knots in the units of the d
 ```
 
 The basis, the lasso problem and the conditions for its optimum are also written in the Lean proof assistant, with machine-checked proofs, in `dev/lean/hal`. The tests require `hal()` to reproduce worked examples whose answers are proved there. `dev/lean/hal/README.md` lists what is proved and what is only tested.
+
+### Support vector machines: `svm()`
+
+`svm()` fits support vector machines for classification (two or more classes) and regression, with a Gaussian, linear or polynomial kernel. The arguments mean the same as in `e1071::svm()`.
+
+```r
+fit <- svm(Species ~ ., data = iris)
+predict(fit, iris[c(1, 51, 101), ])
+
+rfit <- svm(mpg ~ wt + hp, data = mtcars, cost = 4)   # regression
+predict(rfit, mtcars[1:3, ])
+```
+
+`dev/lean/core/README-svm.md` lists what is proved in Lean and what is only tested.
 
 ### Neural network: `mlp()`
 

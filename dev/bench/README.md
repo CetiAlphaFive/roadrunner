@@ -4,8 +4,8 @@ Timing and agreement scripts. None of them is part of the test suite.
 
 | File | What it does |
 |:---|:---|
-| `readme_bench.R` | Times and scores every fitter against its reference package; writes `readme_bench.csv` and `readme_bench_session.txt` (hardware, math library, compiler, package versions). |
-| `readme_bench_cloud_9094.csv`, `readme_bench_arm_9083.csv` | Earlier runs on a cloud Intel machine and an Arm machine, kept for comparison (see below). |
+| `readme_bench.R` | Times and scores every fitter against its reference package. `TASKS=main` runs the README's comparison: one classification and one regression task per learner, each against one named reference. Without it, the wider set of tasks runs, with grf, XGBoost and LightGBM. Writes `readme_bench.csv` and `readme_bench_session.txt` (hardware, math library, compiler, package versions). |
+| `readme_bench_desktop_9095.csv`, `readme_bench_cloud_9094.csv`, `readme_bench_arm_9083.csv` | Earlier runs of the wider set on a desktop, a cloud Intel machine and an Arm machine, kept for comparison (see below). |
 | `readme_table.R` | Draws the README table and `man/figures/README-speed.png` from that CSV. |
 | `boosting_defaults.R` | XGBoost and LightGBM at their own defaults on the same data. |
 | `cart.R`, `enet.R`, `ferns.R`, `lda.R` | Closer studies of one fitter against rpart, glmnet, rFerns and MASS. |
@@ -19,8 +19,9 @@ column for both packages. A reference package with no thread argument is marked 
 8-thread column only its matrix work can use the extra threads.
 
 The data are simulated at the sizes shown in the table, with Gaussian predictors
-(uniform for the MARS, boosting and BART rows, which use Friedman's first benchmark
-function) and 20,000 test rows (2,000 for `krls()`, 5,000 for `plda()`) on which
+(uniform for the MARS, P-spline boosting, BART, `hal()`, `svm()` and `mlp()` rows, which use
+Friedman's first benchmark function; for their binary outcomes its standardised value sets the
+log-odds) and 20,000 test rows (2,000 for `krls()`, 500 for `hal()`, 5,000 for `plda()`) on which
 predictions are timed and scored. Every function runs at its defaults, with these
 exceptions, made so that both sides do the same work:
 
@@ -40,6 +41,15 @@ exceptions, made so that both sides do the same work:
   sweeps, with `seed = 1` and everything else at its default. Both keep their trees,
   and the predictions come from `predict()`. With four chains the 8-thread column
   uses four of the threads.
+- `svm()` and `e1071::svm()` run at their defaults, which are the same problem and stopping
+  rule (Gaussian kernel, `gamma = 1 / p`, `cost = 1`); e1071 gets the 256 MB kernel cache that
+  `svm()` uses instead of its own 40 MB.
+- `mlp()` and `nnet()` both fit one hidden layer of 20 logistic units with the same weight
+  penalty and at most 200 iterations of a quasi-Newton solver (L-BFGS and BFGS). `nnet()` does
+  not scale its inputs, so it is given standardised data, which `mlp()` makes for itself. They
+  start from different random weights.
+- `hal()` and `fit_hal()` run at their defaults (ramps, interactions up to three predictors,
+  10-fold CV) with seed 1. The data are small (300 rows, 4 predictors) because hal9001 takes long, in `predict()` above all.
 - `enet()` and `cv.glmnet()`, for both outcomes, use `alpha = 0.5` and the same five folds.
 - `boosted_trees()` and `catboost.train()` both run at their defaults (1,000 trees of
   depth 6) with seed 1, on 10 Gaussian predictors and 4 factors with 8, 40, 200 and
@@ -59,6 +69,9 @@ exceptions, made so that both sides do the same work:
   prediction (`final_fit = "eager"`), but `meep()` refits only the learners with positive
   weight and `SuperLearner()` all four. Only ranger uses threads there. This is a comparison of whole
   stacks, so the faster learners explain much of the gap.
+- The binary `meep()` row is the same comparison with a binary outcome: logistic regression
+  takes the place of least squares, the forests have node size 10, and the calibration step,
+  which SuperLearner does not have, is off.
 - Both ferns models have 500 ferns of depth 5.
 - Forests have 500 trees and `seed = 1`. Against ranger both sides run at their
   defaults, which differ in places (in regression `frf()` tries 6 variables per
@@ -80,12 +93,15 @@ splits, and `enet()` picks the same `lambda.min` as `cv.glmnet()` on the same fo
 The forests and ferns use their own random streams, so they match ranger, grf and
 rFerns in distribution, not draw for draw.
 
-Predictions were identical at 1 and 8 threads for every fitter except `krls()`, whose
+In the earlier desktop run, predictions were identical at 1 and 8 threads for every fitter except `krls()`, whose
 error agrees to the five digits recorded. On the cloud machine its predictions moved by about 2e-14, which
 came from the threaded math library: with OpenBLAS held to one thread, `krls()` (0.0.0.9094) returned
 identical results for `nthreads = 1` and `nthreads = 4`.
 
-## Speed-up on each machine
+## Earlier runs: speed-up on each machine
+
+These are the wider set of tasks, with several references for the forests and the boosted trees,
+at the versions of roadrunner named below.
 
 Fit time of the reference divided by roadrunner's; below 1 means roadrunner is slower.
 The machines differ in processor, math library, thread count, package versions and the
@@ -124,7 +140,7 @@ version of roadrunner, so a difference between them has no single cause.
 | `qda()` | MASS | quadratic discriminant analysis | 2.7× | 5.3× | 3.3× | 5.0× | 6.8× | 13× |
 | `meep()` | SuperLearner | stack of 4 learners, 5 folds | 4.7× | 5.5× | 5.3× | 5.8× | not run | not run |
 
-The desktop run is the one in the README. The other two were not repeated, so the rows
+The desktop run was in the README before its comparison was cut to one reference per learner. The other two were not repeated, so the rows
 added after the Arm run are marked "not run" there.
 
 ## XGBoost and LightGBM at their own defaults
@@ -141,13 +157,17 @@ desktop run (`boosting_defaults.R` with `THREADS=1,8`). Fit seconds at 1 and 8 t
 
 ## Machines and versions
 
-**Desktop (README table).** An Intel Core i7-10700K (8 cores, 16 logical, AVX2) with 62 GiB of memory;
+**README table, for now (`readme_bench.csv`).** A single run (`REPS=1`) at 1 and 4 threads on a shared
+cloud machine with 4 cores of an Intel Xeon at 2.1 GHz, roadrunner 0.0.0.9112; versions are in
+`readme_bench_session.txt`. It stands in until the same tasks are timed on the desktop, with three runs at
+1 and 8 threads.
+
+**Desktop (`readme_bench_desktop_9095.csv`).** An Intel Core i7-10700K (8 cores, 16 logical, AVX2) with 62 GiB of memory;
 CachyOS, R 4.5.3, OpenBLAS 0.3.34 (pthreads) for BLAS and LAPACK. The frequency governor was
 `powersave`; nothing else ran above about 3% of one core. The packages were set up as in the cloud run,
 in a separate conda-forge environment with its compiler flags, which do not assume AVX (the least-squares and
 elastic-net kernels pick AVX2 at run time). GCC 15.3. roadrunner is 0.0.0.9095; the `krls` rows,
-KRLS included, were rerun with 0.0.0.9096, which changes only `krls()`. Exact versions are in `readme_bench_session.txt`,
-written by the full run before that rerun.
+KRLS included, were rerun with 0.0.0.9096, which changes only `krls()`.
 
 **Cloud (`readme_bench_cloud_9094.csv`).** A cloud virtual machine with 4 cores of an Intel Xeon at 2.1 GHz
 (AVX-512) and 16 GB of memory; Ubuntu 24.04, R 4.5.3, OpenBLAS 0.3.34 (pthreads) for BLAS and
