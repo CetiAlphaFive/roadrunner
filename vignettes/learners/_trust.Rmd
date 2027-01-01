@@ -1,0 +1,22 @@
+## We test the hard cases {data-tech="Certified values, calibration and memory checks"}
+
+::: plain
+Some checks are too slow to run on every change, so they [run every week](`r gh`/actions/workflows/trust.yaml), and whenever the C++ code or the proofs change.
+
+- **Official answers.** The US standards institute, NIST, publishes datasets made to trip up regression software, with certified answers. `ols()` matches them on 10 of the 11. It refuses the last one, which is too delicate for ordinary computer arithmetic, rather than return wrong digits.
+- **Honest uncertainty.** We invented data where we know the truth and asked `bart()` for 90% ranges, in 18 setups with 2,000 datasets each. The ranges held the truth 88% to 92% of the time.
+- **Awkward data.** New random datasets every week, with ties, gaps, constant columns and more columns than rows.
+- **Memory.** The tests also run with tools that watch the C++ code for reading or writing where it shouldn't.
+- **Proofs.** Lean checks every proof again from the start.
+:::
+
+::: tech
+These run [weekly](`r gh`/actions/workflows/trust.yaml), and on pull requests that touch the C++ code, the proofs or the checks. [`dev/trust`](`r gh`/tree/main/dev/trust) holds the scripts and states what each check does not show.
+
+- **Certified values.** `ols()` reproduces the certified coefficients of 10 of the 11 linear-regression sets in NIST's [Statistical Reference Datasets](https://www.itl.nist.gov/div898/strd/) to at least 5 to 13 digits, depending on the set. It rejects the eleventh, Filip, as rank-deficient in double precision. Part of the ordinary tests.
+- **Simulation-based calibration** (Talts et al. 2018) of `bart()` in 18 designs with 2,000 simulated datasets each: 90% posterior intervals covered the truth in 88% to 92% of cases, and a deliberately wrong prior was detected. This concerns small problems and long chains, not mixing on large data.
+- **Randomised tests** of 15 fitters on ties, constant columns, missing values and $p > n$, checking invariants such as identical fits for any number of threads.
+- **Sanitizers.** The test suite and the randomised tests run on a build with GCC's address and undefined-behaviour sanitizers.
+- **Proofs.** The Lean projects are rebuilt and every theorem is traced to Lean's three standard axioms.
+- **Slow tests**, and comparisons with `penalizedLDA` and `sandwich`.
+:::

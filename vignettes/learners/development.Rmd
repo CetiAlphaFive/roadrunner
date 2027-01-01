@@ -24,6 +24,8 @@ r <- unlist(lapply(list.files(file.path(root, "pkgdown/assets/learners"), "^scor
   vapply(rows, function(z) pmax(z[[6]], 1e-8) / pmax(z[[7]], 1e-8), 0)
 }))
 pc <- function(x) paste0(round(100 * mean(x)), "%")
+# the weekly checks are described once their workflow is in the repository
+weekly <- file.exists(file.path(root, ".github/workflows/trust.yaml"))
 gh <- "https://github.com/CetiAlphaFive/roadrunner"
 tile <- function(n, plain, tech) sprintf('<div><b>%s</b><span class="plain">%s</span><span class="tech">%s</span></div>', num(n), plain, tech)
 ```
@@ -129,6 +131,9 @@ Round one used 56 datasets, one from each of 56 fields ([results](fields.html));
 Faults found this way include row-order dependence in `ares()`, a `bgam()` difference penalty that shrank linear effects, and an incorrect gradient in binomial `bgam()`. The [changelog](../../news/index.html) lists them under 0.0.0.9100 and 0.0.0.9101, and the [`test-bug-*`](`r gh`/tree/main/tests/testthat) files hold the regression tests.
 :::
 
+```{r, child = if (weekly) "_trust.Rmd"}
+```
+
 ## Every change is checked {data-tech="Continuous integration and reproducibility"}
 
 ::: plain
@@ -140,7 +145,7 @@ Faults found this way include row-order dependence in `ares()`, a `bgam()` diffe
 ::: tech
 - `R CMD check` runs on every pull request on Windows, macOS and Ubuntu, with the release, development and previous versions of R on Ubuntu ([runs](`r gh`/actions)). [Coverage](https://app.codecov.io/gh/CetiAlphaFive/roadrunner) is measured on every change.
 - Seeded fits are bit-for-bit identical for any number of threads; dedicated tests enforce this. With Intel's MKL as the matrix library, this also needs `MKL_CBWR=COMPATIBLE`.
-- Slow simulation tests, and comparisons with `penalizedLDA` and `sandwich`, are run by hand and not by the automatic checks. The same holds for the Lean proofs.
+- Slow simulation tests, comparisons with `penalizedLDA` and `sandwich`, and the Lean proofs are not run on every change, but `r if (weekly) "weekly" else "by hand"`.
 :::
 
 ## What we can't promise {data-tech="Limitations"}
@@ -179,5 +184,5 @@ The full suite is in [`tests/testthat`](`r gh`/tree/main/tests/testthat); set `A
 ## Sources
 
 - Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. *Annals of Statistics*, 47(2), 1148--1178. [doi:10.1214/18-AOS1709](https://doi.org/10.1214/18-AOS1709)
-- Wright, M. N. and Ziegler, A. (2017). ranger: A fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software*, 77(1), 1--17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
+- Wright, M. N. and Ziegler, A. (2017). ranger: A fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software*, 77(1), 1--17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)`r if (weekly) "\n- Talts, S., Betancourt, M., Simpson, D., Vehtari, A. and Gelman, A. (2018). Validating Bayesian inference algorithms with simulation-based calibration. [arXiv:1804.06788](https://arxiv.org/abs/1804.06788)"`
 - Lean and its mathematical library: [lean-lang.org](https://lean-lang.org), [Mathlib](https://leanprover-community.github.io)
