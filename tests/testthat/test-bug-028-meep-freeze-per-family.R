@@ -43,10 +43,11 @@ test_that("meep(tune='once') freezes hyperparameters per nuisance family", {
   # Both should carry krls hp (sigma/lambda) -- non-empty.
   expect_true(length(g_hp) > 0L)
   expect_true(length(b_hp) > 0L)
-  # The gaussian-frozen and binomial-frozen lambda must NOT be identical
-  # objects pulled from the same (outcome) tune. With per-family freezing the
-  # binomial tune is run on D with logistic loss and yields its own lambda.
-  expect_false(isTRUE(all.equal(g_hp$lambda, b_hp$lambda)))
+  # The two sets must come from two tunes: one of Y by squared error, one of D
+  # with the logistic loss. The kernel width is what the search chooses (lambda
+  # is chosen anew in every fit, so it is not frozen).
+  expect_true(is.numeric(g_hp$sigma) && is.numeric(b_hp$sigma))
+  expect_false(isTRUE(all.equal(g_hp$sigma, b_hp$sigma)))
 })
 
 test_that("meep(tune='once') propensity quality not degraded vs tune='none'", {

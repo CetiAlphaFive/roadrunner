@@ -64,10 +64,9 @@ test_that("prior-aware classification beats the prior-less rule on 90/10 data", 
   expect_lt(err_new, err_old)
 })
 
-test_that("prior-aware plda matches penalizedLDA::Classify on 90/10 data", {
+test_that("prior-aware plda matches penalizedLDA on 90/10 data", {
   skip_if_not_installed("penalizedLDA")
   PenalizedLDA <- getExportedValue("penalizedLDA", "PenalizedLDA")
-  Classify <- getExportedValue("penalizedLDA", "Classify")
   tr <- make_unbalanced(seed = 1L)
   te <- make_unbalanced(seed = 99L)
   yint <- as.integer(tr$y)
