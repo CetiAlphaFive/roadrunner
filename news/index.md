@@ -1,5 +1,48 @@
 # Changelog
 
+## roadrunner 0.0.0.9112
+
+### New learner: `mlp()`, a neural network
+
+- **[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)**
+  fits a feed-forward network (multilayer perceptron) for tabular data:
+  a continuous, binary or multi-class outcome, any number of hidden
+  layers, ReLU, tanh, logistic or identity activation, an L2 penalty,
+  row weights, factors and missing values handled as in the other
+  learners. [`predict()`](https://rdrr.io/r/stats/predict.html) gives
+  values, probabilities, classes or the raw outputs;
+  [`coef()`](https://rdrr.io/r/stats/coef.html) gives the weights in the
+  units of the data.
+- **Two solvers.** L-BFGS (all rows at every step; the default up to
+  20,000 rows) and Adam (mini-batches, scikit-learn’s defaults and
+  stopping rule). The objective is scikit-learn’s, so `alpha` means the
+  same. A seeded fit is the same on any number of threads, and on the
+  default and the AVX2 build of the engine.
+- **Specified in Lean before it was written** (`dev/lean/core/RR/Mlp`,
+  144 theorems). Proved, among others: back-propagation returns the
+  gradient of the objective (for the ReLU, wherever no hidden unit is
+  exactly zero); the L-BFGS two-loop recursion multiplies by the BFGS
+  matrix, that matrix is positive definite, so every direction points
+  downhill and every accepted step lowers the objective; standardising
+  the data is a change of the first and last layer.
+  `tests/testthat/test-lean-mlp.R` requires the engine to agree with R
+  copies of the Lean definitions, including both training loops
+  iteration by iteration.
+- **Speed and accuracy**, one thread on a cloud machine, one hidden
+  layer of 100 units, 10 predictors, 200 iterations (Friedman’s
+  function; test error in brackets): 10,000 rows with L-BFGS 0.8 s
+  (0.35) against 1.6 s (0.38) for scikit-learn and 20 s (0.35) for
+  `nnet`; 50,000 rows with Adam 0.8 s (0.24) against 1.9 s (0.24) for
+  scikit-learn. These are cloud timings; the README benchmarks come from
+  another machine and do not include
+  [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
+  yet.
+- Not yet: `mlp` as a learner in
+  [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
+  and
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md),
+  early stopping on held-out rows, more than one continuous outcome.
+
 ## roadrunner 0.0.0.9111
 
 ### Support vector machines: `svm()`

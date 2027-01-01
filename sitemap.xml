@@ -33,6 +33,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/boosted_trees.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/cart.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/coef.enet.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/coef.mlp.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/csrf.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/deforest.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/enet.html</loc></url>
@@ -59,6 +60,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/meep.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/meep_learners.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/merge_forests.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/mlp.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/multi_regression_frf.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/ols.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/plda.html</loc></url>
@@ -83,6 +85,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.lda_rr.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.logreg.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.meep.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.mlp.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.ols.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.plda.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.svm_rr.html</loc></url>

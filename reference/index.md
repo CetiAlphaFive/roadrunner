@@ -382,6 +382,20 @@ proved in Lean (dev/lean/hal).
   [`coef(`*`<hal>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.hal.md)
   : Predictions from a highly adaptive lasso fit
 
+## Neural network: mlp()
+
+A feed-forward network for tabular data (continuous, binary and
+multi-class outcomes) trained by L-BFGS or Adam; specified in Lean
+before it was written, with machine-checked proofs
+(dev/lean/core/RR/Mlp).
+
+- [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
+  : Feed-forward neural network
+- [`predict(`*`<mlp>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.mlp.md)
+  : Predictions from a neural network
+- [`coef(`*`<mlp>`*`)`](https://cetialphafive.github.io/roadrunner/reference/coef.mlp.md)
+  : The weights of a neural network
+
 ## Classification tree: cart()
 
 A single CART classification tree (Gini, pruning at cp) with native

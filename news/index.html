@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9111</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9112</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -68,6 +68,21 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9112" id="roadrunner-0009112">roadrunner 0.0.0.9112<a class="anchor" aria-label="anchor" href="#roadrunner-0009112"></a></h2>
+<div class="section level3">
+<h3 id="new-learner-mlp-a-neural-network-0-0-0-9112">New learner: <code>mlp()</code>, a neural network<a class="anchor" aria-label="anchor" href="#new-learner-mlp-a-neural-network-0-0-0-9112"></a></h3>
+<ul><li>
+<strong><code><a href="../reference/mlp.html">mlp()</a></code></strong> fits a feed-forward network (multilayer perceptron) for tabular data: a continuous, binary or multi-class outcome, any number of hidden layers, ReLU, tanh, logistic or identity activation, an L2 penalty, row weights, factors and missing values handled as in the other learners. <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> gives values, probabilities, classes or the raw outputs; <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> gives the weights in the units of the data.</li>
+<li>
+<strong>Two solvers.</strong> L-BFGS (all rows at every step; the default up to 20,000 rows) and Adam (mini-batches, scikit-learn’s defaults and stopping rule). The objective is scikit-learn’s, so <code>alpha</code> means the same. A seeded fit is the same on any number of threads, and on the default and the AVX2 build of the engine.</li>
+<li>
+<strong>Specified in Lean before it was written</strong> (<code>dev/lean/core/RR/Mlp</code>, 144 theorems). Proved, among others: back-propagation returns the gradient of the objective (for the ReLU, wherever no hidden unit is exactly zero); the L-BFGS two-loop recursion multiplies by the BFGS matrix, that matrix is positive definite, so every direction points downhill and every accepted step lowers the objective; standardising the data is a change of the first and last layer. <code>tests/testthat/test-lean-mlp.R</code> requires the engine to agree with R copies of the Lean definitions, including both training loops iteration by iteration.</li>
+<li>
+<strong>Speed and accuracy</strong>, one thread on a cloud machine, one hidden layer of 100 units, 10 predictors, 200 iterations (Friedman’s function; test error in brackets): 10,000 rows with L-BFGS 0.8 s (0.35) against 1.6 s (0.38) for scikit-learn and 20 s (0.35) for <code>nnet</code>; 50,000 rows with Adam 0.8 s (0.24) against 1.9 s (0.24) for scikit-learn. These are cloud timings; the README benchmarks come from another machine and do not include <code><a href="../reference/mlp.html">mlp()</a></code> yet.</li>
+<li>Not yet: <code>mlp</code> as a learner in <code><a href="../reference/meep.html">meep()</a></code> and <code><a href="../reference/rr_tune.html">rr_tune()</a></code>, early stopping on held-out rows, more than one continuous outcome.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9111" id="roadrunner-0009111">roadrunner 0.0.0.9111<a class="anchor" aria-label="anchor" href="#roadrunner-0009111"></a></h2>
 <div class="section level3">
