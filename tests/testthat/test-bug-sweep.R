@@ -173,7 +173,11 @@ test_that("C: meep() with a level only in the treated arm / first level missing 
     r <- .bs_warns(meep(X, y, treatment = D, folds = 5L, learners = c("ols", "logreg"),
                         tune = "none", seed = 3, calibrate = "none"))
     fit <- r$value
-    expect_lte(length(r$warnings), 1L, label = kind)
+    # "treated_only": every row of level c is treated, so the propensity has no
+    # maximum-likelihood estimate and logreg() says so in each fold.
+    sep <- grepl("^logreg: quasi-complete separation", r$warnings)
+    expect_lte(sum(!sep), 1L, label = kind)
+    expect_lte(sum(sep), 5L, label = kind)
     expect_true(all(is.finite(fit$mu0_hat_oof)), info = kind)
     expect_true(all(is.finite(fit$y_hat_oof)), info = kind)
   }
