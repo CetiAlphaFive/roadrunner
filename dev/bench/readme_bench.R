@@ -3,12 +3,15 @@
 ##
 ## Run from the package source directory:  Rscript dev/bench/readme_bench.R
 ## Needs the reference packages (earth, KRLS, penalizedLDA, mboost, dbarts, ranger, grf, rFerns,
-## glmnet, rpart, MASS, survival, catboost, xgboost, lightgbm, SuperLearner); a task whose
+## glmnet, rpart, MASS, survival, e1071, nnet, hal9001, catboost, xgboost, lightgbm, SuperLearner); a task whose
 ## reference is not installed is skipped and named at the end. RhpcBLASctl is needed to set
 ## the thread count of a threaded BLAS.
 ## Writes dev/bench/readme_bench.csv (one row per task, package and thread count) and
 ## dev/bench/readme_bench_session.txt (hardware, BLAS, compiler, package versions);
 ## dev/bench/readme_table.R turns the CSV into the README table and figure.
+##
+## TASKS=main runs only the tasks shown in the README: at most one classification and one
+## regression task per learner, each against one named reference (`main_tasks` below).
 ##
 ## Simulated data, one seed. Each fit, and each prediction on the test rows, is timed
 ## REPS times (default 3) at each thread count; the CSV holds the median elapsed seconds.
@@ -19,7 +22,7 @@
 ## the BLAS is threaded, since its matrix work can then use the extra threads.
 ## A run can be extended: with APPEND=1 the tasks named in TASKS replace their rows in OUT.
 ## Environment: REPS, THREADS (e.g. "1,4"), APPEND, SCALE (multiplies the row counts; use a
-## small value for a quick trial), TASKS (comma-separated task names), OUT.
+## small value for a quick trial), TASKS ("main" or comma-separated task names), OUT.
 suppressPackageStartupMessages(library(roadrunner))
 
 reps    <- as.integer(Sys.getenv("REPS", "3"))
@@ -161,16 +164,41 @@ n_sl <- nn(5000L); xsl <- x[seq_len(n_sl), , drop = FALSE]; ysl <- yreg[seq_len(
 dsl <- data.frame(xsl); dsl_t <- data.frame(xt)
 fold_sl <- sample(rep(1:5, length.out = n_sl))
 nk_sl <- 41L                                      # both MARS fits: at most 41 terms going forward
-sl_env <- function(th) {
+sl_env <- function(th, mtry = 4L, node = 5L) {
   e <- new.env(parent = if (have("SuperLearner")) asNamespace("SuperLearner") else globalenv())
   e$SL.lasso5 <- function(...) SuperLearner::SL.glmnet(..., alpha = 1, nfolds = 5)
   e$SL.earth41 <- function(...) SuperLearner::SL.earth(..., nk = nk_sl)
-  e$SL.forest <- function(Y, X, newX, ...) {
-    fit <- ranger::ranger(x = X, y = Y, num.trees = ntree, mtry = 4L, min.node.size = 5L, num.threads = th, seed = 1)
-    list(pred = predict(fit, newX, num.threads = th)$predictions,
+  e$SL.forest <- function(Y, X, newX, family, ...) {
+    binary <- family$family == "binomial"
+    fit <- ranger::ranger(x = X, y = if (binary) factor(Y) else Y, num.trees = ntree, mtry = mtry, min.node.size = node,
+                          probability = binary, num.threads = th, seed = 1)
+    pr <- predict(fit, newX, num.threads = th)$predictions
+    list(pred = if (binary) pr[, "1"] else pr,
          fit = structure(list(object = fit, verbose = FALSE), class = "SL.ranger"))
   }
   e
+}
+
+## Binary outcomes for the learners that had only a regression task, and the data of hal(),
+## svm() and mlp(). Friedman's function, uniform predictors: P(y = 1) is logistic in the
+## standardised signal.
+fried_p <- function(x) plogis(1.5 * (10 * sin(pi * x[, 1] * x[, 2]) + 20 * (x[, 3] - 0.5)^2 + 10 * x[, 4] + 5 * x[, 5] - 14.4) / 4.9)
+ymb <- rbinom(n_mars, 1, fried_p(xm)); ymb_t <- rbinom(n_test, 1, fried_p(xm_t))
+ygb <- ymb[seq_len(n_gam)]; dgb <- data.frame(y = factor(ygb), xg)
+xsv <- xm[seq_len(n_gam), ]; ysv <- ym[seq_len(n_gam)]; ysvb <- factor(ymb[seq_len(n_gam)])
+n_h <- nn(300L); xh <- xm[seq_len(n_h), 1:4]; yh <- ym[seq_len(n_h)]; yhb <- ymb[seq_len(n_h)]
+xh_t <- xm_t[seq_len(nn(500L)), 1:4]; yh_t <- ym_t[seq_len(nrow(xh_t))]; yhb_t <- ymb_t[seq_len(nrow(xh_t))]
+## meep(), binary outcome: the forest predictors of the continuous row
+yslb <- bin_of(xsl); yslb_t <- bin_of(xt)
+## neural nets: one hidden layer of 20 logistic units, 200 iterations of a quasi-Newton
+## solver, the same weight penalty. nnet() does not scale its inputs, so it gets the
+## standardised data that mlp() makes for itself.
+net_units <- 20L; net_iter <- 200L; net_alpha <- 1
+net_c <- colMeans(xsv); net_s <- apply(xsv, 2, sd); net_x <- function(x) scale(x, net_c, net_s)
+net_ym <- mean(ysv); net_ys <- sd(ysv)
+net_fit <- function(y, ...) {
+  set.seed(1)
+  nnet::nnet(net_x(xsv), y, size = net_units, maxit = net_iter, MaxNWts = 1e5, trace = FALSE, ...)
 }
 
 ## ---- accuracy ----------------------------------------------------------------
@@ -187,6 +215,10 @@ logloss <- function(p) {
 logloss_bt <- function(p) {
   p <- pmin(pmax(as.numeric(p), 1e-12), 1 - 1e-12)
   -mean(ybtb_t * log(p) + (1 - ybtb_t) * log(1 - p))
+}
+logloss_of <- function(truth) function(p) {
+  p <- pmin(pmax(as.numeric(p), 1e-12), 1 - 1e-12)
+  -mean(truth * log(p) + (1 - truth) * log(1 - p))
 }
 pinball <- function(q) mean(sapply(seq_along(qs), function(j) {
   u <- yreg_t - q[, j]
@@ -230,6 +262,12 @@ tasks <- list(
     list(fit = function(th) earth::earth(xm, ym, degree = 2),
          pred = function(m, th) predict(m, xm_t)),
     mse_of(ym_t)),
+  ares_bin = task("ares()", "earth", "MARS classification, degree 2", n_mars, 10L, "log loss",
+    list(fit = function(th) ares(xm, ymb, degree = 2, family = "binomial", nthreads = th),
+         pred = function(m, th) predict(m, xm_t)),
+    list(fit = function(th) earth::earth(xm, ymb, degree = 2, glm = list(family = stats::binomial())),
+         pred = function(m, th) predict(m, xm_t, type = "response")),
+    logloss_of(ymb_t)),
   krls = task("krls()", "KRLS", "kernel regularised least squares, exact", n_k, 5L, "MSE",
     list(fit = function(th) krls(xk, yk, approx = "exact", nthreads = th, print.level = 0),
          pred = function(m, th) predict(m, xk_t)$fit),
@@ -262,6 +300,14 @@ tasks <- list(
                                              control = mboost::boost_control(mstop = 200, nu = 0.1)),
          pred = function(m, th) predict(m, dg_t)[, 1]),
     mse_of(ym_t)),
+  bgam_bin = task("bgam()", "mboost", "P-spline boosting, 200 steps, binary", n_gam, 6L, "log loss",
+    list(fit = function(th) bgam(xg, ygb, family = "binomial", mstop = 200, nu = 0.1, nknots = 20,
+                                 degree = 3, dpen = 2, nthreads = th),
+         pred = function(m, th) predict(m, xg_t)),
+    list(fit = function(th) mboost::gamboost(gam_formula, data = dgb, family = mboost::Binomial(),
+                                             control = mboost::boost_control(mstop = 200, nu = 0.1)),
+         pred = function(m, th) predict(m, dg_t, type = "response")[, 1]),
+    logloss_of(ymb_t)),
   bart = task("bart()", "dbarts", "BART, 4 chains of 250 draws", n_gam, 10L, "MSE",
     list(fit = function(th) bart(xb, yg, n.chains = 4, n.samples = 250, seed = 1, nthreads = th),
          pred = function(m, th) predict(m, xm_t, nthreads = th)),
@@ -269,6 +315,13 @@ tasks <- list(
                                          verbose = FALSE, seed = 1),
          pred = function(m, th) colMeans(predict(m, xm_t))),
     mse_of(ym_t), ref_threaded = TRUE),
+  bart_bin = task("bart()", "dbarts", "BART, 4 chains of 250 draws, binary", n_gam, 10L, "log loss",
+    list(fit = function(th) bart(xb, ygb, family = "binomial", n.chains = 4, n.samples = 250, seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, xm_t, nthreads = th)),
+    list(fit = function(th) dbarts::bart(xb, ygb, nchain = 4L, ndpost = 250L, nthread = th, keeptrees = TRUE,
+                                         verbose = FALSE, seed = 1),
+         pred = function(m, th) colMeans(predict(m, xm_t))),
+    logloss_of(ymb_t), ref_threaded = TRUE),
   `frf classification` = task("frf()", "ranger", "forest, classification", n_big, 20L, "misclassification",
     list(fit = function(th) frf(x = x, y = ycls, num.trees = ntree, seed = 1, num.threads = th),
          pred = function(m, th) predict(m, xt, num.threads = th)$predictions),
@@ -392,6 +445,46 @@ tasks <- list(
     list(fit = function(th) glmnet::cv.glmnet(x50, yc50, family = "gaussian", alpha = 0.5, foldid = foldid),
          pred = function(m, th) predict(m, x50t, s = "lambda.min", type = "response")),
     mse_of(yc50_t)),
+  hal = task("hal()", "hal9001", "highly adaptive lasso, 10-fold CV", n_h, 4L, "MSE",
+    list(fit = function(th) hal(xh, yh, seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, xh_t)),
+    list(fit = function(th) { set.seed(1); hal9001::fit_hal(xh, yh) },
+         pred = function(m, th) predict(m, new_data = xh_t)),
+    mse_of(yh_t)),
+  hal_bin = task("hal()", "hal9001", "highly adaptive lasso, 10-fold CV, binary", n_h, 4L, "log loss",
+    list(fit = function(th) hal(xh, yhb, family = "binomial", seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, xh_t)),
+    list(fit = function(th) { set.seed(1); hal9001::fit_hal(xh, yhb, family = "binomial") },
+         pred = function(m, th) predict(m, new_data = xh_t)),
+    logloss_of(yhb_t)),
+  svm = task("svm()", "e1071", "support vector regression, Gaussian kernel", n_gam, 10L, "MSE",
+    list(fit = function(th) svm(xsv, ysv, nthreads = th),
+         pred = function(m, th) predict(m, xm_t)),
+    list(fit = function(th) e1071::svm(xsv, ysv, cachesize = 256),
+         pred = function(m, th) predict(m, xm_t)),
+    mse_of(ym_t)),
+  svm_bin = task("svm()", "e1071", "support vector classification, Gaussian kernel", n_gam, 10L, "misclassification",
+    list(fit = function(th) svm(xsv, ysvb, nthreads = th),
+         pred = function(m, th) predict(m, xm_t)),
+    list(fit = function(th) e1071::svm(xsv, ysvb, cachesize = 256),
+         pred = function(m, th) predict(m, xm_t)),
+    err_of(ymb_t)),
+  mlp = task("mlp()", "nnet", "neural net, 20 hidden units, regression", n_gam, 10L, "MSE",
+    list(fit = function(th) mlp(xsv, ysv, hidden = net_units, activation = "logistic", solver = "lbfgs", alpha = net_alpha,
+                                max_iter = net_iter, seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, xm_t, nthreads = th)),
+    ## nnet minimises sum(e^2) + decay * sum(w^2), mlp (sum(e^2) + alpha * sum(w^2)) / (2 n)
+    list(fit = function(th) net_fit((ysv - net_ym) / net_ys, linout = TRUE, decay = net_alpha),
+         pred = function(m, th) predict(m, net_x(xm_t)) * net_ys + net_ym),
+    mse_of(ym_t)),
+  mlp_bin = task("mlp()", "nnet", "neural net, 20 hidden units, binary", n_gam, 10L, "log loss",
+    list(fit = function(th) mlp(xsv, ysvb, hidden = net_units, activation = "logistic", solver = "lbfgs", alpha = net_alpha,
+                                max_iter = net_iter, seed = 1, nthreads = th),
+         pred = function(m, th) predict(m, xm_t, nthreads = th)),
+    ## here mlp's loss is sum(log loss) + alpha / 2 * sum(w^2), hence half the decay
+    list(fit = function(th) net_fit(ygb, entropy = TRUE, decay = net_alpha / 2),
+         pred = function(m, th) predict(m, net_x(xm_t))),
+    logloss_of(ymb_t)),
   cart = task("cart()", "rpart", "classification tree", n_big, 20L, "misclassification",
     list(fit = function(th) cart(y ~ ., dcls, nthreads = th),
          pred = function(m, th) predict(m, dcls_t, type = "class")),
@@ -424,11 +517,33 @@ tasks <- list(
                                       env = sl_env(th))
          },
          pred = function(m, th) predict(m, dsl_t, onlySL = TRUE, num.threads = th)$pred),
-    mse_of(yreg_t), ref_threaded = TRUE)
+    mse_of(yreg_t), ref_threaded = TRUE),
+  ## The same stack with the binary versions of its learners: MARS and the forest with a
+  ## binomial outcome, logistic regression for least squares, a logistic lasso.
+  meep_bin = task("meep()", "SuperLearner", "stack of 4 learners, 5 folds, binary", n_sl, 20L, "log loss",
+    list(fit = function(th) meep(xsl, yslb, family = "binomial", folds = fold_sl,
+                                 learners = c("ares", "logreg", "lasso", "frf"),
+                                 tune = "none", calibrate = "none", final_fit = "eager", seed = 1, nthreads = th,
+                                 ares_args = list(degree = 2, penalty = 3, nk = nk_sl),
+                                 frf_args = list(num.trees = ntree, mtry = 4L, min.node.size = 10, num.threads = th)),
+         pred = function(m, th) predict(m, xt)),
+    list(fit = function(th) {
+           set.seed(1)
+           SuperLearner::SuperLearner(yslb, dsl, family = stats::binomial(),
+                                      SL.library = c("SL.earth41", "SL.glm", "SL.lasso5", "SL.forest"),
+                                      cvControl = list(V = 5L, validRows = unname(split(seq_len(n_sl), fold_sl))),
+                                      env = sl_env(th, node = 10L))
+         },
+         pred = function(m, th) predict(m, dsl_t, onlySL = TRUE, num.threads = th)$pred),
+    logloss_of(yslb_t), ref_threaded = TRUE)
 )
+## The README's tasks: at most one classification and one regression task per learner.
+main_tasks <- c("ares", "ares_bin", "krls", "plda", "ols", "logreg", "bgam", "bgam_bin", "bart", "bart_bin",
+                "frf regression", "frf classification", "boosted", "boosted_bin", "ferns", "enet_gaussian", "enet",
+                "hal", "hal_bin", "svm", "svm_bin", "mlp", "mlp_bin", "cart", "lda", "qda", "meep", "meep_bin")
 only <- Sys.getenv("TASKS")
 if (nzchar(only)) {
-  only <- strsplit(only, ",")[[1]]
+  only <- if (identical(only, "main")) intersect(names(tasks), main_tasks) else strsplit(only, ",")[[1]]
   if (length(bad <- setdiff(only, names(tasks)))) stop("unknown task(s): ", paste(bad, collapse = ", "))
   all_tasks <- names(tasks)
   tasks <- tasks[only]
