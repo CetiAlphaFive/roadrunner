@@ -107,7 +107,7 @@ table.table { width: auto; max-width: 100%; font-variant-numeric: tabular-nums; 
 @media (max-width: 575px) { select.rr-find { flex: 1 1 8rem; min-width: 0; width: 8rem; } }
 
 /* the plain and the technical version of the text */
-:root:not([data-rr-view="technical"]) .tech, [data-rr-view="technical"] .plain { display: none !important; }
+:root:not([data-rr-view="plain"]) .plain, [data-rr-view="plain"] .tech { display: none !important; }
 .rr-tech { order: 1; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.1rem; margin: 0 0.8rem; min-height: 2.4rem; border: 0; background: none; color: var(--rr-ink); font: inherit; font-size: 0.95rem; white-space: nowrap; cursor: pointer; }
 .rr-tech i { position: relative; width: 2.3rem; height: 1.3rem; border-radius: 1rem; background: var(--rr-0); transition: background 0.15s; }
 .rr-tech i::after { content: ""; position: absolute; top: 0.17rem; left: 0.17rem; width: 0.96rem; height: 0.96rem; border-radius: 50%; background: #fff; transition: transform 0.15s; }

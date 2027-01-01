@@ -1,7 +1,8 @@
 /* The "Technical" switch. Pages hold both versions of the text: class "plain"
    and class "tech"; extra.css hides one of them. Headings carry the technical
-   wording in data-tech, the lede carries the technical title. The choice is
-   kept from page to page; a link ending in ?view=technical opens that version. */
+   wording in data-tech, the lede carries the technical title. It is on
+   unless the reader turns it off; the choice is kept from page to page, and a
+   link ending in ?view=plain or ?view=technical opens that version. */
 (function () {
   "use strict";
   const root = document.documentElement, KEY = "rr-view";
@@ -9,7 +10,7 @@
   const save = v => { try { localStorage.setItem(KEY, v); } catch (e) { /* private window */ } };
   const asked = new URLSearchParams(location.search).get("view");
   const isTech = () => root.dataset.rrView === "technical";
-  root.dataset.rrView = (asked || load()) === "technical" ? "technical" : "plain";
+  root.dataset.rrView = (asked || load()) === "plain" ? "plain" : "technical";
   if (asked) save(root.dataset.rrView);
 
   // menu entry, title and one-line description of every page, in full
