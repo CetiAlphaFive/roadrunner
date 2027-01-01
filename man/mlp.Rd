@@ -96,7 +96,8 @@ median, or the most common level) or \code{"omit"}.}
 An object of class \code{"mlp"}: a list with the fitted \code{weights} and
 \code{biases} (in the standardised units the network was trained in), the
 final objective \code{loss}, its history \code{loss_curve}, \code{iterations},
-\code{converged}, and what \code{\link[=predict]{predict()}} needs.
+\code{converged} (\code{FALSE} when the fit stopped at \code{max_iter}; there is no
+warning, and \code{\link[=print]{print()}} says so), and what \code{\link[=predict]{predict()}} needs.
 }
 \description{
 Fits a fully connected feed-forward network (a multilayer perceptron) for a

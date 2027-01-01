@@ -23,6 +23,7 @@ A project that builds LLM-optimized, low-or-no-dependency versions of classical 
 - **`ferns()`** -- Random ferns.
 - **`enet()`**, **`ridge()`**, **`lasso()`** -- Penalised regression with a cross-validated penalty, for continuous, binary, count, multi-class, survival and multi-response outcomes and any `glm()` family.
 - **`hal()`** -- The highly adaptive lasso, built on `enet()`, with a machine-checked specification.
+- **`mlp()`** -- A feed-forward neural network (multilayer perceptron), with a machine-checked specification.
 - **`cart()`** -- A single classification tree (CART).
 - **`bart()`** -- Bayesian additive regression trees (BART).
 - **`boosted_trees()`** -- Gradient-boosted symmetric trees with native categorical predictors (in the manner of CatBoost).
@@ -268,6 +269,21 @@ coef(fit)      # the basis functions that were kept, knots in the units of the d
 ```
 
 The basis, the lasso problem and the conditions for its optimum are also written in the Lean proof assistant, with machine-checked proofs, in `dev/lean/hal`. The tests require `hal()` to reproduce worked examples whose answers are proved there. `dev/lean/hal/README.md` lists what is proved and what is only tested.
+
+### Neural network: `mlp()`
+
+`mlp()` fits a feed-forward network for tabular data, as `nnet::nnet()` and scikit-learn's `MLPRegressor` and `MLPClassifier` do: one or a few hidden layers, a continuous, binary or multi-class outcome, an L2 penalty. It trains by L-BFGS (all rows at every step, the default up to 20,000 rows) or Adam (mini-batches). A seeded fit does not depend on the thread count.
+
+```r
+set.seed(1)
+x <- matrix(runif(600), 200, 3)
+y <- sin(2 * pi * x[, 1]) + x[, 2] * x[, 3] + rnorm(200, sd = 0.1)
+fit <- mlp(x, y, hidden = c(32, 16), seed = 1)
+predict(fit, x[1:3, ])
+coef(fit)      # weights and biases in the units of the data
+```
+
+The Lean specification was written first and the C++ follows it: the forward pass, back-propagation, the objective, the L-BFGS direction and the Adam step are defined in `dev/lean/core/RR/Mlp`, with machine-checked proofs that back-propagation returns the gradient of the objective and that every L-BFGS step goes downhill. The tests require the engine to agree with those definitions step by step. `dev/lean/core/README-mlp.md` lists what is proved and what is only tested.
 
 ### Bayesian additive regression trees via `bart()`
 

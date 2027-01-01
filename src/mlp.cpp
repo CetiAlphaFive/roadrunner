@@ -22,6 +22,8 @@
 #include <Rcpp.h>
 #include <RcppParallel.h>
 
+#include "rr_simd.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -35,6 +37,7 @@ namespace {
 enum Act { ACT_RELU = 0, ACT_TANH = 1, ACT_LOGISTIC = 2, ACT_IDENTITY = 3 };
 enum Family { FAM_GAUSSIAN = 0, FAM_BINOMIAL = 1, FAM_MULTINOMIAL = 2 };
 
+struct MlpView;
 struct Shape {
   std::vector<int> size;            // inputs, hidden widths, outputs
   std::vector<std::size_t> woff;    // offset of W of each layer
@@ -61,28 +64,8 @@ struct Shape {
     }
     maxw = std::max(maxw, size[0]);
   }
+  inline struct MlpView view(int act) const;
 };
-
-// y += a * x, element by element (no reduction, so any vector width gives
-// the same bits).
-inline void axpy(int n, double a, const double* x, double* y) {
-  for (int i = 0; i < n; ++i) y[i] += a * x[i];
-}
-
-// A dot product with four fixed lanes.
-inline double dot4(int n, const double* x, const double* y) {
-  double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
-  int i = 0;
-  for (; i + 4 <= n; i += 4) {
-    s0 += x[i] * y[i];
-    s1 += x[i + 1] * y[i + 1];
-    s2 += x[i + 2] * y[i + 2];
-    s3 += x[i + 3] * y[i + 3];
-  }
-  double s = (s0 + s1) + (s2 + s3);
-  for (; i < n; ++i) s += x[i] * y[i];
-  return s;
-}
 
 inline double sigmoid(double t) {
   if (t >= 0) {
@@ -97,64 +80,48 @@ inline double softplus(double t) {
   return (t > 0 ? t : 0.0) + std::log1p(std::exp(-std::fabs(t)));
 }
 
-struct Problem {
-  Shape shape;
-  int act, family;
-  int n, p, k;
-  std::vector<double> xt;   // p x n: the rows of x, contiguous
-  std::vector<double> yt;   // k x n
-  std::vector<double> w;
-  double alpha;
-  int nthreads;
+// y += a * x, element by element (outside the per-row kernels).
+inline void axpy(std::size_t n, double a, const double* x, double* y) {
+  for (std::size_t i = 0; i < n; ++i) y[i] += a * x[i];
+}
 
-  Problem(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& y,
-          const Rcpp::NumericVector& w_, const Rcpp::IntegerVector& sizes, int act_,
-          int family_, double alpha_, int nthreads_)
-      : shape(sizes), act(act_), family(family_), n(x.nrow()), p(x.ncol()), k(y.ncol()),
-        xt((std::size_t)x.nrow() * x.ncol()), yt((std::size_t)y.nrow() * y.ncol()),
-        w(w_.begin(), w_.end()), alpha(alpha_), nthreads(std::max(1, nthreads_)) {
-    for (int j = 0; j < p; ++j)
-      for (int i = 0; i < n; ++i) xt[(std::size_t)i * p + j] = x(i, j);
-    for (int j = 0; j < k; ++j)
-      for (int i = 0; i < n; ++i) yt[(std::size_t)i * k + j] = y(i, j);
-  }
+// What the per-row kernels (mlp_kernels.h) see of a network and of a batch.
+struct MlpView {
+  int nlayer, act;
+  std::size_t acts, maxw;   // doubles of activations per row; the largest width
+  const int* size;
+  const std::size_t* woff;
+  const std::size_t* boff;
+  const std::size_t* aoff;
+};
+struct MlpLane {
+  const MlpView* view;
+  const double* theta;
+  const double* xt;
+  const double* yt;
+  const double* w;
+  const int* idx;       // the rows of the batch (nullptr: 0..nb-1)
+  std::size_t nb, npar;
+  int lanes, p, k, family;
+  double* g;            // lanes x npar, or nullptr
+  double* lane_loss;
+  double* lane_w;
+};
+struct MlpKernels {
+  void (*forward)(const MlpView&, const double*, const double*, double*);
+  void (*lane)(const MlpLane&, std::size_t, double*, double*, double*);
 };
 
-// The forward pass for one row (Lean: eval). `a` receives the activations of
-// every layer; the last block is the output of the network.
-inline void forward(const Shape& s, int act, const double* theta, const double* x, double* a) {
-  const double* in = x;
-  for (int l = 0; l < s.nlayer; ++l) {
-    const int ni = s.size[l], no = s.size[l + 1];
-    const double* W = theta + s.woff[l];
-    double* z = a + s.aoff[l];
-    std::memcpy(z, theta + s.boff[l], sizeof(double) * no);
-    for (int c = 0; c < ni; ++c) {
-      const double v = in[c];
-      if (v != 0.0) axpy(no, v, W + (std::size_t)c * no, z);
-    }
-    if (l + 1 < s.nlayer) {
-      switch (act) {
-        case ACT_RELU:
-          for (int j = 0; j < no; ++j) z[j] = z[j] > 0.0 ? z[j] : 0.0;
-          break;
-        case ACT_TANH:
-          for (int j = 0; j < no; ++j) z[j] = std::tanh(z[j]);
-          break;
-        case ACT_LOGISTIC:
-          for (int j = 0; j < no; ++j) z[j] = sigmoid(z[j]);
-          break;
-        default:
-          break;
-      }
-    }
-    in = z;
-  }
+// tanh and logistic activations (not inlined into the kernels).
+__attribute__((noinline)) void mlp_activate(int act, int n, double* z) {
+  if (act == ACT_TANH) for (int j = 0; j < n; ++j) z[j] = std::tanh(z[j]);
+  else for (int j = 0; j < n; ++j) z[j] = sigmoid(z[j]);
 }
 
 // The loss of one row and its derivative in the output (Lean: sqLoss/sqDelta,
 // binLoss/binDelta, mnLoss/mnDelta). `d` receives the derivative.
-inline double loss_delta(int family, int k, const double* o, const double* y, double* d) {
+__attribute__((noinline)) double mlp_loss_delta(int family, int k, const double* o,
+                                                const double* y, double* d) {
   double loss = 0.0;
   if (family == FAM_GAUSSIAN) {
     for (int j = 0; j < k; ++j) {
@@ -166,7 +133,7 @@ inline double loss_delta(int family, int k, const double* o, const double* y, do
     d[0] = sigmoid(o[0]) - y[0];
   } else {
     double mx = o[0];
-    for (int j = 1; j < k; ++j) mx = std::max(mx, o[j]);
+    for (int j = 1; j < k; ++j) mx = o[j] > mx ? o[j] : mx;
     double se = 0.0;
     for (int j = 0; j < k; ++j) {
       d[j] = std::exp(o[j] - mx);
@@ -182,40 +149,87 @@ inline double loss_delta(int family, int k, const double* o, const double* y, do
   return loss;
 }
 
-// The backward pass for one row (Lean: back), added to `g` with weight `wi`.
-// `d` holds the derivative in the output on entry; `d` and `e` are work space
-// of the largest layer width.
-inline void backward(const Shape& s, int act, const double* theta, const double* x,
-                     const double* a, double wi, double* d, double* e, double* g) {
-  for (int l = s.nlayer - 1; l >= 0; --l) {
-    const int ni = s.size[l], no = s.size[l + 1];
-    const double* in = l == 0 ? x : a + s.aoff[l - 1];
-    double* gW = g + s.woff[l];
-    double* gb = g + s.boff[l];
-    // outer: d_j * a_k for the weights, d_j for the biases
-    for (int j = 0; j < no; ++j) e[j] = wi * d[j];
-    for (int c = 0; c < ni; ++c) {
-      const double v = in[c];
-      if (v != 0.0) axpy(no, v, e, gW + (std::size_t)c * no);
-    }
-    axpy(no, 1.0, e, gb);
-    if (l == 0) break;
-    // pull: sum_j d_j W_jk, times the derivative of the activation
-    const double* W = theta + s.woff[l];
-    for (int c = 0; c < ni; ++c) {
-      const double v = in[c];
-      double dv;
-      switch (act) {
-        case ACT_RELU: dv = v > 0.0 ? 1.0 : 0.0; break;
-        case ACT_TANH: dv = 1.0 - v * v; break;
-        case ACT_LOGISTIC: dv = v * (1.0 - v); break;
-        default: dv = 1.0; break;
-      }
-      e[c] = dv == 0.0 ? 0.0 : dot4(no, d, W + (std::size_t)c * no) * dv;
-    }
-    std::memcpy(d, e, sizeof(double) * ni);
-  }
+#if defined(__x86_64__) && !defined(_WIN32)
+#define MLP_HAVE_AVX2 1
+#else
+#define MLP_HAVE_AVX2 0
+#endif
+
+#define MLP_NS base
+#if defined(__AVX__)
+#define MLP_WIDE 1
+#else
+#define MLP_WIDE 0
+#endif
+#include "mlp_kernels.h"
+#undef MLP_NS
+#undef MLP_WIDE
+
+#if MLP_HAVE_AVX2
+#if defined(__clang__)
+#pragma clang attribute push(__attribute__((target("avx2"))), apply_to = function)
+#else
+#pragma GCC push_options
+#pragma GCC target("avx2")
+#endif
+#define MLP_NS avx2
+#define MLP_WIDE 1
+#include "mlp_kernels.h"
+#undef MLP_NS
+#undef MLP_WIDE
+#if defined(__clang__)
+#pragma clang attribute pop
+#else
+#pragma GCC pop_options
+#endif
+#endif
+
+inline MlpView Shape::view(int act) const {
+  return MlpView{nlayer, act, acts, (std::size_t)maxw, size.data(), woff.data(), boff.data(), aoff.data()};
 }
+
+const MlpKernels* best_kernels() {
+#if MLP_HAVE_AVX2
+  __builtin_cpu_init();
+  if (__builtin_cpu_supports("avx2")) return &avx2::table;
+#endif
+  return &base::table;
+}
+const MlpKernels* const mlp_best = best_kernels();
+
+// The kernels in use: those for this processor unless rr_simd_use_cpp(FALSE)
+// asked for the default build (for the tests).
+inline const MlpKernels& kernels() {
+  return rr_simd::vector_build() ? *mlp_best : base::table;
+}
+
+struct Problem {
+  Shape shape;
+  MlpView view;
+  int act, family;
+  int n, p, k;
+  std::vector<double> xt;   // p x n: the rows of x, contiguous
+  std::vector<double> yt;   // k x n
+  std::vector<double> w;
+  double alpha;
+  int nthreads;
+
+  Problem(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& y,
+          const Rcpp::NumericVector& w_, const Rcpp::IntegerVector& sizes, int act_,
+          int family_, double alpha_, int nthreads_)
+      : shape(sizes), act(act_), family(family_), n(x.nrow()), p(x.ncol()), k(y.ncol()),
+        xt((std::size_t)x.nrow() * x.ncol()), yt((std::size_t)y.nrow() * y.ncol()),
+        w(w_.begin(), w_.end()), alpha(alpha_), nthreads(std::max(1, nthreads_)) {
+    view = shape.view(act);
+    if (p != shape.size[0] || k != shape.size[shape.nlayer] || (int)w.size() != n ||
+        y.nrow() != n)
+      Rcpp::stop("mlp: the data do not match the network.");
+    for (int j = 0; j < p; ++j)
+      for (int i = 0; i < n; ++i) xt[(std::size_t)i * p + j] = x(i, j);
+    for (int j = 0; j < k; ++j)
+      for (int i = 0; i < n; ++i) yt[(std::size_t)i * k + j] = y(i, j);
+  }
+};
 
 // The number of lanes for a batch of nb rows: a function of nb and the number
 // of parameters only.
@@ -234,41 +248,14 @@ struct Work {
 };
 
 struct LaneWorker : public RcppParallel::Worker {
-  const Problem& pr;
-  const double* theta;
-  const int* idx;       // the rows of the batch (nullptr: 0..nb-1)
-  std::size_t nb;
-  int lanes;
-  bool want_grad;
-  Work& wk;
-
-  LaneWorker(const Problem& pr_, const double* theta_, const int* idx_, std::size_t nb_,
-             int lanes_, bool want_grad_, Work& wk_)
-      : pr(pr_), theta(theta_), idx(idx_), nb(nb_), lanes(lanes_), want_grad(want_grad_),
-        wk(wk_) {}
-
+  const MlpLane& args;
+  const MlpKernels& ker;
+  std::size_t acts, maxw;
+  LaneWorker(const MlpLane& args_, const MlpKernels& ker_, std::size_t acts_, std::size_t maxw_)
+      : args(args_), ker(ker_), acts(acts_), maxw(maxw_) {}
   void operator()(std::size_t begin, std::size_t end) {
-    const Shape& s = pr.shape;
-    std::vector<double> a(s.acts), d(s.maxw), e(s.maxw);
-    for (std::size_t L = begin; L < end; ++L) {
-      const std::size_t lo = nb * L / lanes, hi = nb * (L + 1) / lanes;
-      double* g = want_grad ? wk.lane_g.data() + L * s.npar : nullptr;
-      if (g) std::fill(g, g + s.npar, 0.0);
-      double loss = 0.0, sw = 0.0;
-      for (std::size_t r = lo; r < hi; ++r) {
-        const std::size_t i = idx ? (std::size_t)idx[r] : r;
-        const double wi = pr.w[i];
-        sw += wi;
-        if (wi == 0.0) continue;
-        const double* x = pr.xt.data() + i * pr.p;
-        forward(s, pr.act, theta, x, a.data());
-        const double* o = a.data() + s.aoff[s.nlayer - 1];
-        loss += wi * loss_delta(pr.family, pr.k, o, pr.yt.data() + i * pr.k, d.data());
-        if (g) backward(s, pr.act, theta, x, a.data(), wi, d.data(), e.data(), g);
-      }
-      wk.lane_loss[L] = loss;
-      wk.lane_w[L] = sw;
-    }
+    std::vector<double> a(4 * acts), d(4 * maxw), e(4 * maxw);
+    for (std::size_t L = begin; L < end; ++L) ker.lane(args, L, a.data(), d.data(), e.data());
   }
 };
 
@@ -286,7 +273,10 @@ double objgrad(const Problem& pr, const double* theta, const int* idx, std::size
   }
   if (g && wk.lane_g.size() < (std::size_t)lanes * s.npar)
     wk.lane_g.resize((std::size_t)lanes * s.npar);
-  LaneWorker worker(pr, theta, idx, nb, lanes, g != nullptr, wk);
+  MlpLane args{&pr.view, theta, pr.xt.data(), pr.yt.data(), pr.w.data(), idx, nb, s.npar, lanes,
+               pr.p, pr.k, pr.family, g ? wk.lane_g.data() : nullptr, wk.lane_loss.data(),
+               wk.lane_w.data()};
+  LaneWorker worker(args, kernels(), s.acts, (std::size_t)s.maxw);
   if (pr.nthreads > 1 && lanes > 1)
     RcppParallel::parallelFor(0, (std::size_t)lanes, worker, 1, pr.nthreads);
   else
@@ -307,10 +297,10 @@ double objgrad(const Problem& pr, const double* theta, const int* idx, std::size
   }
   if (g) {
     std::memcpy(g, wk.lane_g.data(), sizeof(double) * s.npar);
-    for (int L = 1; L < lanes; ++L) axpy((int)s.npar, 1.0, wk.lane_g.data() + L * s.npar, g);
+    for (int L = 1; L < lanes; ++L) axpy(s.npar, 1.0, wk.lane_g.data() + L * s.npar, g);
     for (int l = 0; l < s.nlayer; ++l) {
       const std::size_t m = (std::size_t)s.size[l] * s.size[l + 1];
-      axpy((int)m, pr.alpha, theta + s.woff[l], g + s.woff[l]);
+      axpy(m, pr.alpha, theta + s.woff[l], g + s.woff[l]);
     }
     const double inv = 1.0 / sw;
     for (std::size_t t = 0; t < s.npar; ++t) g[t] *= inv;
@@ -377,20 +367,23 @@ Rcpp::NumericMatrix mlp_predict_cpp(const Rcpp::NumericMatrix& x,
   const int n = x.nrow(), p = x.ncol(), k = s.size[s.nlayer];
   if (p != s.size[0]) Rcpp::stop("mlp: wrong number of columns.");
   Rcpp::NumericMatrix out(n, k);
+  const MlpView view = s.view(act);
   struct PW : public RcppParallel::Worker {
-    const Shape& s; int act; const double* theta; const double* x; double* out; int n, p, k;
-    PW(const Shape& s_, int act_, const double* th, const double* x_, double* o, int n_, int p_,
-       int k_) : s(s_), act(act_), theta(th), x(x_), out(o), n(n_), p(p_), k(k_) {}
+    const Shape& s; const MlpView& view; const MlpKernels& ker; const double* theta;
+    const double* x; double* out; int n, p, k;
+    PW(const Shape& s_, const MlpView& v_, const MlpKernels& ker_, const double* th,
+       const double* x_, double* o, int n_, int p_, int k_)
+        : s(s_), view(v_), ker(ker_), theta(th), x(x_), out(o), n(n_), p(p_), k(k_) {}
     void operator()(std::size_t begin, std::size_t end) {
       std::vector<double> a(s.acts), row(p);
       for (std::size_t i = begin; i < end; ++i) {
         for (int j = 0; j < p; ++j) row[j] = x[(std::size_t)j * n + i];
-        forward(s, act, theta, row.data(), a.data());
+        ker.forward(view, theta, row.data(), a.data());
         const double* o = a.data() + s.aoff[s.nlayer - 1];
         for (int j = 0; j < k; ++j) out[(std::size_t)j * n + i] = o[j];
       }
     }
-  } worker(s, act, theta.begin(), x.begin(), out.begin(), n, p, k);
+  } worker(s, view, kernels(), theta.begin(), x.begin(), out.begin(), n, p, k);
   if (nthreads > 1 && n > 256) RcppParallel::parallelFor(0, (std::size_t)n, worker, 256, nthreads);
   else worker(0, (std::size_t)n);
   return out;

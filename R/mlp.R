@@ -82,7 +82,8 @@
 #' @return An object of class `"mlp"`: a list with the fitted `weights` and
 #'   `biases` (in the standardised units the network was trained in), the
 #'   final objective `loss`, its history `loss_curve`, `iterations`,
-#'   `converged`, and what [predict()] needs.
+#'   `converged` (`FALSE` when the fit stopped at `max_iter`; there is no
+#'   warning, and [print()] says so), and what [predict()] needs.
 #' @references Kingma, D. P. and Ba, J. (2015). Adam: a method for stochastic
 #'   optimization. *ICLR*.
 #'
@@ -301,9 +302,6 @@ mlp.default <- function(x, y, hidden = 100L,
   if (eng$status == 3L || any(!is.finite(eng$theta)))
     stop("mlp: the objective became infinite or undefined",
          if (solver == "adam") "; try a smaller learning_rate." else ".", call. = FALSE)
-  if (eng$status == 0L && max_iter > 0L)
-    warning("mlp: stopped at max_iter = ", max_iter, " before the stopping rule was met.",
-            call. = FALSE)
   net <- .mlp_unflatten(eng$theta, sizes)
   out <- list(
     weights = net$weights, biases = net$biases, sizes = sizes, hidden = hidden,

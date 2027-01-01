@@ -36,13 +36,15 @@ results only. The Lean of a learner is in `RR/<Dir>/`, its tests in
 | `bart()` | `RR/Bart/`, `bart` | leaf conjugacy (joint = marginal × posterior) with the constants the code drops; acceptance ratios of all moves for both proposals; the sigma draw; scaling of the response | [README-bart.md](README-bart.md) |
 | `ares()` | `RR/Ares/`, `ares` | hinge identities and the running sums of the knot scan; incremental least squares keeps the true residual, so every score is the true drop in RSS; the backward pass; GCV | [README-ares.md](README-ares.md) |
 | `meep()` | `RR/Meep/`, `meep` | fold sizes; every out-of-fold column is independent of the row's own fold (and cluster); stacking = non-negative least squares with necessary and sufficient conditions, the Lawson-Hanson stopping state and steps; what normalising the weights keeps and loses; convexity of the ensemble; calibration is monotone | [README-meep.md](README-meep.md) |
+| `mlp()` | `RR/Mlp/`, `mlp` | back-propagation returns the gradient of the objective; standardising is a change of the first and last layer; the two-loop recursion multiplies by the BFGS matrix, which is positive definite, so every L-BFGS direction points downhill and every accepted step lowers the objective; softmax facts; Adam's averages and first step | [README-mlp.md](README-mlp.md) |
 
 Later files import earlier ones (so a change to a definition in `Ols`, `Enet`,
 `Cart`, `Lda`, `Logreg`, `Boost` or `Krls` can break a later learner's
 proofs; `lake build` shows it): `Enet` and `Ares` use `Ols`; `Logreg` uses
 `Ols` and `Enet`; `Plda` uses `Lda` and `Enet`; `Ferns` uses `Lda`; `Frf` uses
 `Cart`; `Boost` uses `Cart` and `Logreg`; `Bgam` uses `Ols`, `Logreg`, `Krls`
-and `Boost`; `Bart` uses `Cart` and `Boost`; `Meep` uses `Ols` and `Enet`.
+and `Boost`; `Bart` uses `Cart` and `Boost`; `Meep` uses `Ols` and `Enet`; `Mlp` uses `Enet` (the logistic
+functions) and is the only one that imports calculus from Mathlib.
 
 ## Using this when changing a learner
 

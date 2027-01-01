@@ -565,3 +565,24 @@ test_that("mlp(): classes, probabilities and the largest output", {
   expect_identical(as.character(predict(fb, x, type = "class")), ifelse(eta > 0, "yes", "no"))
   expect_gt(mean(predict(fb, x, type = "class") == yb), 0.85)
 })
+
+test_that("the vector build and the default build of the engine return the same bits", {
+  on.exit(roadrunner:::rr_simd_use_cpp(TRUE))
+  for (family in names(FAM)) for (act in c("relu", "tanh")) {
+    d <- make_data(303L, 7L, family, seed = 13L)
+    for (sizes in list(c(7L, 13L, 9L, ncol(d$y)), c(7L, 6L, ncol(d$y)), c(7L, ncol(d$y)))) {
+      th <- flat(random_net(sizes, seed = 14L), sizes)
+      run <- function() list(
+        roadrunner:::mlp_grad_cpp(d$x, d$y, d$w, sizes, ACT[[act]], FAM[[family]], 0.1, th,
+                                  integer(0), 2L),
+        roadrunner:::mlp_predict_cpp(d$x, sizes, ACT[[act]], th, 1L),
+        roadrunner:::mlp_fit_cpp(d$x, d$y, d$w, sizes, ACT[[act]], FAM[[family]], 0.1, th, 0L,
+                                 ctrl(max_iter = 5), 1L)$theta)
+      roadrunner:::rr_simd_use_cpp(TRUE)
+      a <- run()
+      roadrunner:::rr_simd_use_cpp(FALSE)
+      b <- run()
+      expect_identical(a, b, info = paste(family, act, length(sizes)))
+    }
+  }
+})
