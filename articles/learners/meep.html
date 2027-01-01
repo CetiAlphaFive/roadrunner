@@ -10,7 +10,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png">
 <link rel="icon" sizes="any" href="../../favicon.ico">
 <link rel="manifest" href="../../site.webmanifest">
-<script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+<!-- katex math --><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous" onload="renderMathInElement(document.body);"></script><script src="../../katex-auto.js"></script><script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="../../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
 <script src="../../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../../deps/Source_Sans_3-0.5.0/font.css" rel="stylesheet">
 <link href="../../deps/Source_Code_Pro-0.5.0/font.css" rel="stylesheet">
@@ -18,7 +19,7 @@
 <link href="../../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../../deps/headroom-0.11.0/headroom.min.js"></script><script src="../../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../../deps/search-1.0.0/fuse.min.js"></script><script src="../../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../../pkgdown.js"></script><link href="../../extra.css" rel="stylesheet">
-<meta property="og:title" content="Stacked ensemble: meep()">
+<script src="../../extra.js"></script><meta property="og:title" content="Stacked ensemble: meep()">
 <meta name="description" content="Cannot choose? Blend the learners and let held-out data set the weights.
 ">
 <meta property="og:description" content="Cannot choose? Blend the learners and let held-out data set the weights.
@@ -71,6 +72,7 @@
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="../../articles/learners/fields.html">Datasets</a></li>
+<li class="nav-item"><a class="nav-link" href="../../articles/learners/tuning.html">Tuning</a></li>
 <li class="nav-item"><a class="nav-link" href="../../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../../news/index.html">Changelog</a></li>
       </ul>
@@ -109,14 +111,17 @@
 
     
     
-<p class="rr-lede">Cannot decide on a learner? Use several. meep() blends them, with weights chosen on data that each one has not seen.</p>
+<p class="rr-lede plain">Cannot decide on a learner? Use several. meep() blends them, with weights chosen on data that each one has not seen.</p>
+<p class="rr-lede tech">meep() fits a cross-fitted stacked ensemble, also known as a super learner. Out-of-fold predictions from several learners are combined by non-negative least squares, and serve as nuisance estimates in double machine learning.</p>
 <div class="rr-widget" data-widget="meep">
-<p class="rr-do">Predicting wages. Set the weights yourself and try to beat the stack.</p>
+<p class="rr-do plain">Predicting wages. Set the weights yourself and try to beat the stack.</p>
+<p class="rr-do tech">Log wages. Root mean squared error of a convex combination of out-of-fold predictions, compared with the stacked weights. Both are evaluated on the same rows.</p>
 <script type="application/json">{"names":["ols()","ares()","krls()","frf()","boosted_trees()"],"A":[[0.1113,0.09862,0.10222,0.10056,0.09328],[0.09862,0.11038,0.09701,0.09746,0.0951],[0.10222,0.09701,0.10518,0.10263,0.09876],[0.10056,0.09746,0.10263,0.10861,0.10561],[0.09328,0.0951,0.09876,0.10561,0.11549]],"w":[0.1863,0.28907,0.28309,0,0.24153]}</script>
 </div>
-<script src="../../learners/widgets.js" defer></script><div class="section level2">
+<script src="../../learners/widgets.js" defer></script><div class="section level2" data-tech="Estimator">
 <h2 id="how-it-works">How it works<a class="anchor" aria-label="anchor" href="#how-it-works"></a>
 </h2>
+<div class="plain">
 <p>Split the rows into five parts. Hide one part, fit every learner on
 the other four, and predict the hidden part. After five rounds every row
 has a prediction from every learner, made without having seen that
@@ -125,12 +130,43 @@ row.</p>
 truth, with no negative weights. That is <em>stacking</em>. A learner
 that only repeats what another one says gets little weight, even if it
 is good on its own.</p>
+</div>
+<div class="tech">
+<p>Partition the rows into <span class="math inline">V</span> folds
+(five by default) and let <span class="math inline">v(i)</span> be the
+fold of row <span class="math inline">i</span>. For learners <span class="math inline">j = 1, \dots, J</span>, fitted without fold <span class="math inline">v(i)</span>, the out-of-fold predictions are</p>
+<p><span class="math display">Z_{ij} = \hat f_j^{\,(-v(i))}(x_i)
+.</span></p>
+<p>The ensemble weights solve a non-negative least-squares problem
+without an intercept, and are then normalised:</p>
+<p><span class="math display">\tilde w = \operatorname*{arg\,min}_{w \ge
+0} \sum_{i=1}^{n} \Big( y_i - \sum_{j=1}^{J} w_j Z_{ij} \Big)^2, \qquad
+\hat w = \tilde w \Big/ \sum_{j} \tilde w_j, \qquad \hat f(x) =
+\sum_{j=1}^{J} \hat w_j\, \hat f_j(x),</span></p>
+<p>with <span class="math inline">\hat f_j</span> refitted to all rows
+for new data. Under bounded loss and a library that does not grow too
+fast, the cross-validated selector performs asymptotically as well as
+the best candidate in the library (van der Laan, Polley and Hubbard,
+2007).</p>
+<p>Predicted probabilities for a binary response or treatment are
+calibrated by isotonic regression by default. Two qualifications apply.
+Tuning parameters are selected once on all rows
+(<code>tune = "once"</code>), and the weights use all out-of-fold
+predictions; <code>tune = "per_fold"</code> removes the first
+dependence.</p>
+</div>
 <p><img src="meep_files/figure-html/unnamed-chunk-2-1.png" class="r-plt" alt="Five rows of five blocks; in each row a different block is held out." width="100%" style="display: block; margin: auto auto auto 0;"></p>
 </div>
-<div class="section level2">
+<div class="section level2" data-tech="Example: log wages">
 <h2 id="real-data-wages">Real data: wages<a class="anchor" aria-label="anchor" href="#real-data-wages"></a>
 </h2>
+<div class="plain">
 <p>595 American workers in 1982.</p>
+</div>
+<div class="tech">
+<p>595 workers from the Panel Study of Income Dynamics, 1982. The
+response is the log wage.</p>
+</div>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://cetialphafive.github.io/roadrunner/">roadrunner</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">PSID7682</span>, package <span class="op">=</span> <span class="st">"AER"</span><span class="op">)</span></span>
@@ -149,19 +185,48 @@ is good on its own.</p>
 <span><span class="va">fit</span><span class="op">$</span><span class="va">ensemble_weights</span><span class="op">$</span><span class="va">outcome</span></span>
 <span><span class="co">#&gt;           ols          ares          krls           frf boosted_trees </span></span>
 <span><span class="co">#&gt;        0.1863        0.2891        0.2831        0.0000        0.2415</span></span></code></pre></div>
+<div class="plain">
 <p>The forest is among the better learners alone, yet it gets no weight:
 the others already say what it says.</p>
+</div>
+<div class="tech">
+<p>The weights reflect complementarity and not only marginal accuracy:
+the forest is among the more accurate single learners, yet its weight is
+zero given the others.</p>
+</div>
+<div class="plain">
 <p><code>fit$y_hat_oof</code> holds the blended prediction for each
 worker, made without that worker’s own wage in any learner’s fit.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p><code>fit$y_hat_oof</code> holds the combined out-of-fold
+predictions.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Application: double machine learning">
 <h2 id="why-causal-questions-need-this">Why causal questions need this<a class="anchor" aria-label="anchor" href="#why-causal-questions-need-this"></a>
 </h2>
+<div class="plain">
 <p>Do union members earn more? They also differ in job, region and
 schooling. <em>Double machine learning</em> predicts both the wage and
 union membership from everything else, keeps what is left over, and
 relates the two leftovers. That only works with predictions for rows the
 model has not seen, which is what <code><a href="../../reference/meep.html">meep()</a></code> returns.</p>
+</div>
+<div class="tech">
+<p>In the partially linear model</p>
+<p><span class="math display">Y = \theta D + g(X) + \varepsilon, \qquad
+D = m(X) + \eta, \qquad \mathbb{E}[\varepsilon \mid D, X] =
+\mathbb{E}[\eta \mid X] = 0,</span></p>
+<p>let <span class="math inline">\ell(X) = \mathbb{E}[Y \mid X]</span>.
+The Neyman-orthogonal estimator regresses residuals on residuals:</p>
+<p><span class="math display">\hat\theta = \frac{\sum_i \big( D_i - \hat
+m(X_i) \big) \big( Y_i - \hat\ell(X_i) \big)}{\sum_i \big( D_i - \hat
+m(X_i) \big)^2} .</span></p>
+<p>With cross-fitted nuisance estimates that each converge faster than
+<span class="math inline">n^{-1/4}</span>, <span class="math inline">\hat\theta</span> is <span class="math inline">\sqrt
+n</span>-consistent and asymptotically normal. Here <span class="math inline">Y</span> is the log wage and <span class="math inline">D</span> is union membership:</p>
+</div>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">x</span> <span class="op">&lt;-</span> <span class="va">pay</span><span class="op">[</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">pay</span><span class="op">)</span> <span class="op"><a href="https://rdrr.io/r/base/match.html" class="external-link">%in%</a></span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"wage"</span>, <span class="st">"union"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="va">both</span> <span class="op">&lt;-</span> <span class="fu"><a href="../../reference/meep.html">meep</a></span><span class="op">(</span><span class="va">x</span>, <span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">log</a></span><span class="op">(</span><span class="va">pay</span><span class="op">$</span><span class="va">wage</span><span class="op">)</span>, treatment <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer</a></span><span class="op">(</span><span class="va">pay</span><span class="op">$</span><span class="va">union</span> <span class="op">==</span> <span class="st">"yes"</span><span class="op">)</span>,</span>
@@ -173,13 +238,22 @@ model has not seen, which is what <code><a href="../../reference/meep.html">meep
 <span><span class="co">#&gt;              Estimate Std. Error t value  Pr(&gt;|t|)</span></span>
 <span><span class="co">#&gt; (Intercept) -0.002468    0.01336 -0.1847 0.8535232</span></span>
 <span><span class="co">#&gt; union        0.121994    0.03307  3.6895 0.0002454</span></span></code></pre></div>
+<div class="plain">
 <p>Union members earned about 13% more than comparable workers. That is
 the effect of the union only if the columns here cover everything that
 drives both.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>The estimate is <span class="math inline">\hat\theta</span> = 0.122
+log points, or about 13%. It has a causal interpretation only under
+conditional exogeneity of union membership given these covariates,
+overlap, and a constant effect in log points.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Scope and alternatives">
 <h2 id="when-to-use-it">When to use it<a class="anchor" aria-label="anchor" href="#when-to-use-it"></a>
 </h2>
+<div class="plain">
 <ul>
 <li>
 <strong>Good for</strong> the best prediction you can get without
@@ -189,6 +263,19 @@ choosing a method, and for the in-between models in causal work.</li>
 explain, or an answer right away: it fits every learner several
 times.</li>
 </ul>
+</div>
+<div class="tech">
+<ul>
+<li>
+<strong>Suited to</strong> prediction without committing to one
+model class, and to nuisance estimation in semiparametric
+inference.</li>
+<li>
+<strong>Consider alternatives</strong> when a single interpretable
+model is needed. The cost is about <span class="math inline">V +
+1</span> fits of every learner.</li>
+</ul>
+</div>
 </div>
 <div class="section level2">
 <h2 id="sources">Sources<a class="anchor" aria-label="anchor" href="#sources"></a>
@@ -205,6 +292,18 @@ Biology</em>, 6(1). <a href="https://doi.org/10.2202/1544-6115.1309" class="exte
 for treatment and structural parameters. <em>Econometrics Journal</em>,
 21(1), C1–C68. <a href="https://doi.org/10.1111/ectj.12097" class="external-link">doi:10.1111/ectj.12097</a>
 </li>
+</ul>
+<div class="tech">
+<ul>
+<li>Breiman, L. (1996). Stacked regressions. <em>Machine Learning</em>,
+24(1), 49–64. <a href="https://doi.org/10.1007/BF00117832" class="external-link">doi:10.1007/BF00117832</a>
+</li>
+<li>Robinson, P. M. (1988). Root-N-consistent semiparametric regression.
+<em>Econometrica</em>, 56(4), 931–954. <a href="https://doi.org/10.2307/1912705" class="external-link">doi:10.2307/1912705</a>
+</li>
+</ul>
+</div>
+<ul>
 <li>Help page: <code><a href="../../reference/meep.html">?meep</a></code>
 </li>
 </ul>

@@ -10,7 +10,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png">
 <link rel="icon" sizes="any" href="../../favicon.ico">
 <link rel="manifest" href="../../site.webmanifest">
-<script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+<!-- katex math --><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous" onload="renderMathInElement(document.body);"></script><script src="../../katex-auto.js"></script><script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="../../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
 <script src="../../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../../deps/Source_Sans_3-0.5.0/font.css" rel="stylesheet">
 <link href="../../deps/Source_Code_Pro-0.5.0/font.css" rel="stylesheet">
@@ -18,7 +19,7 @@
 <link href="../../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../../deps/headroom-0.11.0/headroom.min.js"></script><script src="../../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../../deps/search-1.0.0/fuse.min.js"></script><script src="../../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../../pkgdown.js"></script><link href="../../extra.css" rel="stylesheet">
-<meta property="og:title" content="Kernel regression: krls()">
+<script src="../../extra.js"></script><meta property="og:title" content="Kernel regression: krls()">
 <meta name="description" content="Smooth surfaces from similarity, with marginal effects.
 ">
 <meta property="og:description" content="Smooth surfaces from similarity, with marginal effects.
@@ -71,6 +72,7 @@
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="../../articles/learners/fields.html">Datasets</a></li>
+<li class="nav-item"><a class="nav-link" href="../../articles/learners/tuning.html">Tuning</a></li>
 <li class="nav-item"><a class="nav-link" href="../../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../../news/index.html">Changelog</a></li>
       </ul>
@@ -109,28 +111,71 @@
 
     
     
-<p class="rr-lede">Similar cases should have similar outcomes. krls() turns that one idea into a smooth surface, then tells you the effect of each column at every point.</p>
+<p class="rr-lede plain">Similar cases should have similar outcomes. krls() turns that one idea into a smooth surface, then tells you the effect of each column at every point.</p>
+<p class="rr-lede tech">Kernel regularized least squares fits a function in the reproducing kernel Hilbert space of a Gaussian kernel, with a squared-norm penalty. The solution is available in closed form, and so are its partial derivatives.</p>
 <div class="rr-widget" data-widget="krls">
-<p class="rr-do">The blue curve is the sum of the thin bumps, one per data point (every third is shown). Change their width and the penalty.</p>
+<p class="rr-do plain">The blue curve is the sum of the thin bumps, one per data point (every third is shown). Change their width and the penalty.</p>
+<p class="rr-do tech">The fitted function is a kernel expansion; the thin curves are its terms (every third is shown). Vary the kernel bandwidth and the ridge penalty, and watch the leave-one-out error.</p>
 <script type="application/json">{"x":[2.4,2.6,3.2,3.6,4,6.2,6.6,6.8,7.8,8.2,8.8,8.8,9.6,10,10.2,10.6,11,11.4,13.2,13.6,13.8,14.6,14.6,14.6,14.6,14.6,14.6,14.8,15.4,15.4,15.4,15.4,15.6,15.6,15.8,15.8,16,16,16.2,16.2,16.2,16.4,16.4,16.6,16.8,16.8,16.8,17.6,17.6,17.6,17.6,17.8,17.8,18.6,18.6,19.2,19.4,19.4,19.6,20.2,20.4,21.2,21.4,21.8,22,23.2,23.4,24,24.2,24.2,24.6,25,25,25.4,25.4,25.6,26,26.2,26.2,26.4,27,27.2,27.2,27.2,27.6,28.2,28.4,28.4,28.6,29.4,30.2,31,31.2,32,32,32.8,33.4,33.8,34.4,34.8,35.2,35.2,35.4,35.6,35.6,36.2,36.2,38,38,39.2,39.4,40,40.4,41.6,41.6,42.4,42.8,42.8,43,44,44.4,45,46.6,47.8,47.8,48.8,50.6,52,53.2,55,55,55.4,57.6],"y":[0,-1.3,-2.7,0,-2.7,-2.7,-2.7,-1.3,-2.7,-2.7,-1.3,-2.7,-2.7,-2.7,-5.4,-2.7,-5.4,0,-2.7,-2.7,0,-13.3,-5.4,-5.4,-9.3,-16,-22.8,-2.7,-22.8,-32.1,-53.5,-54.9,-40.2,-21.5,-21.5,-50.8,-42.9,-26.8,-21.5,-50.8,-61.7,-5.4,-80.4,-59,-71,-91.1,-77.7,-37.5,-85.6,-123.1,-101.9,-99.1,-104.4,-112.5,-50.8,-123.1,-85.6,-72.3,-127.2,-123.1,-117.9,-134,-101.9,-108.4,-123.1,-123.1,-128.5,-112.5,-95.1,-81.8,-53.5,-64.4,-57.6,-72.3,-44.3,-26.8,-5.4,-107.1,-21.5,-65.6,-16,-45.6,-24.2,9.5,4,12,-21.5,37.5,46.9,-17.4,36.2,75,8.1,54.9,48.2,46.9,16,45.6,1.3,75,-16,-54.9,69.6,34.8,32.1,-37.5,22.8,46.9,10.7,5.4,-1.3,-21.5,-13.3,30.8,-10.7,29.4,0,-10.7,14.7,-1.3,0,10.7,10.7,-26.8,-14.7,-13.3,0,10.7,-14.7,-2.7,10.7,-2.7,10.7],"gx":[0,0.5,1,1.5,2,2.5,3,3.5,4,4.5,5,5.5,6,6.5,7,7.5,8,8.5,9,9.5,10,10.5,11,11.5,12,12.5,13,13.5,14,14.5,15,15.5,16,16.5,17,17.5,18,18.5,19,19.5,20,20.5,21,21.5,22,22.5,23,23.5,24,24.5,25,25.5,26,26.5,27,27.5,28,28.5,29,29.5,30,30.5,31,31.5,32,32.5,33,33.5,34,34.5,35,35.5,36,36.5,37,37.5,38,38.5,39,39.5,40,40.5,41,41.5,42,42.5,43,43.5,44,44.5,45,45.5,46,46.5,47,47.5,48,48.5,49,49.5,50,50.5,51,51.5,52,52.5,53,53.5,54,54.5,55,55.5,56,56.5,57,57.5,58,58.5,59,59.5,60],"xl":"milliseconds after impact","yl":"Acceleration of the rider's head (g)","sigma":0.94425,"lambda":0.02403}</script>
 </div>
-<script src="../../learners/widgets.js" defer></script><div class="section level2">
+<script src="../../learners/widgets.js" defer></script><div class="section level2" data-tech="Model and estimator">
 <h2 id="how-it-works">How it works<a class="anchor" aria-label="anchor" href="#how-it-works"></a>
 </h2>
+<div class="plain">
 <p>Put a bump on every data point and add the bumps up. Each bump’s
 height is chosen so the sum passes near the data, and a penalty keeps
 the heights small so the curve stays smooth.</p>
 <p>Two settings matter. The <em>width</em> says how far similarity
-reaches, and <code><a href="../../reference/krls.html">krls()</a></code> picks the one that spreads out the
-similarities the most. The <em>penalty</em> is set by leaving each point
+reaches, and <code><a href="../../reference/krls.html">krls()</a></code> takes it from the typical distance
+between the points. The <em>penalty</em> is set by leaving each point
 out in turn and predicting it from the rest. That sounds slow, but there
 is a formula that does it in one go.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>Predictors and response are standardised. With the Gaussian
+kernel</p>
+<p><span class="math display">k(x, x') = \exp\!\left( - \frac{\lVert
+x - x' \rVert^2}{\sigma} \right), \qquad f(x) = \sum_{i=1}^{n} c_i\,
+k(x, x_i), \qquad K_{ij} = k(x_i, x_j),</span></p>
+<p>the coefficients solve a ridge problem in the norm of the function
+space:</p>
+<p><span class="math display">\hat c = \operatorname*{arg\,min}_{c}\;
+\lVert y - K c \rVert_2^2 + \lambda\, c^\top K c = (K + \lambda I)^{-1}
+y .</span></p>
+<p>The same <span class="math inline">\hat f</span> is the posterior
+mean of a Gaussian process with covariance <span class="math inline">k</span> and noise variance <span class="math inline">\lambda</span>.</p>
+<p><strong>Bandwidth.</strong> <span class="math inline">\sigma =
+\sqrt{p \cdot \operatorname{median}_{i&lt;j} \lVert x_i - x_j
+\rVert^2}</span>, unless given.</p>
+<p><strong>Penalty.</strong> <span class="math inline">\lambda</span>
+minimises the sum of squared leave-one-out residuals, which needs no
+refitting. With <span class="math inline">G = K + \lambda I</span>,</p>
+<p><span class="math display">\mathrm{LOO}(\lambda) = \sum_{i=1}^{n}
+\left( \frac{\hat c_i}{(G^{-1})_{ii}} \right)^{2} .</span></p>
+<p><strong>Marginal effects.</strong> The derivative of the fit is
+explicit at every observation,</p>
+<p><span class="math display">\frac{\partial \hat f}{\partial x_j}(x_i)
+= - \frac{2}{\sigma} \sum_{l=1}^{n} \hat c_l\, K_{il}\, (x_{ij} -
+x_{lj}),</span></p>
+<p>and <code><a href="../../reference/krls.html">krls()</a></code> reports it on the original scale, with
+averages and their standard errors. For a binary predictor it reports
+the first difference.</p>
+<p>One eigendecomposition of <span class="math inline">K</span> serves
+every <span class="math inline">\lambda</span>, at a cost of <span class="math inline">O(n^3)</span>.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Example: spatial interpolation of zinc">
 <h2 id="real-data-poison-along-a-river">Real data: poison along a river<a class="anchor" aria-label="anchor" href="#real-data-poison-along-a-river"></a>
 </h2>
+<div class="plain">
 <p>The river Meuse left zinc on its flood plain. Soil was sampled at 155
 places; <code><a href="../../reference/krls.html">krls()</a></code> fills in the map.</p>
+</div>
+<div class="tech">
+<p>Topsoil zinc at 155 locations on the Meuse flood plain. A surface for
+log zinc on the two map coordinates, with a pointwise standard
+error:</p>
+</div>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://cetialphafive.github.io/roadrunner/">roadrunner</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">meuse</span>, package <span class="op">=</span> <span class="st">"sp"</span><span class="op">)</span></span>
@@ -146,40 +191,94 @@ places; <code><a href="../../reference/krls.html">krls()</a></code> fills in the
 <span><span class="co">#&gt;         [,1]</span></span>
 <span><span class="co">#&gt; [1,] 0.08573</span></span></code></pre></div>
 <p><img src="krls_files/figure-html/unnamed-chunk-3-1.png" class="r-plt" alt="Map of estimated zinc beside the river Meuse, highest along the bank." width="100%" style="filter:none"></p>
+<div class="plain">
 <p>The dark band follows the river bank on the west side.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>Concentrations peak along the river bank on the west side. Cells more
+than 250 m from any sample are left blank.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Example: pointwise marginal effects">
 <h2 id="real-data-what-goes-with-infant-deaths">Real data: what goes with infant deaths?<a class="anchor" aria-label="anchor" href="#real-data-what-goes-with-infant-deaths"></a>
 </h2>
+<div class="plain">
 <p>Hainmueller and Hazlett built this method for social science, where
 the question is usually “how much does this matter, and for whom?”</p>
+</div>
+<div class="tech">
+<p>Hainmueller and Hazlett proposed the method for applied social
+science, where marginal effects and their heterogeneity are the
+estimands.</p>
+</div>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">un</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.omit</a></span><span class="op">(</span><span class="fu">carData</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/pkg/carData/man/UN.html" class="external-link">UN</a></span><span class="op">)</span></span>
 <span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../../reference/krls.html">krls</a></span><span class="op">(</span><span class="va">infantMortality</span> <span class="op">~</span> <span class="va">ppgdp</span> <span class="op">+</span> <span class="va">fertility</span> <span class="op">+</span> <span class="va">pctUrban</span>, data <span class="op">=</span> <span class="va">un</span><span class="op">)</span></span>
 <span><span class="va">fit</span><span class="op">$</span><span class="va">avgderivatives</span></span>
 <span><span class="co">#&gt;           ppgdp fertility pctUrban</span></span>
 <span><span class="co">#&gt; [1,] -0.0004373     9.234 -0.05595</span></span></code></pre></div>
+<div class="plain">
 <p>Those are averages. The effect of income differs from country to
 country:</p>
+</div>
+<div class="tech">
+<p>These are sample averages of the pointwise derivatives. The
+derivatives with respect to income vary with its level:</p>
+</div>
 <p><img src="krls_files/figure-html/unnamed-chunk-5-1.png" class="r-plt" alt="An extra 1,000 dollars goes with fewer infant deaths in most countries, most of all at middle incomes, and makes no difference in rich ones." width="100%" style="display: block; margin: auto auto auto 0;"></p>
+<div class="plain">
 <p>Each dot is a country. In rich countries, extra income no longer goes
 with fewer infant deaths. The pull is strongest around the middle, and
 among the poorest countries it varies a lot.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>The estimated derivative is near zero at high incomes, largest in
+size in the middle of the distribution, and dispersed among the poorest
+countries. These are features of a conditional mean and not causal
+effects.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Benchmark against KRLS">
 <h2 id="on-every-dataset-we-tried">On every dataset we tried<a class="anchor" aria-label="anchor" href="#on-every-dataset-we-tried"></a>
 </h2>
 <script src="../../learners/scores-krls.js"></script><div class="rr-widget" data-widget="scores">
-<p class="rr-do">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do plain">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do tech">Out-of-sample error on each dataset, against the reference implementation. Point at a dot for details.</p>
 <script type="application/json">{"learner":"krls","ref":"KRLS"}</script>
 </div>
+<div class="plain">
 <p>These are the datasets with at most 250 rows to learn from, because
 the original package gets slow beyond that. The two use the same method,
 but choose the width in slightly different ways.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>Datasets with at most 250 training rows, since the reference
+implementation scales poorly. The estimator is the same; the bandwidth
+rule differs: KRLS 1.7 chooses the <span class="math inline">\sigma</span> that maximises the variance of the
+entries of <span class="math inline">K</span>.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Hyperparameter tuning">
+<h2 id="does-tuning-help">Does tuning help?<a class="anchor" aria-label="anchor" href="#does-tuning-help"></a>
+</h2>
+<div class="plain">
+<p>Add <code>tune = TRUE</code> and <code><a href="../../reference/krls.html">krls()</a></code> tries other
+widths, also a separate one for each column for you. On 49 real
+datasets, that cut the error by more than 5% on 17 and raised it by more
+than 5% on 2. <a href="tuning.html">Replay the searches</a>.</p>
+</div>
+<div class="tech">
+<p><code>krls(..., tune = TRUE)</code> searches the bandwidth <span class="math inline">\sigma</span> and the strength of per-predictor
+bandwidths, on the leave-one-out error for a numeric response; <span class="math inline">\lambda</span> is found within each trial. On 49
+benchmark datasets, held-out error fell by more than 5% on 17 and rose
+by more than 5% on 2; the geometric mean of the ratio of tuned to
+default error is 0.89. Method and results: <a href="tuning.html">hyperparameter tuning</a>.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Scope and alternatives">
 <h2 id="when-to-use-it">When to use it<a class="anchor" aria-label="anchor" href="#when-to-use-it"></a>
 </h2>
+<div class="plain">
 <ul>
 <li>
 <strong>Good for</strong> smooth relationships, a few dozen columns,
@@ -188,6 +287,20 @@ and effects that differ between cases.</li>
 <strong>Look elsewhere</strong> for big data, since work grows with
 the cube of the rows. Use <code>approx = "nystrom"</code>, or a <a href="frf.html">forest</a>.</li>
 </ul>
+</div>
+<div class="tech">
+<ul>
+<li>
+<strong>Suited to</strong> smooth regression functions in moderate
+dimension with <span class="math inline">n</span> up to a few thousand,
+and to estimating average and heterogeneous partial effects.</li>
+<li>
+<strong>Consider alternatives</strong> for large <span class="math inline">n</span>: <code>approx = "nystrom"</code> replaces
+<span class="math inline">K</span> by a low-rank approximation, without
+marginal effects. An isotropic kernel degrades with many irrelevant
+predictors; compare <a href="frf.html"><code>frf()</code></a>.</li>
+</ul>
+</div>
 </div>
 <div class="section level2">
 <h2 id="sources">Sources<a class="anchor" aria-label="anchor" href="#sources"></a>
@@ -198,6 +311,16 @@ squares: reducing misspecification bias with a flexible and
 interpretable machine learning approach. <em>Political Analysis</em>,
 22(2), 143–168. <a href="https://doi.org/10.1093/pan/mpt019" class="external-link">doi:10.1093/pan/mpt019</a>
 </li>
+</ul>
+<div class="tech">
+<ul>
+<li>Kimeldorf, G. S. and Wahba, G. (1970). A correspondence between
+Bayesian estimation on stochastic processes and smoothing by splines.
+<em>Annals of Mathematical Statistics</em>, 41(2), 495–502. <a href="https://doi.org/10.1214/aoms/1177697089" class="external-link">doi:10.1214/aoms/1177697089</a>
+</li>
+</ul>
+</div>
+<ul>
 <li>Help page: <code><a href="../../reference/krls.html">?krls</a></code>
 </li>
 </ul>

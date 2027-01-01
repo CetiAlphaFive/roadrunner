@@ -10,7 +10,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png">
 <link rel="icon" sizes="any" href="../../favicon.ico">
 <link rel="manifest" href="../../site.webmanifest">
-<script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+<!-- katex math --><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous" onload="renderMathInElement(document.body);"></script><script src="../../katex-auto.js"></script><script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="../../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
 <script src="../../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../../deps/Source_Sans_3-0.5.0/font.css" rel="stylesheet">
 <link href="../../deps/Source_Code_Pro-0.5.0/font.css" rel="stylesheet">
@@ -18,7 +19,7 @@
 <link href="../../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../../deps/headroom-0.11.0/headroom.min.js"></script><script src="../../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../../deps/search-1.0.0/fuse.min.js"></script><script src="../../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../../pkgdown.js"></script><link href="../../extra.css" rel="stylesheet">
-<meta property="og:title" content="Linear regression: ols()">
+<script src="../../extra.js"></script><meta property="og:title" content="Linear regression: ols()">
 <meta name="description" content="The straight line that minimises squared error, with robust standard errors.
 ">
 <meta property="og:description" content="The straight line that minimises squared error, with robust standard errors.
@@ -71,6 +72,7 @@
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="../../articles/learners/fields.html">Datasets</a></li>
+<li class="nav-item"><a class="nav-link" href="../../articles/learners/tuning.html">Tuning</a></li>
 <li class="nav-item"><a class="nav-link" href="../../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../../news/index.html">Changelog</a></li>
       </ul>
@@ -109,14 +111,17 @@
 
     
     
-<p class="rr-lede">Draw the straight line that comes closest to the points. It is the oldest tool here, the fastest, and the one to beat.</p>
+<p class="rr-lede plain">Draw the straight line that comes closest to the points. It is the oldest tool here, the fastest, and the one to beat.</p>
+<p class="rr-lede tech">Ordinary least squares estimates the coefficients of a linear model by minimising the residual sum of squares. ols() reports classical and heteroskedasticity-consistent (HC0 to HC3) standard errors.</p>
 <div class="rr-widget" data-widget="ols">
-<p class="rr-do">Drag a point. The line moves to keep the total area of the squares as small as it can.</p>
+<p class="rr-do plain">Drag a point. The line moves to keep the total area of the squares as small as it can.</p>
+<p class="rr-do tech">Drag an observation. The line is the least-squares fit, and the area of each square is a squared residual.</p>
 <script type="application/json">{"x":[70.02,68.6,71.68,69.6,66.56,70.48,68.02,67.06,68.98,69.73,66.9,67.23,68.56,65.15,68.85,68.02],"y":[65,65,69,70,64,70,66,67,64.5,70,60.5,66,65,68,63,67],"xl":"average height of the parents (inches)","yl":"Height of the child (inches)"}</script>
 </div>
-<script src="../../learners/widgets.js" defer></script><div class="section level2">
+<script src="../../learners/widgets.js" defer></script><div class="section level2" data-tech="Model and estimator">
 <h2 id="how-it-works">How it works<a class="anchor" aria-label="anchor" href="#how-it-works"></a>
 </h2>
+<div class="plain">
 <p>Every line misses each point by some amount. Square those misses, add
 them up, and pick the line with the smallest total. With several columns
 the line becomes a flat surface, and each coefficient says how much the
@@ -125,13 +130,47 @@ put.</p>
 <p>Squaring makes big misses count far more than small ones. That is why
 one point, dragged far enough, can pull the whole line towards it.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>For responses <span class="math inline">y_i</span> and predictor rows
+<span class="math inline">x_i \in \mathbb{R}^p</span> (the intercept
+included),</p>
+<p><span class="math display">y_i = x_i^\top \beta + \varepsilon_i,
+\qquad \mathbb{E}[\varepsilon_i \mid x_i] = 0 .</span></p>
+<p>With observation weights <span class="math inline">w_i</span> (all
+equal to one by default) and <span class="math inline">W =
+\operatorname{diag}(w)</span>, the estimator is</p>
+<p><span class="math display">\hat\beta =
+\operatorname*{arg\,min}_{\beta} \sum_{i=1}^{n} w_i \,(y_i - x_i^\top
+\beta)^2 = (X^\top W X)^{-1} X^\top W y .</span></p>
+<p>Under homoskedastic errors, <span class="math inline">\operatorname{Var}(\hat\beta \mid X) = \sigma^2
+(X^\top W X)^{-1}</span> with <span class="math inline">\hat\sigma^2 =
+\mathrm{RSS}/(n-p)</span>. Without that assumption, the unweighted
+sandwich estimator HC3 is</p>
+<p><span class="math display">\widehat{\operatorname{Var}}_{\mathrm{HC3}}(\hat\beta)
+= (X^\top X)^{-1} \Big[ \sum_{i=1}^{n} \frac{e_i^2}{(1-h_i)^2}\, x_i
+x_i^\top \Big] (X^\top X)^{-1},</span></p>
+<p>where <span class="math inline">e_i</span> is the residual and <span class="math inline">h_i = x_i^\top (X^\top X)^{-1} x_i</span> the
+leverage.</p>
+<p><strong>Computation.</strong> Normal equations with one step of
+iterative refinement for a well-conditioned design, and a Householder QR
+factorisation otherwise. A rank-deficient design is an error unless
+<code>singular.ok = TRUE</code>.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Example: regression to the mean">
 <h2 id="real-data-where-regression-got-its-name">Real data: where “regression” got its name<a class="anchor" aria-label="anchor" href="#real-data-where-regression-got-its-name"></a>
 </h2>
+<div class="plain">
 <p>In the 1880s Francis Galton measured 934 adult children and their
 parents. Tall parents had tall children, but less extreme than
 themselves. He called it regression towards mediocrity, and the name
 stuck to the method.</p>
+</div>
+<div class="tech">
+<p>Galton’s data on 934 adult children. Regressing adult height on
+mid-parental height gives a slope below one: the conditional mean lies
+closer to the population mean than the parents do.</p>
+</div>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://cetialphafive.github.io/roadrunner/">roadrunner</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">GaltonFamilies</span>, package <span class="op">=</span> <span class="st">"HistData"</span><span class="op">)</span></span>
@@ -154,17 +193,32 @@ stuck to the method.</p>
 <span><span class="co">#&gt; Residual standard error: 2.17 on 931 degrees of freedom</span></span>
 <span><span class="co">#&gt; Multiple R-squared: 0.633,  Adjusted R-squared: 0.632</span></span>
 <span><span class="co">#&gt; F-statistic: 804 on 2 and 931 DF,  p-value: &lt;2e-16</span></span></code></pre></div>
+<div class="plain">
 <p>An extra inch of parents goes with 0.69 inches of child, not a full
 inch. Sons are about 5.2 inches taller than daughters.</p>
+</div>
+<div class="tech">
+<p>The estimated slope on mid-parental height is 0.69. Holding it fixed,
+the male minus female contrast is 5.2 inches. Siblings share a family,
+so the errors are not independent and these classical standard errors
+are likely too small.</p>
+</div>
 <p><img src="ols_files/figure-html/unnamed-chunk-4-1.png" class="r-plt" alt="Child height against parent height, with separate lines for sons and daughters." width="100%" style="display: block; margin: auto auto auto 0;"></p>
 </div>
-<div class="section level2">
+<div class="section level2" data-tech="Example: heteroskedasticity-consistent inference">
 <h2 id="real-data-when-the-spread-is-uneven">Real data: when the spread is uneven<a class="anchor" aria-label="anchor" href="#real-data-when-the-spread-is-uneven"></a>
 </h2>
+<div class="plain">
 <p>Countries where women have more children also lose more infants.
 Where families are small, countries look alike; where they are large,
 countries differ a lot. The usual standard errors assume equal spread
 everywhere. Robust ones do not.</p>
+</div>
+<div class="tech">
+<p>The residual variance of infant mortality rises with fertility, so
+the classical variance estimator is inconsistent. HC3 is consistent
+under heteroskedasticity of unknown form.</p>
+</div>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">un</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.omit</a></span><span class="op">(</span><span class="fu">carData</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/pkg/carData/man/UN.html" class="external-link">UN</a></span><span class="op">)</span></span>
 <span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../../reference/ols.html">ols</a></span><span class="op">(</span><span class="va">infantMortality</span> <span class="op">~</span> <span class="va">fertility</span>, data <span class="op">=</span> <span class="va">un</span><span class="op">)</span></span>
@@ -177,23 +231,37 @@ everywhere. Robust ones do not.</p>
 <span><span class="co">#&gt;             Estimate Std. Error t value  Pr(&gt;|t|)</span></span>
 <span><span class="co">#&gt; (Intercept)   -20.79      2.318  -8.972 2.713e-16</span></span>
 <span><span class="co">#&gt; fertility      18.53      1.009  18.368 4.512e-44</span></span></code></pre></div>
+<div class="plain">
 <p>The estimate is the same. The honest standard error is 26%
 larger.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>The point estimate is unaffected. The HC3 standard error of the slope
+is 26% larger than the classical one.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Benchmark against stats::lm()">
 <h2 id="on-every-dataset-we-tried">On every dataset we tried<a class="anchor" aria-label="anchor" href="#on-every-dataset-we-tried"></a>
 </h2>
 <script src="../../learners/scores-ols.js"></script><div class="rr-widget" data-widget="scores">
-<p class="rr-do">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do plain">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do tech">Out-of-sample error on each dataset, against the reference implementation. Point at a dot for details.</p>
 <script type="application/json">{"learner":"ols","ref":"lm()"}</script>
 </div>
+<div class="plain">
 <p>The dots sit on the line because the answer is exact:
 <code><a href="../../reference/ols.html">ols()</a></code> and <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm()</a></code> solve the same problem. The
 difference is time.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>Both functions solve the same problem, so the errors agree up to
+numerical precision.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Scope and alternatives">
 <h2 id="when-to-use-it">When to use it<a class="anchor" aria-label="anchor" href="#when-to-use-it"></a>
 </h2>
+<div class="plain">
 <ul>
 <li>
 <strong>Good for</strong> clear effects you can explain, quick
@@ -203,6 +271,17 @@ baselines, and small data.</li>
 many columns as rows (<a href="enet.html"><code>ridge()</code> and
 <code>lasso()</code></a>).</li>
 </ul>
+</div>
+<div class="tech">
+<ul>
+<li>
+<strong>Suited to</strong> inference on the coefficients of a linear
+conditional mean, or of its best linear approximation.</li>
+<li>
+<strong>Consider alternatives</strong> when the conditional mean is
+nonlinear (<a href="ares.html"><code>ares()</code></a>, <a href="bgam.html"><code>bgam()</code></a>), or when <span class="math inline">p/n</span> is not small and the variance of <span class="math inline">\hat\beta</span> dominates (<a href="enet.html"><code>ridge()</code>, <code>lasso()</code></a>).</li>
+</ul>
+</div>
 </div>
 <div class="section level2">
 <h2 id="sources">Sources<a class="anchor" aria-label="anchor" href="#sources"></a>
@@ -216,6 +295,17 @@ stature. <em>Journal of the Anthropological Institute</em>, 15, 246–263.
 estimator and a direct test for heteroskedasticity.
 <em>Econometrica</em>, 48(4), 817–838. <a href="https://doi.org/10.2307/1912934" class="external-link">doi:10.2307/1912934</a>
 </li>
+</ul>
+<div class="tech">
+<ul>
+<li>MacKinnon, J. G. and White, H. (1985). Some
+heteroskedasticity-consistent covariance matrix estimators with improved
+finite sample properties. <em>Journal of Econometrics</em>, 29(3),
+305–325. <a href="https://doi.org/10.1016/0304-4076(85)90158-7" class="external-link">doi:10.1016/0304-4076(85)90158-7</a>
+</li>
+</ul>
+</div>
+<ul>
 <li>Help page: <code><a href="../../reference/ols.html">?ols</a></code>
 </li>
 </ul>

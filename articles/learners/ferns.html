@@ -10,7 +10,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png">
 <link rel="icon" sizes="any" href="../../favicon.ico">
 <link rel="manifest" href="../../site.webmanifest">
-<script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+<!-- katex math --><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous" onload="renderMathInElement(document.body);"></script><script src="../../katex-auto.js"></script><script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="../../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
 <script src="../../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../../deps/Source_Sans_3-0.5.0/font.css" rel="stylesheet">
 <link href="../../deps/Source_Code_Pro-0.5.0/font.css" rel="stylesheet">
@@ -18,7 +19,7 @@
 <link href="../../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../../deps/headroom-0.11.0/headroom.min.js"></script><script src="../../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../../deps/search-1.0.0/fuse.min.js"></script><script src="../../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../../pkgdown.js"></script><link href="../../extra.css" rel="stylesheet">
-<meta property="og:title" content="Random ferns: ferns()">
+<script src="../../extra.js"></script><meta property="og:title" content="Random ferns: ferns()">
 <meta name="description" content="Hundreds of random quizzes. Quick, crude, and better than it sounds.
 ">
 <meta property="og:description" content="Hundreds of random quizzes. Quick, crude, and better than it sounds.
@@ -71,6 +72,7 @@
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="../../articles/learners/fields.html">Datasets</a></li>
+<li class="nav-item"><a class="nav-link" href="../../articles/learners/tuning.html">Tuning</a></li>
 <li class="nav-item"><a class="nav-link" href="../../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../../news/index.html">Changelog</a></li>
       </ul>
@@ -109,14 +111,17 @@
 
     
     
-<p class="rr-lede">Hundreds of tiny random quizzes, each asking a handful of questions picked with no thought at all. It sounds silly, it is extremely quick, and it often works.</p>
+<p class="rr-lede plain">Hundreds of tiny random quizzes, each asking a handful of questions picked with no thought at all. It sounds silly, it is extremely quick, and it often works.</p>
+<p class="rr-lede tech">Random ferns are an ensemble of semi-naive Bayes classifiers. Each fern is a full joint distribution over a few random binary tests, and the ferns are combined as if they were conditionally independent given the class.</p>
 <div class="rr-widget" data-widget="ferns">
-<p class="rr-do">One fern asks the same few random questions of every penguin. The dashed lines are its questions. Add more ferns.</p>
+<p class="rr-do plain">One fern asks the same few random questions of every penguin. The dashed lines are its questions. Add more ferns.</p>
+<p class="rr-do tech">Each fern partitions the plane by a few random axis-aligned thresholds (dashed for up to three ferns) and stores class scores per cell. The ensemble averages the scores over ferns.</p>
 <script type="application/json">{"x":[39.1,39.5,40.3,36.7,39.3,38.9,39.2,41.1,38.6,34.6,36.6,38.7,42.5,34.4,46,37.8,37.7,35.9,38.2,38.8,35.3,40.6,40.5,37.9,40.5,39.5,37.2,39.5,40.9,36.4,39.2,38.8,42.2,37.6,39.8,36.5,40.8,36,44.1,37,39.6,41.1,36,42.3,39.6,40.1,35,42,34.5,41.4,39,40.6,36.5,37.6,35.7,41.3,37.6,41.1,36.4,41.6,35.5,41.1,35.9,41.8,33.5,39.7,39.6,45.8,35.5,42.8,40.9,37.2,36.2,42.1,34.6,42.9,36.7,35.1,37.3,41.3,36.3,36.9,38.3,38.9,35.7,41.1,34,39.6,36.2,40.8,38.1,40.3,33.1,43.2,35,41,37.7,37.8,37.9,39.7,38.6,38.2,38.1,43.2,38.1,45.6,39.7,42.2,39.6,42.7,38.6,37.3,35.7,41.1,36.2,37.7,40.2,41.4,35.2,40.6,38.8,41.5,39,44.1,38.5,43.1,36.8,37.5,38.1,41.1,35.6,40.2,37,39.7,40.2,40.6,32.1,40.7,37.3,39,39.2,36.6,36,37.8,36,41.5,46.1,50,48.7,50,47.6,46.5,45.4,46.7,43.3,46.8,40.9,49,45.5,48.4,45.8,49.3,42,49.2,46.2,48.7,50.2,45.1,46.5,46.3,42.9,46.1,47.8,48.2,50,47.3,42.8,45.1,59.6,49.1,48.4,42.6,44.4,44,48.7,42.7,49.6,45.3,49.6,50.5,43.6,45.5,50.5,44.9,45.2,46.6,48.5,45.1,50.1,46.5,45,43.8,45.5,43.2,50.4,45.3,46.2,45.7,54.3,45.8,49.8,49.5,43.5,50.7,47.7,46.4,48.2,46.5,46.4,48.6,47.5,51.1,45.2,45.2,49.1,52.5,47.4,50,44.9,50.8,43.4,51.3,47.5,52.1,47.5,52.2,45.5,49.5,44.5,50.8,49.4,46.9,48.4,51.1,48.5,55.9,47.2,49.1,46.8,41.7,53.4,43.3,48.1,50.5,49.8,43.5,51.5,46.2,55.1,48.8,47.2,46.8,50.4,45.2,49.9,46.5,50,51.3,45.4,52.7,45.2,46.1,51.3,46,51.3,46.6,51.7,47,52,45.9,50.5,50.3,58,46.4,49.2,42.4,48.5,43.2,50.6,46.7,52,50.5,49.5,46.4,52.8,40.9,54.2,42.5,51,49.7,47.5,47.6,52,46.9,53.5,49,46.2,50.9,45.5,50.9,50.8,50.1,49,51.5,49.8,48.1,51.4,45.7,50.7,42.5,52.2,45.2,49.3,50.2,45.6,51.9,46.8,45.7,55.8,43.5,49.6,50.8,50.2],"y":[18.7,17.4,18,19.3,20.6,17.8,19.6,17.6,21.2,21.1,17.8,19,20.7,18.4,21.5,18.3,18.7,19.2,18.1,17.2,18.9,18.6,17.9,18.6,18.9,16.7,18.1,17.8,18.9,17,21.1,20,18.5,19.3,19.1,18,18.4,18.5,19.7,16.9,18.8,19,17.9,21.2,17.7,18.9,17.9,19.5,18.1,18.6,17.5,18.8,16.6,19.1,16.9,21.1,17,18.2,17.1,18,16.2,19.1,16.6,19.4,19,18.4,17.2,18.9,17.5,18.5,16.8,19.4,16.1,19.1,17.2,17.6,18.8,19.4,17.8,20.3,19.5,18.6,19.2,18.8,18,18.1,17.1,18.1,17.3,18.9,18.6,18.5,16.1,18.5,17.9,20,16,20,18.6,18.9,17.2,20,17,19,16.5,20.3,17.7,19.5,20.7,18.3,17,20.5,17,18.6,17.2,19.8,17,18.5,15.9,19,17.6,18.3,17.1,18,17.9,19.2,18.5,18.5,17.6,17.5,17.5,20.1,16.5,17.9,17.1,17.2,15.5,17,16.8,18.7,18.6,18.4,17.8,18.1,17.1,18.5,13.2,16.3,14.1,15.2,14.5,13.5,14.6,15.3,13.4,15.4,13.7,16.1,13.7,14.6,14.6,15.7,13.5,15.2,14.5,15.1,14.3,14.5,14.5,15.8,13.1,15.1,15,14.3,15.3,15.3,14.2,14.5,17,14.8,16.3,13.7,17.3,13.6,15.7,13.7,16,13.7,15,15.9,13.9,13.9,15.9,13.3,15.8,14.2,14.1,14.4,15,14.4,15.4,13.9,15,14.5,15.3,13.8,14.9,13.9,15.7,14.2,16.8,16.2,14.2,15,15,15.6,15.6,14.8,15,16,14.2,16.3,13.8,16.4,14.5,15.6,14.6,15.9,13.8,17.3,14.4,14.2,14,17,15,17.1,14.5,16.1,14.7,15.7,15.8,14.6,14.4,16.5,15,17,15.5,15,16.1,14.7,15.8,14,15.1,15.2,15.9,15.2,16.3,14.1,16,16.2,13.7,14.3,15.7,14.8,16.1,17.9,19.5,19.2,18.7,19.8,17.8,18.2,18.2,18.9,19.9,17.8,20.3,17.3,18.1,17.1,19.6,20,17.8,18.6,18.2,17.3,17.5,16.6,19.4,17.9,19,18.4,19,17.8,20,16.6,20.8,16.7,18.8,18.6,16.8,18.3,20.7,16.6,19.9,19.5,17.5,19.1,17,17.9,18.5,17.9,19.6,18.7,17.3,16.4,19,17.3,19.7,17.3,18.8,16.6,19.9,18.8,19.4,19.5,16.5,17,19.8,18.1,18.2,19,18.7],"c":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"lv":["Adelie","Chinstrap","Gentoo"],"xr":[31,61],"yr":[12.5,22],"xl":"bill length (mm)","yl":"Bill depth (mm)"}</script>
 </div>
-<script src="../../learners/widgets.js" defer></script><div class="section level2">
+<script src="../../learners/widgets.js" defer></script><div class="section level2" data-tech="Model and algorithm">
 <h2 id="how-it-works">How it works<a class="anchor" aria-label="anchor" href="#how-it-works"></a>
 </h2>
+<div class="plain">
 <p>A tree works hard to find a good question and asks different
 questions in each branch. A <em>fern</em> picks, say, five questions at
 random and asks all of them of everybody. Five yes-or-no answers sort
@@ -127,10 +132,40 @@ if each were an independent witness. There is no searching, so fitting
 takes almost no time.</p>
 <p>Ferns were invented to recognise points in video as it plays.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>A fern <span class="math inline">k</span> of depth <span class="math inline">D</span> consists of <span class="math inline">D</span> binary tests, each on a random predictor at
+a random threshold (or a random subset of levels), chosen without
+reference to the response. Together they send <span class="math inline">x</span> to one of <span class="math inline">2^D</span> leaves, <span class="math inline">\ell_k(x)</span>. By default there are 500 ferns
+with <span class="math inline">D = 5</span>.</p>
+<p>Under equal class priors and conditional independence of the ferns
+given the class,</p>
+<p><span class="math display">\log \Pr(Y = c \mid x) = \text{const} +
+\sum_{k} \log \Pr\big( \ell_k(x) \mid Y = c \big).</span></p>
+<p>Independence is assumed between ferns but not among the tests within
+one, hence <em>semi-naive</em> Bayes. With <span class="math inline">n_{\ell c}</span> the bootstrap rows of class <span class="math inline">c</span> in leaf <span class="math inline">\ell</span>, <span class="math inline">n_\ell</span>
+and <span class="math inline">n_c</span> the margins, <span class="math inline">n</span> the total and <span class="math inline">C</span> the number of classes, the leaf scores
+are</p>
+<p><span class="math display">S_k(\ell, c) = \log \frac{n_{\ell c} +
+1}{n_\ell + C} - \log \frac{n_c + 1}{n + C}, \qquad
+\hat y(x) = \operatorname*{arg\,max}_{c} \frac{1}{K} \sum_{k=1}^{K}
+S_k\big( \ell_k(x), c \big).</span></p>
+<p>The second term divides out the class frequencies, so the classifier
+acts as if all classes were equally likely. Each fern is fitted to a
+bootstrap sample, and the rows it omits give an out-of-bag error.
+Nothing is optimised, so the cost of fitting is linear in <span class="math inline">n K D</span>.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Example: 19 classes with missing values">
 <h2 id="real-data-what-ails-this-soybean-plant">Real data: what ails this soybean plant?<a class="anchor" aria-label="anchor" href="#real-data-what-ails-this-soybean-plant"></a>
 </h2>
+<div class="plain">
 <p>683 plants, 35 symptoms, 19 diseases, and plenty of gaps.</p>
+</div>
+<div class="tech">
+<p>683 plants, 35 categorical predictors with missing values, 19
+diseases. Test misclassification rate, and that of the majority-class
+rule:</p>
+</div>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://cetialphafive.github.io/roadrunner/">roadrunner</a></span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">Soybean</span>, package <span class="op">=</span> <span class="st">"mlbench"</span><span class="op">)</span></span>
@@ -144,21 +179,40 @@ takes almost no time.</p>
 <span><span class="va">commonest</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/which.min.html" class="external-link">which.max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="va">Soybean</span><span class="op">$</span><span class="va">Class</span><span class="op">[</span><span class="op">-</span><span class="va">test</span><span class="op">]</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">Soybean</span><span class="op">$</span><span class="va">Class</span><span class="op">[</span><span class="va">test</span><span class="op">]</span> <span class="op">!=</span> <span class="va">commonest</span><span class="op">)</span>                       <span class="co"># always naming that one</span></span>
 <span><span class="co">#&gt; [1] 0.875</span></span></code></pre></div>
+<div class="plain">
 <p>Longer quizzes are not better here. This is the share wrong on rows
 that each fern never saw:</p>
+</div>
+<div class="tech">
+<p>Out-of-bag error as a function of the depth <span class="math inline">D</span>:</p>
+</div>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>`3` <span class="op">=</span> <span class="fl">3</span>, `5` <span class="op">=</span> <span class="fl">5</span>, `8` <span class="op">=</span> <span class="fl">8</span>, `11` <span class="op">=</span> <span class="fl">11</span><span class="op">)</span>, <span class="kw">function</span><span class="op">(</span><span class="va">d</span><span class="op">)</span></span>
 <span>  <span class="fu"><a href="../../reference/ferns.html">ferns</a></span><span class="op">(</span><span class="va">Class</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">Soybean</span><span class="op">[</span><span class="op">-</span><span class="va">test</span>, <span class="op">]</span>, depth <span class="op">=</span> <span class="va">d</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">$</span><span class="va">oob_error</span><span class="op">)</span></span>
 <span><span class="co">#&gt;      3      5      8     11 </span></span>
 <span><span class="co">#&gt; 0.1263 0.1677 0.2795 0.5176</span></span></code></pre></div>
+<div class="plain">
 <p>Eleven questions make 2,048 boxes for fewer than 500 plants. Most
 boxes are empty, and an empty box knows nothing.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>At <span class="math inline">D = 11</span> there are 2,048 leaves for
+fewer than 500 rows. Most counts <span class="math inline">n_{\ell
+c}</span> are zero, and the add-one smoothing dominates the scores.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Example: ionosphere radar returns">
 <h2 id="real-data-reading-radar-echoes">Real data: reading radar echoes<a class="anchor" aria-label="anchor" href="#real-data-reading-radar-echoes"></a>
 </h2>
+<div class="plain">
 <p>Antennas in Labrador listened for structure in the ionosphere. Is an
 echo “good” or “bad”?</p>
+</div>
+<div class="tech">
+<p>Returns from a phased-array radar in Goose Bay, Labrador. The classes
+are “good” (evidence of structure in the ionosphere) and “bad”.
+Out-of-bag misclassification rates:</p>
+</div>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="va">Ionosphere</span>, package <span class="op">=</span> <span class="st">"mlbench"</span><span class="op">)</span></span>
 <span><span class="va">d</span> <span class="op">&lt;-</span> <span class="va">Ionosphere</span><span class="op">[</span><span class="op">-</span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">2</span><span class="op">)</span><span class="op">]</span></span>
@@ -168,17 +222,35 @@ echo “good” or “bad”?</p>
 <span><span class="co">#&gt;   ferns  forest </span></span>
 <span><span class="co">#&gt; 0.06553 0.06553</span></span></code></pre></div>
 </div>
-<div class="section level2">
+<div class="section level2" data-tech="Benchmark against rFerns">
 <h2 id="on-every-dataset-we-tried">On every dataset we tried<a class="anchor" aria-label="anchor" href="#on-every-dataset-we-tried"></a>
 </h2>
 <script src="../../learners/scores-ferns.js"></script><div class="rr-widget" data-widget="scores">
-<p class="rr-do">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do plain">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do tech">Out-of-sample error on each dataset, against the reference implementation. Point at a dot for details.</p>
 <script type="application/json">{"learner":"ferns","ref":"rFerns"}</script>
 </div>
 </div>
-<div class="section level2">
+<div class="section level2" data-tech="Hyperparameter tuning">
+<h2 id="does-tuning-help">Does tuning help?<a class="anchor" aria-label="anchor" href="#does-tuning-help"></a>
+</h2>
+<div class="plain">
+<p>Add <code>tune = TRUE</code> and <code><a href="../../reference/ferns.html">ferns()</a></code> tries other
+numbers of questions per fern for you. On 25 real datasets, that cut the
+error by more than 5% on 7 and raised it by more than 5% on 2. <a href="tuning.html">Replay the searches</a>.</p>
+</div>
+<div class="tech">
+<p><code>ferns(..., tune = TRUE)</code> searches the depth <span class="math inline">D</span> from 1 to 10 on the out-of-bag error. On 25
+benchmark datasets, held-out error fell by more than 5% on 7 and rose by
+more than 5% on 2; the geometric mean of the ratio of tuned to default
+error is 0.92. Method and results: <a href="tuning.html">hyperparameter
+tuning</a>.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Scope and alternatives">
 <h2 id="when-to-use-it">When to use it<a class="anchor" aria-label="anchor" href="#when-to-use-it"></a>
 </h2>
+<div class="plain">
 <ul>
 <li>
 <strong>Good for</strong> many classes, many columns and little
@@ -187,6 +259,19 @@ time, or as a quick check that there is any signal.</li>
 <strong>Look elsewhere</strong> when a few columns carry all the
 signal, since random questions will mostly miss them. Use a <a href="frf.html">forest</a>.</li>
 </ul>
+</div>
+<div class="tech">
+<ul>
+<li>
+<strong>Suited to</strong> many classes and many moderately
+informative predictors when speed matters.</li>
+<li>
+<strong>Consider alternatives</strong> when the signal is sparse,
+since random tests rarely hit the relevant predictors (<a href="frf.html"><code>frf()</code></a>), or when class frequencies are
+unequal and overall accuracy is the target, because of the implied
+uniform prior.</li>
+</ul>
+</div>
 </div>
 <div class="section level2">
 <h2 id="sources">Sources<a class="anchor" aria-label="anchor" href="#sources"></a>

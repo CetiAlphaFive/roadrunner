@@ -10,7 +10,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../../apple-touch-icon.png">
 <link rel="icon" sizes="any" href="../../favicon.ico">
 <link rel="manifest" href="../../site.webmanifest">
-<script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+<!-- katex math --><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous"></script><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous" onload="renderMathInElement(document.body);"></script><script src="../../katex-auto.js"></script><script src="../../lightswitch.js"></script><script src="../../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="../../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
 <script src="../../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../../deps/Source_Sans_3-0.5.0/font.css" rel="stylesheet">
 <link href="../../deps/Source_Code_Pro-0.5.0/font.css" rel="stylesheet">
@@ -18,7 +19,7 @@
 <link href="../../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../../deps/headroom-0.11.0/headroom.min.js"></script><script src="../../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../../deps/search-1.0.0/fuse.min.js"></script><script src="../../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../../pkgdown.js"></script><link href="../../extra.css" rel="stylesheet">
-<meta property="og:title" content="Discriminant analysis: lda(), qda()">
+<script src="../../extra.js"></script><meta property="og:title" content="Discriminant analysis: lda(), qda()">
 <meta name="description" content="Give each class a cloud, then ask which cloud a new point belongs to.
 ">
 <meta property="og:description" content="Give each class a cloud, then ask which cloud a new point belongs to.
@@ -71,6 +72,7 @@
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="../../articles/learners/fields.html">Datasets</a></li>
+<li class="nav-item"><a class="nav-link" href="../../articles/learners/tuning.html">Tuning</a></li>
 <li class="nav-item"><a class="nav-link" href="../../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../../news/index.html">Changelog</a></li>
       </ul>
@@ -109,14 +111,17 @@
 
     
     
-<p class="rr-lede">Picture each class as a cloud of points. A new case goes to the cloud it most likely came from. Ninety years old and still hard to beat on small, tidy data.</p>
+<p class="rr-lede plain">Picture each class as a cloud of points. A new case goes to the cloud it most likely came from. Ninety years old and still hard to beat on small, tidy data.</p>
+<p class="rr-lede tech">Linear and quadratic discriminant analysis assign a case by the Bayes rule under Gaussian class-conditional densities. The linear version assumes one common covariance matrix, the quadratic version one per class.</p>
 <div class="rr-widget" data-widget="lda">
-<p class="rr-do">Drag the big round centres. Then switch to qda() and see the straight borders bend.</p>
+<p class="rr-do plain">Drag the big round centres. Then switch to qda() and see the straight borders bend.</p>
+<p class="rr-do tech">Simulated Gaussian classes. Ellipses are contours at Mahalanobis distance 2 under the estimated covariance. Move the class means, and compare the pooled with the class-specific covariance.</p>
 <script type="application/json">{"a":1}</script>
 </div>
-<script src="../../learners/widgets.js" defer></script><div class="section level2">
+<script src="../../learners/widgets.js" defer></script><div class="section level2" data-tech="Model and classifier">
 <h2 id="how-it-works">How it works<a class="anchor" aria-label="anchor" href="#how-it-works"></a>
 </h2>
+<div class="plain">
 <p>Give every class a bell-shaped cloud, with its own centre. For a new
 case, work out how likely each cloud is to produce it, count how common
 the class is, and name the winner.</p>
@@ -131,14 +136,51 @@ shape. The borders curve, but every class needs enough rows to pin its
 shape down.</li>
 </ul>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>Let <span class="math inline">\pi_g</span> be the prior probability
+of class <span class="math inline">g</span> and <span class="math inline">X \mid G = g \sim \mathcal{N}(\mu_g,
+\Sigma_g)</span>. The Bayes rule assigns <span class="math inline">x</span> to the class with the largest discriminant
+score.</p>
+<p><strong>Linear</strong>, with <span class="math inline">\Sigma_g =
+\Sigma</span> for all <span class="math inline">g</span>: the quadratic
+terms in <span class="math inline">x</span> cancel between classes, so
+the boundaries are hyperplanes.</p>
+<p><span class="math display">\delta_g(x) = \log \hat\pi_g - \tfrac12 (x
+- \hat\mu_g)^\top \hat\Sigma^{-1} (x - \hat\mu_g), \qquad
+\hat\Sigma = \frac{1}{n - G} \sum_{g=1}^{G} \sum_{i : g_i = g} (x_i -
+\hat\mu_g)(x_i - \hat\mu_g)^\top .</span></p>
+<p><strong>Quadratic</strong>, with a covariance matrix for each class,
+<span class="math inline">\hat\Sigma_g</span> with divisor <span class="math inline">n_g - 1</span>:</p>
+<p><span class="math display">\delta_g(x) = \log \hat\pi_g - \tfrac12
+\log \lvert \hat\Sigma_g \rvert - \tfrac12 (x - \hat\mu_g)^\top
+\hat\Sigma_g^{-1} (x - \hat\mu_g).</span></p>
+<p>Posterior probabilities are <span class="math inline">e^{\delta_g(x)}
+/ \sum_h e^{\delta_h(x)}</span>. The priors default to the class
+proportions. Covariances take <span class="math inline">p(p+1)/2</span>
+parameters in <code><a href="../../reference/lda.html">lda()</a></code> and <span class="math inline">G\,p(p+1)/2</span> in <code><a href="../../reference/qda.html">qda()</a></code>, which
+needs <span class="math inline">n_g &gt; p</span> in every class.</p>
+<p><strong>Fisher’s view.</strong> The linear discriminants maximise
+between-class relative to within-class variance, <span class="math inline">\beta^\top S_b\, \beta / \beta^\top S_w\,
+\beta</span>, and need no normality assumption. They span at most <span class="math inline">\min(p, G - 1)</span> dimensions.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Example: authorship of the Federalist Papers">
 <h2 id="real-data-who-wrote-the-federalist-papers">Real data: who wrote the Federalist Papers?<a class="anchor" aria-label="anchor" href="#real-data-who-wrote-the-federalist-papers"></a>
 </h2>
+<div class="plain">
 <p>In 1787 and 1788, 85 essays argued for the US Constitution, all
 signed “Publius”. Hamilton and Madison later both claimed twelve of
 them. In 1963 Mosteller and Wallace settled it by counting dull little
 words, which writers use without noticing. Here are 12 of those
 words.</p>
+</div>
+<div class="tech">
+<p>Eighty-five essays appeared in 1787–88 under the name Publius.
+Hamilton and Madison both claimed twelve of them. Following Mosteller
+and Wallace (1963), the predictors are the rates of 12 function words
+per 1,000 words. First, leave-one-out classification of the essays of
+known authorship:</p>
+</div>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://cetialphafive.github.io/roadrunner/">roadrunner</a></span><span class="op">)</span></span>
 <span><span class="va">essays</span> <span class="op">&lt;-</span> <span class="fu">HistData</span><span class="fu">::</span><span class="va"><a href="https://friendly.github.io/HistData/reference/Federalist.html" class="external-link">Federalist_corpus</a></span></span>
@@ -177,12 +219,25 @@ words.</p>
 <span><span class="co">#&gt; 10    58   1.000</span></span>
 <span><span class="co">#&gt; 11    62   1.000</span></span>
 <span><span class="co">#&gt; 12    63   1.000</span></span></code></pre></div>
+<div class="plain">
 <p>11 of the 12 go to Madison. Historians and Mosteller and Wallace give
 him all twelve, so number 55 is probably our small model’s mistake.</p>
+</div>
+<div class="tech">
+<p>The rule assigns 11 of the 12 to Madison; number 55 is the exception.
+Mosteller and Wallace, and most historians, attribute all twelve to
+Madison. Word rates are skewed with many zeros, so the Gaussian
+posterior probabilities are overconfident.</p>
+</div>
 <p><img src="lda_files/figure-html/unnamed-chunk-5-1.png" class="r-plt" alt="Hamilton uses upon about three times per thousand words; Madison and the disputed essays almost never do." width="100%" style="display: block; margin: auto auto auto 0;"></p>
+<div class="plain">
 <p>One word nearly does it alone.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>The rate of “upon” alone nearly separates the two authors.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Example: penguin species">
 <h2 id="real-data-penguins">Real data: penguins<a class="anchor" aria-label="anchor" href="#real-data-penguins"></a>
 </h2>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
@@ -196,25 +251,45 @@ him all twelve, so number 55 is probably our small model’s mistake.</p>
 <span>  qda <span class="op">=</span> <span class="fu">wrong</span><span class="op">(</span><span class="fu"><a href="../../reference/qda.html">qda</a></span><span class="op">(</span><span class="va">x</span><span class="op">[</span><span class="op">-</span><span class="va">test</span>, <span class="op">]</span>, <span class="va">penguins</span><span class="op">$</span><span class="va">species</span><span class="op">[</span><span class="op">-</span><span class="va">test</span><span class="op">]</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; lda qda </span></span>
 <span><span class="co">#&gt;   0   0</span></span></code></pre></div>
+<div class="plain">
 <p>Neither gets a single one of these 100 penguins wrong.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>Both have zero misclassifications on this test set of 100; the upper
+limit of an exact 95% interval for the error rate is still 3.6%.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Benchmark against MASS">
 <h2 id="on-every-dataset-we-tried">On every dataset we tried<a class="anchor" aria-label="anchor" href="#on-every-dataset-we-tried"></a>
 </h2>
 <script src="../../learners/scores-lda.js"></script><div class="rr-widget" data-widget="scores">
-<p class="rr-do">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do plain">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do tech">Out-of-sample error on each dataset, against the reference implementation. Point at a dot for details.</p>
 <script type="application/json">{"learner":"lda","ref":"MASS::lda()"}</script>
 </div>
+<div class="plain">
 <p>The same for <code><a href="../../reference/qda.html">qda()</a></code>:</p>
+</div>
+<div class="tech">
+<p>Quadratic discriminant analysis:</p>
+</div>
 <script src="../../learners/scores-qda.js"></script><div class="rr-widget" data-widget="scores">
-<p class="rr-do">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do plain">Each dot is one real dataset. Point at a dot to see which.</p>
+<p class="rr-do tech">Out-of-sample error on each dataset, against the reference implementation. Point at a dot for details.</p>
 <script type="application/json">{"learner":"qda","ref":"MASS::qda()"}</script>
 </div>
+<div class="plain">
 <p>The methods are the same as in MASS, so the dots sit on the line.</p>
 </div>
-<div class="section level2">
+<div class="tech">
+<p>The estimators are identical to those in MASS, so the points lie on
+the diagonal.</p>
+</div>
+</div>
+<div class="section level2" data-tech="Scope and alternatives">
 <h2 id="when-to-use-it">When to use it<a class="anchor" aria-label="anchor" href="#when-to-use-it"></a>
 </h2>
+<div class="plain">
 <ul>
 <li>
 <strong>Good for</strong> several classes, numeric columns, and
@@ -223,6 +298,19 @@ little data.</li>
 <strong>Look elsewhere</strong> with more columns than rows (<a href="plda.html"><code>plda()</code></a>), or when the classes are not
 cloud-shaped (<a href="frf.html"><code>frf()</code></a>).</li>
 </ul>
+</div>
+<div class="tech">
+<ul>
+<li>
+<strong>Suited to</strong> multi-class problems with numeric
+predictors, <span class="math inline">n \gg p</span>, and roughly
+elliptical classes. The pooled version often does well even when
+covariances differ, since it has lower variance.</li>
+<li>
+<strong>Consider alternatives</strong> when <span class="math inline">p \ge n - G</span> and <span class="math inline">\hat\Sigma</span> is singular (<a href="plda.html"><code>plda()</code></a>), or for strongly non-Gaussian
+classes (<a href="frf.html"><code>frf()</code></a>).</li>
+</ul>
+</div>
 </div>
 <div class="section level2">
 <h2 id="sources">Sources<a class="anchor" aria-label="anchor" href="#sources"></a>
