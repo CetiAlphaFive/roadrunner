@@ -11,7 +11,7 @@ root <- "../.."
 count <- function(files, pattern) sum(vapply(files, function(f) length(grep(pattern, readLines(f, warn = FALSE))), 0L))
 num <- function(x) format(x, big.mark = ",")
 tests <- list.files(file.path(root, "tests/testthat"), "^test-.*[.]R$", full.names = TRUE)
-lean <- list.files(file.path(root, "dev/lean"), "[.]lean$", recursive = TRUE, full.names = TRUE)
+lean <- list.files(file.path(root, "dev/lean", c("core", "hal")), "[.]lean$", recursive = TRUE, full.names = TRUE)
 lean <- lean[!grepl("/[.]lake/", lean)]
 n_tests <- count(tests, "^ *test_that\\(")
 n_bugs <- sum(grepl("test-bug-[0-9]", tests))
