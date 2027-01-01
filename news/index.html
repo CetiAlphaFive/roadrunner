@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9112</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9113</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -68,6 +68,23 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9113" id="roadrunner-0009113">roadrunner 0.0.0.9113<a class="anchor" aria-label="anchor" href="#roadrunner-0009113"></a></h2>
+<div class="section level3">
+<h3 id="mlp-and-svm-in-meep-and-rr_tune-0-0-0-9113">
+<code>mlp()</code> and <code>svm()</code> in <code>meep()</code> and <code>rr_tune()</code>
+<a class="anchor" aria-label="anchor" href="#mlp-and-svm-in-meep-and-rr_tune-0-0-0-9113"></a></h3>
+<ul><li>
+<strong><code><a href="../reference/meep.html">meep()</a></code></strong> takes <code>"mlp"</code> and <code>"svm"</code> as learners, for continuous and binary nuisances, with observation weights, <code>mlp_args</code> and <code>svm_args</code>. Both are opt-in. <code><a href="../reference/meep_learners.html">meep_learners()</a></code> lists them.</li>
+<li>
+<strong><code><a href="../reference/rr_tune.html">rr_tune()</a></code></strong> tunes both, and both gained <code>tune =</code>. <code>mlp</code>: the width of one hidden layer, <code>alpha</code> and the activation. <code>svm</code>: <code>cost</code>, <code>gamma</code> and, for regression, <code>epsilon</code>; classes are scored by the error rate, or by probabilities with <code>probability = TRUE</code>. With <code>tune.control</code>, <code><a href="../reference/meep.html">meep()</a></code> tunes them like its other learners.</li>
+<li>
+<strong><code>svm(probability = TRUE)</code></strong>: class probabilities for two classes, by <code>predict(type = "prob")</code>. A curve turns the decision value into a probability (Platt 2000, in the stable form of Lin, Lin and Weng 2007, as in LIBSVM), fitted to decision values from five machines that each leave out a fifth of the rows. The rows are dealt to the fifths in their order, so nothing is random. This is what <code><a href="../reference/meep.html">meep()</a></code> uses for a binary nuisance. It costs about four more fits. On simulated data the held-out log loss equals that of <code>e1071::svm(probability = TRUE)</code> (0.477 against 0.477 over six runs of 1,500 rows) at a third of the time.</li>
+<li>
+<strong>Specified in Lean first</strong> (<code>dev/lean/core/RR/Svm/Platt.lean</code>). Proved: the probability is strictly between 0 and 1 and keeps the order of the decision values; the loss the code sums is the cross-entropy; and where both derivatives of the loss vanish no other curve has a lower loss. Tested, not proved: that the Newton iteration gets there (<code>tests/testthat/test-lean-svm-platt.R</code>, also against <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm()</a></code>).</li>
+<li>Not yet: probabilities for three or more classes.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9112" id="roadrunner-0009112">roadrunner 0.0.0.9112<a class="anchor" aria-label="anchor" href="#roadrunner-0009112"></a></h2>
 <div class="section level3">

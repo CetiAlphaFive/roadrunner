@@ -55,6 +55,8 @@ meep(
   boosted_trees_args = list(),
   enet_args = list(),
   tabpfn_args = list(),
+  mlp_args = list(),
+  svm_args = list(),
   nuisances = NULL,
   final_fit = c("lazy", "eager"),
   tune.control = NULL,
@@ -90,7 +92,7 @@ meep(
 - learners:
 
   Character subset of
-  `c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "tabpfn")`
+  `c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "mlp", "svm", "tabpfn")`
   (see *Learners by name*), or a named list of adapter closures
   (extensibility hook). The default is
   `c("ares", "krls", "ols", "logreg", "plda")`; `"bgam"` is opt-in.
@@ -370,6 +372,18 @@ meep(
   (5,000 rows on CPU for version v3.5 unless
   `ignore_pretraining_limits = TRUE`).
 
+- mlp_args:
+
+  A named list of extra arguments spliced into every
+  [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
+  call. The adapter owns `x`, `y`, `family` and `weights`.
+
+- svm_args:
+
+  A named list of extra arguments spliced into every
+  [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md)
+  call. The adapter owns `x`, `y`, `weights` and `probability`.
+
 - nuisances:
 
   `NULL` (default: the legacy rule) or a character vector drawn from
@@ -383,8 +397,8 @@ meep(
 
   `TRUE`, the name of a search method, or
   [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md),
-  to tune `ares`, `krls`, `plda`, `bgam`, `frf`, `bart`, `boosted_trees`
-  and `enet` with
+  to tune `ares`, `krls`, `plda`, `bgam`, `frf`, `bart`,
+  `boosted_trees`, `enet`, `mlp` and `svm` with
   [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md);
   see *Tuning*. `NULL` (default): only `ares` and `krls` that way.
 
@@ -509,8 +523,8 @@ as they do on their own (with `cluster`, in folds of whole clusters);
 the others are not tuned. With `tune.control` every learner that has
 settings is tuned by
 [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md),
-also `frf`, `bart`, `boosted_trees` and `enet`: once per family of
-nuisance on all rows (`"once"`), or separately in every fold
+also `frf`, `bart`, `boosted_trees`, `enet`, `mlp` and `svm`: once per
+family of nuisance on all rows (`"once"`), or separately in every fold
 (`"per_fold"`). Arguments in a learner's `*_args` stay fixed, `cluster`
 and `weights` are respected, and the searches are returned in `$tuning`
 (with `"once"`). Example:
@@ -608,9 +622,14 @@ Besides `"ares"`, `"krls"`, `"ols"`, `"logreg"`, `"plda"` and `"bgam"`,
 ([`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)),
 `"enet"`, `"lasso"` and `"ridge"`
 ([`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
-with its default `alpha`, `alpha = 1` and `alpha = 0`) and `"tabpfn"`
-(the CRAN package tabpfn; it needs a Python environment with the TabPFN
-model, see
+with its default `alpha`, `alpha = 1` and `alpha = 0`), `"mlp"`
+([`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md),
+a neural network), `"svm"`
+([`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md),
+a support vector machine: regression for a continuous nuisance, and for
+a binary one the two-class machine with `probability = TRUE`, which
+costs five more fits each time) and `"tabpfn"` (the CRAN package tabpfn;
+it needs a Python environment with the TabPFN model, see
 [`?tabpfn::tab_pfn`](https://tabpfn.tidymodels.org/reference/tab_pfn.html),
 and is slow per fit, has no observation weights and CPU row limits –
 5,000 rows on CPU for TabPFN v3.5 unless

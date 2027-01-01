@@ -13,7 +13,7 @@ C++; see rr_tune_control() for the methods."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9112</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9113</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -103,7 +103,7 @@ C++; see <code><a href="rr_tune_control.html">rr_tune_control()</a></code> for t
 
 <dl><dt id="arg-learner">learner<a class="anchor" aria-label="anchor" href="#arg-learner"></a></dt>
 <dd><p>Name of a learner: <code>"boosted_trees"</code>, <code>"frf"</code>, <code>"bart"</code>, <code>"ares"</code>,
-<code>"krls"</code>, <code>"bgam"</code>, <code>"enet"</code>, <code>"plda"</code>, <code>"cart"</code> or <code>"ferns"</code>. Or your own model: a list
+<code>"krls"</code>, <code>"bgam"</code>, <code>"enet"</code>, <code>"plda"</code>, <code>"cart"</code>, <code>"ferns"</code>, <code>"mlp"</code> or <code>"svm"</code>. Or your own model: a list
 with functions <code>fit(x, y, weights, ...)</code>, which gets the settings as further arguments,
 and <code>predict(object, newdata)</code>, which returns numbers, probabilities of the second
 class, or a matrix of class probabilities; it needs a <code>space</code>.</p></dd>
@@ -210,6 +210,12 @@ which it does only for a loss at least 5% lower. <code>squares = FALSE</code> an
 than 5,000 columns or 20 million values. The search uses <code>thresh = 1e-5</code> unless you give
 <code>thresh</code>. With three or more classes a relaxed fit refits at most one coefficient per 10
 rows (<code>maxp</code>), unless you give <code>relax</code> or <code>maxp</code>.</p>
+<p><code>mlp</code> searches the width of one hidden layer, <code>alpha</code> and the activation (relu or tanh).
+<code>svm</code> searches <code>cost</code>, the kernel's <code>gamma</code> and, for a numeric response, <code>epsilon</code>. Its
+classes are scored by the error rate, since a support vector machine gives no
+probabilities; with two classes and <code>probability = TRUE</code> (or a metric that needs
+probabilities) they are scored by the probabilities of <code><a href="svm.html">svm()</a></code>'s fitted curve, which
+costs about four more fits for each fit.</p>
 <p>During the search <code>frf</code> grows at most 250 trees and <code>bart</code> keeps at most 300 draws. The
 final fit uses the numbers you asked for, or the defaults.</p>
     </div>

@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9112</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9113</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -136,6 +136,8 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 <span>  boosted_trees_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  enet_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  tabpfn_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  mlp_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  svm_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  nuisances <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  final_fit <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"lazy"</span>, <span class="st">"eager"</span><span class="op">)</span>,</span>
 <span>  tune.control <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -171,7 +173,7 @@ fold (see <code>cluster</code>).</p></dd>
 
 
 <dt id="arg-learners">learners<a class="anchor" aria-label="anchor" href="#arg-learners"></a></dt>
-<dd><p>Character subset of <code>c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "tabpfn")</code> (see <em>Learners by name</em>), or a named list of adapter closures
+<dd><p>Character subset of <code>c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "mlp", "svm", "tabpfn")</code> (see <em>Learners by name</em>), or a named list of adapter closures
 (extensibility hook). The default is
 <code>c("ares", "krls", "ols", "logreg", "plda")</code>; <code>"bgam"</code> is opt-in.
 <code>ares</code> and <code>krls</code> are family-agnostic and apply to every nuisance.
@@ -435,6 +437,16 @@ fit, accepts no weights, and has CPU row limits (5,000 rows on CPU for
 version v3.5 unless <code>ignore_pretraining_limits = TRUE</code>).</p></dd>
 
 
+<dt id="arg-mlp-args">mlp_args<a class="anchor" aria-label="anchor" href="#arg-mlp-args"></a></dt>
+<dd><p>A named list of extra arguments spliced into every <code><a href="mlp.html">mlp()</a></code>
+call. The adapter owns <code>x</code>, <code>y</code>, <code>family</code> and <code>weights</code>.</p></dd>
+
+
+<dt id="arg-svm-args">svm_args<a class="anchor" aria-label="anchor" href="#arg-svm-args"></a></dt>
+<dd><p>A named list of extra arguments spliced into every <code><a href="svm.html">svm()</a></code>
+call. The adapter owns <code>x</code>, <code>y</code>, <code>weights</code> and <code>probability</code>.</p></dd>
+
+
 <dt id="arg-nuisances">nuisances<a class="anchor" aria-label="anchor" href="#arg-nuisances"></a></dt>
 <dd><p><code>NULL</code> (default: the legacy rule) or a character vector
 drawn from <code>c("outcome", "treatment", "mu0", "mu1")</code>; see <em>Choosing
@@ -447,7 +459,7 @@ nuisances</em>.</p></dd>
 
 <dt id="arg-tune-control">tune.control<a class="anchor" aria-label="anchor" href="#arg-tune-control"></a></dt>
 <dd><p><code>TRUE</code>, the name of a search method, or <code><a href="rr_tune_control.html">rr_tune_control()</a></code>, to tune
-<code>ares</code>, <code>krls</code>, <code>plda</code>, <code>bgam</code>, <code>frf</code>, <code>bart</code>, <code>boosted_trees</code> and <code>enet</code> with
+<code>ares</code>, <code>krls</code>, <code>plda</code>, <code>bgam</code>, <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>mlp</code> and <code>svm</code> with
 <code><a href="rr_tune.html">rr_tune()</a></code>; see <em>Tuning</em>. <code>NULL</code> (default): only <code>ares</code> and <code>krls</code> that way.</p></dd>
 
 
@@ -558,7 +570,7 @@ Nothing is tuned; <code>bgam</code> runs <code>mstop_max</code> (300) steps unle
 and <code>lambda</code> by cross-validation, as they do on their own (with <code>cluster</code>, in folds of whole
 clusters); the others are not tuned.
 With <code>tune.control</code> every learner that has settings is tuned by <code><a href="rr_tune.html">rr_tune()</a></code>, also
-<code>frf</code>, <code>bart</code>, <code>boosted_trees</code> and <code>enet</code>: once per family of nuisance on all rows
+<code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>mlp</code> and <code>svm</code>: once per family of nuisance on all rows
 (<code>"once"</code>), or separately in every fold (<code>"per_fold"</code>). Arguments in a learner's <code>*_args</code>
 stay fixed, <code>cluster</code> and <code>weights</code> are respected, and the searches are returned in
 <code>$tuning</code> (with <code>"once"</code>). Example:
@@ -655,7 +667,10 @@ frozen only for the families of the nuisances that are fitted.</p>
 <p>Besides <code>"ares"</code>, <code>"krls"</code>, <code>"ols"</code>, <code>"logreg"</code>, <code>"plda"</code> and <code>"bgam"</code>,
 <code>learners</code> accepts <code>"frf"</code> (<code><a href="frf.html">frf()</a></code>), <code>"bart"</code> (<code><a href="bart.html">bart()</a></code>),
 <code>"boosted_trees"</code> (<code><a href="boosted_trees.html">boosted_trees()</a></code>), <code>"enet"</code>, <code>"lasso"</code> and <code>"ridge"</code>
-(<code><a href="enet.html">enet()</a></code> with its default <code>alpha</code>, <code>alpha = 1</code> and <code>alpha = 0</code>) and
+(<code><a href="enet.html">enet()</a></code> with its default <code>alpha</code>, <code>alpha = 1</code> and <code>alpha = 0</code>), <code>"mlp"</code>
+(<code><a href="mlp.html">mlp()</a></code>, a neural network), <code>"svm"</code> (<code><a href="svm.html">svm()</a></code>, a support vector machine:
+regression for a continuous nuisance, and for a binary one the two-class
+machine with <code>probability = TRUE</code>, which costs five more fits each time) and
 <code>"tabpfn"</code> (the CRAN package <span class="pkg">tabpfn</span>; it needs a Python environment with the
 TabPFN model, see <code><a href="https://tabpfn.tidymodels.org/reference/tab_pfn.html" class="external-link">?tabpfn::tab_pfn</a></code>, and is slow per fit, has no
 observation weights and CPU row limits – 5,000 rows on CPU for TabPFN

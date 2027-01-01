@@ -28,11 +28,12 @@ rr_tune(
 - learner:
 
   Name of a learner: `"boosted_trees"`, `"frf"`, `"bart"`, `"ares"`,
-  `"krls"`, `"bgam"`, `"enet"`, `"plda"`, `"cart"` or `"ferns"`. Or your
-  own model: a list with functions `fit(x, y, weights, ...)`, which gets
-  the settings as further arguments, and `predict(object, newdata)`,
-  which returns numbers, probabilities of the second class, or a matrix
-  of class probabilities; it needs a `space`.
+  `"krls"`, `"bgam"`, `"enet"`, `"plda"`, `"cart"`, `"ferns"`, `"mlp"`
+  or `"svm"`. Or your own model: a list with functions
+  `fit(x, y, weights, ...)`, which gets the settings as further
+  arguments, and `predict(object, newdata)`, which returns numbers,
+  probabilities of the second class, or a matrix of class probabilities;
+  it needs a `space`.
 
 - x:
 
@@ -152,6 +153,15 @@ Interactions are not tried when they would make more than 5,000 columns
 or 20 million values. The search uses `thresh = 1e-5` unless you give
 `thresh`. With three or more classes a relaxed fit refits at most one
 coefficient per 10 rows (`maxp`), unless you give `relax` or `maxp`.
+
+`mlp` searches the width of one hidden layer, `alpha` and the activation
+(relu or tanh). `svm` searches `cost`, the kernel's `gamma` and, for a
+numeric response, `epsilon`. Its classes are scored by the error rate,
+since a support vector machine gives no probabilities; with two classes
+and `probability = TRUE` (or a metric that needs probabilities) they are
+scored by the probabilities of
+[`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md)'s
+fitted curve, which costs about four more fits for each fit.
 
 During the search `frf` grows at most 250 trees and `bart` keeps at most
 300 draws. The final fit uses the numbers you asked for, or the

@@ -11,7 +11,7 @@ meep(), or give the same options to rr_tune() directly."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9112</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9113</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -140,7 +140,7 @@ too? Default: yes for rows held out of <code>x</code>, no for a set given as a l
 <dt id="arg-metric">metric<a class="anchor" aria-label="anchor" href="#arg-metric"></a></dt>
 <dd><p>What to minimise. <code>"auto"</code> is squared error (reported as <code>rmse</code>) for a
 numeric response, and for classes the log loss, or the Brier score for learners whose
-probabilities can be exactly 0 or 1 (<code>frf</code>, <code>cart</code>), or the error rate (<code>ferns</code>).
+probabilities can be exactly 0 or 1 (<code>frf</code>, <code>cart</code>), or the error rate (<code>ferns</code>, <code>svm</code>).
 Others: <code>"mae"</code>; <code>"logloss"</code>, <code>"brier"</code>, <code>"error"</code>, <code>"auc"</code> (one minus the area is
 minimised, the area is reported; two classes only); <code>"poisson"</code> and <code>"gamma"</code>
 (deviances). A function <code>f(y, pred, weights)</code> that returns a number to minimise also

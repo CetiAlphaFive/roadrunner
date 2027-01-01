@@ -77,9 +77,11 @@ meep_learners()
 #> 10          enet       learners     TRUE     TRUE             TRUE
 #> 11         lasso       learners     TRUE     TRUE             TRUE
 #> 12         ridge       learners     TRUE     TRUE             TRUE
-#> 13        tabpfn       learners     TRUE     TRUE            FALSE
-#> 14        forest extra.learners     TRUE     TRUE             TRUE
-#> 15          BART extra.learners     TRUE     TRUE             TRUE
+#> 13           mlp       learners     TRUE     TRUE             TRUE
+#> 14           svm       learners     TRUE     TRUE             TRUE
+#> 15        tabpfn       learners     TRUE     TRUE            FALSE
+#> 16        forest extra.learners     TRUE     TRUE             TRUE
+#> 17          BART extra.learners     TRUE     TRUE             TRUE
 #>    weights_binomial na_native factor_native  seed thread_invariant tuned
 #> 1              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
 #> 2              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
@@ -93,9 +95,11 @@ meep_learners()
 #> 10             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
 #> 11             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
 #> 12             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
-#> 13            FALSE      TRUE          TRUE  TRUE            FALSE FALSE
-#> 14             TRUE      TRUE          TRUE FALSE            FALSE FALSE
-#> 15             TRUE     FALSE         FALSE FALSE            FALSE FALSE
+#> 13             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
+#> 14             TRUE     FALSE         FALSE FALSE             TRUE FALSE
+#> 15            FALSE      TRUE          TRUE  TRUE            FALSE FALSE
+#> 16             TRUE      TRUE          TRUE FALSE            FALSE FALSE
+#> 17             TRUE     FALSE         FALSE FALSE            FALSE FALSE
 #>    tunable package installed default
 #> 1     TRUE    <NA>      TRUE    TRUE
 #> 2     TRUE    <NA>      TRUE    TRUE
@@ -109,9 +113,11 @@ meep_learners()
 #> 10    TRUE    <NA>      TRUE   FALSE
 #> 11   FALSE    <NA>      TRUE   FALSE
 #> 12   FALSE    <NA>      TRUE   FALSE
-#> 13   FALSE  tabpfn      TRUE   FALSE
-#> 14   FALSE  ranger      TRUE   FALSE
-#> 15   FALSE  dbarts      TRUE   FALSE
+#> 13    TRUE    <NA>      TRUE   FALSE
+#> 14    TRUE    <NA>      TRUE   FALSE
+#> 15   FALSE  tabpfn      TRUE   FALSE
+#> 16   FALSE  ranger      TRUE   FALSE
+#> 17   FALSE  dbarts      TRUE   FALSE
 meep_learners()[, c("learner", "na_native", "factor_native")]
 #>          learner na_native factor_native
 #> 1           ares     FALSE         FALSE
@@ -126,7 +132,9 @@ meep_learners()[, c("learner", "na_native", "factor_native")]
 #> 10          enet     FALSE         FALSE
 #> 11         lasso     FALSE         FALSE
 #> 12         ridge     FALSE         FALSE
-#> 13        tabpfn      TRUE          TRUE
-#> 14        forest      TRUE          TRUE
-#> 15          BART     FALSE         FALSE
+#> 13           mlp     FALSE         FALSE
+#> 14           svm     FALSE         FALSE
+#> 15        tabpfn      TRUE          TRUE
+#> 16        forest      TRUE          TRUE
+#> 17          BART     FALSE         FALSE
 ```

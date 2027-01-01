@@ -39,6 +39,7 @@ mlp(
   seed = NULL,
   nthreads = 0L,
   na.action = c("impute", "omit"),
+  tune = NULL,
   ...
 )
 ```
@@ -139,6 +140,15 @@ mlp(
 
   `"impute"` (missing values are replaced by the column median, or the
   most common level) or `"omit"`.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md):
+  the width of one hidden layer, `alpha` and the activation. An argument
+  you supply keeps your value.
 
 ## Value
 

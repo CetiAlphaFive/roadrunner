@@ -59,7 +59,7 @@ A learner is missing where it does not apply, such as
 [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
 for numeric outcomes, where a class had too few rows or the columns
 overlapped too much for it, or where one fit took over a minute on one
-thread or ran out of memory (5 GB). Made with roadrunner 0.0.0.9112; the
+thread or ran out of memory (5 GB). Made with roadrunner 0.0.0.9113; the
 code is in
 [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
 
@@ -67,7 +67,7 @@ Learners are absent where they do not apply
 ([`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
 for numeric responses), where a class was too small or a covariance
 singular, or where a fit exceeded one minute on one thread or 5 GB of
-memory. Made with roadrunner 0.0.0.9112; the code is in
+memory. Made with roadrunner 0.0.0.9113; the code is in
 [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
 
 Each learner’s own page compares it with the package people usually use,

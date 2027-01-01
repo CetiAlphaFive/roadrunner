@@ -33,6 +33,8 @@ svm(
   cache = 256,
   na.action = c("impute", "omit"),
   nthreads = 0L,
+  probability = FALSE,
+  tune = NULL,
   ...
 )
 
@@ -130,6 +132,27 @@ fitted(object, ...)
   Number of threads. `0` (the default, taken from
   `getOption("roadrunner.nthreads")` when set) uses all cores.
 
+- probability:
+
+  If `TRUE`, a fit with two classes also learns a curve that turns the
+  decision value into a class probability, for `predict(type = "prob")`
+  (Platt 2000, in the stable form of Lin, Lin and Weng 2007, as in
+  LIBSVM). The curve is fitted to decision values from five machines,
+  each trained without a fifth of the rows of each class (rows are dealt
+  to the fifths in their order, so nothing is random), which costs about
+  four more fits. The predicted class stays the vote, so it can differ
+  from the class with the larger probability. Not for three or more
+  classes yet.
+
+- tune:
+
+  `TRUE`, the name of a search method or
+  [`rr_tune_control()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune_control.md)
+  to choose the settings you leave at their defaults by
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md):
+  `cost`, `gamma` and, for regression, `epsilon`. An argument you supply
+  keeps your value.
+
 - formula:
 
   A model formula `y ~ predictors`.
@@ -149,7 +172,10 @@ An object of class `svm_rr` with, among others, `type`
 vectors), `index` (their rows in the training data), `coefs` (one column
 per machine), `intercept`, `nSV`, `iterations`, `objective` (the value
 of the dual objective of each machine), `converged`, `fitted` and, for
-classification, `levels` and `pairs`.
+classification, `levels` and `pairs`. With `probability = TRUE`, `prob`
+holds the curve: `a` and `b` of
+`P(first class) = 1 / (1 + exp(-(a f + b)))` for decision value `f`
+(`A = -a` and `B = -b` are LIBSVM's `probA` and `probB`).
 
 ## Details
 
@@ -200,6 +226,14 @@ Learning* 20, 273-297.
 Drucker, H., Burges, C. J. C., Kaufman, L., Smola, A. and Vapnik, V.
 (1997). Support vector regression machines. *Advances in Neural
 Information Processing Systems* 9, 155-161.
+
+Lin, H.-T., Lin, C.-J. and Weng, R. C. (2007). A note on Platt's
+probabilistic outputs for support vector machines. *Machine Learning*
+68, 267-276.
+
+Platt, J. C. (2000). Probabilistic outputs for support vector machines
+and comparisons to regularized likelihood methods. In *Advances in Large
+Margin Classifiers*, 61-74. MIT Press.
 
 Platt, J. C. (1999). Fast training of support vector machines using
 sequential minimal optimization. In *Advances in Kernel Methods: Support

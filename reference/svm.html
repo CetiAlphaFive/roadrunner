@@ -19,7 +19,7 @@ tolerance."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9112</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9113</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -114,6 +114,8 @@ tolerance.</p>
 <span>  cache <span class="op">=</span> <span class="fl">256</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"impute"</span>, <span class="st">"omit"</span><span class="op">)</span>,</span>
 <span>  nthreads <span class="op">=</span> <span class="fl">0L</span>,</span>
+<span>  probability <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  tune <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -213,6 +215,23 @@ checked on all coefficients, so the accuracy of the fit is the same.</p></dd>
 <code>getOption("roadrunner.nthreads")</code> when set) uses all cores.</p></dd>
 
 
+<dt id="arg-probability">probability<a class="anchor" aria-label="anchor" href="#arg-probability"></a></dt>
+<dd><p>If <code>TRUE</code>, a fit with two classes also learns a curve that turns
+the decision value into a class probability, for <code>predict(type = "prob")</code> (Platt
+2000, in the stable form of Lin, Lin and Weng 2007, as in LIBSVM). The curve is
+fitted to decision values from five machines, each trained without a fifth of the
+rows of each class (rows are dealt to the fifths in their order, so nothing is
+random), which costs about four more fits. The predicted class stays the vote, so
+it can differ from the class with the larger probability. Not for three or more
+classes yet.</p></dd>
+
+
+<dt id="arg-tune">tune<a class="anchor" aria-label="anchor" href="#arg-tune"></a></dt>
+<dd><p><code>TRUE</code>, the name of a search method or <code><a href="rr_tune_control.html">rr_tune_control()</a></code> to choose the
+settings you leave at their defaults by <code><a href="rr_tune.html">rr_tune()</a></code>: <code>cost</code>, <code>gamma</code> and, for
+regression, <code>epsilon</code>. An argument you supply keeps your value.</p></dd>
+
+
 <dt id="arg-formula">formula<a class="anchor" aria-label="anchor" href="#arg-formula"></a></dt>
 <dd><p>A model formula <code>y ~ predictors</code>.</p></dd>
 
@@ -232,7 +251,9 @@ checked on all coefficients, so the accuracy of the fit is the same.</p></dd>
 vectors), <code>index</code> (their rows in the training data), <code>coefs</code> (one column
 per machine), <code>intercept</code>, <code>nSV</code>, <code>iterations</code>, <code>objective</code> (the value
 of the dual objective of each machine), <code>converged</code>, <code>fitted</code> and, for
-classification, <code>levels</code> and <code>pairs</code>.</p>
+classification, <code>levels</code> and <code>pairs</code>. With <code>probability = TRUE</code>, <code>prob</code> holds the
+curve: <code>a</code> and <code>b</code> of <code>P(first class) = 1 / (1 + exp(-(a f + b)))</code> for decision value
+<code>f</code> (<code>A = -a</code> and <code>B = -b</code> are LIBSVM's <code>probA</code> and <code>probB</code>).</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -273,6 +294,12 @@ Learning</em> 20, 273-297. <a href="https://doi.org/10.1007/BF00994018" class="e
 <p>Drucker, H., Burges, C. J. C., Kaufman, L., Smola, A. and Vapnik, V.
 (1997). Support vector regression machines. <em>Advances in Neural
 Information Processing Systems</em> 9, 155-161.</p>
+<p>Lin, H.-T., Lin, C.-J. and Weng, R. C. (2007). A note on Platt's
+probabilistic outputs for support vector machines. <em>Machine Learning</em>
+68, 267-276.</p>
+<p>Platt, J. C. (2000). Probabilistic outputs for support vector machines and
+comparisons to regularized likelihood methods. In <em>Advances in Large Margin
+Classifiers</em>, 61-74. MIT Press.</p>
 <p>Platt, J. C. (1999). Fast training of support vector machines using
 sequential minimal optimization. In <em>Advances in Kernel Methods: Support
 Vector Learning</em>, 185-208. MIT Press.</p>

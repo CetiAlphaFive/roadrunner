@@ -6,7 +6,12 @@ Predictions from a support vector machine
 
 ``` r
 # S3 method for class 'svm_rr'
-predict(object, newdata, type = c("response", "decision", "votes"), ...)
+predict(
+  object,
+  newdata,
+  type = c("response", "decision", "votes", "prob"),
+  ...
+)
 ```
 
 ## Arguments
@@ -25,7 +30,8 @@ predict(object, newdata, type = c("response", "decision", "votes"), ...)
   `"response"` (default): the predicted class (a factor) or the
   predicted value. `"decision"`: the decision values, one column per
   pair of classes (positive values favour the first class of the pair).
-  `"votes"`: the number of pairs each class wins.
+  `"votes"`: the number of pairs each class wins. `"prob"`: class
+  probabilities, for a two-class fit with `probability = TRUE`.
 
 - ...:
 

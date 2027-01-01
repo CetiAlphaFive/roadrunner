@@ -76,13 +76,13 @@ rr_tune_control(
   What to minimise. `"auto"` is squared error (reported as `rmse`) for a
   numeric response, and for classes the log loss, or the Brier score for
   learners whose probabilities can be exactly 0 or 1 (`frf`, `cart`), or
-  the error rate (`ferns`). Others: `"mae"`; `"logloss"`, `"brier"`,
-  `"error"`, `"auc"` (one minus the area is minimised, the area is
-  reported; two classes only); `"poisson"` and `"gamma"` (deviances). A
-  function `f(y, pred, weights)` that returns a number to minimise also
-  works; for two classes `y` is 0/1 and `pred` the probability of the
-  second, for more `y` holds class numbers and `pred` a matrix of
-  probabilities.
+  the error rate (`ferns`, `svm`). Others: `"mae"`; `"logloss"`,
+  `"brier"`, `"error"`, `"auc"` (one minus the area is minimised, the
+  area is reported; two classes only); `"poisson"` and `"gamma"`
+  (deviances). A function `f(y, pred, weights)` that returns a number to
+  minimise also works; for two classes `y` is 0/1 and `pred` the
+  probability of the second, for more `y` holds class numbers and `pred`
+  a matrix of probabilities.
 
 - space:
 
