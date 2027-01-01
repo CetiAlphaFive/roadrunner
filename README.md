@@ -4,6 +4,7 @@
 [![R-CMD-check](https://github.com/CetiAlphaFive/roadrunner/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/CetiAlphaFive/roadrunner/actions/workflows/R-CMD-check.yaml)
 [![lint](https://github.com/CetiAlphaFive/roadrunner/actions/workflows/lint.yaml/badge.svg)](https://github.com/CetiAlphaFive/roadrunner/actions/workflows/lint.yaml)
 [![Codecov test coverage](https://codecov.io/gh/CetiAlphaFive/roadrunner/graph/badge.svg)](https://app.codecov.io/gh/CetiAlphaFive/roadrunner)
+[![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 <!-- badges: end -->
 
 A project that builds LLM-optimized, low-or-no-dependency versions of classical machine learning algorithms in R that are *as fast as possible.* My goal is to maintain the fastest and lowest dependency implementations of these available on the internet. C++ and base R only. Useful for causal plug-ins (e.g., nuisance fits in DML) or simple predictive applications. 
