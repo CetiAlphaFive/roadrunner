@@ -38,6 +38,8 @@ meep(
   boosted_trees_args = list(),
   enet_args = list(),
   tabpfn_args = list(),
+  mlp_args = list(),
+  svm_args = list(),
   nuisances = NULL,
   final_fit = c("lazy", "eager"),
   tune.control = NULL,
@@ -60,7 +62,7 @@ length-n integer vector of fold ids that is honored verbatim. Given
 together with \code{cluster}, a fold vector must keep every cluster in one
 fold (see \code{cluster}).}
 
-\item{learners}{Character subset of \code{c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "tabpfn")} (see \emph{Learners by name}), or a named list of adapter closures
+\item{learners}{Character subset of \code{c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "mlp", "svm", "tabpfn")} (see \emph{Learners by name}), or a named list of adapter closures
 (extensibility hook). The default is
 \code{c("ares", "krls", "ols", "logreg", "plda")}; \code{"bgam"} is opt-in.
 \code{ares} and \code{krls} are family-agnostic and apply to every nuisance.
@@ -267,6 +269,12 @@ applies to \code{"enet"} only.}
 fit, accepts no weights, and has CPU row limits (5,000 rows on CPU for
 version v3.5 unless \code{ignore_pretraining_limits = TRUE}).}
 
+\item{mlp_args}{A named list of extra arguments spliced into every \code{\link[=mlp]{mlp()}}
+call. The adapter owns \code{x}, \code{y}, \code{family} and \code{weights}.}
+
+\item{svm_args}{A named list of extra arguments spliced into every \code{\link[=svm]{svm()}}
+call. The adapter owns \code{x}, \code{y}, \code{weights} and \code{probability}.}
+
 \item{nuisances}{\code{NULL} (default: the legacy rule) or a character vector
 drawn from \code{c("outcome", "treatment", "mu0", "mu1")}; see \emph{Choosing
 nuisances}.}
@@ -274,7 +282,7 @@ nuisances}.}
 \item{final_fit}{\code{"lazy"} (default) or \code{"eager"}; see \emph{Eager final fit}.}
 
 \item{tune.control}{\code{TRUE}, the name of a search method, or \code{\link[=rr_tune_control]{rr_tune_control()}}, to tune
-\code{ares}, \code{krls}, \code{plda}, \code{bgam}, \code{frf}, \code{bart}, \code{boosted_trees} and \code{enet} with
+\code{ares}, \code{krls}, \code{plda}, \code{bgam}, \code{frf}, \code{bart}, \code{boosted_trees}, \code{enet}, \code{mlp} and \code{svm} with
 \code{\link[=rr_tune]{rr_tune()}}; see \emph{Tuning}. \code{NULL} (default): only \code{ares} and \code{krls} that way.}
 
 \item{...}{Currently unused; reserved.}
@@ -396,7 +404,7 @@ By default \code{ares} and \code{krls} are tuned by \code{\link[=rr_tune]{rr_tun
 and \code{lambda} by cross-validation, as they do on their own (with \code{cluster}, in folds of whole
 clusters); the others are not tuned.
 With \code{tune.control} every learner that has settings is tuned by \code{\link[=rr_tune]{rr_tune()}}, also
-\code{frf}, \code{bart}, \code{boosted_trees} and \code{enet}: once per family of nuisance on all rows
+\code{frf}, \code{bart}, \code{boosted_trees}, \code{enet}, \code{mlp} and \code{svm}: once per family of nuisance on all rows
 (\code{"once"}), or separately in every fold (\code{"per_fold"}). Arguments in a learner's \verb{*_args}
 stay fixed, \code{cluster} and \code{weights} are respected, and the searches are returned in
 \verb{$tuning} (with \code{"once"}). Example:
@@ -488,7 +496,10 @@ frozen only for the families of the nuisances that are fitted.
 Besides \code{"ares"}, \code{"krls"}, \code{"ols"}, \code{"logreg"}, \code{"plda"} and \code{"bgam"},
 \code{learners} accepts \code{"frf"} (\code{\link[=frf]{frf()}}), \code{"bart"} (\code{\link[=bart]{bart()}}),
 \code{"boosted_trees"} (\code{\link[=boosted_trees]{boosted_trees()}}), \code{"enet"}, \code{"lasso"} and \code{"ridge"}
-(\code{\link[=enet]{enet()}} with its default \code{alpha}, \code{alpha = 1} and \code{alpha = 0}) and
+(\code{\link[=enet]{enet()}} with its default \code{alpha}, \code{alpha = 1} and \code{alpha = 0}), \code{"mlp"}
+(\code{\link[=mlp]{mlp()}}, a neural network), \code{"svm"} (\code{\link[=svm]{svm()}}, a support vector machine:
+regression for a continuous nuisance, and for a binary one the two-class
+machine with \code{probability = TRUE}, which costs five more fits each time) and
 \code{"tabpfn"} (the CRAN package \pkg{tabpfn}; it needs a Python environment with the
 TabPFN model, see \code{?tabpfn::tab_pfn}, and is slow per fit, has no
 observation weights and CPU row limits -- 5,000 rows on CPU for TabPFN

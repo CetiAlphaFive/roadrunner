@@ -568,8 +568,55 @@
       k <- match(as.character(stats::predict(m, x)), ctx$lev)
       if (ctx$task == "bin") k - 1 else diag(length(ctx$lev))[k, , drop = FALSE]
     },
-    seed_arg = "seed")
+    seed_arg = "seed"),
+
+  # One hidden layer: its width, the penalty and the activation. Scored fold by fold.
+  mlp = list(
+    task = function(y, args) {
+      f <- args$family
+      if (is.null(f)) return(.tune_classes(y, args))
+      if (identical(f, "gaussian")) "reg" else if (is.numeric(y)) "bin" else "class"
+    },
+    auto_metric = "logloss",
+    space = function(ctx) list(hidden = rr_int(8, 256, log = TRUE), alpha = rr_num(1e-6, 1, log = TRUE),
+                               activation = rr_cat("relu", "tanh")),
+    start = function(ctx) list(hidden = 100L, alpha = 1e-4, activation = "relu"),
+    score = .tune_score_folds, fit = .tune_plain_fit("mlp"), pred = .tune_resp,
+    weights_arg = "weights", seed_arg = "seed", refuse = "init"),
+
+  # Cost, the kernel's gamma, and for regression the width of the tube. Classes are scored by
+  # the error rate; two classes with `probability = TRUE` by their probabilities.
+  svm = list(
+    task = .tune_classes,
+    auto_metric = function(args) if (isTRUE(args$probability)) "logloss" else "error",
+    space = function(ctx) {
+      g <- .tune_svm_gamma(ctx)
+      c(list(cost = rr_num(0.03, 300, log = TRUE)),
+        if (!identical(ctx$args$kernel, "linear")) list(gamma = rr_num(g / 30, g * 30, log = TRUE)),
+        if (ctx$task == "reg") list(epsilon = rr_num(0.01, 1, log = TRUE)))
+    },
+    start = function(ctx) list(cost = 1, gamma = .tune_svm_gamma(ctx), epsilon = 0.1),
+    score = .tune_score_folds,
+    fit = function(ctx, x, y, a) {
+      if (ctx$task == "bin" && ctx$metric$name != "error" && is.null(a$probability)) a$probability <- TRUE
+      do.call(svm.default, c(list(x = x, y = y), a))
+    },
+    pred = function(m, x, ctx) {
+      if (ctx$task == "reg") return(stats::predict(m, x))
+      if (ctx$metric$name != "error") return(stats::predict(m, x, type = "prob"))
+      k <- match(as.character(stats::predict(m, x)), ctx$lev)
+      if (ctx$task == "bin") k - 1 else diag(length(ctx$lev))[k, , drop = FALSE]
+    },
+    weights_arg = "weights")
 )
+
+# svm()'s default gamma: one over the number of columns after factors are expanded
+.tune_svm_gamma <- function(ctx) {
+  p <- if (is.data.frame(ctx$x))
+    tryCatch(ncol(.da_encode(ctx$x, "onehot", NULL, "svm")$x), error = function(e) ncol(ctx$x))
+  else ncol(ctx$x)
+  1 / max(1L, p)
+}
 
 .tune_krls_sigma <- function(ctx) {
   # krls()'s own default, from a fit with a fixed penalty on at most 300 rows

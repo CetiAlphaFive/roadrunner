@@ -27,6 +27,8 @@ svm(x, ...)
   cache = 256,
   na.action = c("impute", "omit"),
   nthreads = 0L,
+  probability = FALSE,
+  tune = NULL,
   ...
 )
 
@@ -86,6 +88,19 @@ checked on all coefficients, so the accuracy of the fit is the same.}
 \item{nthreads}{Number of threads. \code{0} (the default, taken from
 \code{getOption("roadrunner.nthreads")} when set) uses all cores.}
 
+\item{probability}{If \code{TRUE}, a fit with two classes also learns a curve that turns
+the decision value into a class probability, for \code{predict(type = "prob")} (Platt
+2000, in the stable form of Lin, Lin and Weng 2007, as in LIBSVM). The curve is
+fitted to decision values from five machines, each trained without a fifth of the
+rows of each class (rows are dealt to the fifths in their order, so nothing is
+random), which costs about four more fits. The predicted class stays the vote, so
+it can differ from the class with the larger probability. Not for three or more
+classes yet.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}: \code{cost}, \code{gamma} and, for
+regression, \code{epsilon}. An argument you supply keeps your value.}
+
 \item{formula}{A model formula \code{y ~ predictors}.}
 
 \item{data}{A data frame (or environment) holding the formula variables.}
@@ -98,7 +113,9 @@ An object of class \code{svm_rr} with, among others, \code{type}
 vectors), \code{index} (their rows in the training data), \code{coefs} (one column
 per machine), \code{intercept}, \code{nSV}, \code{iterations}, \code{objective} (the value
 of the dual objective of each machine), \code{converged}, \code{fitted} and, for
-classification, \code{levels} and \code{pairs}.
+classification, \code{levels} and \code{pairs}. With \code{probability = TRUE}, \code{prob} holds the
+curve: \code{a} and \code{b} of \verb{P(first class) = 1 / (1 + exp(-(a f + b)))} for decision value
+\code{f} (\code{A = -a} and \code{B = -b} are LIBSVM's \code{probA} and \code{probB}).
 }
 \description{
 Support vector classification (two or more classes) and
@@ -160,6 +177,14 @@ Learning} 20, 273-297. \doi{10.1007/BF00994018}
 Drucker, H., Burges, C. J. C., Kaufman, L., Smola, A. and Vapnik, V.
 (1997). Support vector regression machines. \emph{Advances in Neural
 Information Processing Systems} 9, 155-161.
+
+Lin, H.-T., Lin, C.-J. and Weng, R. C. (2007). A note on Platt's
+probabilistic outputs for support vector machines. \emph{Machine Learning}
+68, 267-276.
+
+Platt, J. C. (2000). Probabilistic outputs for support vector machines and
+comparisons to regularized likelihood methods. In \emph{Advances in Large Margin
+Classifiers}, 61-74. MIT Press.
 
 Platt, J. C. (1999). Fast training of support vector machines using
 sequential minimal optimization. In \emph{Advances in Kernel Methods: Support

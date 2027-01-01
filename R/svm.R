@@ -78,6 +78,17 @@
 #'   `"omit"` for missing predictor values.
 #' @param nthreads Number of threads. `0` (the default, taken from
 #'   `getOption("roadrunner.nthreads")` when set) uses all cores.
+#' @param probability If `TRUE`, a fit with two classes also learns a curve that turns
+#'   the decision value into a class probability, for `predict(type = "prob")` (Platt
+#'   2000, in the stable form of Lin, Lin and Weng 2007, as in LIBSVM). The curve is
+#'   fitted to decision values from five machines, each trained without a fifth of the
+#'   rows of each class (rows are dealt to the fifths in their order, so nothing is
+#'   random), which costs about four more fits. The predicted class stays the vote, so
+#'   it can differ from the class with the larger probability. Not for three or more
+#'   classes yet.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]: `cost`, `gamma` and, for
+#'   regression, `epsilon`. An argument you supply keeps your value.
 #' @param ... Passed from the formula method to the default method.
 #'
 #' @return An object of class `svm_rr` with, among others, `type`
@@ -85,7 +96,9 @@
 #'   vectors), `index` (their rows in the training data), `coefs` (one column
 #'   per machine), `intercept`, `nSV`, `iterations`, `objective` (the value
 #'   of the dual objective of each machine), `converged`, `fitted` and, for
-#'   classification, `levels` and `pairs`.
+#'   classification, `levels` and `pairs`. With `probability = TRUE`, `prob` holds the
+#'   curve: `a` and `b` of `P(first class) = 1 / (1 + exp(-(a f + b)))` for decision value
+#'   `f` (`A = -a` and `B = -b` are LIBSVM's `probA` and `probB`).
 #'
 #' @references
 #' Boser, B. E., Guyon, I. M. and Vapnik, V. N. (1992). A training algorithm
@@ -98,6 +111,14 @@
 #' Drucker, H., Burges, C. J. C., Kaufman, L., Smola, A. and Vapnik, V.
 #' (1997). Support vector regression machines. *Advances in Neural
 #' Information Processing Systems* 9, 155-161.
+#'
+#' Lin, H.-T., Lin, C.-J. and Weng, R. C. (2007). A note on Platt's
+#' probabilistic outputs for support vector machines. *Machine Learning*
+#' 68, 267-276.
+#'
+#' Platt, J. C. (2000). Probabilistic outputs for support vector machines and
+#' comparisons to regularized likelihood methods. In *Advances in Large Margin
+#' Classifiers*, 61-74. MIT Press.
 #'
 #' Platt, J. C. (1999). Fast training of support vector machines using
 #' sequential minimal optimization. In *Advances in Kernel Methods: Support
@@ -131,7 +152,10 @@ svm.default <- function(x, y, kernel = c("rbf", "linear", "polynomial"), cost = 
                         gamma = NULL, degree = 3L, coef0 = 0, epsilon = 0.1,
                         class.weights = NULL, weights = NULL, scale = TRUE,
                         tol = 1e-3, max.iter = 0, shrinking = TRUE, cache = 256,
-                        na.action = c("impute", "omit"), nthreads = 0L, ...) {
+                        na.action = c("impute", "omit"), nthreads = 0L,
+                        probability = FALSE, tune = NULL, ...) {
+  if (.tune_given(tune))
+    return(.tune_from_fitter("svm", tune, match.call(), environment(), x, y))
   kernel <- match.arg(kernel)
   na.action <- match.arg(na.action)
   num1 <- function(v, nm, lo = 0, strict = TRUE) {
@@ -159,6 +183,8 @@ svm.default <- function(x, y, kernel = c("rbf", "linear", "polynomial"), cost = 
     stop("svm: `shrinking` must be TRUE or FALSE.", call. = FALSE)
   if (!is.logical(scale) || length(scale) != 1L || is.na(scale))
     stop("svm: `scale` must be TRUE or FALSE.", call. = FALSE)
+  if (!is.logical(probability) || length(probability) != 1L || is.na(probability))
+    stop("svm: `probability` must be TRUE or FALSE.", call. = FALSE)
   nthreads <- .da_nthreads(nthreads, "svm")
 
   if (missing(y) || is.null(y))
@@ -299,6 +325,15 @@ svm.default <- function(x, y, kernel = c("rbf", "linear", "polynomial"), cost = 
       objective = vapply(eng, `[[`, 0, "obj"),
       gap = vapply(eng, `[[`, 0, "gap"),
       converged = vapply(eng, `[[`, NA, "converged")))
+    if (probability) {
+      if (k != 2L)
+        stop("svm: `probability = TRUE` is for two classes; with more, use type = \"votes\".",
+             call. = FALSE)
+      fit$prob <- .svm_platt_fit(xs, yint, as.numeric(Crow), w, function(tr)
+        svm_fit_class_cpp(xs[tr, , drop = FALSE], yint[tr], 2L, as.numeric(Crow)[tr], ktype, gamma,
+                          coef0, degree, tol, max.iter, cache, shrinking, nthreads)[[1L]],
+        fit)
+    }
   } else {
     y <- as.numeric(y)
     ybar <- 0
@@ -359,6 +394,100 @@ svm.formula <- function(formula, data = NULL, ...) {
                    object$coef0, object$degree, object$nthreads)
 }
 
+# ---- class probabilities for two classes (RR.Svm.Platt) -----------------------
+#
+# Platt (2000) as made stable by Lin, Lin and Weng (2007), the method of LIBSVM:
+# decision values of every row from machines that did not see it (folds), then the
+# curve P(first class | f) = sigmoid(a f + b) closest in cross-entropy to Platt's
+# targets.
+
+# Fold of each row: within each class, in row order, 1, 2, ..., nf, 1, 2, ...
+.svm_platt_folds <- function(yint, nf = 5L) {
+  nf <- min(nf, min(tabulate(yint + 1L, 2L)))
+  if (nf < 2L) return(NULL)
+  fold <- integer(length(yint))
+  for (cl in 0:1) {
+    i <- which(yint == cl)
+    fold[i] <- (seq_along(i) - 1L) %% nf + 1L
+  }
+  fold
+}
+
+# Slope and intercept (RR.Svm.plattLoss, plattGa, plattGb): Newton steps with
+# halving, from a = 0 and the intercept of the class shares.
+.svm_platt_curve <- function(f, pos, w = rep(1, length(f)), maxit = 100L, eps = 1e-10) {
+  np <- sum(w[pos])
+  nn <- sum(w[!pos])
+  t <- ifelse(pos, (np + 1) / (np + 2), 1 / (nn + 2))      # RR.Svm.tPos, tNeg
+  loss <- function(a, b) {
+    z <- a * f + b
+    # softplus(z) - t z, with softplus(z) = max(z, 0) + log1p(exp(-|z|))
+    sum(w * (pmax(z, 0) + log1p(exp(-abs(z))) - t * z))
+  }
+  a <- 0
+  b <- log((np + 1) / (nn + 1))
+  cur <- loss(a, b)
+  sw <- sum(w)
+  converged <- FALSE
+  it <- 0L
+  while (it < maxit) {
+    p <- stats::plogis(a * f + b)
+    ga <- sum(w * f * (t - p))
+    gb <- sum(w * (t - p))
+    if (max(abs(ga), abs(gb)) <= eps * sw) { converged <- TRUE; break }
+    it <- it + 1L
+    d <- w * p * (1 - p)
+    haa <- sum(d * f * f) + 1e-12
+    hbb <- sum(d) + 1e-12
+    hab <- sum(d * f)
+    det <- haa * hbb - hab * hab
+    da <- (hbb * ga - hab * gb) / det
+    db <- (haa * gb - hab * ga) / det
+    step <- 1
+    repeat {
+      new <- loss(a + step * da, b + step * db)
+      if (new < cur + 1e-4 * step * -(ga * da + gb * db)) break
+      step <- step / 2
+      if (step < 1e-10) break
+    }
+    if (step < 1e-10) break
+    a <- a + step * da
+    b <- b + step * db
+    cur <- new
+  }
+  # the last steps can be too small for the loss to register: judge by the derivatives
+  p <- stats::plogis(a * f + b)
+  converged <- converged ||
+    max(abs(sum(w * f * (t - p))), abs(sum(w * (t - p)))) <= 1e-6 * sw
+  list(a = a, b = b, A = -a, B = -b, loss = cur, iterations = it, converged = converged,
+       targets = c((np + 1) / (np + 2), 1 / (nn + 2)))
+}
+
+.svm_platt_fit <- function(xs, yint, Crow, w, fit_rows, object) {
+  n <- length(yint)
+  fold <- .svm_platt_folds(yint)
+  if (is.null(fold)) {
+    warning("svm: a class has one row, so the probabilities come from the decision values of ",
+            "the training rows.", call. = FALSE)
+    dv <- as.numeric(.svm_decision(object, xs))
+    nf <- 0L
+  } else {
+    nf <- max(fold)
+    dv <- numeric(n)
+    for (v in seq_len(nf)) {
+      tr <- which(fold != v)
+      e <- fit_rows(tr)
+      o <- object
+      o$SV <- xs[tr[e$rows], , drop = FALSE]
+      o$coefs <- matrix(e$coef, ncol = 1L)
+      o$intercept <- e$rho
+      if (o$kernel == "linear") o$w <- crossprod(o$SV, o$coefs)
+      dv[fold == v] <- .svm_decision(o, xs[fold == v, , drop = FALSE])
+    }
+  }
+  c(.svm_platt_curve(dv, yint == 0L, w), list(folds = nf))
+}
+
 # The vote over the machines of the pairs (RR.Svm.votes, RR.Svm.IsPred).
 .svm_votes <- function(dv, pairs, k) {
   votes <- matrix(0L, nrow(dv), k)
@@ -378,6 +507,12 @@ svm.formula <- function(formula, data = NULL, ...) {
     colnames(dv) <- colnames(object$coefs)
     return(dv)
   }
+  if (type == "prob") {
+    if (is.null(object$prob))
+      stop("svm: type = \"prob\" needs a fit with `probability = TRUE`.", call. = FALSE)
+    p <- stats::plogis(object$prob$a * dv[, 1L] + object$prob$b)     # RR.Svm.plattP
+    return(cbind(p, 1 - p, deparse.level = 0L) |> `colnames<-`(object$classes))
+  }
   votes <- .svm_votes(dv, object$pairs, length(object$classes))
   if (type == "votes") {
     colnames(votes) <- object$classes
@@ -393,7 +528,8 @@ svm.formula <- function(formula, data = NULL, ...) {
 #' @param type `"response"` (default): the predicted class (a factor) or the
 #'   predicted value. `"decision"`: the decision values, one column per pair
 #'   of classes (positive values favour the first class of the pair).
-#'   `"votes"`: the number of pairs each class wins.
+#'   `"votes"`: the number of pairs each class wins. `"prob"`: class probabilities,
+#'   for a two-class fit with `probability = TRUE`.
 #' @param ... Unused.
 #' @return A factor, a numeric vector or a matrix, by `type`. Rows of
 #'   `newdata` with a missing value get `NA` unless the fit stored fill
@@ -402,7 +538,7 @@ svm.formula <- function(formula, data = NULL, ...) {
 #' fit <- svm(Species ~ ., data = iris, nthreads = 1)
 #' head(predict(fit, iris, type = "decision"))
 #' @export
-predict.svm_rr <- function(object, newdata, type = c("response", "decision", "votes"), ...) {
+predict.svm_rr <- function(object, newdata, type = c("response", "decision", "votes", "prob"), ...) {
   type <- match.arg(type)
   if (object$type == "regression" && type != "response")
     stop("svm: `type` must be \"response\" for a regression fit.", call. = FALSE)
