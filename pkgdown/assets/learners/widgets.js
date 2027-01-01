@@ -25,6 +25,11 @@
   const pad = ([a, b], f) => [a - (b - a) * f, b + (b - a) * f];
   const fmt = (v, d) => (Object.is(v, -0) ? 0 : v).toFixed(d === undefined ? 2 : d).replace("-", "\u2212");
   const pct = v => Math.round(100 * v) + "%";
+  // wording: plain, or the version for the "Technical" switch (pkgdown/extra.js)
+  const isTech = () => document.documentElement.dataset.rrView === "technical";
+  const tx = (plain, tech) => isTech() ? tech : plain;
+
+  const sig3 = v => String(+v.toPrecision(2));
 
   // the same pseudo-random numbers on every visit
   function rng(seed) {
@@ -136,7 +141,7 @@
     let id = null; const b = button(box, "Play", () => id ? stop() : start());
     const stop = () => { clearInterval(id); id = null; b.textContent = "Play"; };
     const start = () => { if (sl.value >= max) { sl.set(0); on(0); } b.textContent = "Pause"; id = setInterval(() => { const v = sl.value + 1; sl.set(v); on(v); if (v >= max) stop(); }, ms || 120); };
-    return stop;
+    stops.push(stop);
   }
   // a row of numbers under the figure; returns a setter
   function readout(host, names) {
@@ -232,7 +237,7 @@
       const mv = (a, b) => { x[i] = clamp(a, xr[0], xr[1]); y[i] = clamp(b, f.iy(f.H - f.m.b), f.iy(f.m.t)); draw(); };
       draggable(f, c, mv, (a, b) => mv(x[i] + a * 0.1, y[i] + b * 0.3)); pts.append(c); return c;
     });
-    const read = readout(host, ["slope", "total area of the squares"]);
+    const read = readout(host, [tx("slope", "estimated slope"), tx("total area of the squares", "residual sum of squares")]);
     function draw() {
       const [a, b] = fit(); line.setAttribute("d", f.path(xr, xr.map(v => a + b * v)));
       circles.forEach((c, i) => { c.setAttribute("cx", f.X(x[i])); c.setAttribute("cy", f.Y(y[i])); });
@@ -243,8 +248,8 @@
       read(fmt(b), fmt(sum(y.map((v, i) => (v - a - b * x[i]) ** 2)), 0));
     }
     const c = bar(host);
-    button(c, "Hide the squares", e => { squares = !squares; e.target.textContent = squares ? "Hide the squares" : "Show the squares"; draw(); });
-    button(c, "Start over", () => { d.x.forEach((v, i) => { x[i] = v; }); y = d.y.slice(); draw(); });
+    button(c, tx("Hide the squares", "Hide squared residuals"), e => { squares = !squares; e.target.textContent = squares ? tx("Hide the squares", "Hide squared residuals") : tx("Show the squares", "Show squared residuals"); draw(); });
+    button(c, tx("Start over", "Reset"), () => { d.x.forEach((v, i) => { x[i] = v; }); y = d.y.slice(); draw(); });
     draw(); start.setAttribute("d", line.getAttribute("d"));
   };
 
@@ -255,7 +260,7 @@
     const pts = f.layer(), line = s("path", { class: "rr-line rr-s1" }), thr = s("line", { class: "rr-cut", x1: f.m.l, x2: f.W - f.m.r }), vert = s("line", { class: "rr-cut" });
     f.g.append(thr, vert, line);
     const gx = range(81).map(i => xr[0] + i / 80 * (xr[1] - xr[0]));
-    const read = readout(host, ["called male and are", "called male but are not", "missed males", "correct"]);
+    const read = readout(host, tx(["called male and are", "called male but are not", "missed males", "correct"], ["true positives", "false positives", "false negatives", "accuracy"]));
     function draw() {
       const mx = mean(x), sx = Math.sqrt(mean(x.map(v => (v - mx) ** 2))), z = x.map(v => (v - mx) / sx); let a = 0, b = 0;
       for (let it = 0; it < 30; it++) {
@@ -276,16 +281,16 @@
     f.svg.style.cursor = "crosshair";
     f.svg.addEventListener("click", e => { const [a, b] = f.at(e), v = f.ix(a); if (v < xr[0] || v > xr[1]) return; x.push(v); y.push(f.iy(b) > 0.5 ? 1 : 0); draw(); });
     const c = bar(host);
-    slider(c, "Call it male above", { min: 5, max: 95, value: 50, show: v => v + "%" }, v => { cut = v / 100; draw(); });
-    button(c, "Start over", () => { x = d.x.slice(); y = d.y.slice(); draw(); });
-    legend(host, [["rr-c1", "male"], ["rr-c2", "female"]]); draw();
+    slider(c, tx("Call it male above", "Classification threshold"), { min: 5, max: 95, value: 50, show: v => v + "%" }, v => { cut = v / 100; draw(); });
+    button(c, tx("Start over", "Reset"), () => { x = d.x.slice(); y = d.y.slice(); draw(); });
+    legend(host, [["rr-c1", tx("male", "male (y = 1)")], ["rr-c2", tx("female", "female (y = 0)")]]); draw();
   };
 
   WIDGETS.enet = function (host, d) {
     let m = "lasso", k = d.best.lasso;
-    const f = frame(host, { x: [0, 101], y: [-1.08, 1.08], yt: [-1, 0, 1], yf: v => v ? (v > 0 ? "+" : "\u2212") : "0", xl: "infrared channel", yl: "Weight on each channel (relative to the largest)", h: 290, m: { l: 30 }, label: "Bars show the weight on each of 100 infrared channels." });
+    const f = frame(host, { x: [0, 101], y: [-1.08, 1.08], yt: [-1, 0, 1], yf: v => v ? (v > 0 ? "+" : "\u2212") : "0", xl: "infrared channel", yl: tx("Weight on each channel (relative to the largest)", "Coefficient per channel (relative to the largest)"), h: 290, m: { l: 30 }, label: "Bars show the weight on each of 100 infrared channels." });
     const L = f.layer(), bw = Math.max(1.5, (f.W - 42) / 101 - 1.5);
-    const read = readout(host, ["channels in use", "typical error on new samples (points of fat)"]);
+    const read = readout(host, tx(["channels in use", "typical error on new samples (points of fat)"], ["non-zero coefficients", "test root mean squared error (percentage points)"]));
     function draw() {
       const b = d.beta[m][k], mx = Math.max(1e-9, ...b.map(Math.abs));
       L.replaceChildren(s("line", { class: "rr-zero", x1: f.m.l, x2: f.W - f.m.r, y1: f.Y(0), y2: f.Y(0) }), ...b.map((v, i) => {
@@ -295,10 +300,10 @@
       read(b.filter(v => v !== 0).length + " of 100", fmt(d.rmse[m][k]));
     }
     const c = bar(host);
-    choose(c, "Penalty", [["ridge", "ridge()"], ["enet", "enet()"], ["lasso", "lasso()"]], m, v => { m = v; draw(); });
-    const sl = slider(c, "Penalty strength", { min: 0, max: d.nl - 1, value: d.nl - 1 - k, show: v => v === 0 ? "weakest" : v === d.nl - 1 ? "strongest" : v + " of " + (d.nl - 1) }, v => { k = d.nl - 1 - v; draw(); });
-    button(c, "Use the cross-validated choice", () => { k = d.best[m]; sl.set(d.nl - 1 - k); draw(); });
-    legend(host, [["rr-c1", "more signal here means more fat"], ["rr-c2", "more signal here means less fat"]]); draw();
+    choose(c, "Penalty", [["ridge", tx("ridge()", "L2: ridge()")], ["enet", tx("enet()", "L1 + L2: enet()")], ["lasso", tx("lasso()", "L1: lasso()")]], m, v => { m = v; draw(); });
+    const sl = slider(c, tx("Penalty strength", "Penalty \u03bb"), { min: 0, max: d.nl - 1, value: d.nl - 1 - k, show: v => v === 0 ? "weakest" : v === d.nl - 1 ? "strongest" : v + " of " + (d.nl - 1) }, v => { k = d.nl - 1 - v; draw(); });
+    button(c, tx("Use the cross-validated choice", "Use \u03bb from cross-validation"), () => { k = d.best[m]; sl.set(d.nl - 1 - k); draw(); });
+    legend(host, [["rr-c1", tx("more signal here means more fat", "positive coefficient")], ["rr-c2", tx("more signal here means less fat", "negative coefficient")]]); draw();
   };
 
   // knots: place the bends yourself
@@ -308,7 +313,7 @@
     dots(f, f.layer(), d.x, d.y);
     const theirs = s("path", { class: "rr-line rr-s2", d: f.path(d.gx, d.fit), visibility: "hidden" }), mine = s("path", { class: "rr-line rr-s1" });
     f.g.append(theirs, mine); f.clip(mine); const K = f.layer();
-    const tss = (m => sum(d.y.map(v => (v - m) ** 2)))(mean(d.y)), read = readout(host, ["variation your line explains", "variation ares() explains", "your bends / its bends"]);
+    const tss = (m => sum(d.y.map(v => (v - m) ** 2)))(mean(d.y)), read = readout(host, tx(["variation your line explains", "variation ares() explains", "your bends / its bends"], ["R\u00b2, your knots", "R\u00b2, ares()", "knots, yours / ares()"]));
     const gx = range(241).map(i => i / 4), basis = v => [1, v / 30, ...knots.map(k => Math.max(0, v - k) / 30)];
     function draw() {
       const b = leastSquares(d.x.map(basis), d.y), P = v => sum(basis(v).map((q, i) => q * b[i]));
@@ -325,9 +330,9 @@
     }
     const c = bar(host);
     button(c, "Add a knot", () => { if (knots.length < 8) { const a = [0, ...knots.slice().sort((p, q) => p - q), 60]; let g = 0; for (let i = 1; i < a.length; i++) if (a[i] - a[i - 1] > a[g + 1] - a[g]) g = i - 1; knots.push((a[g] + a[g + 1]) / 2); build(); } });
-    button(c, "Remove one", () => { if (knots.length) { knots.pop(); build(); } });
-    button(c, "Show what ares() found", e => { shown = !shown; theirs.setAttribute("visibility", shown ? "visible" : "hidden"); e.target.textContent = shown ? "Hide ares()" : "Show what ares() found"; draw(); });
-    legend(host, [["rr-c1", "your line"], ["rr-c2", "ares()"]]); build();
+    button(c, tx("Remove one", "Remove a knot"), () => { if (knots.length) { knots.pop(); build(); } });
+    button(c, tx("Show what ares() found", "Show the ares() fit"), e => { shown = !shown; theirs.setAttribute("visibility", shown ? "visible" : "hidden"); e.target.textContent = shown ? "Hide ares()" : tx("Show what ares() found", "Show the ares() fit"); draw(); });
+    legend(host, [["rr-c1", tx("your line", "least squares, your knots")], ["rr-c2", "ares()"]]); build();
   };
 
   WIDGETS.krls = function (host, d) {
@@ -336,7 +341,7 @@
     const start = [Math.log10(0.02), Math.log10(0.001)], best = [Math.log10(d.sigma), Math.log10(d.lambda)]; let [ls, ll] = start, bumps = true;
     const f = frame(host, { x: [0, 60], y: [-145, 90], xl: d.xl, yl: d.yl, label: "Motorcycle crash data with a smooth curve built from bumps." });
     const B = f.layer("rr-bumps"); dots(f, f.layer(), d.x, d.y); const line = s("path", { class: "rr-line rr-s1" }); f.g.append(line); f.clip(B, line);
-    const read = readout(host, ["error when each point is left out (g)", "error with the choice of krls()"]);
+    const read = readout(host, tx(["error when each point is left out (g)", "error with the choice of krls()"], ["leave-one-out root mean squared error (g)", "the same at the krls() defaults (g)"]));
     function solve(sig, lam) {
       const A = z.map((a, i) => z.map((b, j) => Math.exp(-((a - b) ** 2) / sig) + (i === j ? lam : 0))), L = chol(A), c = cholSolve(L, t);
       // diagonal of the inverse, for the leave-one-out error
@@ -352,10 +357,10 @@
       read(fmt(loo, 1), fmt(ref, 1));
     }
     const c = bar(host);
-    const s1 = slider(c, "Bump width", { min: -3, max: 1.5, step: 0.05, value: ls, show: v => 10 ** v < 0.1 ? "narrow" : 10 ** v < 3 ? "medium" : "wide" }, v => { ls = v; draw(); });
-    const s2 = slider(c, "Penalty", { min: -5, max: 1.5, step: 0.05, value: ll, show: v => v < -2.5 ? "light" : v < 0 ? "medium" : "heavy" }, v => { ll = v; draw(); });
-    button(c, "Let krls() choose", () => { [ls, ll] = best; s1.set(ls); s2.set(ll); draw(); });
-    button(c, "Hide the bumps", e => { bumps = !bumps; e.target.textContent = bumps ? "Hide the bumps" : "Show the bumps"; draw(); });
+    const s1 = slider(c, tx("Bump width", "Bandwidth \u03c3 ="), { min: -3, max: 1.5, step: 0.05, value: ls, show: v => isTech() ? sig3(10 ** v) : 10 ** v < 0.1 ? "narrow" : 10 ** v < 3 ? "medium" : "wide" }, v => { ls = v; draw(); });
+    const s2 = slider(c, tx("Penalty", "Penalty \u03bb ="), { min: -5, max: 1.5, step: 0.05, value: ll, show: v => isTech() ? sig3(10 ** v) : v < -2.5 ? "light" : v < 0 ? "medium" : "heavy" }, v => { ll = v; draw(); });
+    button(c, tx("Let krls() choose", "Use the krls() defaults"), () => { [ls, ll] = best; s1.set(ls); s2.set(ll); draw(); });
+    button(c, tx("Hide the bumps", "Hide the kernel terms"), e => { bumps = !bumps; e.target.textContent = bumps ? tx("Hide the bumps", "Hide the kernel terms") : tx("Show the bumps", "Show the kernel terms"); draw(); });
     draw();
   };
 
@@ -364,12 +369,12 @@
     let m = "1", k = d.s1.best;
     const f = frame(host, { x: [0, 60], y: [-145, 90], xl: d.xl, yl: d.yl, label: "Motorcycle crash data with the hal() fit for each budget." });
     dots(f, f.layer(), d.x, d.y); const line = s("path", { class: "rr-line rr-s1" }); f.g.append(line);
-    const read = readout(host, ["pieces in use", "cross-validated error (g)"]), D = () => m === "1" ? d.s1 : d.s0;
+    const read = readout(host, tx(["pieces in use", "cross-validated error (g)"], ["non-zero coefficients", "cross-validated root mean squared error (g)"])), D = () => m === "1" ? d.s1 : d.s0;
     const draw = () => { line.setAttribute("d", f.path(d.gx, D().fit[k])); read(D().df[k], fmt(D().cv[k], 1)); };
     const c = bar(host);
-    choose(c, "Kind of piece", [["1", "Ramps"], ["0", "Steps"]], m, v => { m = v; draw(); });
-    const sl = slider(c, "Budget", { min: 0, max: d.s1.fit.length - 1, value: k, show: v => v === 0 ? "nothing" : v + " of " + (d.s1.fit.length - 1) }, v => { k = v; draw(); });
-    button(c, "Use the cross-validated choice", () => { k = D().best; sl.set(k); draw(); });
+    choose(c, tx("Kind of piece", "Basis"), [["1", tx("Ramps", "Smoothness 1")], ["0", tx("Steps", "Smoothness 0")]], m, v => { m = v; draw(); });
+    const sl = slider(c, tx("Budget", "Path position (\u03bb decreasing)"), { min: 0, max: d.s1.fit.length - 1, value: k, show: v => v === 0 ? tx("nothing", "\u03bb max") : v + " of " + (d.s1.fit.length - 1) }, v => { k = v; draw(); });
+    button(c, tx("Use the cross-validated choice", "Use \u03bb from cross-validation"), () => { k = D().best; sl.set(k); draw(); });
     draw();
   };
 
@@ -383,8 +388,8 @@
     const draw = k => { cur.setAttribute("d", P[k]); T.replaceChildren(...P.slice(0, k).map(p => s("path", { d: p }))); };
     const sl = slider(c, "Draw", { min: 0, max, value: 0, show: v => v + 1 + " of " + (max + 1) }, draw);
     player(c, sl, max, draw, 160);
-    button(c, "Show the average and 95% band", e => { const on = avg.getAttribute("visibility") === "hidden"; [avg, band].forEach(q => q.setAttribute("visibility", on ? "visible" : "hidden")); e.target.textContent = on ? "Hide the average and band" : "Show the average and 95% band"; });
-    legend(host, [["rr-c1", "one draw"], ["rr-c2", "average of all 1,000 draws"]]); draw(0);
+    button(c, tx("Show the average and 95% band", "Show the posterior mean and 95% credible band"), e => { const on = avg.getAttribute("visibility") === "hidden"; [avg, band].forEach(q => q.setAttribute("visibility", on ? "visible" : "hidden")); e.target.textContent = on ? tx("Hide the average and band", "Hide the posterior mean and band") : tx("Show the average and 95% band", "Show the posterior mean and 95% credible band"); });
+    legend(host, [["rr-c1", tx("one draw", "one posterior draw of f")], ["rr-c2", tx("average of all 1,000 draws", "posterior mean, 1,000 draws")]]); draw(0);
   };
 
   WIDGETS.boost = function (host, d) {
@@ -392,9 +397,9 @@
     const f = frame(host, { x: [0, 60], y: [-145, 90], xl: d.xl, yl: d.yl, label: "Motorcycle crash data with the sum of many small trees." });
     const at = (ix, a) => ix.map(i => a[i]); dots(f, f.layer(), at(te, d.x), at(te, d.y), "rr-dot rr-open"); dots(f, f.layer(), at(tr, d.x), at(tr, d.y));
     const line = s("path", { class: "rr-line rr-s1" }); f.g.append(line);
-    host.append(h("div", { class: "rr-sub", text: "Error after each tree" }));
+    host.append(h("div", { class: "rr-sub", text: tx("Error after each tree", "Root mean squared error by number of trees") }));
     const eb = h("div"); host.append(eb);
-    const e = frame(eb, { x: [0, M], y: [0, 55], h: 170, xl: "trees", yl: "typical error (g)", label: "Training and held-out error by number of trees." });
+    const e = frame(eb, { x: [0, M], y: [0, 55], h: 170, xl: "trees", yl: tx("typical error (g)", "error (g)"), label: "Training and held-out error by number of trees." });
     const pa = s("path", { class: "rr-line rr-s1" }), pb = s("path", { class: "rr-line rr-s2" }), now = s("line", { class: "rr-cut", y1: e.m.t, y2: e.H - e.m.b }); e.g.append(pa, pb, now);
     const gx = range(241).map(i => i / 4), xs = at(tr, d.x), ys = at(tr, d.y);
     function tree(ix, r, dep) { // regression tree on one column, rows in order of x
@@ -415,13 +420,13 @@
       }
       pa.setAttribute("d", e.path(range(M + 1), run.a)); pb.setAttribute("d", e.path(range(M + 1), run.b)); draw(k);
     }
-    const read = readout(host, ["error on the points it learns from (g)", "error on the points held back (g)", "best number of trees"]);
+    const read = readout(host, tx(["error on the points it learns from (g)", "error on the points held back (g)", "best number of trees"], ["training root mean squared error (g)", "held-out root mean squared error (g)", "trees at the held-out minimum"]));
     function draw(v) { k = v; line.setAttribute("d", f.path(gx, run.G[k])); now.setAttribute("x1", e.X(k)); now.setAttribute("x2", e.X(k)); read(fmt(run.a[k], 1), fmt(run.b[k], 1), run.b.indexOf(Math.min(...run.b))); }
-    const c = bar(host), sl = slider(c, "Trees", { min: 0, max: M, value: 0 }, draw);
+    const c = bar(host), sl = slider(c, tx("Trees", "Trees M ="), { min: 0, max: M, value: 0 }, draw);
     player(c, sl, M, draw, 40);
-    slider(c, "Learning rate", { min: 1, max: 50, value: 10, show: v => fmt(v / 100) }, v => { rate = v / 100; train(); });
+    slider(c, tx("Learning rate", "Learning rate \u03b7 ="), { min: 1, max: 50, value: 10, show: v => fmt(v / 100) }, v => { rate = v / 100; train(); });
     slider(c, "Tree depth", { min: 1, max: 5, value: 2 }, v => { depth = v; train(); });
-    legend(host, [["rr-c1", "points it learns from"], ["rr-c2", "points held back (hollow above)"]]); k = 5; sl.set(5); train();
+    legend(host, [["rr-c1", tx("points it learns from", "training set")], ["rr-c2", tx("points held back (hollow above)", "held-out set (hollow above)")]]); k = 5; sl.set(5); train();
   };
 
   WIDGETS.bgam = function (host, d) {
@@ -434,24 +439,24 @@
       f.g.append(s("line", { class: "rr-zero", x1: f.m.l, x2: f.W - f.m.r, y1: f.Y(0), y2: f.Y(0) }));
       const p = s("path", { class: "rr-line rr-s1" }); f.g.append(p); return { f, p, ti, t };
     });
-    const read = readout(host, ["rounds so far", "columns in use", "variation explained"]);
-    const draw = k => { P.forEach(q => { q.p.setAttribute("d", q.f.path(q.t.x, q.t.y[k])); const on = q.t.n[k] > 0; q.ti.textContent = q.t.name + (on ? " \u00b7 picked " + q.t.n[k] + "\u00d7" : ""); q.p.classList.toggle("rr-off", !on); }); read(d.steps[k], P.filter(q => q.t.n[k] > 0).length + " of " + P.length, pct(d.r2[k])); };
+    const read = readout(host, tx(["rounds so far", "columns in use", "variation explained"], ["boosting iterations", "components selected", "training R\u00b2"]));
+    const draw = k => { P.forEach(q => { q.p.setAttribute("d", q.f.path(q.t.x, q.t.y[k])); const on = q.t.n[k] > 0; q.ti.textContent = q.t.name + (on ? tx(" \u00b7 picked ", " \u00b7 selected ") + q.t.n[k] + "\u00d7" : ""); q.p.classList.toggle("rr-off", !on); }); read(d.steps[k], P.filter(q => q.t.n[k] > 0).length + " of " + P.length, pct(d.r2[k])); };
     const k0 = Math.max(0, d.steps.findIndex(v => v >= 20)); // start with something to see
-    const c = bar(host), sl = slider(c, "Rounds", { min: 0, max: d.steps.length - 1, value: k0, show: v => d.steps[v] }, draw);
+    const c = bar(host), sl = slider(c, tx("Rounds", "Iterations M ="), { min: 0, max: d.steps.length - 1, value: k0, show: v => d.steps[v] }, draw);
     player(c, sl, d.steps.length - 1, draw, 180); draw(k0);
   };
 
   WIDGETS.plda = function (host, d) {
-    const f = frame(host, { x: [0, 2001], y: [-1.08, 1.08], yt: [-1, 0, 1], yf: v => v ? (v > 0 ? "+" : "\u2212") : "0", xl: "gene", yl: "Weight on each gene (relative to the largest)", h: 210, m: { l: 30 }, label: "Weights on 2,000 genes." }), L = f.layer();
-    host.append(h("div", { class: "rr-sub", text: "The 62 tissue samples, scored with those genes" }));
-    const e = frame(host, { x: [-3.2, 3.2], y: [-0.6, 1.6], yt: [], h: 130, m: { l: 30, b: 38, t: 4 }, xl: "score", label: "Samples along the discriminant." }), D = e.layer(), u = rng(5), jit = d.y.map(() => (u() - 0.5) * 0.5);
-    const read = readout(host, ["genes in use", "samples wrong in cross-validation"]);
+    const f = frame(host, { x: [0, 2001], y: [-1.08, 1.08], yt: [-1, 0, 1], yf: v => v ? (v > 0 ? "+" : "\u2212") : "0", xl: "gene", yl: tx("Weight on each gene (relative to the largest)", "Coefficient per gene (relative to the largest)"), h: 210, m: { l: 30 }, label: "Weights on 2,000 genes." }), L = f.layer();
+    host.append(h("div", { class: "rr-sub", text: tx("The 62 tissue samples, scored with those genes", "The 62 samples projected on the first discriminant vector") }));
+    const e = frame(host, { x: [-3.2, 3.2], y: [-0.6, 1.6], yt: [], h: 130, m: { l: 30, b: 38, t: 4 }, xl: tx("score", "discriminant score"), label: "Samples along the discriminant." }), D = e.layer(), u = rng(5), jit = d.y.map(() => (u() - 0.5) * 0.5);
+    const read = readout(host, tx(["genes in use", "samples wrong in cross-validation"], ["non-zero coefficients", "cross-validated misclassifications"]));
     const draw = k => {
       const q = d.fits[k]; L.replaceChildren(...q.i.map((g, j) => s("line", { x1: f.X(g), x2: f.X(g), y1: f.Y(0), y2: f.Y(q.w[j]), class: q.w[j] > 0 ? "rr-stem rr-k1" : "rr-stem rr-k2" })), s("line", { class: "rr-zero", x1: f.m.l, x2: f.W - f.m.r, y1: f.Y(0), y2: f.Y(0) }));
       D.replaceChildren(...q.z.map((z, j) => s("circle", { cx: e.X(clamp(z, -3.1, 3.1)), cy: e.Y(d.y[j] + jit[j]), r: 4.5, class: "rr-pt " + SP[1 - d.y[j]] })));
       read(q.i.length.toLocaleString("en-US") + " of 2,000", q.err + " of 62");
     };
-    const c = bar(host); slider(c, "Penalty", { min: 0, max: d.fits.length - 1, value: 0, show: v => v === 0 ? "none" : v === d.fits.length - 1 ? "strongest" : v + " of " + (d.fits.length - 1) }, draw);
+    const c = bar(host); slider(c, tx("Penalty", "Penalty \u03bb"), { min: 0, max: d.fits.length - 1, value: 0, show: v => v === 0 ? "none" : v === d.fits.length - 1 ? "strongest" : v + " of " + (d.fits.length - 1) }, draw);
     legend(host, [["rr-c1", "healthy tissue"], ["rr-c2", "tumour"]]); draw(0);
   };
 
@@ -461,14 +466,15 @@
     classDots(f, D, P); let root, dir = 0, hist = [], auto = false;
     const mk = idx => { const k = [0, 0, 0]; idx.forEach(i => k[d.c[i]]++); return { idx, p: k.map(v => v / Math.max(1, idx.length)) }; };
     const leaves = t => t.l ? [...leaves(t.l), ...leaves(t.r)] : [t];
-    const read = readout(host, ["penguins you get wrong", "regions you used", "cart()"]), say = note(host);
+    const read = readout(host, tx(["penguins you get wrong", "regions you used", "cart()"], ["training misclassifications", "leaves", "cart()"])), say = note(host);
     function cells(t, b) { if (!t.l) return []; const [x0, x1, y0, y1] = b; return t.v ? [s("line", { x1: f.X(x0), x2: f.X(x1), y1: f.Y(t.cut), y2: f.Y(t.cut) }), ...cells(t.l, [x0, x1, y0, t.cut]), ...cells(t.r, [x0, x1, t.cut, y1])] : [s("line", { x1: f.X(t.cut), x2: f.X(t.cut), y1: f.Y(y0), y2: f.Y(y1) }), ...cells(t.l, [x0, t.cut, y0, y1]), ...cells(t.r, [t.cut, x1, y0, y1])]; }
     const wrong = t => sum(leaves(t).map(q => q.idx.length - Math.round(Math.max(...q.p) * q.idx.length)));
     function split(t, v, cut) { const a = v ? d.y : d.x; t.v = v; t.cut = cut; t.l = mk(t.idx.filter(i => a[i] < cut)); t.r = mk(t.idx.filter(i => a[i] >= cut)); }
     function draw() {
       f.paint((i, j) => drop(root, f.gx[i], f.gy[j]).p); C.setAttribute("class", "rr-walls"); C.replaceChildren(...cells(root, [...d.xr, ...d.yr]));
-      const w = wrong(root), k = leaves(root).length; read(w + " of " + n, k, d.wrong + " wrong, " + d.leaves + " regions");
-      say(auto ? "These are the cuts cart() made." : k === 1 ? "One region: every penguin is called " + d.lv[root.p.indexOf(Math.max(...root.p))] + ". Make a cut." : w < d.wrong ? (k <= d.leaves ? "You beat cart() with no more regions than it used." : "Fewer mistakes than cart(), but with more regions. That is how trees overfit.") : w === d.wrong ? "Level with cart()." : "Keep cutting.");
+      const w = wrong(root), k = leaves(root).length; read(w + " of " + n, k, d.wrong + tx(" wrong, ", " errors, ") + d.leaves + tx(" regions", " leaves"));
+      say(tx(auto ? "These are the cuts cart() made." : k === 1 ? "One region: every penguin is called " + d.lv[root.p.indexOf(Math.max(...root.p))] + ". Make a cut." : w < d.wrong ? (k <= d.leaves ? "You beat cart() with no more regions than it used." : "Fewer mistakes than cart(), but with more regions. That is how trees overfit.") : w === d.wrong ? "Level with cart()." : "Keep cutting.",
+        auto ? "The pruned tree of cart()." : k === 1 ? "Root node, majority class " + d.lv[root.p.indexOf(Math.max(...root.p))] + "." : w < d.wrong ? (k <= d.leaves ? "Fewer training errors than cart() at no more leaves: greedy splitting is not globally optimal." : "Fewer training errors than cart() with more leaves. Training error never rises with further splits, so it cannot guide tree size.") : w === d.wrong ? "Same training error as cart()." : "More training errors than cart()."));
     }
     const reset = () => { root = mk(range(n)); hist = []; auto = false; draw(); };
     const inside = e => { const [a, b] = f.at(e); return a > f.m.l && a < f.W - f.m.r && b > f.m.t && b < f.H - f.m.b ? [f.ix(a), f.iy(b)] : null; };
@@ -477,17 +483,17 @@
     f.svg.addEventListener("pointerleave", () => G.setAttribute("visibility", "hidden"));
     f.svg.addEventListener("click", e => { const q = inside(e); if (!q) return; if (auto) reset(); const t = drop(root, q[0], q[1]); split(t, dir, q[dir]); hist.push(t); draw(); });
     const c = bar(host);
-    choose(c, "Direction of the cut", [[0, "Cut bill length"], [1, "Cut bill depth"]], 0, v => { dir = v; });
+    choose(c, tx("Direction of the cut", "Splitting variable"), [[0, tx("Cut bill length", "Split on bill length")], [1, tx("Cut bill depth", "Split on bill depth")]], 0, v => { dir = v; });
     button(c, "Undo", () => { const t = hist.pop(); if (t) { delete t.l; delete t.r; draw(); } });
-    button(c, "Start over", reset);
-    button(c, "Show what cart() does", () => { reset(); auto = true; (function g(t, q) { if (q.cut !== undefined) { split(t, q.v, q.cut); g(t.l, q.l); g(t.r, q.r); } })(root, d.tree); draw(); });
+    button(c, tx("Start over", "Reset"), reset);
+    button(c, tx("Show what cart() does", "Show the cart() fit"), () => { reset(); auto = true; (function g(t, q) { if (q.cut !== undefined) { split(t, q.v, q.cut); g(t.l, q.l); g(t.r, q.r); } })(root, d.tree); draw(); });
     speciesKey(host, d.lv); reset();
   };
 
   function ensemble(host, d, kind) {
     const MAX = 200, P = { x: d.x.slice(), y: d.y.slice(), c: d.c.slice() }; let T = 1, brush = 0, depth = 3, E, acc;
     const f = classMap(host, { x: d.xr, y: d.yr, xl: d.xl, yl: d.yl, nx: 72, ny: 50, label: "Penguins by bill length and depth, with the region given to each species. Click to add a penguin." }), C = f.layer("rr-walls rr-faint"), D = f.layer();
-    const read = readout(host, [kind === "frf" ? "number of trees" : "number of ferns", "penguins wrong, judged only by " + (kind === "frf" ? "trees" : "ferns") + " that never saw them"]);
+    const read = readout(host, [kind === "frf" ? "number of trees" : "number of ferns", tx("penguins wrong, judged only by " + (kind === "frf" ? "trees" : "ferns") + " that never saw them", "out-of-bag misclassifications")]);
     const cells = f.nx * f.ny;
     function one(u) {
       const n = P.x.length, bag = range(n).map(() => u.int(n)), seen = new Set(bag);
@@ -512,9 +518,9 @@
     }
     const c = bar(host), steps = [1, 2, 3, 5, 10, 20, 50, 100, 200];
     const sl = slider(c, kind === "frf" ? "Trees" : "Ferns", { min: 0, max: steps.length - 1, value: 0, show: v => steps[v] }, v => { T = steps[v]; draw(); });
-    if (kind === "ferns") slider(c, "Questions per fern", { min: 1, max: 6, value: depth }, v => { depth = v; train(); });
+    if (kind === "ferns") slider(c, tx("Questions per fern", "Tests per fern, D ="), { min: 1, max: 6, value: depth }, v => { depth = v; train(); });
     choose(c, "Species to add", d.lv.map((t, i) => [i, "Add " + t]), 0, v => { brush = v; });
-    button(c, "Start over", () => { P.x = d.x.slice(); P.y = d.y.slice(); P.c = d.c.slice(); sl.set(0); T = 1; train(); });
+    button(c, tx("Start over", "Reset"), () => { P.x = d.x.slice(); P.y = d.y.slice(); P.c = d.c.slice(); sl.set(0); T = 1; train(); });
     f.svg.style.cursor = "crosshair";
     f.svg.addEventListener("click", e => { const [a, b] = f.at(e); if (a < f.m.l || a > f.W - f.m.r || b < f.m.t || b > f.H - f.m.b) return; P.x.push(f.ix(a)); P.y.push(f.iy(b)); P.c.push(brush); train(); });
     speciesKey(host, d.lv); train();
@@ -527,7 +533,7 @@
     const start = [[-2.6, -1], [2.4, -1.2], [0.2, 2.4]]; let M = start.map(v => v.slice()), m = "lda";
     const f = classMap(host, { x: [-7, 7], y: [-4.6, 5], xt: [], yt: [], m: { l: 14, b: 14 }, label: "Three groups of points. Drag a centre and the boundary follows." });
     const E = f.layer("rr-ell"), D = f.layer(), hs = M.map((_, k) => { const g = s("circle", { r: 11, class: "rr-handle " + SP[k], "aria-label": "Centre of group " + "ABC"[k] }); f.g.append(g); const mv = (a, b) => { M[k] = [clamp(a, -6, 6), clamp(b, -3.8, 4.2)]; draw(); }; draggable(f, g, mv, (a, b) => mv(M[k][0] + a * 0.2, M[k][1] + b * 0.2)); return g; });
-    const read = readout(host, ["points on the wrong side"]);
+    const read = readout(host, [tx("points on the wrong side", "training misclassifications")]);
     function draw() {
       const X = z.map((q, k) => q.map(([a, b]) => [M[k][0] + S[k][0] * a, M[k][1] + S[k][1] * a + S[k][2] * b]));
       const mu = X.map(q => [mean(q.map(v => v[0])), mean(q.map(v => v[1]))]);
@@ -541,9 +547,9 @@
       let bad = 0; X.forEach((q, k) => q.forEach(v => { const p = score(v[0], v[1]); if (p.indexOf(Math.max(...p)) !== k) bad++; })); read(bad + " of " + 3 * n);
     }
     const c = bar(host);
-    choose(c, "Method", [["lda", "lda(): one shared shape"], ["qda", "qda(): a shape each"]], m, v => { m = v; draw(); });
-    button(c, "Start over", () => { M = start.map(v => v.slice()); draw(); });
-    legend(host, [["rr-c1", "group A"], ["rr-c2", "group B"], ["rr-c3", "group C (simulated data)"]]); draw();
+    choose(c, "Method", [["lda", tx("lda(): one shared shape", "lda(): pooled covariance")], ["qda", tx("qda(): a shape each", "qda(): class covariances")]], m, v => { m = v; draw(); });
+    button(c, tx("Start over", "Reset"), () => { M = start.map(v => v.slice()); draw(); });
+    legend(host, [["rr-c1", tx("group A", "class A")], ["rr-c2", tx("group B", "class B")], ["rr-c3", tx("group C (simulated data)", "class C (simulated data)")]]); draw();
   };
 
   // blend the learners by hand; d.A holds mean products of their residuals
@@ -552,42 +558,42 @@
     const err = v => { const t = sum(v); if (!t) return NaN; const q = v.map(a => a / t); return Math.sqrt(sum(q.map((a, i) => sum(q.map((b, j) => a * b * d.A[i][j]))))); };
     const best = err(d.w), one = d.names.map((_, i) => Math.sqrt(d.A[i][i])), box = h("div", { class: "rr-mix" }); host.append(box);
     const bars = d.names.map((nm, i) => { const sh = h("i"), v = h("b"); const sl = slider(box, nm, { min: 0, max: 100, value: 50, show: () => "" }, a => { w[i] = a; draw(); }); box.lastChild.append(h("span", { class: "rr-mixbar" }, sh), h("small", {}, "weight ", v, ", alone " + fmt(one[i], 4))); return { sh, v, sl }; });
-    const read = readout(host, ["error of your blend", "error of the stack in meep()", "error of the best single learner"]), say = note(host);
+    const read = readout(host, tx(["error of your blend", "error of the stack in meep()", "error of the best single learner"], ["out-of-fold error, your weights", "out-of-fold error, stacked weights", "out-of-fold error, best single learner"])), say = note(host);
     function draw() {
       const t = sum(w) || 1; bars.forEach((b, i) => { b.sh.style.width = 100 * w[i] / t + "%"; b.v.textContent = pct(w[i] / t); });
       const e = err(w); read(isNaN(e) ? "\u2013" : fmt(e, 4), fmt(best, 4), fmt(Math.min(...one), 4));
-      say(isNaN(e) ? "Give at least one learner some weight." : e < best - 5e-5 ? "You beat the stack on these rows." : e < best + 5e-5 ? "Level with the stack." : e < Math.min(...one) ? "Your blend already beats every learner on its own." : "Not there yet: the best single learner is ahead of this blend.");
+      say(isNaN(e) ? tx("Give at least one learner some weight.", "At least one weight must be positive.") : e < best - 5e-5 ? tx("You beat the stack on these rows.", "Below the stacked weights on these rows.") : e < best + 5e-5 ? tx("Level with the stack.", "Equal to the stacked weights.") : e < Math.min(...one) ? tx("Your blend already beats every learner on its own.", "Below the best single learner.") : tx("Not there yet: the best single learner is ahead of this blend.", "Above the best single learner."));
     }
     const c = bar(host); const set = v => { w = v.slice(); bars.forEach((b, i) => b.sl.set(w[i])); draw(); };
-    button(c, "Equal weights", () => set(Array(k).fill(50))); button(c, "Use the weights of meep()", () => { const m = Math.max(...d.w); set(d.w.map(v => 100 * v / m)); }); draw();
+    button(c, "Equal weights", () => set(Array(k).fill(50))); button(c, tx("Use the weights of meep()", "Use the stacked weights"), () => { const m = Math.max(...d.w); set(d.w.map(v => 100 * v / m)); }); draw();
   };
 
   // ---- overview ------------------------------------------------------------
   WIDGETS.curves = function (host, d) {
     const f = frame(host, { x: [0, 60], y: [-145, 90], xl: d.xl, yl: d.yl, label: "Motorcycle crash data with the fit of each learner." });
     dots(f, f.layer(), d.x, d.y); const a = s("path", { class: "rr-line rr-s2" }), b = s("path", { class: "rr-line rr-s1" }); f.g.append(a, b); const say = note(host);
-    const go = k => { a.setAttribute("d", b.getAttribute("d") || ""); b.setAttribute("d", f.path(d.gx, d.fits[k].y)); key(k); say(d.fits[k].note); };
-    let prev = null; const K = h("div"); const key = k => { K.replaceChildren(); legend(K, prev === null || prev === k ? [["rr-c1", d.fits[k].name]] : [["rr-c1", d.fits[k].name], ["rr-c2", d.fits[prev].name + " (the one before)"]]); prev = k; };
+    const go = k => { a.setAttribute("d", b.getAttribute("d") || ""); b.setAttribute("d", f.path(d.gx, d.fits[k].y)); key(k); say(tx(d.fits[k].note, d.fits[k].note2)); };
+    let prev = null; const K = h("div"); const key = k => { K.replaceChildren(); legend(K, prev === null || prev === k ? [["rr-c1", d.fits[k].name]] : [["rr-c1", d.fits[k].name], ["rr-c2", d.fits[prev].name + tx(" (the one before)", " (previous)")]]); prev = k; };
     const c = bar(host); choose(c, "Learner", d.fits.map((q, i) => [i, q.name]), 1, go); host.append(K); go(1); a.setAttribute("d", "");
   };
   WIDGETS.maps = function (host, d) {
     const f = classMap(host, { x: d.xr, y: d.yr, xl: d.xl, yl: d.yl, nx: d.nx, ny: d.ny, label: "Penguins by bill length and depth, with the region each classifier gives to each species." }), D = f.layer(); classDots(f, D, d);
-    const say = note(host), go = k => { const m = d.maps[k]; f.paint((i, j) => { const c = +m.z[j * d.nx + i]; return [0, 1, 2].map(q => q === c ? 0.9 : 0.05); }); say(m.note); };
+    const say = note(host), go = k => { const m = d.maps[k]; f.paint((i, j) => { const c = +m.z[j * d.nx + i]; return [0, 1, 2].map(q => q === c ? 0.9 : 0.05); }); say(tx(m.note, m.note2)); };
     const c = bar(host); choose(c, "Learner", d.maps.map((q, i) => [i, q.name]), 0, go); speciesKey(host, d.lv); go(0);
   };
 
   // every dataset a learner was tried on, against the usual package
   WIDGETS.scores = function (host, d) {
     const all = (window.RR_SCORES || {})[d.learner]; if (!all) { host.append(h("p", { text: "The results did not load." })); return; }
-    const kinds = [["reg", "Predicting numbers"], ["cls", "Predicting classes"]].filter(k => all.rows.some(r => r[4] === k[0])); let kind = kinds[0][0], q = "";
+    const kinds = [["reg", tx("Predicting numbers", "Regression")], ["cls", tx("Predicting classes", "Classification")]].filter(k => all.rows.some(r => r[4] === k[0])); let kind = kinds[0][0], q = "";
     const c = bar(host); if (kinds.length > 1) choose(c, "Kind of outcome", kinds, kind, v => { kind = v; draw(); });
     const inp = h("input", { type: "search", placeholder: "Find a dataset or package", "aria-label": "Find a dataset or package", class: "rr-find", oninput: () => { q = inp.value.toLowerCase(); draw(); } }); c.append(inp);
-    const box = h("div"); host.append(box); const read = readout(host, ["datasets", "roadrunner better", "about the same", d.ref + " better"]), pick = note(host);
+    const box = h("div"); host.append(box); const read = readout(host, ["datasets", tx("roadrunner better", "roadrunner lower by over 2%"), tx("about the same", "within 2%"), tx(d.ref + " better", d.ref + " lower by over 2%")]), pick = note(host);
     legend(host, [["rr-c1", "roadrunner has the lower error"], ["rr-c0", "within 2%"], ["rr-c2", d.ref + " has the lower error"]]);
     const side = r => { const a = r[5], b = r[6], t = 0.02 * Math.max(b, 1e-9); return Math.abs(a - b) <= t ? 0 : a < b ? 1 : 2; };
     function draw() {
       box.replaceChildren(); const reg = kind === "reg", R = all.rows.filter(r => r[4] === kind), top = reg ? 1.5 : 1;
-      const f = frame(box, { x: [0, top], y: [0, top], xt: reg ? [0, 0.5, 1, 1.5] : [0, 0.25, 0.5, 0.75, 1], yt: reg ? [0, 0.5, 1, 1.5] : [0, 0.25, 0.5, 0.75, 1], xf: reg ? undefined : pct, yf: reg ? undefined : pct, xl: "error of " + d.ref, yl: (reg ? "Error of roadrunner (1 = no better than guessing the average; anything over 1.5 sits on the edge)" : "Share of cases roadrunner gets wrong"), h: clamp(box.clientWidth, 300, 440), label: "Error of roadrunner against " + d.ref + ", one dot per dataset." });
+      const f = frame(box, { x: [0, top], y: [0, top], xt: reg ? [0, 0.5, 1, 1.5] : [0, 0.25, 0.5, 0.75, 1], yt: reg ? [0, 0.5, 1, 1.5] : [0, 0.25, 0.5, 0.75, 1], xf: reg ? undefined : pct, yf: reg ? undefined : pct, xl: tx("error of ", reg ? "relative error of " : "misclassification rate of ") + d.ref, yl: (reg ? tx("Error of roadrunner (1 = no better than guessing the average; anything over 1.5 sits on the edge)", "roadrunner: root mean squared error relative to predicting the training mean (values above 1.5 are drawn at 1.5)") : tx("Share of cases roadrunner gets wrong", "roadrunner: misclassification rate")), h: clamp(box.clientWidth, 300, 440), label: "Error of roadrunner against " + d.ref + ", one dot per dataset." });
       f.g.append(s("line", { class: "rr-zero", x1: f.X(0), y1: f.Y(0), x2: f.X(top), y2: f.Y(top) }));
       const hit = r => q && (r[0] + " " + r[1]).toLowerCase().includes(q), L = f.layer(), n = [0, 0, 0], px = [];
       R.forEach(r => { const k = side(r); n[k]++; });
@@ -603,25 +609,98 @@
   };
 
   // fifty-odd datasets, one from each field, every learner
+  const FULL = {
+    ols: "ordinary least squares", logreg: "logistic regression", ridge: "ridge regression", lasso: "least absolute shrinkage and selection operator", enet: "elastic net",
+    ares: "multivariate adaptive regression splines", krls: "kernel regularized least squares", bgam: "boosted generalised additive model", hal: "highly adaptive lasso",
+    cart: "classification tree", frf: "random forest", survival_frf: "random survival forest", boosted_trees: "gradient-boosted symmetric trees", bart: "Bayesian additive regression trees",
+    ferns: "random ferns", lda: "linear discriminant analysis", qda: "quadratic discriminant analysis", plda: "penalised linear discriminant analysis", meep: "stacked ensemble"
+  };
   WIDGETS.fields = function (host, d) {
     const c = bar(host), sel = h("select", { "aria-label": "Field", class: "rr-find", onchange: () => draw(+sel.value) }); d.sets.forEach((q, i) => sel.append(h("option", { value: i, text: q.field })));
-    button(c, "\u2039 Previous", () => step(-1)); c.append(sel); button(c, "Next \u203a", () => step(1)); button(c, "Surprise me", () => step(1 + Math.floor(Math.random() * (d.sets.length - 1))));
+    button(c, "\u2039 Previous", () => step(-1)); c.append(sel); button(c, "Next \u203a", () => step(1)); button(c, tx("Surprise me", "Random field"), () => step(1 + Math.floor(Math.random() * (d.sets.length - 1))));
     const step = a => { sel.value = (+sel.value + a + d.sets.length) % d.sets.length; draw(+sel.value); };
     const ask = h("p", { class: "rr-ask" }); host.append(ask); const info = note(host), box = h("div", { class: "rr-rank" }), foot = note(host); host.insertBefore(box, host.lastChild);
     function draw(i) {
       const q = d.sets[i], surv = q.kind === "surv", cls = q.kind === "cls", top = surv ? 1 : Math.max(1.05 * (cls ? q.null : 1), ...q.r.map(r => Math.min(r[1], 1.6)));
-      ask.textContent = "Predict " + q.question + "."; info(q.src + " \u00b7 " + q.n.toLocaleString("en-US") + " rows, " + q.p.toLocaleString("en-US") + " columns" + (cls ? " \u00b7 share of cases wrong" : surv ? " \u00b7 how often it orders two people correctly" : " \u00b7 error, where 1 is guessing the average"));
-      box.replaceChildren(...q.r.map((r, j) => h("div", { class: "rr-row" + (j ? "" : " rr-first") }, h("a", { href: r[2], text: r[0] }), h("span", { class: "rr-track" }, h("i", { style: "width:" + 100 * Math.min(r[1], top) / top + "%" }), surv ? "" : h("u", { style: "left:" + 100 * (cls ? q.null : 1) / top + "%" })), h("b", { text: cls || surv ? fmt(100 * r[1], 1) + "%" : fmt(r[1]) }))));
-      foot(surv ? "50% is a coin toss. Higher is better." : "Shorter is better. The thin line marks guessing the " + (cls ? "most common class" : "average") + " every time.");
+      ask.textContent = tx("Predict ", "Response: ") + q.question + "."; info(q.src + " \u00b7 " + q.n.toLocaleString("en-US") + " rows, " + q.p.toLocaleString("en-US") + " columns" + tx(cls ? " \u00b7 share of cases wrong" : surv ? " \u00b7 how often it orders two people correctly" : " \u00b7 error, where 1 is guessing the average",
+        cls ? " \u00b7 misclassification rate" : surv ? " \u00b7 concordance index" : " \u00b7 root mean squared error relative to predicting the training mean"));
+      box.replaceChildren(...q.r.map((r, j) => h("div", { class: "rr-row" + (j ? "" : " rr-first") }, h("a", { href: r[2], text: r[0] }, ...(isTech() ? [h("small", { text: FULL[r[0].slice(0, -2)] || "" })] : [])), h("span", { class: "rr-track" }, h("i", { style: "width:" + 100 * Math.min(r[1], top) / top + "%" }), surv ? "" : h("u", { style: "left:" + 100 * (cls ? q.null : 1) / top + "%" })), h("b", { text: surv && isTech() ? fmt(r[1], 3) : cls || surv ? fmt(100 * r[1], 1) + "%" : fmt(r[1]) }))));
+      foot(tx(surv ? "50% is a coin toss. Higher is better." : "Shorter is better. The thin line marks guessing the " + (cls ? "most common class" : "average") + " every time.",
+        surv ? "0.5 corresponds to random ordering; higher is better." : "Lower is better. The thin line marks " + (cls ? "the majority-class rule." : "the training mean.")));
     }
     const k = Math.max(0, d.sets.findIndex(q => q.id === d.first)); sel.value = k; draw(k);
   };
 
+  // tuned against default settings, every learner and dataset, and a replay of each search
+  WIDGETS.tuning = function (host, d) {
+    const R = window.RR_TUNING; if (!R) { host.append(h("p", { text: "The results did not load." })); return; }
+    R.forEach(r => { r.r = Math.max(r.got, 1e-4) / Math.max(r.def, 1e-4); });
+    const names = [...new Set(R.map(r => r.l))], cls = r => r.r < 0.95 ? "rr-c1" : r.r > 1.05 ? "rr-c2" : "rr-c0", small = (host.clientWidth || 680) < 460;
+    const change = q => { const p = Math.round(100 * (q - 1)); return p === 0 ? "no change" : p <= -100 ? "over 99% lower" : Math.abs(p) + "% " + (p < 0 ? "lower" : "higher"); };
+    const num = v => v === null || v === undefined ? "\u2013" : typeof v !== "number" ? String(v) : Math.abs(v) >= 1000 ? Math.round(v).toLocaleString("en-US") : String(+v.toPrecision(3)).replace("-", "\u2212");
+    const lo = Math.log(0.25), hi = Math.log(2), rowH = small ? 34 : 38, lab = { 0.25: "\u221275%", 0.5: "\u221250%", 0.75: "\u221225%", 1: tx("same", "0%"), 1.5: "+50%", 2: "+100%" };
+    const f = frame(host, { x: [lo - 0.07, hi + 0.07], y: [names.length - 0.5, -0.5], xt: (small ? [0.25, 0.5, 1, 2] : [0.25, 0.5, 0.75, 1, 1.5, 2]).map(Math.log), xf: v => lab[+Math.exp(v).toFixed(2)], yt: names.map((_, i) => i), yf: i => names[i] + "()",
+      xl: tx("change in error on new rows, tuned against defaults", "change in held-out loss, tuned relative to default"), h: rowH * names.length + 62, m: { l: small ? 108 : 122, r: 16, t: 6 }, label: "Change in error from tuning, one dot per learner and dataset." });
+    f.g.append(s("line", { class: "rr-zero", x1: f.X(0), x2: f.X(0), y1: f.m.t, y2: f.H - f.m.b }));
+    const L = f.layer(), step = small ? 3.6 : 4.4, px = [];
+    names.forEach((n, k) => {
+      const put = [];
+      R.filter(r => r.l === n).sort((a, b) => a.r - b.r).forEach(r => {
+        const x = f.X(clamp(Math.log(r.r), lo, hi)); let y = 0;
+        for (let j = 0; j < 8; j++) { y = (j % 2 ? 1 : -1) * Math.ceil(j / 2) * step; if (!put.some(p => Math.hypot(p[0] - x, p[1] - y) < 2 * step - 1)) break; }
+        put.push([x, y]); px.push([x, f.Y(k) + y, r]); L.append(s("circle", { cx: x, cy: f.Y(k) + y, r: small ? 3.2 : 4, class: "rr-pt " + cls(r) }));
+      });
+    });
+    const ring = s("circle", { r: 7, class: "rr-ring" }); f.g.append(ring); f.svg.style.cursor = "pointer";
+    const near = e => { const [a, b] = f.at(e); let m = null, t = 300; px.forEach(p => { const D = (p[0] - a) ** 2 + (p[1] - b) ** 2; if (D < t) { t = D; m = p; } }); return m && m[2]; };
+    f.svg.addEventListener("pointermove", e => { const r = e.pointerType === "mouse" && near(e); if (r) showTip(e, [h("b", { text: r.l + "() on " + r.d }), h("div", { text: tx("error ", "held-out loss ") + change(r.r) })]); else hideTip(); });
+    f.svg.addEventListener("pointerleave", hideTip); f.svg.addEventListener("click", e => { const r = near(e); hideTip(); if (r) pick(r); });
+    legend(host, [["rr-c1", tx("error fell by more than 5%", "loss lower by over 5%")], ["rr-c0", "within 5%"], ["rr-c2", tx("error rose by more than 5%", "loss higher by over 5%")]]);
+
+    const ti = h("div", { class: "rr-sub" }); host.append(ti); const box = h("div"); host.append(box); const say = note(host);
+    const read = readout(host, [tx("error on new rows", "held-out loss, tuned vs default"), tx("rows to learn from", "training rows"), "columns", tx("time for the search", "search time, one thread")]);
+    const c = bar(host), A = h("select", { class: "rr-find", "aria-label": "Learner", onchange: () => pick(sorted(A.value)[0]) }), B = h("select", { class: "rr-find", "aria-label": "Dataset", onchange: () => pick(R[+B.value]) });
+    names.forEach(n => A.append(h("option", { value: n, text: n + "()" }))); c.append(A, B);
+    const sorted = n => R.filter(r => r.l === n).sort((a, b) => Math.abs(Math.log(b.r)) - Math.abs(Math.log(a.r)));
+    let cur, draw = () => {}, sl, stop;
+    const ctl = h("div"); host.append(ctl);
+    const METRIC = { rmse: "root mean squared error", logloss: "log loss", brier: "Brier score", error: "misclassification rate" };
+    function pick(r) {
+      if (stop) stop(); cur = r; A.value = r.l; B.replaceChildren(...sorted(r.l).map(q => h("option", { value: R.indexOf(q), text: q.d + (q.cls ? " (classes)" : "") + ": " + change(q.r) }))); B.value = R.indexOf(r);
+      const p = px.find(q => q[2] === r); add(ring, { cx: p[0], cy: p[1] });
+      ti.textContent = tx("The search by " + r.l + "() on " + r.d, "Trials of " + r.l + "() on " + r.d + ", package " + r.pkg); read(change(r.r), r.n.toLocaleString("en-US"), r.p, r.sec < 1 ? "under 1 s" : Math.round(r.sec) + " s");
+      const n = r.v.length, ok = r.v.filter(v => v !== null).sort((a, b) => a - b), top = Math.max(r.v[0], ok[Math.floor(0.9 * (ok.length - 1))]), gap = (top - ok[0] || Math.abs(top) * 0.01 || 1) * 0.1, yr = [ok[0] - gap, top + gap];
+      box.replaceChildren(); ctl.replaceChildren();
+      const g = frame(box, { x: [0, n + 1], y: yr, h: 230, xl: tx("try", "trial"), yl: tx("Error in the search (lower is better)", "Validation " + METRIC[r.m]), label: "Score of every try in the search." }), V = g.layer(), best = s("path", { class: "rr-line rr-s1" }); g.g.insertBefore(best, V);
+      draw = k => {
+        let b = null, path = ""; const C = [];
+        for (let i = 0; i < k; i++) {
+          if (r.v[i] === null) continue; const done = r.s[i] === "d", y = g.Y(clamp(r.v[i], ...yr));
+          if (done && (b === null || r.v[i] < r.v[b])) b = i;
+          if (b !== null) path += path ? "H" + g.X(i + 1) + "V" + g.Y(clamp(r.v[b], ...yr)) : "M" + g.X(i + 1) + " " + g.Y(clamp(r.v[b], ...yr));
+          C.push(s("circle", { cx: g.X(i + 1), cy: y, r: i === 0 || (k === n && i === r.b) ? 6 : 4, class: !done ? "rr-pt rr-open" : i === 0 ? "rr-dot" : "rr-pt " + (k === n && i === r.b ? "rr-c1" : "rr-c0") }));
+        }
+        best.setAttribute("d", path); V.replaceChildren(...C);
+        const set = i => Object.keys(r.t).map(z => z + " = " + num(r.t[z][i])).join(", "), i = k - 1;
+        say(k === n ? (r.b === 0 ? "The defaults won: " : tx("The winner is try ", "Selected: trial ") + (r.b + 1) + ", ") + set(r.b) + ". " + tx("The defaults were ", "Defaults: ") + set(0) + "."
+          : tx("Try ", "Trial ") + k + (i === 0 ? " (defaults)" : "") + ": " + set(i) + (r.s[i] !== "d" ? tx(". Dropped early.", ". Stopped after two or more folds.") : "."));
+      };
+      const e = bar(ctl); sl = slider(e, tx("Try", "Trial"), { min: 1, max: n, value: n, show: v => v + " of " + n }, v => draw(v));
+      stop = player(e, sl, n, v => draw(Math.max(1, v)), 260); draw(n);
+    }
+    pick(R.find(r => r.l === d.first[0] && r.d === d.first[1]) || R[0]);
+    legend(host, [["rr-k0", "defaults"], ["rr-c1", tx("the winner", "selected")], ["rr-c0", tx("other tries (hollow: dropped early)", "other trials (hollow: stopped by racing)")]]);
+  };
+
+  const stops = []; // running players, stopped when the figures are drawn again
   function init() {
+    stops.splice(0).forEach(f => f()); onTheme.length = 0; hideTip();
     document.querySelectorAll(".rr-widget").forEach(el => {
-      const j = el.querySelector("script"), data = j ? JSON.parse(j.textContent) : {}, host = h("div", { class: "rr-body" }); el.append(host);
+      const j = el.querySelector("script"), data = j ? JSON.parse(j.textContent) : {}, old = el.querySelector(".rr-body"), host = h("div", { class: "rr-body" });
+      if (old) old.replaceWith(host); else el.append(host);
       WIDGETS[el.dataset.widget](host, data);
     });
   }
+  document.addEventListener("rr:view", init);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

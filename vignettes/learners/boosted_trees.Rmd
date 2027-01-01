@@ -9,24 +9,54 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("A long line of small trees, each one fixing a little of what the earlier ones got wrong. Often the most accurate choice for tables, and this one takes categories as they are.")`
+`r lede("A long line of small trees, each one fixing a little of what the earlier ones got wrong. Often the most accurate choice for tables, and this one takes categories as they are.",
+  "Gradient boosting fits an additive ensemble of trees by functional gradient descent. boosted_trees() uses symmetric (oblivious) trees, Newton leaf values and ordered target statistics for categorical predictors, following CatBoost.")`
 
 ```{r, echo = FALSE}
-widget("boost", crash_data(), "Press play and watch the trees pile up. The blue error keeps falling, but the gold one, on points held back, stops falling and creeps back up. That is overfitting.")
+widget("boost", crash_data(), c("Press play and watch the trees pile up. The blue error keeps falling, but the gold one, on points held back, stops falling and creeps back up. That is overfitting.",
+         "Least-squares gradient boosting with ordinary regression trees. Training error falls steadily, while held-out error passes through a minimum; the gap measures overfitting."))
 ```
 
-## How it works
+## How it works {data-tech="Model and algorithm"}
 
+::: plain
 Begin with the average. Fit a small tree to the errors, add a small share of it, work out the new errors, and repeat hundreds of times. The share is the *learning rate*: smaller steps need more trees but usually end up better.
 
 The figure above uses plain trees. `boosted_trees()` follows CatBoost and differs in two ways:
 
 - **Symmetric trees.** Every branch at the same depth asks the same question. That makes each tree weaker but steadier, and very quick to use.
 - **Categories without cheating.** A category such as a verb is replaced by the average outcome of the rows with that verb. Done carelessly, a row would see its own answer. So the rows are put in random order, and each one only uses the rows before it.
+:::
 
-## Real data: "give him the book" or "give the book to him"?
+::: tech
+The model is a sum of trees, $F_M(x) = F_0 + \eta \sum_{m=1}^{M} h_m(x)$, with learning rate $\eta$. At step $m$ the loss $L$ gives every row a negative gradient and a curvature,
 
+$$g_i = - \frac{\partial L(y_i, F)}{\partial F} \bigg|_{F_{m-1}(x_i)}, \qquad H_i = \frac{\partial^2 L(y_i, F)}{\partial F^2} \bigg|_{F_{m-1}(x_i)} .$$
+
+For squared error $g_i = y_i - F_{m-1}(x_i)$ and $H_i = 1$. For the logistic loss $g_i = y_i - p_i$ and $H_i = p_i (1 - p_i)$.
+
+**Symmetric trees.** Every node at a given depth shares one split, so a tree of depth $D$ (six by default) is a lookup table with $2^D$ leaves. Splits are chosen greedily by a cosine similarity between the gradients and the regularised leaf values.
+
+**Leaf values.** A regularised Newton step, with $\lambda$ equal to `l2_leaf_reg` (three by default):
+
+$$h_m(x) = \frac{\sum_{i \in \ell(x)} g_i}{\sum_{i \in \ell(x)} H_i + \lambda} .$$
+
+**Ordered target statistics.** A category is encoded by the mean of a binary target $t$ among earlier rows of a random permutation $\pi$,
+
+$$\hat x_i = \frac{\sum_{\pi(j) < \pi(i)} \mathbf{1}\{x_j = x_i\}\, t_j + a}{\sum_{\pi(j) < \pi(i)} \mathbf{1}\{x_j = x_i\} + 1}, \qquad a \in \{0, \tfrac12, 1\},$$
+
+which keeps the row's own response out of its encoding. Here $t_j$ indicates the class, or a numeric response above its median. Combinations of categorical predictors are encoded in the same way.
+:::
+
+## Real data: "give him the book" or "give the book to him"? {data-tech="Example: the English dative alternation"}
+
+::: plain
 English offers both, and speakers choose without thinking. Linguists recorded `r format(nrow(languageR::dative), big.mark = ",")` choices, with the verb (75 of them), the lengths of the phrases and more.
+:::
+
+::: tech
+`r format(nrow(languageR::dative), big.mark = ",")` realisations of the dative: a noun phrase (*give him the book*) or a prepositional phrase (*give the book to him*). The predictor for the verb has 75 levels. Speaker identifiers are removed. Test misclassification rate:
+:::
 
 ```{r}
 library(roadrunner)
@@ -52,7 +82,7 @@ par(mar = c(4, 11, 1, 1))
 barplot(top, names.arg = words[names(top)], horiz = TRUE, col = 2, border = NA, cex.names = 0.8, xlab = "Importance (adds up to 100)")
 ```
 
-## Real data: house prices
+## Real data: house prices {data-tech="Example: log sale prices"}
 
 ```{r}
 data(ames, package = "modeldata")
@@ -66,20 +96,44 @@ boost  <- boosted_trees(Sale_Price ~ ., data = ames[-test, ], seed = 1)
 c(frf = off(predict(forest, ames[test, ])$predictions), boosted_trees = off(predict(boost, ames[test, ])))
 ```
 
+::: plain
 These are errors on the log scale, so 0.10 means roughly 10% of the price.
+:::
 
-## On every dataset we tried
+::: tech
+Root mean squared error of log price on 700 held-out sales.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against xgboost"}
 
 ```{r, echo = FALSE}
 scores("boosted_trees", "xgboost")
 ```
 
+::: plain
 Read this one with care. `boosted_trees()` ran with its defaults, 1,000 trees. xgboost ran untuned with 100 trees at a learning rate of 0.1, and with categories turned into 0/1 columns. A tuned xgboost would do better.
+:::
 
-## When to use it
+::: tech
+Not a like-for-like comparison. `boosted_trees()` ran with its defaults (1,000 trees). xgboost ran untuned, with 100 trees at $\eta = 0.1$ and one-hot encoded factors. A tuned xgboost would do better.
+:::
 
+```{r, echo = FALSE, results = "asis"}
+tuned("boosted_trees", "other learning rates, tree depths and penalties",
+      "the learning rate, depth, `l2_leaf_reg`, `random_strength`, `subsample` and `rsm` by cross-validation; the number of trees is found within each trial")
+```
+
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** accuracy on tables with a few hundred rows or more, and for categories with many levels.
 - **Look elsewhere** for very small data ([`krls()`](krls.html), [`bart()`](bart.html)) or a model to read aloud ([`cart()`](cart.html)).
+:::
+
+::: tech
+- **Suited to** prediction with interactions, and with high-cardinality categorical predictors. Tune the number of iterations, the learning rate and the depth on held-out data.
+- **Consider alternatives** for very small $n$ ([`krls()`](krls.html), [`bart()`](bart.html)), for interval estimates ([`bart()`](bart.html)) or for an explicit rule ([`cart()`](cart.html)). Like all trees with constant leaves, it does not extrapolate.
+:::
 
 ## Sources
 

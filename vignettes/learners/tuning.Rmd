@@ -1,0 +1,140 @@
+---
+title: "Does tuning help?"
+description: >
+  What tune = TRUE gained, and lost, on 60 real datasets.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+t <- read.csv("_tuning.csv")
+k <- tune_count(t)
+by <- lapply(split(t, t$learner), tune_count)
+worse <- t[ratio(t) > 1.05, ]
+small <- function(d) mean(d$rows <= 500)
+```
+
+`r lede("Most learners have dials. Turning them well can help a lot, or not at all. Add tune = TRUE and roadrunner tries up to 40 settings for you, then keeps the best.",
+  "Hyperparameter search with rr_tune(), or tune = TRUE in a fitter: by default 40 trials of Bayesian optimisation with a Gaussian process, scored by cross-validation or out-of-bag error. The benchmark compares tuned with default fits on held-out rows.")`
+
+```{r, echo = FALSE}
+knitr::raw_html('<script src="../../learners/tuning.js"></script>')
+widget("tuning", list(first = c("boosted_trees", "fastfood")), c("Each dot is one learner on one real dataset. Left of the line, tuning cut the error. Pick a dot to replay its search.",
+  "Ratio of held-out error, tuned over default (log scale). Each point is one learner and dataset; select one to replay its search."))
+```
+
+## What came out {data-tech="Results"}
+
+::: plain
+We took 60 real datasets and fitted each learner twice, once as it comes and once tuned. That made `r k$n` pairs.
+
+- **Better, `r k$better` times.** The error on new rows fell by more than 5%.
+- **About the same, `r k$n - k$better - k$worse` times.** The defaults were already good.
+- **Worse, `r k$worse` times.** The settings that looked best in the search did worse on new rows.
+
+Trouble comes mostly with little data: `r round(100 * small(worse))`% of the bad cases had 500 rows or fewer to learn from, against `r round(100 * small(t))`% of all pairs.
+:::
+
+::: tech
+Of `r k$n` learner and dataset pairs, held-out error fell by more than 5% in `r k$better`, rose by more than 5% in `r k$worse`, and changed by less in `r k$n - k$better - k$worse`. The geometric mean of the error ratio is `r sprintf("%.2f", k$gm)`.
+:::
+
+```{r, echo = FALSE}
+ord <- names(sort(-sapply(by, function(z) z$better / z$n)))
+knitr::kable(data.frame(Learner = sprintf("[`%s()`](%s.html)", ord, ord), Datasets = sapply(by[ord], `[[`, "n"),
+  Better = sapply(by[ord], `[[`, "better"), Worse = sapply(by[ord], `[[`, "worse"),
+  `Error ratio` = sprintf("%.2f", sapply(by[ord], `[[`, "med")), Search = sapply(by[ord], `[[`, "sec"), check.names = FALSE), row.names = FALSE, align = "lrrrrr")
+```
+
+::: plain
+Error ratios and search times are middle values. A ratio of 0.90 means the tuned error was 90% of the untuned one. The times are for one processor core.
+:::
+
+::: tech
+Medians of the ratio and of the search time on one thread. With one split per dataset and no standard errors, small differences between learners should not be interpreted. Of the `r k$worse` clear losses, `r sum(worse$rows <= 500)` had at most 500 training rows.
+:::
+
+## Try it {data-tech="Example: an elastic net with basis expansion"}
+
+::: plain
+How strong is a batch of concrete? A linear model cannot bend, so it does poorly here. Tuning can also try adding squares and products of the columns.
+:::
+
+::: tech
+Compressive strength of concrete, 250 batches held out. For `enet()` the search covers the mixing parameter $\alpha$, a relaxed refit, squared terms and pairwise products.
+:::
+
+```{r}
+library(roadrunner)
+data(concrete, package = "modeldata")
+set.seed(1)
+test <- sample(nrow(concrete), 250)
+truth <- concrete$compressive_strength[test]
+rmse <- function(fit) sqrt(mean((predict(fit, concrete[test, ]) - truth)^2))
+
+plain <- enet(compressive_strength ~ ., data = concrete[-test, ])
+tuned <- enet(compressive_strength ~ ., data = concrete[-test, ],
+              tune = rr_tune_control(seed = 1))   # or just tune = TRUE
+c(default = rmse(plain), tuned = rmse(tuned))   # megapascals
+
+str(tuned$tuning$best)
+```
+
+::: plain
+The search switched on both squares and products, and the error dropped by `r round(100 * (1 - rmse(tuned) / rmse(plain)))`%. Anything you set yourself stays as you set it: `enet(..., squares = FALSE, tune = TRUE)` searches only the rest.
+:::
+
+::: tech
+Test error falls by `r round(100 * (1 - rmse(tuned) / rmse(plain)))`%. Supplied arguments are fixed and the remaining ones are searched. `rr_tune_space()` shows the default space, and `rr_num()`, `rr_int()` and `rr_cat()` define another.
+:::
+
+## How it works {data-tech="Search algorithm"}
+
+::: plain
+The first try is always the learner's own defaults. The next nine are spread out over the sensible range. After that a model of the results so far guesses where a better setting might hide, and the search looks there. Each try is scored on rows it did not learn from, and hopeless ones are dropped early.
+
+The score of the winner is a little too good, because it is the best of many. To judge a tuned model, keep some rows that the search never sees.
+:::
+
+::: tech
+Let $\theta \in \Theta$ collect the settings and let $\hat f_\theta^{\,(-v)}$ be fitted without fold $v$. The search minimises the cross-validated loss
+
+$$L(\theta) = \frac1n \sum_{i=1}^{n} \ell\big( y_i,\ \hat f_\theta^{\,(-v(i))}(x_i) \big) .$$
+
+Random forests and random ferns use their out-of-bag predictions instead, and least-squares kernel regression its leave-one-out formula. The default loss $\ell$ is squared error for a numeric response. For classes it is the log loss, the Brier score for `frf()` and `cart()`, and the misclassification rate for `ferns()`.
+
+**Proposals.** The defaults come first, then a space-filling design, ten trials in all. From then on $L$ has a Gaussian process prior with a Matérn 5/2 kernel, one length scale per setting and a noise variance. With posterior mean $\mu(\theta)$, standard deviation $s(\theta)$ and best loss so far $L^\star$, the next setting maximises the expected improvement
+
+$$\mathrm{EI}(\theta) = \mathbb{E}\big[ (L^\star - L(\theta))_+ \big] = \big( L^\star - \mu(\theta) \big)\, \Phi(z) + s(\theta)\, \varphi(z), \qquad z = \frac{L^\star - \mu(\theta)}{s(\theta)} .$$
+
+Spaces with at most 40 combinations, such as that of `ares()`, are searched in full.
+
+**Racing.** A setting is first scored on two folds. The remaining folds are skipped when it is unlikely to catch up with the best.
+
+**Optimism.** $\min_\theta L(\theta)$ is biased downwards as an estimate of the risk of the selected model. Use nested resampling or a separate test set.
+
+Other methods in `rr_tune_control()`: `"random"`, `"sobol"`, `"grid"`, `"tpe"` (tree-structured Parzen estimator), `"forest"` (a random forest surrogate) and `"hyperband"`.
+:::
+
+## How it was done {data-tech="Design of the benchmark"}
+
+::: plain
+The datasets come from R packages. They were set aside while the tuning was first built, but most of them later helped to design the squares and products in `enet()`, so its result here may be a little flattering. On 98 datasets that had no part in that, tuning `enet()` was clearly better on 37 and clearly worse on 4. Each dataset had at most 1,000 rows. We hid 30% of them, tuned on the rest, and measured the error once on the hidden rows. For numbers the error is the squared error. Not every learner ran on every dataset, because some only handle classes.
+:::
+
+::: tech
+Sixty tasks with at most 1,000 rows, from CRAN packages. They are disjoint from the tasks used to design the original search. Later refinements of `ares()`, `krls()` and `enet()` were checked on some of them, and 49 of the 60 entered the design of the squares and interactions of `enet()`, whose result here is therefore optimistic. On 98 tasks outside that design (version 0.0.0.9105) the count for `enet()` was 37 better and 4 worse. One random split per task: 70% for the default fit and for the entire search, 30% for a single evaluation. Loss is the squared error for numeric responses; for classes the log loss, the Brier score (`frf()`, `cart()`) or the misclassification rate (`ferns()`). Learners are absent where they do not apply.
+:::
+
+Made with roadrunner `r read.dcf("../../DESCRIPTION", "Version")[1]`; the code is in [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
+
+## Sources
+
+- Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research*, 13, 281--305. [jmlr.org/papers/v13/bergstra12a](https://jmlr.org/papers/v13/bergstra12a.html)
+- Snoek, J., Larochelle, H. and Adams, R. P. (2012). Practical Bayesian optimization of machine learning algorithms. *Advances in Neural Information Processing Systems*, 25. [arXiv:1206.2944](https://arxiv.org/abs/1206.2944)
+
+::: tech
+- Jones, D. R., Schonlau, M. and Welch, W. J. (1998). Efficient global optimization of expensive black-box functions. *Journal of Global Optimization*, 13(4), 455--492. [doi:10.1023/A:1008306431147](https://doi.org/10.1023/A:1008306431147)
+:::
+
+- Help pages: `?rr_tune`, `?rr_tune_control`, `?rr_tune_space`

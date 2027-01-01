@@ -9,7 +9,8 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("One real dataset from each of 56 fields, from archaeology to zoology. Pick one and see how every learner did.")`
+`r lede("One real dataset from each of 56 fields, from archaeology to zoology. Pick one and see how every learner did.",
+  "Out-of-sample error of every applicable learner on 56 real datasets, one from each of 56 fields. Errors are averaged over three random splits.")`
 
 ```{r, echo = FALSE}
 f <- read.csv("_fields.csv")
@@ -19,10 +20,11 @@ set <- lapply(split(f, factor(f$id, unique(f$id))), function(d) { k <- d$kind[1]
        n = d$rows[1], p = d$columns[1], kind = k, null = d$null[1],
        r = lapply(seq_len(nrow(d)), function(i) list(paste0(d$learner[i], "()"), d$score[i],
          paste0(if (d$learner[i] %in% names(page)) page[[d$learner[i]]] else d$learner[i], ".html")))) })
-widget("fields", list(sets = unname(set), first = "storms"), "Choose a field.")
+widget("fields", list(sets = unname(set), first = "storms"), c("Choose a field.",
+         "Select a field. Learners are ordered by average test performance."))
 ```
 
-## What to take from it
+## What to take from it {data-tech="Findings"}
 
 ```{r, include = FALSE}
 g <- f[f$kind != "surv", ]
@@ -32,15 +34,43 @@ lf <- sapply(split(g, g$id), function(d) { s <- setNames(d$score, d$learner); un
 hard <- sum(sapply(split(g, g$id), function(d) min(d$score) > 0.95 * d$null[1]))
 ```
 
+::: plain
 - **No learner wins everywhere.** `r k` of the `r length(unique(g$learner))` learners are best, or tied for best, on at least one dataset.
 - **Simple models often hold up.** `lasso()`, a linear model, beat `frf()` on `r sum(lf, na.rm = TRUE)` of the `r sum(!is.na(lf))` datasets where both ran.
 - **Rare classes trip up `ferns()`.** It treats every class as equally common, so it names rare ones too often. That is why it can do worse than guessing.
 - **Some outcomes are hard.** On `r hard` datasets no learner did more than 5% better than guessing.
+:::
 
-## How it was done
+::: tech
+- **No uniformly best learner.** `r k` of the `r length(unique(g$learner))` learners attain the lowest mean test error, ties included, on at least one dataset.
+- **Linear models are competitive.** The least absolute shrinkage and selection operator, `lasso()`, had a lower error than the random forest on `r sum(lf, na.rm = TRUE)` of the `r sum(!is.na(lf))` datasets where both ran.
+- **Random ferns assume equal class priors.** They over-predict rare classes, so their misclassification rate can exceed that of the majority-class rule.
+- **Weak signals.** On `r hard` datasets no learner lowered the error of the constant predictor by more than 5%.
+:::
 
+## How it was done {data-tech="Design of the benchmark"}
+
+::: plain
 Each learner used its default settings. It was fitted on three quarters of the rows, at most 1,125 of them, and judged on the rest. The score is the average over three random splits. Small gaps can still be luck, above all on small datasets. Missing numbers were filled in with the median, and columns with more than 20 categories were left out.
+:::
 
+::: tech
+Default settings throughout. Training sets were three quarters of the rows, capped at 1,125; metrics are means over three random splits, without standard errors, so small differences should not be interpreted. Classification uses the misclassification rate, regression the root mean squared error divided by that of the training mean, and survival the concordance index. Missing numeric values were imputed by the median, and factors with more than 20 levels were dropped.
+:::
+
+::: plain
 A learner is missing where it does not apply, such as `cart()` for numeric outcomes, where a class had too few rows or the columns overlapped too much for it, or where one fit took over a minute on one thread or ran out of memory (5 GB). Made with roadrunner `r read.dcf("../../DESCRIPTION", "Version")[1]`; the code is in [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
+:::
 
+::: tech
+Learners are absent where they do not apply (`cart()` for numeric responses), where a class was too small or a covariance singular, or where a fit exceeded one minute on one thread or 5 GB of memory. Made with roadrunner `r read.dcf("../../DESCRIPTION", "Version")[1]`; the code is in [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
+:::
+
+::: plain
 Each learner's own page compares it with the package people usually use, on many more datasets.
+:::
+
+::: tech
+Each learner's page reports a larger comparison with its reference implementation.
+:::
+

@@ -9,7 +9,8 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("Give the curve a budget for going up and down, and let it spend that budget wherever the data ask for it. It needs few assumptions and comes with strong theory.")`
+`r lede("Give the curve a budget for going up and down, and let it spend that budget wherever the data ask for it. It needs few assumptions and comes with strong theory.",
+  "The highly adaptive lasso is L1-penalised regression on a large basis of tensor-product splines with knots at the data. The L1 norm of the coefficients bounds the variation of the fitted function, which yields a fast, nearly dimension-free convergence rate.")`
 
 ```{r, echo = FALSE}
 one <- function(k) { f <- hal(accel ~ times, crash, smoothness = k, seed = 1); i <- round(seq(1, which.min(f$fit$cvm) + 12, length.out = 25))
@@ -17,20 +18,46 @@ one <- function(k) { f <- hal(accel ~ times, crash, smoothness = k, seed = 1); i
   P <- predict(f, data.frame(times = grid), s = f$lambda[i])
   list(fit = lapply(seq_along(i), function(q) P[, q]), df = f$fit$df[i], cv = sqrt(f$fit$cvm[i]), best = which(i == j) - 1L) }
 widget("hal", crash_data(s1 = one(1), s0 = one(0)),
-       "Raise the budget from nothing. The curve spends first where it matters most. Switch to steps to see the pieces.")
+       c("Raise the budget from nothing. The curve spends first where it matters most. Switch to steps to see the pieces.",
+         "The fit along the regularisation path. Relaxing the L1 penalty raises the variation allowed in the fitted function. Compare the first-order and the zeroth-order basis."))
 ```
 
-## How it works
+## How it works {data-tech="Model and estimator"}
 
+::: plain
 `hal()` lays down a simple piece at every data point: a *step* that switches on there, or a *ramp* that starts rising there. With several columns it adds pieces for pairs of columns too. That can mean thousands of pieces for a few hundred rows.
 
 Then it runs a [lasso](enet.html) over all of them. Most pieces get a weight of exactly zero. The sum of the weights is the budget, and cross-validation decides how large it should be.
 
 Under mild conditions the estimate closes in on the truth quickly as data grow, which is why people who study causal effects like it for the in-between models they need.
+:::
 
-## Real data: river soil again
+::: tech
+For a subset $s \subseteq \{1, \dots, p\}$ of predictors and a knot $u$, the basis functions are
 
+$$\phi_{s,u}(x) = \prod_{j \in s} \mathbf{1}\{x_j \ge u_j\} \quad \text{(order 0)}, \qquad
+\phi_{s,u}(x) = \prod_{j \in s} (x_j - u_j)_+ \quad \text{(order 1)}.$$
+
+The argument `smoothness` sets the order, one by default. Knots are the observed rows, with each predictor rounded down to a grid of its quantiles, for every $s$ up to size `max_degree` (three, or two with 20 or more predictors). The coefficients solve
+
+$$\min_{\beta_0,\, \beta}\; \frac{1}{2n} \sum_{i=1}^{n} \Big( y_i - \beta_0 - \sum_{s,u} \beta_{s,u}\, \phi_{s,u}(x_i) \Big)^2 + \lambda \lVert \beta \rVert_1 ,$$
+
+with $\lambda$ chosen by ten-fold cross-validation. [`enet()`](enet.html) does the fitting, so its other families are available too.
+
+**Why the L1 norm.** With indicator bases, $\lVert \beta \rVert_1$ is the sectional variation norm of the fitted function (the intercept aside). The estimator therefore minimises empirical risk over right-continuous functions with left limits whose variation is bounded.
+
+**Rate.** If the true function lies in that class, the zeroth-order estimator converges in $L_2$ at the rate $n^{-1/3} (\log n)^{2(p-1)/3}$ under regularity conditions (Bibaut and van der Laan, 2019). The dimension enters only through the logarithm. This is faster than the $n^{-1/4}$ that many semiparametric estimators require of their nuisance functions.
+:::
+
+## Real data: river soil again {data-tech="Example: cross-validated comparison on soil zinc"}
+
+::: plain
 Five facts about each place (where it is, how high, how far from the river, how much organic matter) predict the zinc in its soil. Each model predicts the places held out of its fit, ten times over.
+:::
+
+::: tech
+Log zinc in topsoil given five covariates: coordinates, elevation, normalised distance to the river and organic matter. Ten-fold cross-validated root mean squared error, divided by the standard deviation of the response.
+:::
 
 ```{r}
 library(roadrunner)
@@ -55,11 +82,23 @@ c(ols   = cv(\(d) ols(zinc ~ ., data = d)),
 r <- c(cv(\(d) ols(zinc ~ ., data = d)), cv(\(d) hal(zinc ~ ., data = d, seed = 1)))
 ```
 
+::: plain
 The links here are curved, and `hal()` finds that by itself. Its error is `r round(100 * (1 - r[2] / r[1]))`% lower than that of the straight line.
+:::
 
-## Real data: how tall is that tree?
+::: tech
+The conditional mean is nonlinear in the covariates. The error of the highly adaptive lasso is `r round(100 * (1 - r[2] / r[1]))`% below that of least squares. Folds ignore spatial dependence, which favours flexible methods here.
+:::
 
+## Real data: how tall is that tree? {data-tech="Example: an allometric height curve"}
+
+::: plain
 Foresters measure the trunk because height is hard to see from below.
+:::
+
+::: tech
+Height against stem diameter at breast height, a standard allometric relation.
+:::
 
 ```{r}
 data(ufc, package = "spuRs")
@@ -72,19 +111,43 @@ new <- data.frame(dbh.cm = seq(10, 110, by = 0.5))
 lines(new$dbh.cm, predict(fit, new), lwd = 3, col = 2)
 ```
 
+::: plain
 Trees grow up first and out later.
+:::
 
-## Checked by a proof assistant
+::: tech
+The fit is concave: height growth levels off as diameter increases.
+:::
 
+## Checked by a proof assistant {data-tech="Formal specification in Lean"}
+
+::: plain
 The definition of `hal()` is written in Lean, a language in which a computer checks each step of a proof. The facts the code relies on are proved there, and the package's tests compare `hal()` with that definition. See [`dev/lean/hal`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/lean/hal).
+:::
 
-## When to use it
+::: tech
+The basis, the objective and its Karush--Kuhn--Tucker conditions are formalised in Lean 4. Machine-checked results include the sufficiency of those conditions for a global optimum and the exactness of the coordinate update. The proofs concern the specification and not the C++ code, which package tests compare with it on worked examples and random data. See [`dev/lean/hal`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/lean/hal).
+:::
 
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** small to medium data with unknown shape, and as a helper model in causal work.
 - **Look elsewhere** with many rows *and* many columns, because the number of pieces grows quickly. Lower `num_knots` or `max_degree`, or use a [forest](frf.html).
+:::
+
+::: tech
+- **Suited to** small and moderate $n$ with low-order interactions of unknown form, and to nuisance estimation in targeted and double machine learning.
+- **Consider alternatives** when $n$ and $p$ are both large: the basis grows combinatorially in `max_degree` and linearly in the number of knots. Reduce `num_knots` or `max_degree`, or use [`frf()`](frf.html).
+:::
 
 ## Sources
 
 - Benkeser, D. and van der Laan, M. (2016). The highly adaptive lasso estimator. *IEEE International Conference on Data Science and Advanced Analytics*, 689--696. [doi:10.1109/DSAA.2016.93](https://doi.org/10.1109/DSAA.2016.93)
 - van der Laan, M. (2017). A generally efficient targeted minimum loss based estimator based on the highly adaptive lasso. *International Journal of Biostatistics*, 13(2). [doi:10.1515/ijb-2015-0097](https://doi.org/10.1515/ijb-2015-0097)
+
+::: tech
+- Bibaut, A. F. and van der Laan, M. J. (2019). Fast rates for empirical risk minimization over càdlàg functions with bounded sectional variation norm. [arXiv:1907.09244](https://arxiv.org/abs/1907.09244)
+:::
+
 - Help page: `?hal`

@@ -9,24 +9,51 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("Linear regression for yes-or-no questions. It bends the line into an S so that the answer is always a chance between 0 and 100%.")`
+`r lede("Linear regression for yes-or-no questions. It bends the line into an S so that the answer is always a chance between 0 and 100%.",
+  "Binary logistic regression models the log-odds of an event as a linear function of the predictors. Coefficients are maximum-likelihood estimates, computed by iteratively reweighted least squares.")`
 
 ```{r, echo = FALSE}
 p <- subset(penguins, species != "Gentoo")
 widget("logreg", list(x = p$body_mass_g / 1000, y = as.integer(p$sex == "male"), xl = "body mass (kg)",
                       yl = "Chance that the penguin is male"),
-       "Click near the top to add a male penguin, near the bottom to add a female one. Move the cut-off to trade one kind of mistake for the other.")
+       c("Click near the top to add a male penguin, near the bottom to add a female one. Move the cut-off to trade one kind of mistake for the other.",
+         "Click in the upper half to add an observation with y = 1, in the lower half for y = 0. The curve is refitted by maximum likelihood, and the threshold sets the classification rule."))
 ```
 
-## How it works
+## How it works {data-tech="Model and estimator"}
 
+::: plain
 Each column pushes the log-odds up or down by a fixed amount, and the S-curve turns log-odds into a chance. The fit picks the curve that makes what actually happened as likely as possible. There is no formula for the answer, so `logreg()` takes a few quick rounds of weighted least squares to reach it.
 
 A chance is not yet a decision. Where you put the cut-off depends on which mistake costs more.
+:::
 
-## Real data: the Donner Party
+::: tech
+For $y_i \in \{0, 1\}$ and $\pi_i = \Pr(y_i = 1 \mid x_i)$,
 
+$$\log \frac{\pi_i}{1 - \pi_i} = x_i^\top \beta, \qquad
+\ell(\beta) = \sum_{i=1}^{n} w_i \left[ y_i\, x_i^\top \beta - \log\!\big(1 + e^{x_i^\top \beta}\big) \right].$$
+
+The log-likelihood $\ell$ is concave. `logreg()` maximises it by Fisher scoring, which for the logit link is Newton's method. Each step is a weighted least-squares fit:
+
+$$\beta^{(t+1)} = (X^\top \Omega_t X)^{-1} X^\top \Omega_t z_t, \qquad
+\Omega_t = \operatorname{diag}\{w_i \pi_i (1 - \pi_i)\}, \qquad
+z_{t,i} = x_i^\top \beta^{(t)} + \frac{y_i - \pi_i}{\pi_i (1 - \pi_i)} .$$
+
+Standard errors come from the inverse Fisher information $(X^\top \hat\Omega X)^{-1}$. A coefficient $\beta_j$ is a log odds ratio: $e^{\beta_j}$ multiplies the odds for a unit increase in $x_j$, holding the other predictors fixed.
+
+**Existence.** Under complete or quasi-complete separation no finite maximum-likelihood estimate exists. `logreg()` tests for it, warns, and records the result in `fit$separation`.
+:::
+
+## Real data: the Donner Party {data-tech="Example: survival in the Donner Party"}
+
+::: plain
 In the winter of 1846 a wagon train was trapped by snow in the Sierra Nevada, and about half of its members died. The data list `r nrow(vcdExtra::Donner)` of them.
+:::
+
+::: tech
+Survival of `r nrow(vcdExtra::Donner)` members of the Donner Party, 1846--47, as a function of age and sex.
+:::
 
 ```{r}
 library(roadrunner)
@@ -49,11 +76,23 @@ legend("right", c("women", "men"), lwd = 3, col = 3:2, bty = "n")
 pr <- function(a, s) round(100 * predict(fit, data.frame(age = a, sex = factor(s, levels = c("Female", "Male"))), type = "response"))
 ```
 
+::: plain
 The model gives a 25-year-old woman a `r pr(25, "Female")`% chance and a man of the same age `r pr(25, "Male")`%.
+:::
 
-## Real data: the 1984 election
+::: tech
+The fitted probability of survival at age 25 is `r pr(25, "Female") / 100` for women and `r pr(25, "Male") / 100` for men. Conditional on age, the male to female odds ratio is `r round(exp(coef(fit)[["sexMale"]]), 2)`.
+:::
 
+## Real data: the 1984 election {data-tech="Example: calibration of predicted turnout"}
+
+::: plain
 Who turned out to vote? The American National Election Study asked people about themselves, then checked the voter rolls.
+:::
+
+::: tech
+Validated turnout in the 1984 American National Election Studies. Mean predicted probabilities are compared with observed frequencies, by bins of the prediction, on a held-out quarter of the sample.
+:::
 
 ```{r}
 data(anes_vote84, package = "stevedata")
@@ -70,23 +109,47 @@ data.frame(people = as.vector(table(group)),
            check.names = FALSE)
 ```
 
+::: plain
 Most people in this sample voted, so "yes" is nearly always the best single guess. The chances still say more than that: they show who is less likely to go. This model is too gloomy about the lowest group, which voted more than it expected.
+:::
 
-## On every dataset we tried
+::: tech
+The base rate is high, so the 0.5 threshold classifies almost everyone as a voter and accuracy says little. Calibration is adequate in the upper bins; in the lowest bin the model underpredicts turnout.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against stats::glm()"}
 
 ```{r, echo = FALSE}
 scores("logreg", "glm()")
 ```
 
+::: plain
 Both packages maximise the same likelihood, so they nearly always agree.
+:::
 
-## When to use it
+::: tech
+Both maximise the same likelihood. Differences arise mainly where the estimate does not exist or the iterations stop early.
+:::
 
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** yes-or-no outcomes where you need to explain the effect of each column, and for chances you can trust.
 - **Look elsewhere** with many columns ([`lasso()`](enet.html)) or several classes ([`lda()`](lda.html), [`frf()`](frf.html)).
+:::
+
+::: tech
+- **Suited to** binary outcomes where conditional odds ratios or probabilities are of interest and $n \gg p$.
+- **Consider alternatives** under separation or with many predictors ([`lasso()` with a binomial family](enet.html)), for multi-class outcomes ([`lda()`](lda.html), [`frf()`](frf.html)), or for a nonlinear log-odds ([`bgam()`](bgam.html)).
+:::
 
 ## Sources
 
 - Cox, D. R. (1958). The regression analysis of binary sequences. *Journal of the Royal Statistical Society, Series B*, 20(2). [doi:10.1111/j.2517-6161.1958.tb00292.x](https://doi.org/10.1111/j.2517-6161.1958.tb00292.x)
 - Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics with S*, 4th ed. Springer.
+
+::: tech
+- McCullagh, P. and Nelder, J. A. (1989). *Generalized Linear Models*, 2nd ed. Chapman and Hall.
+:::
+
 - Help page: `?logreg`

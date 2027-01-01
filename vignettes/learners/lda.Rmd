@@ -9,22 +9,49 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("Picture each class as a cloud of points. A new case goes to the cloud it most likely came from. Ninety years old and still hard to beat on small, tidy data.")`
+`r lede("Picture each class as a cloud of points. A new case goes to the cloud it most likely came from. Ninety years old and still hard to beat on small, tidy data.",
+  "Linear and quadratic discriminant analysis assign a case by the Bayes rule under Gaussian class-conditional densities. The linear version assumes one common covariance matrix, the quadratic version one per class.")`
 
 ```{r, echo = FALSE}
-widget("lda", list(a = 1), "Drag the big round centres. Then switch to qda() and see the straight borders bend.")
+widget("lda", list(a = 1), c("Drag the big round centres. Then switch to qda() and see the straight borders bend.",
+         "Simulated Gaussian classes. Ellipses are contours at Mahalanobis distance 2 under the estimated covariance. Move the class means, and compare the pooled with the class-specific covariance."))
 ```
 
-## How it works
+## How it works {data-tech="Model and classifier"}
 
+::: plain
 Give every class a bell-shaped cloud, with its own centre. For a new case, work out how likely each cloud is to produce it, count how common the class is, and name the winner.
 
 - **`lda()`** gives all clouds the same shape. The borders between classes come out as straight lines, and there is little to estimate.
 - **`qda()`** lets each cloud have its own shape. The borders curve, but every class needs enough rows to pin its shape down.
+:::
 
-## Real data: who wrote the Federalist Papers?
+::: tech
+Let $\pi_g$ be the prior probability of class $g$ and $X \mid G = g \sim \mathcal{N}(\mu_g, \Sigma_g)$. The Bayes rule assigns $x$ to the class with the largest discriminant score.
 
+**Linear**, with $\Sigma_g = \Sigma$ for all $g$: the quadratic terms in $x$ cancel between classes, so the boundaries are hyperplanes.
+
+$$\delta_g(x) = \log \hat\pi_g - \tfrac12 (x - \hat\mu_g)^\top \hat\Sigma^{-1} (x - \hat\mu_g), \qquad
+\hat\Sigma = \frac{1}{n - G} \sum_{g=1}^{G} \sum_{i : g_i = g} (x_i - \hat\mu_g)(x_i - \hat\mu_g)^\top .$$
+
+**Quadratic**, with a covariance matrix for each class, $\hat\Sigma_g$ with divisor $n_g - 1$:
+
+$$\delta_g(x) = \log \hat\pi_g - \tfrac12 \log \lvert \hat\Sigma_g \rvert - \tfrac12 (x - \hat\mu_g)^\top \hat\Sigma_g^{-1} (x - \hat\mu_g).$$
+
+Posterior probabilities are $e^{\delta_g(x)} / \sum_h e^{\delta_h(x)}$. The priors default to the class proportions. Covariances take $p(p+1)/2$ parameters in `lda()` and $G\,p(p+1)/2$ in `qda()`, which needs $n_g > p$ in every class.
+
+**Fisher's view.** The linear discriminants maximise between-class relative to within-class variance, $\beta^\top S_b\, \beta / \beta^\top S_w\, \beta$, and need no normality assumption. They span at most $\min(p, G - 1)$ dimensions.
+:::
+
+## Real data: who wrote the Federalist Papers? {data-tech="Example: authorship of the Federalist Papers"}
+
+::: plain
 In 1787 and 1788, 85 essays argued for the US Constitution, all signed "Publius". Hamilton and Madison later both claimed twelve of them. In 1963 Mosteller and Wallace settled it by counting dull little words, which writers use without noticing. Here are 12 of those words.
+:::
+
+::: tech
+Eighty-five essays appeared in 1787--88 under the name Publius. Hamilton and Madison both claimed twelve of them. Following Mosteller and Wallace (1963), the predictors are the rates of 12 function words per 1,000 words. First, leave-one-out classification of the essays of known authorship:
+:::
 
 ```{r}
 library(roadrunner)
@@ -55,16 +82,28 @@ data.frame(essay = essays$essay[disputed], Madison = round(p[, "Madison"], 3))
 nm <- sum(p[, "Madison"] > 0.5); odd <- essays$essay[disputed][p[, "Madison"] < 0.5]
 ```
 
+::: plain
 `r nm` of the 12 go to Madison. Historians and Mosteller and Wallace give him all twelve, so number `r paste(odd, collapse = " and ")` is probably our small model's mistake.
+:::
+
+::: tech
+The rule assigns `r nm` of the 12 to Madison; number `r paste(odd, collapse = " and ")` is the exception. Mosteller and Wallace, and most historians, attribute all twelve to Madison. Word rates are skewed with many zeros, so the Gaussian posterior probabilities are overconfident.
+:::
 
 ```{r, echo = FALSE, fig.alt = "Hamilton uses upon about three times per thousand words; Madison and the disputed essays almost never do."}
 who <- factor(essays$author, c("Hamilton", "Disputed", "Madison"))
 stripchart(rate$upon ~ who, method = "jitter", vertical = TRUE, pch = 16, col = c(2, 1, 3), ylab = "\"upon\" per 1,000 words")
 ```
 
+::: plain
 One word nearly does it alone.
+:::
 
-## Real data: penguins
+::: tech
+The rate of "upon" alone nearly separates the two authors.
+:::
+
+## Real data: penguins {data-tech="Example: penguin species"}
 
 ```{r}
 penguins <- na.omit(as.data.frame(palmerpenguins::penguins))
@@ -77,26 +116,51 @@ c(lda = wrong(lda(x[-test, ], penguins$species[-test])),
   qda = wrong(qda(x[-test, ], penguins$species[-test])))
 ```
 
+::: plain
 Neither gets a single one of these 100 penguins wrong.
+:::
 
-## On every dataset we tried
+::: tech
+Both have zero misclassifications on this test set of 100; the upper limit of an exact 95% interval for the error rate is still 3.6%.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against MASS"}
 
 ```{r, echo = FALSE}
 scores("lda", "MASS::lda()")
 ```
 
+::: plain
 The same for `qda()`:
+:::
+
+::: tech
+Quadratic discriminant analysis:
+:::
 
 ```{r, echo = FALSE}
 scores("qda", "MASS::qda()")
 ```
 
+::: plain
 The methods are the same as in MASS, so the dots sit on the line.
+:::
 
-## When to use it
+::: tech
+The estimators are identical to those in MASS, so the points lie on the diagonal.
+:::
 
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** several classes, numeric columns, and little data.
 - **Look elsewhere** with more columns than rows ([`plda()`](plda.html)), or when the classes are not cloud-shaped ([`frf()`](frf.html)).
+:::
+
+::: tech
+- **Suited to** multi-class problems with numeric predictors, $n \gg p$, and roughly elliptical classes. The pooled version often does well even when covariances differ, since it has lower variance.
+- **Consider alternatives** when $p \ge n - G$ and $\hat\Sigma$ is singular ([`plda()`](plda.html)), or for strongly non-Gaussian classes ([`frf()`](frf.html)).
+:::
 
 ## Sources
 

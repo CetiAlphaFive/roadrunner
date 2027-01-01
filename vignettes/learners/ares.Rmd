@@ -9,24 +9,51 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("A line that is allowed to bend, and finds for itself where to bend. You still get a formula you can read.")`
+`r lede("A line that is allowed to bend, and finds for itself where to bend. You still get a formula you can read.",
+  "Multivariate adaptive regression splines (MARS) expand the regression function in products of hinge functions. Variables and knots are chosen by a greedy forward search, then pruned by generalised cross-validation.")`
 
 ```{r, echo = FALSE}
 f <- ares(accel ~ times, crash)
 widget("ares", crash_data(fit = on_grid(f), r2 = 1 - f$rss / sum((crash$accel - mean(crash$accel))^2),
                           knots = sort(unique(f$cuts[f$selected.terms[-1], 1]))),
-       "A simulated motorcycle crash, used to test helmets. Where should the line bend? Drag the round handles, then see what ares() found.")
+       c("A simulated motorcycle crash, used to test helmets. Where should the line bend? Drag the round handles, then see what ares() found.",
+         "Simulated motorcycle impacts: head acceleration against time. Place the knots of a linear spline, refitted by least squares, and compare with the knots that ares() selects."))
 ```
 
-## How it works
+## How it works {data-tech="Model and algorithm"}
 
+::: plain
 The building block is a *hinge*: flat on one side of a knot, sloped on the other. `ares()` starts with a flat line and searches every column and every possible knot for the pair of hinges that helps most. It adds them and repeats.
 
 That leaves too many pieces, so a second pass removes the least useful ones, as long as the fit gets better for its size. With `degree = 2` hinges can be multiplied, so the effect of one column may depend on another.
+:::
 
-## Real data: how strong is this concrete?
+::: tech
+The model is a linear combination of basis functions,
 
+$$f(x) = \beta_0 + \sum_{m=1}^{M} \beta_m B_m(x), \qquad
+B_m(x) = \prod_{k=1}^{K_m} \big[ s_{km} \big( x_{v(k,m)} - t_{km} \big) \big]_+ ,$$
+
+with $[u]_+ = \max(u, 0)$, signs $s_{km} = \pm 1$, knots $t_{km}$ at observed values, and interaction order $K_m \le$ `degree` (one by default). A factor may also be the predictor itself.
+
+**Forward pass.** Starting from the constant, each step adds the reflected pair $B_\ell(x)\,[x_j - t]_+$ and $B_\ell(x)\,[t - x_j]_+$ that most reduces the residual sum of squares, over parent terms $\ell$, predictors $j$ and eligible knots $t$. The pass stops at $\min\{200, \max(20, 2p)\} + 1$ terms, or when the relative improvement falls below 0.001. By default a priority queue of 20 candidates speeds up the search (fast MARS).
+
+**Backward pass.** Terms are deleted one at a time, always the one whose removal raises the residual sum of squares least. The number of terms $m$, the intercept included, minimises the generalised cross-validation criterion
+
+$$\mathrm{GCV}(m) = \frac{\mathrm{RSS}(m)}{n \left( 1 - C(m)/n \right)^2}, \qquad C(m) = m + \frac{d\,(m - 1)}{2},$$
+
+with $d = 2$ for additive models and $d = 3$ when interactions are allowed.
+:::
+
+## Real data: how strong is this concrete? {data-tech="Example: compressive strength of concrete"}
+
+::: plain
 `r nrow(modeldata::concrete)` batches, with the recipe, the age, and the pressure at which a sample broke.
+:::
+
+::: tech
+`r nrow(modeldata::concrete)` batches of concrete, eight predictors, 250 batches held out. Root mean squared error in megapascals:
+:::
 
 ```{r}
 library(roadrunner)
@@ -43,7 +70,13 @@ line <- ols(compressive_strength ~ ., data = concrete[-test, ])
 c(`straight line` = rmse(line), ares = rmse(fit), `ares, degree 2` = rmse(pairs))
 ```
 
+::: plain
 Bends help a great deal. Multiplying them (`degree = 2`) did not help on this split. Here is what the simpler model learned about age, holding the recipe at its average:
+:::
+
+::: tech
+The additive spline model lowers the error of the linear model by more than 40%. Second-order interactions do not improve on it in this split. The partial effect of age, with the other predictors at their means:
+:::
 
 ```{r, echo = FALSE, fig.alt = "Concrete strength rises fast for the first weeks, then levels off."}
 new <- as.data.frame(lapply(concrete, function(v) rep(mean(v), 365)))
@@ -52,11 +85,23 @@ plot(new$age, predict(fit, new), type = "l", lwd = 3, col = 2,
      xlab = "Age (days)", ylab = "Strength (MPa)")
 ```
 
+::: plain
 Most of the strength comes in the first weeks, and after that little changes. Nobody told the model that; a straight line cannot say it.
+:::
 
-## Real data: counting mackerel eggs
+::: tech
+The effect is steep over the first weeks and nearly flat afterwards, a shape that a linear term cannot represent.
+:::
 
+## Real data: counting mackerel eggs {data-tech="Example: an additive model for mackerel eggs"}
+
+::: plain
 A survey in 1992 counted mackerel eggs at `r {data(mack, package = "gamair"); nrow(mack)}` stations. Which conditions matter, and where do they stop mattering?
+:::
+
+::: tech
+The 1992 mackerel egg survey, `r nrow(mack)` stations. The response is log(1 + egg count).
+:::
 
 ```{r}
 data(mack, package = "gamair")
@@ -64,20 +109,44 @@ eggs <- ares(log1p(egg.count) ~ b.depth + c.dist + temp.surf + lat + lon, data =
 summary(eggs)
 ```
 
+::: plain
 Each term reads as "from this knot on, the slope is this".
+:::
 
-## On every dataset we tried
+::: tech
+Here `h(x-t)` stands for $[x - t]_+$, and each coefficient is a slope that applies on one side of its knot. No standard errors are given: the usual ones would ignore the search over variables and knots.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against earth"}
 
 ```{r, echo = FALSE}
 scores("ares", "earth")
 ```
 
+::: plain
 Both follow Friedman's recipe, with small differences in which knots they allow, so most dots sit near the line.
+:::
 
-## When to use it
+::: tech
+Both implement Friedman's algorithm. Differences come from the eligible knots, tie-breaking and the candidate queue.
+:::
 
+```{r, echo = FALSE, results = "asis"}
+tuned("ares", "36 combinations of bends, products and pruning",
+      "a full grid of 36 combinations of `degree`, `penalty` and `nk` by cross-validation")
+```
+
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** patterns that bend or level off, when you still want to read the model.
 - **Look elsewhere** for smooth curves ([`krls()`](krls.html), [`bgam()`](bgam.html)) or deep mixes of many columns ([`boosted_trees()`](boosted_trees.html)).
+:::
+
+::: tech
+- **Suited to** additive or low-order interaction structure with changes in slope, where an explicit basis expansion is wanted.
+- **Consider alternatives** for smooth functions ([`krls()`](krls.html), [`bgam()`](bgam.html)) or high-order interactions ([`boosted_trees()`](boosted_trees.html)). The greedy search makes the selected basis unstable under small changes in the data.
+:::
 
 For tuning, intervals and weights, see the longer [`ares()` guide](../ares.html).
 
