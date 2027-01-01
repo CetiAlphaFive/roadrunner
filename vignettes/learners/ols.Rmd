@@ -1,0 +1,93 @@
+---
+title: "Linear regression: ols()"
+description: >
+  The straight line that minimises squared error, with robust standard errors.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("Draw the straight line that comes closest to the points. It is the oldest tool here, the fastest, and the one to beat.")`
+
+```{r, echo = FALSE}
+set.seed(54)
+g <- HistData::GaltonFamilies
+i <- sample(nrow(g), 16)
+widget("ols", list(x = g$midparentHeight[i], y = g$childHeight[i], xl = "average height of the parents (inches)",
+                   yl = "Height of the child (inches)"),
+       "Drag a point. The line moves to keep the total area of the squares as small as it can.")
+```
+
+## How it works
+
+Every line misses each point by some amount. Square those misses, add them up, and pick the line with the smallest total. With several columns the line becomes a flat surface, and each coefficient says how much the outcome changes when that column goes up by one and the others stay put.
+
+Squaring makes big misses count far more than small ones. That is why one point, dragged far enough, can pull the whole line towards it.
+
+## Real data: where "regression" got its name
+
+In the 1880s Francis Galton measured `r nrow(g)` adult children and their parents. Tall parents had tall children, but less extreme than themselves. He called it regression towards mediocrity, and the name stuck to the method.
+
+```{r}
+library(roadrunner)
+data(GaltonFamilies, package = "HistData")
+
+fit <- ols(childHeight ~ midparentHeight + gender, data = GaltonFamilies)
+summary(fit)
+```
+
+```{r, include = FALSE}
+b <- coef(fit)
+```
+
+An extra inch of parents goes with `r round(b[["midparentHeight"]], 2)` inches of child, not a full inch. Sons are about `r round(b[["gendermale"]], 1)` inches taller than daughters.
+
+```{r, echo = FALSE, fig.alt = "Child height against parent height, with separate lines for sons and daughters."}
+d <- GaltonFamilies
+plot(jitter(childHeight) ~ jitter(midparentHeight), d, col = ifelse(d$gender == "male", 2, 3), cex = 0.6,
+     xlab = "Average height of the parents (inches)", ylab = "Height of the child (inches)")
+for (g in c("male", "female")) {
+  new <- data.frame(midparentHeight = c(64, 76), gender = g)
+  lines(new$midparentHeight, predict(fit, new), lwd = 3, col = if (g == "male") 2 else 3)
+}
+legend("topleft", c("sons", "daughters"), pch = 16, col = 2:3, bty = "n")
+```
+
+## Real data: when the spread is uneven
+
+Countries where women have more children also lose more infants. Where families are small, countries look alike; where they are large, countries differ a lot. The usual standard errors assume equal spread everywhere. Robust ones do not.
+
+```{r}
+un <- na.omit(carData::UN)
+fit <- ols(infantMortality ~ fertility, data = un)
+
+summary(fit)$coefficients
+summary(fit, robust = "HC3")$coefficients
+```
+
+```{r, include = FALSE}
+se <- c(summary(fit)$coefficients["fertility", 2], summary(fit, robust = "HC3")$coefficients["fertility", 2])
+```
+
+The estimate is the same. The honest standard error is `r round(100 * (se[2] / se[1] - 1))`% larger.
+
+## On every dataset we tried
+
+```{r, echo = FALSE}
+scores("ols", "lm()")
+```
+
+The dots sit on the line because the answer is exact: `ols()` and `lm()` solve the same problem. The difference is time.
+
+## When to use it
+
+- **Good for** clear effects you can explain, quick baselines, and small data.
+- **Look elsewhere** when the pattern bends ([`ares()`](ares.html), [`bgam()`](bgam.html)) or when you have nearly as many columns as rows ([`ridge()` and `lasso()`](enet.html)).
+
+## Sources
+
+- Galton, F. (1886). Regression towards mediocrity in hereditary stature. *Journal of the Anthropological Institute*, 15, 246--263. [doi:10.2307/2841583](https://doi.org/10.2307/2841583)
+- White, H. (1980). A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. *Econometrica*, 48(4), 817--838. [doi:10.2307/1912934](https://doi.org/10.2307/1912934)
+- Help page: `?ols`

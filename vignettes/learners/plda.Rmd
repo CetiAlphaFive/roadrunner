@@ -1,0 +1,92 @@
+---
+title: "Penalised LDA: plda()"
+description: >
+  Discriminant analysis for more columns than rows.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("Discriminant analysis for when columns outnumber rows, as with genes. It finds the direction that separates the classes and drops the columns that do not help.")`
+
+```{r, echo = FALSE}
+data(Colon, package = "plsgenomics")
+X <- t(scale(t(log10(Colon$X)))); y <- factor(c("tumour", "healthy")[(Colon$Y == 1) + 1]); tum <- as.integer(y == "tumour")
+set.seed(1); fo <- sample(rep(1:10, length.out = 62))
+ls <- c(0.0001, seq(0.005, 0.042, length.out = 11))
+fits <- lapply(ls, function(l) { f <- plda(X, y, lambda = l); w <- f$discrim[, 1]; z <- predict(f, X, type = "projection")[, 1]
+  if (mean(z[tum == 1]) > mean(z[tum == 0])) { z <- -z; w <- -w }
+  e <- sum(sapply(1:10, function(k) sum(predict(plda(X[fo != k, ], y[fo != k], lambda = l), X[fo == k, ]) != y[fo == k])))
+  i <- which(w != 0); list(i = I(i), w = I(signif(w[i] / max(abs(w)), 3)), z = round((z - mean(z)) / sd(z), 3), err = e) })
+fits <- Filter(function(f) length(f$i) > 0, fits)
+widget("plda", list(y = tum, fits = fits), "2,000 genes, 62 tissue samples. Turn up the penalty and see how many genes it takes to tell tumour from healthy tissue.")
+```
+
+## How it works
+
+Ordinary [`lda()`](lda.html) needs to know how every pair of columns moves together. With 2,000 genes and 62 samples there is no hope of that.
+
+`plda()` simplifies in two ways. It treats the columns as if they moved independently, and it puts a price on every weight, as the [lasso](enet.html) does. Columns that separate the classes only weakly get a weight of exactly zero.
+
+If the columns have an order, such as positions on a chromosome, `penalty = "fused"` also keeps the weights of neighbours alike.
+
+## Real data: colon tumours
+
+Alon and colleagues measured gene activity in 40 tumours and 22 samples of healthy tissue. First put each sample on a common scale, because some arrays are brighter than others.
+
+```{r}
+library(roadrunner)
+data(Colon, package = "plsgenomics")
+x <- t(scale(t(log10(Colon$X))))
+tissue <- factor(ifelse(Colon$Y == 2, "tumour", "healthy"))
+
+set.seed(1)
+fit <- plda(x, tissue, nfold = 10)   # the penalty comes from cross-validation
+fit
+min(fit$cv$errors)                   # share wrong on samples held out
+mean(tissue == "healthy")            # share wrong if you always say tumour
+```
+
+## Real data: eight kinds of cancer
+
+The NCI60 panel has 64 cell lines and 6,830 genes. We keep the types with at least five cell lines.
+
+```{r}
+data(NCI60, package = "ISLR2")
+keep <- NCI60$labs %in% names(which(table(NCI60$labs) >= 5))
+type <- factor(NCI60$labs[keep])
+
+set.seed(1)
+fit <- plda(NCI60$data[keep, ], type, K = 2, lambda = 0.02)
+z <- predict(fit, NCI60$data[keep, ], type = "projection")
+```
+
+```{r, echo = FALSE, fig.height = 4.6, fig.alt = "Cell lines plotted on the first two discriminants; leukaemia, colon and melanoma lines stand apart, the others overlap."}
+par(mar = c(4, 4.2, 1, 8), xpd = NA)
+plot(z, col = as.integer(type), pch = c(16, 17, 15, 18, 16, 17, 15, 18)[as.integer(type)], cex = 1.3)
+legend("topright", inset = c(-0.3, 0), levels(type), col = seq_along(levels(type)),
+       pch = c(16, 17, 15, 18, 16, 17, 15, 18)[seq_along(levels(type))], bty = "n", cex = 0.8)
+```
+
+`r sum(rowSums(abs(fit$discrim)) > 0)` of the 6,830 genes are in use. Leukaemia, colon cancer and melanoma stand apart; the others overlap in this view. These are the same cell lines the model learned from, so the picture flatters it.
+
+## On every dataset we tried
+
+```{r, echo = FALSE}
+scores("plda", "penalizedLDA")
+```
+
+Both chose their penalty by cross-validation, over different lists of values.
+
+## When to use it
+
+- **Good for** far more columns than rows, and when a list of the columns that matter is part of the answer.
+- **Look elsewhere** when there are plenty of rows. Then [`lda()`](lda.html) uses what the columns say together, which `plda()` ignores.
+
+## Sources
+
+- Witten, D. M. and Tibshirani, R. (2011). Penalized classification using Fisher's linear discriminant. *Journal of the Royal Statistical Society, Series B*, 73(5), 753--772. [doi:10.1111/j.1467-9868.2011.00783.x](https://doi.org/10.1111/j.1467-9868.2011.00783.x)
+- Data: Alon, U. and others (1999). Broad patterns of gene expression revealed by clustering analysis of tumor and normal colon tissues probed by oligonucleotide arrays. *PNAS*, 96(12), 6745--6750. [doi:10.1073/pnas.96.12.6745](https://doi.org/10.1073/pnas.96.12.6745)
+- Help page: `?plda`

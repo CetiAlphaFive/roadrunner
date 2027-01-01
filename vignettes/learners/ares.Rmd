@@ -1,0 +1,89 @@
+---
+title: "MARS: ares()"
+description: >
+  A line that bends where the data bend.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("A line that is allowed to bend, and finds for itself where to bend. You still get a formula you can read.")`
+
+```{r, echo = FALSE}
+f <- ares(accel ~ times, crash)
+widget("ares", crash_data(fit = on_grid(f), r2 = 1 - f$rss / sum((crash$accel - mean(crash$accel))^2),
+                          knots = sort(unique(f$cuts[f$selected.terms[-1], 1]))),
+       "A simulated motorcycle crash, used to test helmets. Where should the line bend? Drag the round handles, then see what ares() found.")
+```
+
+## How it works
+
+The building block is a *hinge*: flat on one side of a knot, sloped on the other. `ares()` starts with a flat line and searches every column and every possible knot for the pair of hinges that helps most. It adds them and repeats.
+
+That leaves too many pieces, so a second pass removes the least useful ones, as long as the fit gets better for its size. With `degree = 2` hinges can be multiplied, so the effect of one column may depend on another.
+
+## Real data: how strong is this concrete?
+
+`r nrow(modeldata::concrete)` batches, with the recipe, the age, and the pressure at which a sample broke.
+
+```{r}
+library(roadrunner)
+data(concrete, package = "modeldata")
+set.seed(1)
+test <- sample(nrow(concrete), 250)
+truth <- concrete$compressive_strength[test]
+rmse <- function(fit) sqrt(mean((predict(fit, concrete[test, ]) - truth)^2))   # typical error, MPa
+
+fit <- ares(compressive_strength ~ ., data = concrete[-test, ])
+pairs <- ares(compressive_strength ~ ., data = concrete[-test, ], degree = 2)
+line <- ols(compressive_strength ~ ., data = concrete[-test, ])
+
+c(`straight line` = rmse(line), ares = rmse(fit), `ares, degree 2` = rmse(pairs))
+```
+
+Bends help a great deal. Multiplying them (`degree = 2`) did not help on this split. Here is what the simpler model learned about age, holding the recipe at its average:
+
+```{r, echo = FALSE, fig.alt = "Concrete strength rises fast for the first weeks, then levels off."}
+new <- as.data.frame(lapply(concrete, function(v) rep(mean(v), 365)))
+new$age <- 1:365
+plot(new$age, predict(fit, new), type = "l", lwd = 3, col = 2,
+     xlab = "Age (days)", ylab = "Strength (MPa)")
+```
+
+Most of the strength comes in the first weeks, and after that little changes. Nobody told the model that; a straight line cannot say it.
+
+## Real data: counting mackerel eggs
+
+A survey in 1992 counted mackerel eggs at `r {data(mack, package = "gamair"); nrow(mack)}` stations. Which conditions matter, and where do they stop mattering?
+
+```{r}
+data(mack, package = "gamair")
+eggs <- ares(log1p(egg.count) ~ b.depth + c.dist + temp.surf + lat + lon, data = mack)
+summary(eggs)
+```
+
+Each term reads as "from this knot on, the slope is this".
+
+## On every dataset we tried
+
+```{r, echo = FALSE}
+scores("ares", "earth")
+```
+
+Both follow Friedman's recipe, with small differences in which knots they allow, so most dots sit near the line.
+
+## When to use it
+
+- **Good for** patterns that bend or level off, when you still want to read the model.
+- **Look elsewhere** for smooth curves ([`krls()`](krls.html), [`bgam()`](bgam.html)) or deep mixes of many columns ([`boosted_trees()`](boosted_trees.html)).
+
+For tuning, intervals and weights, see the longer [`ares()` guide](../ares.html).
+
+## Sources
+
+- Friedman, J. H. (1991). Multivariate adaptive regression splines. *Annals of Statistics*, 19(1), 1--67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
+- Data: Yeh, I.-C. (1998). Modeling of strength of high-performance concrete using artificial neural networks. *Cement and Concrete Research*, 28(12), 1797--1808. [doi:10.1016/S0008-8846(98)00165-3](https://doi.org/10.1016/S0008-8846(98)00165-3)
+- Crash data: Silverman, B. W. (1985). Some aspects of the spline smoothing approach to non-parametric regression curve fitting. *Journal of the Royal Statistical Society, Series B*, 47(1). [doi:10.1111/j.2517-6161.1985.tb01327.x](https://doi.org/10.1111/j.2517-6161.1985.tb01327.x)
+- Help page: `?ares`

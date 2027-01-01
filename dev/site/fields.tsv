@@ -1,0 +1,57 @@
+id	field	source	kind	outcome	drop	question
+alzheimer	Neuroscience	modeldata::ad_data	cls	Class		whether a patient is cognitively impaired, from proteins in spinal fluid
+ames	Architecture and housing	modeldata::ames	reg	log(d$Sale_Price)	Sale_Price	the (log) price of a house
+anes84	Political science	stevedata::anes_vote84	cls	vote	uid	whether a citizen turned out to vote in 1984
+attrition	Business	modeldata::attrition	cls	Attrition		whether an employee quits (made-up data from IBM)
+batting	Sports science	Lahman::Batting	reg	HR	playerID,teamID	home runs by a baseball player in a season
+bechdel	Gender studies	fivethirtyeight::bechdel	cls	binary	imdb,title,test,clean_test,code	whether a film passes the Bechdel test
+bfi	Psychology	psychTools::bfi	reg	age		a person's age from a personality questionnaire
+bobross	Art	fivethirtyeight::bob_ross	cls	tree	episode,title,trees	whether Bob Ross painted a tree in the episode
+bribery	Philosophy (ethics)	stevedata::wvs_justifbribe	reg	f117	uid,s003	how far people say a bribe can be justified (1 to 10)
+burt	Anthropology	carData::Burt	reg	IQbio		one twin's IQ from the other twin's, raised apart (data now thought to be faked)
+car90	Industrial design	rpart::car90	reg	Price		the price of a 1990 car
+caravan	Marketing	ISLR2::Caravan	cls	Purchase		whether a household buys caravan insurance
+carclaims	Actuarial science	insuranceData::dataCar	cls	clm	numclaims,claimcst0,X_OBSTAT_	whether a car owner makes a claim
+cbpp	Veterinary science	lme4::cbpp	reg	d$incidence/d$size	incidence	the share of a cattle herd with new lung disease
+cmv	Hematology	medicaldata::cytomegalovirus	surv	time.to.cmv|cmv	ID,time.to.agvhd,agvhd,cgvhd,time.to.cgvhd	how long until a transplant patient gets a viral infection
+colon	Molecular biology	plsgenomics::Colon	cls	Y		whether tissue is tumour or healthy, from 2,000 genes
+concrete	Civil engineering	modeldata::concrete	reg	compressive_strength		the strength of a concrete mix
+crime	Criminology	fairml::communities.and.crime	reg	ViolentCrimesPerPop	county,fold	violent crime per head in US communities
+dartpoints	Archaeology	archdata::DartPoints	cls	Name	Catalog,TARL,Quad	the type of a stone dart point
+dative	Linguistics	languageR::dative	cls	RealizationOfRecipient	Speaker	whether someone says "give him the book" or "give the book to him"
+donner	History	vcdExtra::Donner	cls	survived	death	who survived in the Donner Party
+epa	Mechanical engineering	openintro::epa2021	reg	comb_mpg	city_mpg,hwy_mpg,carline,model_type_index,release_date	miles per gallon of a 2021 car
+exam	Education	mlmRev::Exam	reg	normexam	student	a pupil's exam score at 16
+factbook	Geography	openintro::cia_factbook	reg	life_exp_at_birth	country	life expectancy in a country
+federalist	Literature	HistData::Federalist_markers	cls	author		who wrote a Federalist paper, from 12 small words
+flchain	Immunology	survival::flchain	surv	futime|death	chapter	how long a person lives, from a blood test
+flights	Transportation	nycflights13::flights	reg	arr_delay	time_hour,tailnum,arr_time,sched_arr_time	minutes late on arrival, known at take-off
+galton	Genetics	HistData::GaltonFamilies	reg	childHeight	family	the height of a child from its parents
+guerry	Sociology	HistData::Guerry	reg	Suicides	dept,Department	suicides in French departments in the 1830s
+ionosphere	Space physics	mlbench::Ionosphere	cls	Class	V2	whether a radar echo shows structure in the ionosphere
+kola	Geology	StatDA::chorizon	reg	d$Ni	ID,Ni,Ni_INAA	nickel in Arctic soil
+lawschool	Law	fairml::law.school.admissions	cls	bar		who passes the bar exam
+lending	Finance	modeldata::lending_club	cls	Class		whether a loan goes bad
+mackerel	Oceanography	gamair::mack	reg	log1p(d$egg.count)	egg.count,egg.dens,vessel.haul	mackerel eggs in the sea (log count)
+meats	Food chemistry	modeldata::meats	reg	fat	water,protein	the fat in meat from infrared light
+meuse	Soil science	sp::meuse	reg	log(d$zinc)	zinc,cadmium,copper,lead	zinc in river soil (log)
+movies	Film studies	ggplot2movies::movies	reg	rating	title,r1,r2,r3,r4,r5,r6,r7,r8,r9,r10	the IMDb rating of a film
+nci60	Genomics	ISLR2::NCI60	cls	labs		the type of cancer, from 6,830 genes
+nhanes	Public health	NHANES::NHANES	cls	Diabetes	ID,DiabetesAge	who has diabetes
+nox	Environmental science	robustbase::ambientNOxCH	reg	zg	date	nitrogen oxides in Zug from twelve other Swiss sites
+pbc	Medicine	survival::pbc	surv	time|status==2	id	how long a liver patient lives
+penguins	Zoology	palmerpenguins::penguins_raw	cls	Species	studyName,Individual ID,Sample Number,Comments,Date Egg,Region,Stage,Island	the species of a penguin
+permeability	Chemistry	modeldata::permeability_qsar	reg	permeability		how well a molecule passes through a membrane
+police	Journalism	fivethirtyeight::police_killings	cls	armed	name,streetaddress,city,namelsad,lawenforcementagency,geo_id	what a person killed by US police was armed with
+psid	Economics	AER::PSID7682	reg	log(d$wage)	wage,id	a worker's (log) wage
+religion	Religious studies	stevedata::gss_abortion	reg	relactiv	id,pid	how often an American takes part in religious activities
+rice	Agriculture	agridat::gomez.stripsplitplot	reg	yield		the yield of a rice plot
+rock	Music	fivethirtyeight::classic_rock_song_list	reg	log1p(d$playcount)	song,combined,playcount,playcount_has_year	how often radio plays a classic rock song (log)
+salamander	Ecology	lterdatasampler::and_vertebrates	reg	log(d$weight_g)	weight_g,pitnumber,notes,sampledate	the (log) weight of a trout or salamander
+soybean	Plant pathology	mlbench::Soybean	cls	Class		which of 19 diseases a soybean plant has
+spam	Computer science	kernlab::spam	cls	type		whether an email is spam
+stars	Astronomy	dslabs::stars	cls	type	star	the type of a star from brightness and heat
+storms	Meteorology	dplyr::storms	cls	status	name,category	the type of a storm
+strongx	Physics	faraway::strongx	reg	crossx	sd	how strongly particles scatter (10 measurements)
+ufc	Forestry	spuRs::ufc	reg	height.m	plot,tree	the height of a tree
+un	Demography	carData::UN	reg	infantMortality		infant deaths in a country

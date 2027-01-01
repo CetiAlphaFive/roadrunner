@@ -1,0 +1,83 @@
+---
+title: "Classification tree: cart()"
+description: >
+  Twenty questions with your data.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("Twenty questions with your data. One tree of yes-or-no questions that anybody can follow on paper.")`
+
+```{r, echo = FALSE}
+f <- cart(species ~ bill_length_mm + bill_depth_mm, penguins)
+fr <- f$frame
+node <- function(id) { r <- fr[fr$node == id, ]; if (r$var == "<leaf>") return(list(leaf = TRUE))
+  low <- grepl("^<", r$left); kids <- list(node(2 * id), node(2 * id + 1)); if (!low) kids <- rev(kids)
+  list(v = as.integer(r$var == "bill_depth_mm"), cut = r$cut, l = kids[[1]], r = kids[[2]]) }
+widget("cart", penguin_data(tree = node(1), leaves = sum(fr$var == "<leaf>"), wrong = sum(fr$loss[fr$var == "<leaf>"])),
+       "Can you beat cart()? Click in the plot to cut a region in two, and sort the penguins with as few cuts as you can.")
+```
+
+## How it works
+
+Try every possible yes-or-no question about every column, and ask the one that leaves the two groups most pure. Then do the same inside each group, and keep going.
+
+A tree that keeps asking ends up memorising the data. So `cart()` cuts back every branch that does not improve the sorting by at least `cp`, a small share of the whole.
+
+## Real data: whose arrowhead is it?
+
+Ninety-one stone points from Fort Hood, Texas, sorted by archaeologists into five types.
+
+```{r}
+library(roadrunner)
+data(DartPoints, package = "archdata")
+sizes <- c("Name", "Length", "Width", "Thickness", "J.Width", "H.Length", "Weight")
+points <- na.omit(DartPoints[sizes])
+
+fit <- cart(Name ~ ., data = points)
+fit
+```
+
+Each line is one question, and a star marks a final answer. Measure the width first, then the length of the haft (the part that was tied to the shaft).
+
+## Real data: who quits?
+
+`r nrow(modeldata::attrition)` employees, 30 facts about each. IBM made this dataset up to teach with, so read it as an exercise.
+
+```{r}
+data(attrition, package = "modeldata")
+set.seed(1)
+test <- sample(nrow(attrition), 400)
+
+tree   <- cart(Attrition ~ ., data = attrition[-test, ])
+forest <- frf(Attrition ~ ., data = attrition[-test, ], seed = 1)
+
+wrong <- function(p) mean(p != attrition$Attrition[test])
+c(`always say no` = wrong("No"),
+  tree            = wrong(predict(tree, attrition[test, ], type = "class")),
+  forest          = wrong(predict(forest, attrition[test, ])$predictions))
+```
+
+The single tree does worse than saying "nobody quits", because its deeper questions picked up noise. The forest does better than both. Lower accuracy is the price of a model you can read.
+
+## On every dataset we tried
+
+```{r, echo = FALSE}
+scores("cart", "rpart")
+```
+
+On complete data `cart()` grows the same tree as rpart, so the dots sit on the line.
+
+## When to use it
+
+- **Good for** rules people must follow by hand, and a first look at messy data with many factors.
+- **Look elsewhere** when accuracy matters most. A single tree jumps around when the data change a little; a [forest](frf.html) averages that away.
+
+## Sources
+
+- Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). *Classification and Regression Trees*. Wadsworth. [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470)
+- Penguins: Gorman, K. B., Williams, T. D. and Fraser, W. R. (2014). Ecological sexual dimorphism and environmental variability within a community of Antarctic penguins. *PLoS ONE*, 9(3), e90081. [doi:10.1371/journal.pone.0090081](https://doi.org/10.1371/journal.pone.0090081)
+- Help page: `?cart`

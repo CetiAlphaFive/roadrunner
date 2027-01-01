@@ -1,0 +1,46 @@
+---
+title: "56 datasets from 56 fields"
+description: >
+  From archaeology to zoology: how every learner did on each one.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("One real dataset from each of 56 fields, from archaeology to zoology. Pick one and see how every learner did.")`
+
+```{r, echo = FALSE}
+f <- read.csv("_fields.csv")
+page <- c(ridge = "enet", lasso = "enet", enet = "enet", qda = "lda")
+set <- lapply(split(f, factor(f$id, unique(f$id))), function(d) { k <- d$kind[1]; d <- d[order(if (k == "surv") -d$score else d$score), ]
+  list(id = d$id[1], field = d$field[1], question = d$question[1], src = paste(rev(strsplit(d$source[1], "::")[[1]]), collapse = ", from the package "),
+       n = d$rows[1], p = d$columns[1], kind = k, null = d$null[1],
+       r = lapply(seq_len(nrow(d)), function(i) list(paste0(d$learner[i], "()"), d$score[i],
+         paste0(if (d$learner[i] %in% names(page)) page[[d$learner[i]]] else d$learner[i], ".html")))) })
+widget("fields", list(sets = unname(set), first = "storms"), "Choose a field.")
+```
+
+## What to take from it
+
+```{r, include = FALSE}
+g <- f[f$kind != "surv", ]
+best <- do.call(rbind, lapply(split(g, g$id), function(d) d[d$score <= min(d$score) + 1e-9, ]))
+k <- length(unique(best$learner))
+lf <- sapply(split(g, g$id), function(d) { s <- setNames(d$score, d$learner); unname(s["lasso"] < s["frf"]) })
+hard <- sum(sapply(split(g, g$id), function(d) min(d$score) > 0.95 * d$null[1]))
+```
+
+- **No learner wins everywhere.** `r k` of the `r length(unique(g$learner))` learners are best, or tied for best, on at least one dataset.
+- **Simple models often hold up.** `lasso()`, a linear model, beat `frf()` on `r sum(lf, na.rm = TRUE)` of the `r sum(!is.na(lf))` datasets where both ran.
+- **Rare classes trip up `ferns()`.** It treats every class as equally common, so it names rare ones too often. That is why it can do worse than guessing.
+- **Some outcomes are hard.** On `r hard` datasets no learner did more than 5% better than guessing.
+
+## How it was done
+
+Each learner used its default settings. It was fitted on three quarters of the rows, at most 1,125 of them, and judged on the rest. The score is the average over three random splits. Small gaps can still be luck, above all on small datasets. Missing numbers were filled in with the median, and columns with more than 20 categories were left out.
+
+A learner is missing where it does not apply, such as `cart()` for numeric outcomes, where a class had too few rows or the columns overlapped too much for it, or where one fit took over a minute on one thread or ran out of memory (5 GB). Made with roadrunner `r read.dcf("../../DESCRIPTION", "Version")[1]`; the code is in [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
+
+Each learner's own page compares it with the package people usually use, on many more datasets.
