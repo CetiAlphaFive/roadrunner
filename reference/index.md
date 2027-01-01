@@ -74,6 +74,19 @@ and marginal effects.
 - [`get_landmarks()`](https://cetialphafive.github.io/roadrunner/reference/get_landmarks.md)
   : Extract landmark coordinates from a Nystrom krls fit
 
+## Support vector machines: svm()
+
+Support vector classification and regression with linear, polynomial and
+Gaussian kernels, solved exactly.
+
+- [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md)
+  [`fitted(`*`<svm_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/svm.md)
+  : Support vector machines
+- [`predict(`*`<svm_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/predict.svm_rr.md)
+  : Predictions from a support vector machine
+- [`print(`*`<svm_rr>`*`)`](https://cetialphafive.github.io/roadrunner/reference/print.svm_rr.md)
+  : Print a support vector machine
+
 ## Causal ensemble: meep()
 
 Cross-fitted, stacked ensemble of the package’s base learners (frf,

@@ -85,6 +85,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.meep.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.ols.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.plda.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/predict.svm_rr.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/print.ares.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/print.bgam.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/print.cart.html</loc></url>
@@ -93,6 +94,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/print.logreg.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/print.ols.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/print.plda.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/print.svm_rr.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/probability_frf.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/qda.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/quantile_frf.html</loc></url>
@@ -114,6 +116,7 @@
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/summary.ols.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/summary.plda.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/survival_frf.html</loc></url>
+<url><loc>https://cetialphafive.github.io/roadrunner/reference/svm.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/timepoints.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/treeInfo.html</loc></url>
 <url><loc>https://cetialphafive.github.io/roadrunner/reference/unslim_krls.html</loc></url>
