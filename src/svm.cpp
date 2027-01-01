@@ -57,8 +57,20 @@ struct KernelRows {
   std::vector<double> sqn;   // squared norms of the rows (rbf)
   rr::BtPool* pool;          // null: one thread
   static constexpr int kChunk = 1024;
-  static bool worth_threads(int n, int p) {
-    return n > kChunk && static_cast<double>(n) * (p + 4) >= 100000.0;
+  static constexpr int kGroup = 8;    // rows() computes this many rows together
+  static constexpr int kTile = 256;   // over this many columns at a time
+  static constexpr int kPack = 128;   // pack() pays from this many points on
+  std::vector<double> packed;         // X in panels of eight rows, or empty
+  static constexpr double kShared = 1e5;     // work() that pays for sharing it
+  static constexpr double kPerThread = 2e5;  // of a batch, for each thread
+  static double work(int n, int p, int k) { return static_cast<double>(k) * n * (p + 4); }
+  // rows() of k rows: groups of rows by chunks of columns
+  static int tasks(int n, int k) {
+    return ((n + kChunk - 1) / kChunk) * ((k + kGroup - 1) / kGroup);
+  }
+  // Whether k rows computed together are enough work to share between threads.
+  static bool worth_threads(int n, int p, int k) {
+    return tasks(n, k) > 1 && work(n, p, k) >= kShared;
   }
 
   KernelRows(const double* X_, int n_, int p_, KernelSpec ks_, rr::BtPool* pool_)
@@ -72,12 +84,30 @@ struct KernelRows {
     }
   }
 
+  // Copies X into panels of eight rows (the last one filled up with zeros),
+  // for tile(): a faster pass, the same values.
+  void pack() {
+    packed.assign((static_cast<std::size_t>(n) + 7) / 8 * 8 * p, 0.0);
+    for (int i = 0; i < n; i += 8) {
+      double* P = packed.data() + static_cast<std::size_t>(i) * p;
+      const int w = std::min(8, n - i);
+      for (int k = 0; k < p; ++k) {
+        const double* c = X + static_cast<std::size_t>(k) * n + i;
+        for (int j = 0; j < w; ++j) P[8 * static_cast<std::size_t>(k) + j] = c[j];
+      }
+    }
+  }
+
   // out[j] for j in [lo, hi): kernel of x (length p, squared norm xs) and row j
   void chunk(const double* x, double xs, int lo, int hi, double* out) const {
     const int m = hi - lo;
     double* o = out + lo;
-    const rr_simd::Kernels& sk = rr_simd::kernels();
-    sk.lincomb(X + lo, static_cast<std::size_t>(n), p, x, m, o);
+    rr_simd::kernels().lincomb(X + lo, static_cast<std::size_t>(n), p, x, m, o);
+    from_dots(xs, lo, m, o);
+  }
+
+  // o[j], the dot product with row lo + j, to the kernel value, j < m
+  void from_dots(double xs, int lo, int m, double* o) const {
     switch (ks.type) {
       case K_LINEAR:
         break;
@@ -88,17 +118,32 @@ struct KernelRows {
         break;
       }
       default:
-        sk.svm_rbf(o, sqn.data() + lo, xs, ks.gamma, m);
+        rr_simd::kernels().svm_rbf(o, sqn.data() + lo, xs, ks.gamma, m);
     }
   }
 
+  // o[u][j] for u < k and j < m: kernel of the point x + u p (squared norm
+  // xs[u]) and row lo + j, the values chunk() gives, bit for bit. The points
+  // share the passes over X. After pack(), lo is a multiple of eight and o[u]
+  // has room for m rounded up to one.
+  void tile(const double* x, const double* xs, int k, int lo, int m,
+            double* const* o) const {
+    const rr_simd::Kernels& sk = rr_simd::kernels();
+    if (packed.empty())
+      sk.svm_lincombs(X + lo, static_cast<std::size_t>(n), p, x, k, m, o);
+    else
+      sk.svm_cross(packed.data() + static_cast<std::size_t>(lo) * p, p, x, k,
+                   (m + 7) / 8 * 8, o);
+    for (int u = 0; u < k; ++u) from_dots(xs[u], lo, m, o[u]);
+  }
+
   // The whole row for a new point x.
-  void row_of(const double* x, double* out, bool parallel) const {
+  void row_of(const double* x, double* out) const {
     double xs = 0.0;
     if (ks.type == K_RBF)
       for (int k = 0; k < p; ++k) xs += x[k] * x[k];
     const int nch = (n + kChunk - 1) / kChunk;
-    if (parallel && pool != nullptr && nch > 1) {
+    if (pool != nullptr && worth_threads(n, p, 1)) {
       pool->run(nch, [&](int c) {
         chunk(x, xs, c * kChunk, std::min(n, (c + 1) * kChunk), out);
       });
@@ -115,9 +160,52 @@ struct KernelRows {
       return;
     }
     for (int k = 0; k < p; ++k) xbuf[k] = X[static_cast<std::size_t>(k) * n + i];
-    row_of(xbuf.data(), out, true);
+    row_of(xbuf.data(), out);
     // the diagonal of the rbf kernel is exactly one
     if (ks.type == K_RBF) out[i] = 1.0;
+  }
+
+  // Rows ids[0 .. k) of the kernel matrix of the training rows, out[u] for
+  // ids[u]: the values row() gives, bit for bit. A task is a group of rows
+  // over one chunk of columns; the rows of a group share the passes over X.
+  // After pack(), out[u] has room for n rounded up to a multiple of eight.
+  void rows(const int* ids, int k, double* const* out, std::vector<double>& xbuf) const {
+    if (ks.type == K_MATRIX) {
+      for (int u = 0; u < k; ++u) row(ids[u], out[u], xbuf);
+      return;
+    }
+    const std::size_t need = static_cast<std::size_t>(k) * (p + 1);
+    if (xbuf.size() < need) xbuf.resize(need);
+    double* x = xbuf.data();                          // k points, by rows
+    double* xs = x + static_cast<std::size_t>(k) * p;   // their squared norms
+    for (int u = 0; u < k; ++u) {
+      double* xu = x + static_cast<std::size_t>(u) * p;
+      xs[u] = 0.0;
+      for (int c = 0; c < p; ++c) {
+        xu[c] = X[static_cast<std::size_t>(c) * n + ids[u]];
+        xs[u] += xu[c] * xu[c];
+      }
+    }
+    static_assert(kChunk % kTile == 0 && kTile % 8 == 0, "tiles start at a panel");
+    const int nch = (n + kChunk - 1) / kChunk, ng = (k + kGroup - 1) / kGroup;
+    auto task = [&](int t) {
+      const int c = t / ng, g = (t % ng) * kGroup, kg = std::min<int>(kGroup, k - g);
+      const int end = std::min(n, (c + 1) * kChunk);
+      for (int lo = c * kChunk; lo < end; lo += kTile) {
+        double* o[kGroup];
+        for (int u = 0; u < kg; ++u) o[u] = out[g + u] + lo;
+        tile(x + static_cast<std::size_t>(g) * p, xs + g, kg, lo,
+             std::min<int>(kTile, end - lo), o);
+      }
+    };
+    if (pool != nullptr && worth_threads(n, p, k)) {
+      pool->run(nch * ng, task);
+    } else {
+      for (int t = 0; t < nch * ng; ++t) task(t);
+    }
+    // the diagonal of the rbf kernel is exactly one
+    if (ks.type == K_RBF)
+      for (int u = 0; u < k; ++u) out[u][ids[u]] = 1.0;
   }
 
   double diag(int i) const {
@@ -133,7 +221,8 @@ struct KernelRows {
   }
 };
 
-// Least-recently-used cache of kernel rows.
+// Least-recently-used cache of kernel rows, each with room for n rounded up to
+// a multiple of eight (KernelRows::rows()).
 class RowCache {
  public:
   RowCache(int n, double bytes)
@@ -141,6 +230,7 @@ class RowCache {
     double rows = bytes / (8.0 * std::max(1, n));
     cap_ = rows >= n ? n : std::max(2, static_cast<int>(rows));
   }
+  int capacity() const { return cap_; }
   // Pointer to row i; `hit` says whether it holds the row already.
   double* get(int i, bool& hit) {
     if (slot_[i] >= 0) {
@@ -152,7 +242,7 @@ class RowCache {
     int s;
     if (static_cast<int>(buf_.size()) < cap_) {
       s = static_cast<int>(buf_.size());
-      buf_.emplace_back(new double[n_]);
+      buf_.emplace_back(new double[(static_cast<std::size_t>(n_) + 7) / 8 * 8]);
     } else {
       const int old = tail_;
       unlink(old);
@@ -197,6 +287,182 @@ struct SolveResult {
 // `tau` stands in for a curvature that is not positive (`score`).
 const double kTau = 1e-12;
 
+// The block phase (working sets, Joachims 1999): pair steps inside small
+// blocks of coordinates, before the steps of solve() over all of them. A
+// block takes the kBlockNew worst violators of the stopping rule, half from
+// `up` and half from `low`, and fills up with members of the block before.
+// The pair steps inside it are those of solve() (the same selection,
+// `stepLen` and `smo`) on the block's part of the kernel matrix, so each is
+// feasible and lowers the objective (`smo_feas`, `smo_lt`); viol of all
+// coordinates follows once per block, from the summed changes (`grad_step`).
+// The phase ends when the gap of the stopping rule is within
+// kBlockEnd * tol; solve() goes on from there, with its own rule.
+//
+// No decision and no sum depends on the cache or on the threads.
+// krows(r, k, out) points out[u] to row r[u] of the kernel matrix, u < k, for
+// k <= held (>= 2); the pointers stay valid until the next call.
+// Returns the number of pair steps.
+const int kBlock = 128;          // coordinates in a block
+const int kBlockNew = 32;        // of them chosen as worst violators
+const int kBlockMin = 1000;      // coordinates from which the phase is used
+const double kBlockEnd = 2.0;    // the phase ends at this multiple of tol
+const double kBlockGap = 0.2;    // a block is solved to this share of the gap
+
+// Whether solve() starts with the block phase. It asks for many kernel rows
+// together, so X is worth packing for it (KernelRows::pack()).
+inline bool has_block_phase(int n, int halves, bool shrinking) {
+  return shrinking && static_cast<double>(halves) * n >= kBlockMin;
+}
+
+template <class KRows>
+double block_phase(const KernelRows& kr, int halves, const std::vector<double>& y,
+                   const std::vector<double>& C, const std::vector<double>& kd,
+                   double tol, double max_iter, bool interruptible, KRows&& krows, int held,
+                   std::vector<double>& a, std::vector<double>& V) {
+  const int n = kr.n, L = halves * n;
+  const int Q = kBlock, h = kBlockNew / 2;
+  const double inf = std::numeric_limits<double>::infinity();
+  const rr_simd::Kernels& sk = rr_simd::kernels();
+  std::vector<int> B, old;                       // the block, the one before
+  std::vector<unsigned char> in(L, 0);
+  std::vector<double> bk(static_cast<std::size_t>(Q) * Q), bv(Q), ba(Q), bkd(Q),
+      upc(Q), lowc(Q), lownc(Q), sc(Q), coef(Q), D(n);
+  std::vector<const double*> rows(Q);
+  std::vector<int> chg(Q), ids(Q);
+  const int at_once = std::min(held, Q);         // rows asked for together
+  B.reserve(Q);
+  old.reserve(Q);
+  // the h largest of `up` and the h smallest of `low`, sorted, the lower
+  // index first among equals
+  std::vector<double> tv(h), lv(h);
+  std::vector<int> ti(h), li(h);
+
+  double it = 0.0;
+  for (;;) {
+    int nt = 0, nl = 0;
+    double tcut = -inf, lcut = inf;              // enter only beyond these
+    for (int t = 0; t < L; ++t) {
+      const double v = V[t];
+      if (!(v > tcut || v < lcut)) continue;
+      const bool below = a[t] < C[t], above = a[t] > 0.0, py = y[t] > 0.0;
+      if (v > tcut && (py ? below : above)) {
+        int k = nt < h ? nt++ : h - 1;
+        for (; k > 0 && tv[k - 1] < v; --k) { tv[k] = tv[k - 1]; ti[k] = ti[k - 1]; }
+        tv[k] = v; ti[k] = t;
+        if (nt == h) tcut = tv[h - 1];
+      }
+      if (v < lcut && (py ? above : below)) {
+        int k = nl < h ? nl++ : h - 1;
+        for (; k > 0 && lv[k - 1] > v; --k) { lv[k] = lv[k - 1]; li[k] = li[k - 1]; }
+        lv[k] = v; li[k] = t;
+        if (nl == h) lcut = lv[h - 1];
+      }
+    }
+    if (nt == 0 || nl == 0 || tv[0] - lv[0] <= kBlockEnd * tol || it >= max_iter) break;
+    const double gap = tv[0] - lv[0];
+
+    B.swap(old);
+    B.clear();
+    auto put = [&](int t) { if (!in[t]) { in[t] = 1; B.push_back(t); } };
+    for (int k = 0; k < std::max(nt, nl); ++k) {
+      if (k < nt && tv[k] > lv[0]) put(ti[k]);
+      if (k < nl && lv[k] < tv[0]) put(li[k]);
+    }
+    for (std::size_t k = 0; k < old.size() && static_cast<int>(B.size()) < Q; ++k) put(old[k]);
+    const int q = static_cast<int>(B.size());
+    for (int t : B) in[t] = 0;
+
+    auto flags = [&](int u) {
+      const int t = B[u];
+      const bool below = ba[u] < C[t], above = ba[u] > 0.0;
+      const bool up = y[t] > 0.0 ? below : above, low = y[t] > 0.0 ? above : below;
+      upc[u] = up ? 0.0 : -inf;
+      lowc[u] = low ? 0.0 : inf;
+      lownc[u] = low ? 0.0 : -inf;
+    };
+    double m = -inf, M = inf;
+    for (int u = 0; u < q; ++u) ids[u] = B[u] % n;
+    for (int u = 0; u < q; ++u) {
+      const int t = B[u];
+      if (u % at_once == 0) krows(ids.data() + u, std::min(at_once, q - u), rows.data());
+      const double* K = rows[u % at_once];
+      double* o = bk.data() + static_cast<std::size_t>(u) * Q;
+      for (int w = 0; w < q; ++w) o[w] = K[ids[w]];
+      bv[u] = V[t];
+      ba[u] = a[t];
+      bkd[u] = kd[t % n];
+      flags(u);
+      m = std::max(m, bv[u] + upc[u]);
+      M = std::min(M, bv[u] + lowc[u]);
+    }
+
+    // the pair steps of solve() on the block
+    const double btol = kBlockGap * gap;
+    for (int steps = 0; m - M > btol && it < max_iter && steps < 100 * Q; ++steps) {
+      int i = 0;
+      while (!(upc[i] == 0.0 && bv[i] == m)) ++i;
+      const double* Ki = bk.data() + static_cast<std::size_t>(i) * Q;
+      const double kii = bkd[i];
+      const double best =
+          sk.svm_score(bv.data(), bkd.data(), Ki, lownc.data(), m, kii, kTau, q, sc.data());
+      if (!(best > 0.0)) break;
+      int j = 0;
+      while (sc[j] != best) ++j;
+      const double* Kj = bk.data() + static_cast<std::size_t>(j) * Q;
+      const double b = bv[i] - bv[j], e = kii + bkd[j] - 2.0 * Ki[j];
+      const double yi = y[B[i]], yj = y[B[j]], Ci = C[B[i]], Cj = C[B[j]];
+      const double ru = yi > 0.0 ? Ci - ba[i] : ba[i];
+      const double rl = yj > 0.0 ? ba[j] : Cj - ba[j];
+      double s = std::min(ru, rl);
+      if (e > 0.0) s = std::min(b / e, s);
+      if (s == ru) ba[i] = yi > 0.0 ? Ci : 0.0; else ba[i] += s * yi;
+      if (s == rl) ba[j] = yj > 0.0 ? 0.0 : Cj; else ba[j] -= s * yj;
+      flags(i);
+      flags(j);
+      m = -inf;
+      M = inf;
+      sk.svm_update(bv.data(), Ki, Kj, s, upc.data(), lowc.data(), q, &m, &M);
+      it += 1.0;
+    }
+
+    int nc = 0;
+    for (int u = 0; u < q; ++u) {
+      const int t = B[u];
+      if (ba[u] == a[t]) continue;
+      coef[nc] = (a[t] - ba[u]) * y[t];
+      chg[nc++] = t % n;
+      a[t] = ba[u];
+    }
+    if (nc == 0) break;      // no step possible: leave it to solve()
+    // as many rows at a time as the cache holds: the order of the additions,
+    // and so the result, is the same
+    std::fill(D.begin(), D.end(), 0.0);
+    for (int c = 0; c < nc; c += at_once) {
+      const int k = std::min(at_once, nc - c);
+      krows(chg.data() + c, k, rows.data());
+      sk.svm_add_rows(D.data(), rows.data(), coef.data() + c, k, n);
+    }
+    for (int c = 0; c < halves; ++c) {
+      double* v = V.data() + static_cast<std::size_t>(c) * n;
+      for (int r = 0; r < n; ++r) v[r] += D[r];
+    }
+    if (interruptible) Rcpp::checkUserInterrupt();
+  }
+  return it;
+}
+
+// The threads that pay in a fit with one machine: all of them when a single row
+// is enough work to share; else as many as the rows that a round of
+// block_phase() asks for together keep busy, when the phase runs; else one. The
+// rest of a round runs on the calling thread, and workers that wait slow it.
+int fit_threads(int n, int p, int halves, bool shrinking, int nthreads) {
+  if (nthreads <= 1 || KernelRows::worth_threads(n, p, 1)) return nthreads;
+  if (!has_block_phase(n, halves, shrinking)) return 1;
+  const double share = KernelRows::work(n, p, kBlockNew) / KernelRows::kPerThread;
+  const int most = std::min(nthreads, KernelRows::tasks(n, kBlockNew));
+  return share < most ? std::max(1, static_cast<int>(share)) : most;
+}
+
 // The solver. `halves` is 1 (classification) or 2 (regression); y, p, C have
 // halves * n entries.
 //
@@ -207,7 +473,8 @@ const double kTau = 1e-12;
 // rule holds on the active coordinates, viol is rebuilt for the others and
 // the rule is checked on all of them; if it fails, all become active again.
 // The solver therefore stops only when the rule of `stop_near` holds for
-// every coordinate, with or without shrinking.
+// every coordinate, with or without shrinking. With shrinking, a larger
+// problem starts with block_phase().
 SolveResult solve(const KernelRows& kr, int halves, const std::vector<double>& y,
                   const std::vector<double>& p, const std::vector<double>& C,
                   double tol, double max_iter, double cache_bytes, bool shrinking,
@@ -225,6 +492,36 @@ SolveResult solve(const KernelRows& kr, int halves, const std::vector<double>& y
   for (int r = 0; r < n; ++r) kd[r] = kr.diag(r);
 
   const double inf = std::numeric_limits<double>::infinity();
+  RowCache cache(n, cache_bytes);
+  std::vector<double> xbuf(std::max(1, kr.p)), bufi, bufj;
+  auto krow = [&](int r) -> const double* {
+    bool hit;
+    double* out = cache.get(r, hit);
+    if (!hit) kr.row(r, out, xbuf);
+    return out;
+  };
+  // k <= cache.capacity() rows at once: none of them evicts another, and the
+  // missing ones are computed together
+  std::vector<int> miss;
+  std::vector<double*> miss_out;
+  auto krows = [&](const int* r, int k, const double** out) {
+    miss.clear();
+    miss_out.clear();
+    for (int u = 0; u < k; ++u) {
+      bool hit;   // also true for a row that is already in `miss`
+      double* o = cache.get(r[u], hit);
+      if (!hit) { miss.push_back(r[u]); miss_out.push_back(o); }
+      out[u] = o;
+    }
+    if (!miss.empty())
+      kr.rows(miss.data(), static_cast<int>(miss.size()), miss_out.data(), xbuf);
+  };
+  if (max_iter <= 0.0) max_iter = std::max(1e7, 100.0 * L);
+  double it = 0.0;
+  if (has_block_phase(n, halves, shrinking))
+    it = block_phase(kr, halves, y, C, kd, tol, max_iter, interruptible, krows,
+                     cache.capacity(), a, V);
+
   // up / low (Lean: `up`, `low`) kept in step with a
   std::vector<unsigned char> isup(L), islow(L);
   // The active coordinates act[0 .. A), and for each its row, its viol and
@@ -259,14 +556,6 @@ SolveResult solve(const KernelRows& kr, int halves, const std::vector<double>& y
   for (int t = 0; t < L; ++t) { pos[t] = -1; set_flags(t); fill_slot(t, t); }
 
   const rr_simd::Kernels& sk = rr_simd::kernels();
-  RowCache cache(n, cache_bytes);
-  std::vector<double> xbuf(std::max(1, kr.p)), bufi, bufj;
-  auto krow = [&](int r) -> const double* {
-    bool hit;
-    double* out = cache.get(r, hit);
-    if (!hit) kr.row(r, out, xbuf);
-    return out;
-  };
   // A kernel row laid out like the active coordinates.
   const bool direct_ok = (halves == 1);
   auto compact = [&](const double* K, std::vector<double>& buf) -> const double* {
@@ -305,9 +594,8 @@ SolveResult solve(const KernelRows& kr, int halves, const std::vector<double>& y
     for (int t = 0; t < L; ++t) fill_slot(t, t);
   };
 
-  if (max_iter <= 0.0) max_iter = std::max(1e7, 100.0 * L);
   const double shrink_every = std::min(L, 1000);
-  double it = 0.0, next_shrink = shrink_every;
+  double next_shrink = it + shrink_every;
   double m, M;
   extremes(m, M);
   for (;;) {
@@ -504,6 +792,7 @@ Rcpp::List svm_fit_class_cpp(const Rcpp::NumericMatrix& X, const Rcpp::IntegerVe
       C[r] = Crow[idx[r]];
     }
     KernelRows kr(Xp, m, p, ks, inner);
+    if (has_block_phase(m, 1, shrinking)) kr.pack();
     SolveResult r = solve(kr, 1, y, pv, C, tol, max_iter, cache_bytes, shrinking, interruptible);
     PairFit& f = fits[q];
     for (int t = 0; t < m; ++t) {
@@ -527,10 +816,11 @@ Rcpp::List svm_fit_class_cpp(const Rcpp::NumericMatrix& X, const Rcpp::IntegerVe
     rr::BtPool pool(std::min(np, nthreads));
     pool.run(np, [&](int q) { fit_pair(q, nullptr, false); });
   } else {
-    // one machine: threads share the computation of a kernel row, when a
-    // row is long enough to be worth it
+    // one machine: threads share the computation of kernel rows, when those
+    // computed together are enough work
     std::unique_ptr<rr::BtPool> pool;
-    if (nthreads > 1 && KernelRows::worth_threads(n, p)) pool.reset(new rr::BtPool(nthreads));
+    const int nt = fit_threads(n, p, 1, shrinking, nthreads);
+    if (nt > 1) pool.reset(new rr::BtPool(nt));
     for (int q = 0; q < np; ++q) fit_pair(q, pool.get(), true);
   }
 
@@ -559,8 +849,10 @@ Rcpp::List svm_fit_reg_cpp(const Rcpp::NumericMatrix& X, const Rcpp::NumericVect
   const int n = X.nrow(), p = X.ncol();
   const KernelSpec ks = spec_from(ktype, gamma, coef0, degree);
   std::unique_ptr<rr::BtPool> pool;
-  if (nthreads > 1 && KernelRows::worth_threads(n, p)) pool.reset(new rr::BtPool(nthreads));
+  const int nt = fit_threads(n, p, 2, shrinking, nthreads);
+  if (nt > 1) pool.reset(new rr::BtPool(nt));
   KernelRows kr(X.begin(), n, p, ks, pool.get());
+  if (has_block_phase(n, 2, shrinking)) kr.pack();
   std::vector<double> y(2 * n), pv(2 * n), C(2 * n);
   for (int r = 0; r < n; ++r) {
     y[r] = 1.0; y[n + r] = -1.0;
@@ -597,6 +889,7 @@ Rcpp::NumericMatrix svm_decision_cpp(const Rcpp::NumericMatrix& Xnew,
   if (m == 0) return out;
   const KernelSpec ks = spec_from(ktype, gamma, coef0, degree);
   KernelRows kr(SV.begin(), ns, p, ks, nullptr);
+  if (m >= KernelRows::kPack) kr.pack();
   // rows of the new data, so that a task reads its row in one piece
   std::vector<double> Xr(static_cast<std::size_t>(m) * p);
   for (int k = 0; k < p; ++k)
@@ -606,16 +899,51 @@ Rcpp::NumericMatrix svm_decision_cpp(const Rcpp::NumericMatrix& Xnew,
   double* o = out.begin();
   const int block = 16;
   const int nb = (m + block - 1) / block;
+  // A group of rows goes through the support vectors together, a tile at a
+  // time; each sum runs over the support vectors in their order. A group of
+  // fewer than eight rows leaves the other sums unused.
+  const int group = KernelRows::kGroup, width = KernelRows::kTile;
+  static_assert(KernelRows::kTile % 8 == 0, "tile() writes whole panels");
+  static_assert(KernelRows::kGroup == 8, "svm_sums() takes eight rows");
   auto task = [&](int bi) {
-    std::vector<double> kv(std::max(1, ns));
-    for (int r = bi * block; r < std::min(m, (bi + 1) * block); ++r) {
-      kr.row_of(Xr.data() + static_cast<std::size_t>(r) * p, kv.data(), false);
-      for (int q = 0; q < nq; ++q) {
-        const double* c = cf + static_cast<std::size_t>(q) * ns;
-        double s = 0.0;
-        for (int j = 0; j < ns; ++j) s += c[j] * kv[j];
-        o[static_cast<std::size_t>(q) * m + r] = s + rho[q];
+    std::vector<double> kv(static_cast<std::size_t>(group) * width);
+    std::vector<double> sum(static_cast<std::size_t>(group) * nq);
+    double xs[KernelRows::kGroup];
+    double* ko[KernelRows::kGroup];
+    for (int u = 0; u < group; ++u) ko[u] = kv.data() + static_cast<std::size_t>(u) * width;
+    const int end = std::min(m, (bi + 1) * block);
+    for (int r = bi * block; r < end; r += group) {
+      const int k = std::min(group, end - r);
+      const double* x = Xr.data() + static_cast<std::size_t>(r) * p;
+      for (int u = 0; u < k; ++u) {
+        xs[u] = 0.0;
+        for (int c = 0; c < p; ++c) {
+          const double v = x[static_cast<std::size_t>(u) * p + c];
+          xs[u] += v * v;
+        }
       }
+      std::fill(sum.begin(), sum.end(), 0.0);
+      for (int lo = 0; lo < ns; lo += width) {
+        const int w = std::min(width, ns - lo);
+        kr.tile(x, xs, k, lo, w, ko);
+        if (k * nq < 4) {  // too few sums to pay for the eight lanes
+          for (int q = 0; q < nq; ++q) {
+            const double* c = cf + static_cast<std::size_t>(q) * ns + lo;
+            for (int u = 0; u < k; ++u) {
+              double s = sum[static_cast<std::size_t>(q) * group + u];
+              for (int j = 0; j < w; ++j) s += c[j] * ko[u][j];
+              sum[static_cast<std::size_t>(q) * group + u] = s;
+            }
+          }
+        } else {
+          rr_simd::kernels().svm_sums(ko, w, cf + lo, static_cast<std::size_t>(ns), nq,
+                                      sum.data());
+        }
+      }
+      for (int u = 0; u < k; ++u)
+        for (int q = 0; q < nq; ++q)
+          o[static_cast<std::size_t>(q) * m + r + u] =
+              sum[static_cast<std::size_t>(q) * group + u] + rho[q];
     }
   };
   if (nthreads > 1 && nb > 1) {

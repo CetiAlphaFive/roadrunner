@@ -321,6 +321,31 @@ test_that("every step keeps the point feasible and lowers the objective (smo_fea
   }
 })
 
+test_that("every step of the block phase is a step of the specification on a violating pair", {
+  # with shrinking and 1,000 coordinates or more the solver starts inside small
+  # blocks; stopping it after k and k + 1 steps shows step k + 1
+  for (kernel in c("rbf", "linear")) {
+    d <- rand_problem(61, n = 1000, kernel = kernel)
+    run <- function(k) qp(d$Q, d$p, d$y, d$C, tol = 1e-3, max_iter = k, shrinking = TRUE)
+    total <- run(0)
+    expect_true(total$converged)
+    for (k in unique(round(c(1:12, seq(20, total$iter - 2, length.out = 25))))) {
+      one <- run(k); two <- run(k + 1)
+      expect_equal(c(one$iter, two$iter), c(k, k + 1))
+      expect_true(spec_feas(d$y, d$C, two$alpha, tol = 1e-9))
+      expect_lt(two$obj, one$obj)                                       # smo_lt
+      moved <- which(one$alpha != two$alpha)
+      expect_length(moved, 2L)
+      v <- spec_viol(d$Q, d$p, d$y, one$alpha)
+      i <- moved[which.max(v[moved])]; j <- setdiff(moved, i)
+      expect_true(spec_up(d$y, d$C, one$alpha)[i] && spec_low(d$y, d$C, one$alpha)[j])
+      expect_gt(v[i], v[j])
+      expect_equal(two$alpha, spec_smo(d$Q, d$p, d$y, d$C, one$alpha, i, j), tolerance = 1e-9)
+      expect_equal(one$grad, spec_grad(d$Q, d$p, one$alpha), tolerance = 1e-9)
+    }
+  }
+})
+
 # ================== 3. the proved consequences, at the fit ====================
 
 test_that("at the stop: optimality up to tol, and the bound on the objective (stop_near)", {
