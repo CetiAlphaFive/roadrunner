@@ -266,7 +266,7 @@ Things that are true but not proved here:
 ## Out of scope
 
 * The golden-section search for `lambda`: its bracket (`L` from the effective
-  degrees of freedom, `U`), its stopping rule (`|S1 - S2| ≤ tol`), and whether
+  degrees of freedom, with a floor when `K` is singular, `U`), its stopping rule (`|S1 - S2| ≤ tol`), and whether
   it finds the global minimum of the leave-one-out loss (it need not: the loss
   is not unimodal in general). What is proved is that the loss it evaluates is
   the true leave-one-out error.

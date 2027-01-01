@@ -125,7 +125,9 @@
 #'   are any equal weights up to rounding. Not available with
 #'   `approx = "nystrom"`.
 #' @param L,U Optional lower / upper bracket for the lambda search.  If
-#'   `NULL`, defaults follow `KRLS::krls()`. With `approx = "nystrom"` they
+#'   `NULL`, defaults follow `KRLS::krls()`, except that `L` is at least
+#'   `1.5e-8` times the largest eigenvalue of a singular kernel matrix (one
+#'   with repeated rows, say): below that the fit is rounding error. With `approx = "nystrom"` they
 #'   bound its leave-one-out search in the same way.
 #' @param tol Tolerance for the lambda golden section.  Default `1e-6`
 #'   (fixed, independent of `n`; was `1e-3 * n` in earlier versions).
@@ -2463,6 +2465,12 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
 ## robustness across a wide range of eigenvalue scales.
 ## The smallest penalty L whose effective degrees of freedom, sum(d / (d + L)),
 ## do not exceed q: the lower end of the penalty search.
+##
+## It is not let below sqrt(eps) times the largest eigenvalue when K is singular
+## to that precision. The coefficients are (y - fit) / L: where repeated rows
+## keep y - fit away from zero they grow without bound as L falls, and K c and
+## the leave-one-out loss are then rounding error (of relative size eps / L).
+## With few distinct rows the degrees of freedom stay below q however small L is.
 .krls_lower_penalty <- function(dvals, q) {
   dof <- function(L) sum(dvals / (dvals + L))
   L <- .Machine$double.eps
@@ -2479,7 +2487,8 @@ predict.krls_rr <- function(object, newdata = NULL, se.fit = FALSE,
     }
     L <- hi
   }
-  L
+  floor <- sqrt(.Machine$double.eps) * max(dvals)
+  if (min(dvals) < floor) max(L, floor) else L
 }
 
 ## Leave-cluster-out (krls(cluster = )). `.krls_lco_prep()` puts the rows of

@@ -139,7 +139,9 @@ are any equal weights up to rounding. Not available with
 \code{approx = "nystrom"}.}
 
 \item{L, U}{Optional lower / upper bracket for the lambda search.  If
-\code{NULL}, defaults follow \code{KRLS::krls()}. With \code{approx = "nystrom"} they
+\code{NULL}, defaults follow \code{KRLS::krls()}, except that \code{L} is at least
+\code{1.5e-8} times the largest eigenvalue of a singular kernel matrix (one
+with repeated rows, say): below that the fit is rounding error. With \code{approx = "nystrom"} they
 bound its leave-one-out search in the same way.}
 
 \item{tol}{Tolerance for the lambda golden section.  Default \code{1e-6}
