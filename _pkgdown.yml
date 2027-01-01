@@ -28,6 +28,7 @@ articles:
   - learners/overview
   - learners/fields
   - learners/tuning
+  - learners/development
 - title: The learners
   desc: "One page each: something to play with, a plain explanation, real data, and sources."
   contents:
@@ -198,7 +199,7 @@ reference:
 
 navbar:
   structure:
-    left:  [learners, datasets, tuning, reference, news]
+    left:  [learners, datasets, tuning, development, reference, news]
     right: [search, github, lightswitch]
   components:
     datasets:
@@ -207,6 +208,9 @@ navbar:
     tuning:
       text: Tuning
       href: articles/learners/tuning.html
+    development:
+      text: Development
+      href: articles/learners/development.html
     learners:
       text: Learners
       menu:
