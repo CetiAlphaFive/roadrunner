@@ -48,7 +48,7 @@ pak::pak("CetiAlphaFive/roadrunner")
 
 ## Speed and accuracy against the reference packages
 
-<img src="man/figures/README-speed.png" alt="How many times faster each roadrunner learner fits than its reference package, one thread: classification on the left, regression on the right" width="100%" />
+<img src="man/figures/README-speed.png" alt="Dot plot of how many times faster each roadrunner learner fits than its reference package on one thread, for classification and regression" width="100%" />
 
 Each learner against the package it is usually compared with, on the same simulated data: one
 classification and one regression task, where the learner and its reference do both. In the
