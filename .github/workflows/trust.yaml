@@ -128,7 +128,7 @@ jobs:
           dependencies: '"hard"'
           extra-packages: local::.
       - name: Simulation-based calibration of bart()
-        run: Rscript dev/trust/bart_sbc.R 2000 4
+        run: Rscript dev/trust/bart_sbc.R 2000 4 $((GITHUB_RUN_NUMBER % 2000))
       - name: Random data
         if: always()
         run: Rscript dev/trust/fuzz.R 600 $((GITHUB_RUN_NUMBER * 10000 + 5000))

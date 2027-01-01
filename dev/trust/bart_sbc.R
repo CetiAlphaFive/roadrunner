@@ -83,7 +83,7 @@ one <- function(i, d, wrong = FALSE) {
     att <- c(att, list(list(type = "num", ncut = 1L, na = FALSE)))
   }
   arg <- list(x, n.trees = m, n.samples = L, n.burn = 2000L, n.thin = 100L, base = base,
-              power = power, proposal = d$proposal, nthreads = 1L, seed = i,
+              power = power, proposal = d$proposal, nthreads = 1L, seed = seed * 1e5 + i,
               family = d$family, encoding = if (d$native) "native" else "onehot",
               na.action = if (d$na) "na.learn" else "impute")
   if (gauss) {

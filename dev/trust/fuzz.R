@@ -109,7 +109,10 @@ check_one <- function(name, seed) {
     if (!identical(p1, L$predict(fit(4L), d$x))) bad <- c(bad, "threads")
     i <- sample.int(d$n, 3)
     a <- p1[i, , drop = FALSE]; b <- L$predict(f1, d$x[i, , drop = FALSE])
-    if (!isTRUE(all.equal(a, b, tolerance = 1e-10))) bad <- c(bad, "rows")
+    # Not to the last bit: the math library adds in another order for 3 rows than
+    # for all, and huge coefficients that cancel (separated classes, a krls()
+    # penalty near zero) magnify that. Measured against the largest prediction.
+    if (max(abs(a - b)) > 1e-7 * max(abs(p1), 1e-300)) bad <- c(bad, "rows")
     if (!all(is.finite(p1))) bad <- c(bad, "finite")
     else if (kind %in% L$prob && (min(p1) < 0 || max(p1) > 1 + 1e-12 ||
              (ncol(p1) > 1 && max(abs(rowSums(p1) - 1)) > 1e-8))) bad <- c(bad, "probability")
