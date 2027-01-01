@@ -3,6 +3,7 @@ destination: docs
 template:
   bootstrap: 5
   light-switch: true
+  math-rendering: katex
   bslib:
     primary: "#1f7fa8"
     base_font: {google: "Source Sans 3"}
@@ -17,7 +18,8 @@ home:
         title: Play with the learners
         text: >
           An interactive page for [every learner](articles/learners/overview.html),
-          and how they did on [56 datasets from 56 fields](articles/learners/fields.html).
+          how they did on [56 datasets from 56 fields](articles/learners/fields.html),
+          and [what tuning adds](articles/learners/tuning.html).
 
 articles:
 - title: Start here
@@ -25,6 +27,7 @@ articles:
   contents:
   - learners/overview
   - learners/fields
+  - learners/tuning
 - title: The learners
   desc: "One page each: something to play with, a plain explanation, real data, and sources."
   contents:
@@ -195,12 +198,15 @@ reference:
 
 navbar:
   structure:
-    left:  [learners, datasets, reference, news]
+    left:  [learners, datasets, tuning, reference, news]
     right: [search, github, lightswitch]
   components:
     datasets:
       text: Datasets
       href: articles/learners/fields.html
+    tuning:
+      text: Tuning
+      href: articles/learners/tuning.html
     learners:
       text: Learners
       menu:

@@ -9,25 +9,51 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("A sum of many tiny trees that never settles on one answer. It keeps drawing plausible ones, and how much they differ tells you how sure to be.")`
+`r lede("A sum of many tiny trees that never settles on one answer. It keeps drawing plausible ones, and how much they differ tells you how sure to be.",
+  "Bayesian additive regression trees (BART) model the regression function as a sum of trees under a prior that keeps each tree small. Markov chain Monte Carlo draws from the posterior, which gives point and interval estimates.")`
 
 ```{r, echo = FALSE}
 f <- bart(accel ~ times, crash, seed = 1)
 D <- predict(f, data.frame(times = grid), type = "draws"); D <- if (nrow(D) == length(grid)) t(D) else D
 widget("bart", crash_data(draws = lapply(round(seq(1, nrow(D), length.out = 40)), function(i) round(D[i, ], 1)),
   mean = colMeans(D), lo = apply(D, 2, quantile, 0.025), hi = apply(D, 2, quantile, 0.975)),
-  "Press play. Each curve is one plausible answer. Where they agree the model is sure; where they spread out it is not.")
+  c("Press play. Each curve is one plausible answer. Where they agree the model is sure; where they spread out it is not.",
+         "Forty draws of f from its posterior distribution. The pointwise 2.5% and 97.5% quantiles over all retained draws form the 95% credible band."))
 ```
 
-## How it works
+## How it works {data-tech="Model, prior and sampler"}
 
+::: plain
 The model is a sum of 200 small trees. A prior holds each one back, so no tree can explain much alone. The fit then walks around: it takes one tree at a time and proposes a small change, such as a new split or one fewer. Changes that suit the data are usually kept.
 
 After a warm-up, every pass gives one draw of the whole model. Average the draws for a prediction. Take the middle 95% for an interval.
+:::
 
-## Real data: trees about trees
+::: tech
+With $g(x; T, M)$ the step function defined by a binary tree $T$ with leaf values $M = (\mu_1, \dots, \mu_b)$,
 
+$$y_i = \sum_{j=1}^{m} g(x_i; T_j, M_j) + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}(0, \sigma^2), \qquad m = 200 .$$
+
+For a binary response, $\Pr(y = 1 \mid x) = \Phi\big( \sum_j g(x; T_j, M_j) \big)$, fitted with the latent normal variables of Albert and Chib.
+
+**Prior.** The response is rescaled to $[-\tfrac12, \tfrac12]$.
+
+- Trees: a node at depth $d$ splits with probability $0.95\,(1 + d)^{-2}$. Splitting variables and cut points are uniform.
+- Leaf values: $\mu \sim \mathcal{N}(0, \sigma_\mu^2)$ with $\sigma_\mu = 0.5 / (k \sqrt m)$ and $k = 2$, so that $f(x)$ lies within the observed range with prior probability of about 95%.
+- Error variance: $\sigma^2 \sim \nu \lambda / \chi^2_\nu$ with $\nu = 3$, and $\lambda$ set so that $\Pr(\sigma < \hat\sigma) = 0.9$ for a preliminary estimate $\hat\sigma$.
+
+**Sampler.** Bayesian backfitting: for each $j$ in turn, form the partial residuals $R_j = y - \sum_{k \ne j} g(x; T_k, M_k)$, update $T_j \mid R_j, \sigma$ by a Metropolis--Hastings step (grow, prune or change) with $M_j$ integrated out, then draw $M_j$ and, after all trees, $\sigma^2$ from their full conditionals. By default 100 burn-in sweeps precede 1,000 retained draws from one chain.
+:::
+
+## Real data: trees about trees {data-tech="Example: an allometric height curve"}
+
+::: plain
 The height of `r {data(ufc, package = "spuRs"); nrow(ufc)}` trees in an Idaho forest, from trunk width and species.
+:::
+
+::: tech
+Height of `r nrow(ufc)` trees in the Upper Flat Creek stand, Idaho, given diameter at breast height and species. Diameter at breast height is called `dbh.cm`. Posterior mean and 95% credible band for $f$:
+:::
 
 ```{r}
 library(roadrunner)
@@ -44,11 +70,23 @@ polygon(c(new$dbh.cm, rev(new$dbh.cm)), c(p[, 2], rev(p[, 3])), col = "#d0840033
 lines(new$dbh.cm, p[, 1], lwd = 3, col = 3)
 ```
 
+::: plain
 The band is narrow where there are many trees and wide for the few giants.
+:::
 
-## Real data: do the intervals keep their word?
+::: tech
+The band widens where the design is sparse. It covers $f(x)$, and not a new observation, whose interval would also include $\sigma^2$.
+:::
 
+## Real data: do the intervals keep their word? {data-tech="Example: coverage of predictive intervals"}
+
+::: plain
 If we ask for 90% intervals, about 90% of new cases should fall inside. Test it on concrete:
+:::
+
+::: tech
+Posterior predictive intervals at level 0.90 on 250 held-out batches of concrete. They integrate over $f$ and $\sigma$.
+:::
 
 ```{r}
 data(concrete, package = "modeldata")
@@ -63,23 +101,52 @@ c(inside = mean(truth >= p[, "lwr"] & truth <= p[, "upr"]),
   `typical error (MPa)` = sqrt(mean((p[, "fit"] - truth)^2)))
 ```
 
+::: plain
 `r round(100 * mean(truth >= p[, "lwr"] & truth <= p[, "upr"]))`% of the batches fell inside, close to what we asked for.
+:::
 
-## On every dataset we tried
+::: tech
+Empirical coverage is `r round(100 * mean(truth >= p[, "lwr"] & truth <= p[, "upr"]))`% against a nominal 90%. Coverage can fail if errors are far from normal or heteroskedastic.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against dbarts"}
 
 ```{r, echo = FALSE}
 scores("bart", "dbarts")
 ```
 
+::: plain
 Most of these fits kept 300 draws. Both packages draw at random, so small scatter is expected.
+:::
 
-## When to use it
+::: tech
+Most fits kept 300 draws. Both samplers target the same kind of posterior, so the scatter is mostly Monte Carlo error.
+:::
 
+```{r, echo = FALSE, results = "asis"}
+tuned("bart", "other priors and numbers of trees",
+      "`k`, `base`, `power` and the number of trees by cross-validation")
+```
+
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** small and medium data, honest uncertainty, and the effect of a treatment. It works well untuned.
 - **Look elsewhere** for very large data, where [`boosted_trees()`](boosted_trees.html) is quicker, or when you need a formula.
+:::
+
+::: tech
+- **Suited to** small and moderate $n$ where calibrated uncertainty matters, and to causal inference with heterogeneous effects, for which a flexible outcome model is needed.
+- **Consider alternatives** for large $n$ ([`boosted_trees()`](boosted_trees.html)). One chain gives a limited view of convergence: compare runs with different seeds before relying on tail quantiles.
+:::
 
 ## Sources
 
 - Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian additive regression trees. *Annals of Applied Statistics*, 4(1), 266--298. [doi:10.1214/09-AOAS285](https://doi.org/10.1214/09-AOAS285)
 - He, J. and Hahn, P. R. (2023). Stochastic tree ensembles for regularized nonlinear regression. *Journal of the American Statistical Association*, 118(541), 551--570. [doi:10.1080/01621459.2021.1942012](https://doi.org/10.1080/01621459.2021.1942012)
+
+::: tech
+- Albert, J. H. and Chib, S. (1993). Bayesian analysis of binary and polychotomous response data. *Journal of the American Statistical Association*, 88(422), 669--679. [doi:10.1080/01621459.1993.10476321](https://doi.org/10.1080/01621459.1993.10476321)
+:::
+
 - Help page: `?bart`

@@ -9,7 +9,8 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("Twenty questions with your data. One tree of yes-or-no questions that anybody can follow on paper.")`
+`r lede("Twenty questions with your data. One tree of yes-or-no questions that anybody can follow on paper.",
+  "Classification and regression trees (CART) partition the predictor space by recursive binary splits. cart() grows a classification tree with the Gini index and prunes it by cost complexity.")`
 
 ```{r, echo = FALSE}
 f <- cart(species ~ bill_length_mm + bill_depth_mm, penguins)
@@ -18,18 +19,41 @@ node <- function(id) { r <- fr[fr$node == id, ]; if (r$var == "<leaf>") return(l
   low <- grepl("^<", r$left); kids <- list(node(2 * id), node(2 * id + 1)); if (!low) kids <- rev(kids)
   list(v = as.integer(r$var == "bill_depth_mm"), cut = r$cut, l = kids[[1]], r = kids[[2]]) }
 widget("cart", penguin_data(tree = node(1), leaves = sum(fr$var == "<leaf>"), wrong = sum(fr$loss[fr$var == "<leaf>"])),
-       "Can you beat cart()? Click in the plot to cut a region in two, and sort the penguins with as few cuts as you can.")
+       c("Can you beat cart()? Click in the plot to cut a region in two, and sort the penguins with as few cuts as you can.",
+         "Grow a partition by hand: each click splits the rectangle under the pointer. Compare training misclassifications and number of leaves with those of cart()."))
 ```
 
-## How it works
+## How it works {data-tech="Algorithm"}
 
+::: plain
 Try every possible yes-or-no question about every column, and ask the one that leaves the two groups most pure. Then do the same inside each group, and keep going.
 
 A tree that keeps asking ends up memorising the data. So `cart()` cuts back every branch that does not improve the sorting by at least `cp`, a small share of the whole.
+:::
 
-## Real data: whose arrowhead is it?
+::: tech
+For a node $t$ with $n_t$ observations and class proportions $\hat p_{tk}$, the Gini impurity is $i(t) = 1 - \sum_k \hat p_{tk}^2$. Among all splits of $t$ into $t_L$ and $t_R$, the tree takes the one with the largest decrease
 
+$$\Delta = n_t\, i(t) - n_{t_L} i(t_L) - n_{t_R} i(t_R) .$$
+
+Numeric predictors split at $x_j < c$, and unordered factors into two sets of levels. Nodes with fewer than 20 observations are not split, and every leaf keeps at least 7.
+
+**Pruning.** With $R(T)$ the number of training errors of a subtree and $\lvert T \rvert$ its number of leaves, the retained tree minimises the cost-complexity criterion
+
+$$R_\alpha(T) = R(T) + \alpha \lvert T \rvert, \qquad \alpha = \texttt{cp} \cdot R(\text{root}),$$
+
+with `cp = 0.01` by default. Among minimisers the smallest tree is taken, up to rare differences in rpart's recursion that `cart()` follows. The prediction in a leaf is its vector of class proportions, and its majority class.
+:::
+
+## Real data: whose arrowhead is it? {data-tech="Example: a five-class typology"}
+
+::: plain
 Ninety-one stone points from Fort Hood, Texas, sorted by archaeologists into five types.
+:::
+
+::: tech
+Dart points from Fort Hood, Texas, in five archaeological types, described by six size measurements. One of the 91 has a missing value and is dropped.
+:::
 
 ```{r}
 library(roadrunner)
@@ -41,11 +65,23 @@ fit <- cart(Name ~ ., data = points)
 fit
 ```
 
+::: plain
 Each line is one question, and a star marks a final answer. Measure the width first, then the length of the haft (the part that was tied to the shaft).
+:::
 
-## Real data: who quits?
+::: tech
+Each row gives the split, node size, training errors, majority class and class proportions; an asterisk marks a terminal node. Maximum width is split first, then haft length.
+:::
 
+## Real data: who quits? {data-tech="Example: a weak signal and a majority class"}
+
+::: plain
 `r nrow(modeldata::attrition)` employees, 30 facts about each. IBM made this dataset up to teach with, so read it as an exercise.
+:::
+
+::: tech
+`r nrow(modeldata::attrition)` simulated employee records (IBM), 30 predictors, 400 held out. The positive class is rare.
+:::
 
 ```{r}
 data(attrition, package = "modeldata")
@@ -61,23 +97,52 @@ c(`always say no` = wrong("No"),
   forest          = wrong(predict(forest, attrition[test, ])$predictions))
 ```
 
+::: plain
 The single tree does worse than saying "nobody quits", because its deeper questions picked up noise. The forest does better than both. Lower accuracy is the price of a model you can read.
+:::
 
-## On every dataset we tried
+::: tech
+The pruned tree has a higher test error than the majority-class rule, so its splits do not generalise here. The forest, which averages over trees, does slightly better than the rule. With a class this unbalanced, a proper scoring rule would be more informative than the error rate.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against rpart"}
 
 ```{r, echo = FALSE}
 scores("cart", "rpart")
 ```
 
+::: plain
 On complete data `cart()` grows the same tree as rpart, so the dots sit on the line.
+:::
 
-## When to use it
+::: tech
+On complete data both grow the same tree, except for rare exact ties in the split criterion. Surrogate splits for missing values are not implemented in `cart()`.
+:::
 
+```{r, echo = FALSE, results = "asis"}
+tuned("cart", "other sizes of tree",
+      "`cp`, `minsplit` and `maxdepth` by cross-validation")
+```
+
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** rules people must follow by hand, and a first look at messy data with many factors.
 - **Look elsewhere** when accuracy matters most. A single tree jumps around when the data change a little; a [forest](frf.html) averages that away.
+:::
+
+::: tech
+- **Suited to** problems that need an explicit decision rule, and to describing interactions. Splits on numeric predictors are invariant to monotone transformations of them, apart from where between two values the cut falls.
+- **Consider alternatives** when prediction is the goal. Trees have high variance, which [`frf()`](frf.html) reduces by averaging.
+:::
 
 ## Sources
 
 - Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). *Classification and Regression Trees*. Wadsworth. [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470)
 - Penguins: Gorman, K. B., Williams, T. D. and Fraser, W. R. (2014). Ecological sexual dimorphism and environmental variability within a community of Antarctic penguins. *PLoS ONE*, 9(3), e90081. [doi:10.1371/journal.pone.0090081](https://doi.org/10.1371/journal.pone.0090081)
+
+::: tech
+- Therneau, T. and Atkinson, E. *An introduction to recursive partitioning using the rpart routines*. Vignette of the R package [rpart](https://cran.r-project.org/package=rpart).
+:::
+
 - Help page: `?cart`

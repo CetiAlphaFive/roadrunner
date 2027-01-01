@@ -105,3 +105,24 @@ table.table { width: auto; max-width: 100%; font-variant-numeric: tabular-nums; 
 .rr-widget p.rr-ask + .rr-note { margin-top: 0; }
 
 @media (max-width: 575px) { select.rr-find { flex: 1 1 8rem; min-width: 0; width: 8rem; } }
+
+/* the plain and the technical version of the text */
+:root:not([data-rr-view="technical"]) .tech, [data-rr-view="technical"] .plain { display: none !important; }
+.rr-tech { order: 1; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.1rem; margin: 0 0.8rem; min-height: 2.4rem; border: 0; background: none; color: var(--rr-ink); font: inherit; font-size: 0.95rem; white-space: nowrap; cursor: pointer; }
+.rr-tech i { position: relative; width: 2.3rem; height: 1.3rem; border-radius: 1rem; background: var(--rr-0); transition: background 0.15s; }
+.rr-tech i::after { content: ""; position: absolute; top: 0.17rem; left: 0.17rem; width: 0.96rem; height: 0.96rem; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.rr-tech[aria-checked="true"] i { background: var(--rr-1); } .rr-tech[aria-checked="true"] i::after { transform: translateX(1rem); }
+.rr-tech:focus-visible { outline: 3px solid var(--rr-2); outline-offset: 2px; border-radius: 6px; }
+.navbar .navbar-toggler { order: 2; } .navbar #navbar { order: 3; }
+@media (min-width: 992px) { .navbar #navbar { order: 0; } }
+@media (max-width: 400px) { .rr-tech { margin: 0 0.4rem; gap: 0.35rem; font-size: 0.88rem; } .navbar .nav-text { display: none; } }
+@media (prefers-reduced-motion: reduce) { .rr-tech i, .rr-tech i::after { transition: none; } }
+.katex { font-size: 1.1em; } .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; }
+.rr-row small { display: block; font-family: var(--bs-body-font-family); color: var(--rr-dim); line-height: 1.2; }
+@media (min-width: 576px) { [data-rr-view="technical"] .rr-row { grid-template-columns: 17rem 1fr 3.6rem; } }
+@media (max-width: 575px) { .rr-row small { display: none; } }
+.tech p:has(> .math.display) { max-width: none; }
+.katex-display > .katex { text-align: left; padding-left: 1.25rem; }
+@media (max-width: 575px) { .katex-display > .katex { padding-left: 0; } .katex-display { font-size: 0.93em; } }
+.rr-pt.rr-open { fill: none; stroke: var(--rr-dim); stroke-width: 1.3; } .rr-k0 { background: var(--rr-ink); opacity: 0.5; }
+@media (max-width: 575px) { main table.table { display: block; overflow-x: auto; font-size: 0.86rem; } main table.table :is(td, th) { padding: 0.4rem 0.45rem; } }

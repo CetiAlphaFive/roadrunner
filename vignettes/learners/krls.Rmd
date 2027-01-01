@@ -9,23 +9,59 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("Similar cases should have similar outcomes. krls() turns that one idea into a smooth surface, then tells you the effect of each column at every point.")`
+`r lede("Similar cases should have similar outcomes. krls() turns that one idea into a smooth surface, then tells you the effect of each column at every point.",
+  "Kernel regularized least squares fits a function in the reproducing kernel Hilbert space of a Gaussian kernel, with a squared-norm penalty. The solution is available in closed form, and so are its partial derivatives.")`
 
 ```{r, echo = FALSE}
 f <- krls(accel ~ times, crash)
 widget("krls", crash_data(sigma = f$sigma, lambda = f$lambda),
-       "The blue curve is the sum of the thin bumps, one per data point (every third is shown). Change their width and the penalty.")
+       c("The blue curve is the sum of the thin bumps, one per data point (every third is shown). Change their width and the penalty.",
+         "The fitted function is a kernel expansion; the thin curves are its terms (every third is shown). Vary the kernel bandwidth and the ridge penalty, and watch the leave-one-out error."))
 ```
 
-## How it works
+## How it works {data-tech="Model and estimator"}
 
+::: plain
 Put a bump on every data point and add the bumps up. Each bump's height is chosen so the sum passes near the data, and a penalty keeps the heights small so the curve stays smooth.
 
-Two settings matter. The *width* says how far similarity reaches, and `krls()` picks the one that spreads out the similarities the most. The *penalty* is set by leaving each point out in turn and predicting it from the rest. That sounds slow, but there is a formula that does it in one go.
+Two settings matter. The *width* says how far similarity reaches, and `krls()` takes it from the typical distance between the points. The *penalty* is set by leaving each point out in turn and predicting it from the rest. That sounds slow, but there is a formula that does it in one go.
+:::
 
-## Real data: poison along a river
+::: tech
+Predictors and response are standardised. With the Gaussian kernel
 
+$$k(x, x') = \exp\!\left( - \frac{\lVert x - x' \rVert^2}{\sigma} \right), \qquad f(x) = \sum_{i=1}^{n} c_i\, k(x, x_i), \qquad K_{ij} = k(x_i, x_j),$$
+
+the coefficients solve a ridge problem in the norm of the function space:
+
+$$\hat c = \operatorname*{arg\,min}_{c}\; \lVert y - K c \rVert_2^2 + \lambda\, c^\top K c = (K + \lambda I)^{-1} y .$$
+
+The same $\hat f$ is the posterior mean of a Gaussian process with covariance $k$ and noise variance $\lambda$.
+
+**Bandwidth.** $\sigma = \sqrt{p \cdot \operatorname{median}_{i<j} \lVert x_i - x_j \rVert^2}$, unless given.
+
+**Penalty.** $\lambda$ minimises the sum of squared leave-one-out residuals, which needs no refitting. With $G = K + \lambda I$,
+
+$$\mathrm{LOO}(\lambda) = \sum_{i=1}^{n} \left( \frac{\hat c_i}{(G^{-1})_{ii}} \right)^{2} .$$
+
+**Marginal effects.** The derivative of the fit is explicit at every observation,
+
+$$\frac{\partial \hat f}{\partial x_j}(x_i) = - \frac{2}{\sigma} \sum_{l=1}^{n} \hat c_l\, K_{il}\, (x_{ij} - x_{lj}),$$
+
+and `krls()` reports it on the original scale, with averages and their standard errors. For a binary predictor it reports the first difference.
+
+One eigendecomposition of $K$ serves every $\lambda$, at a cost of $O(n^3)$.
+:::
+
+## Real data: poison along a river {data-tech="Example: spatial interpolation of zinc"}
+
+::: plain
 The river Meuse left zinc on its flood plain. Soil was sampled at 155 places; `krls()` fills in the map.
+:::
+
+::: tech
+Topsoil zinc at 155 locations on the Meuse flood plain. A surface for log zinc on the two map coordinates, with a pointwise standard error:
+:::
 
 ```{r}
 library(roadrunner)
@@ -50,11 +86,23 @@ points(y ~ x, meuse, cex = sqrt(meuse$zinc) / 25, pch = 1)
 title("Zinc in the soil: darker is more, circles are samples", cex.main = 1)
 ```
 
+::: plain
 The dark band follows the river bank on the west side.
+:::
 
-## Real data: what goes with infant deaths?
+::: tech
+Concentrations peak along the river bank on the west side. Cells more than 250 m from any sample are left blank.
+:::
 
+## Real data: what goes with infant deaths? {data-tech="Example: pointwise marginal effects"}
+
+::: plain
 Hainmueller and Hazlett built this method for social science, where the question is usually "how much does this matter, and for whom?"
+:::
+
+::: tech
+Hainmueller and Hazlett proposed the method for applied social science, where marginal effects and their heterogeneity are the estimands.
+:::
 
 ```{r}
 un <- na.omit(carData::UN)
@@ -62,7 +110,13 @@ fit <- krls(infantMortality ~ ppgdp + fertility + pctUrban, data = un)
 fit$avgderivatives
 ```
 
+::: plain
 Those are averages. The effect of income differs from country to country:
+:::
+
+::: tech
+These are sample averages of the pointwise derivatives. The derivatives with respect to income vary with its level:
+:::
 
 ```{r, echo = FALSE, fig.alt = "An extra 1,000 dollars goes with fewer infant deaths in most countries, most of all at middle incomes, and makes no difference in rich ones."}
 plot(un$ppgdp, 1000 * fit$derivatives[, "ppgdp"], log = "x", col = 2,
@@ -70,22 +124,51 @@ plot(un$ppgdp, 1000 * fit$derivatives[, "ppgdp"], log = "x", col = 2,
 abline(h = 0, lty = 2)
 ```
 
+::: plain
 Each dot is a country. In rich countries, extra income no longer goes with fewer infant deaths. The pull is strongest around the middle, and among the poorest countries it varies a lot.
+:::
 
-## On every dataset we tried
+::: tech
+The estimated derivative is near zero at high incomes, largest in size in the middle of the distribution, and dispersed among the poorest countries. These are features of a conditional mean and not causal effects.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against KRLS"}
 
 ```{r, echo = FALSE}
 scores("krls", "KRLS")
 ```
 
+::: plain
 These are the datasets with at most 250 rows to learn from, because the original package gets slow beyond that. The two use the same method, but choose the width in slightly different ways.
+:::
 
-## When to use it
+::: tech
+Datasets with at most 250 training rows, since the reference implementation scales poorly. The estimator is the same; the bandwidth rule differs: KRLS 1.7 chooses the $\sigma$ that maximises the variance of the entries of $K$.
+:::
 
+```{r, echo = FALSE, results = "asis"}
+tuned("krls", "other widths, also a separate one for each column",
+      "the bandwidth $\\sigma$ and the strength of per-predictor bandwidths, on the leave-one-out error for a numeric response; $\\lambda$ is found within each trial")
+```
+
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** smooth relationships, a few dozen columns, and effects that differ between cases.
 - **Look elsewhere** for big data, since work grows with the cube of the rows. Use `approx = "nystrom"`, or a [forest](frf.html).
+:::
+
+::: tech
+- **Suited to** smooth regression functions in moderate dimension with $n$ up to a few thousand, and to estimating average and heterogeneous partial effects.
+- **Consider alternatives** for large $n$: `approx = "nystrom"` replaces $K$ by a low-rank approximation, without marginal effects. An isotropic kernel degrades with many irrelevant predictors; compare [`frf()`](frf.html).
+:::
 
 ## Sources
 
 - Hainmueller, J. and Hazlett, C. (2014). Kernel regularized least squares: reducing misspecification bias with a flexible and interpretable machine learning approach. *Political Analysis*, 22(2), 143--168. [doi:10.1093/pan/mpt019](https://doi.org/10.1093/pan/mpt019)
+
+::: tech
+- Kimeldorf, G. S. and Wahba, G. (1970). A correspondence between Bayesian estimation on stochastic processes and smoothing by splines. *Annals of Mathematical Statistics*, 41(2), 495--502. [doi:10.1214/aoms/1177697089](https://doi.org/10.1214/aoms/1177697089)
+:::
+
 - Help page: `?krls`

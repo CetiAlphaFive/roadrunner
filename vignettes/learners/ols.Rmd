@@ -9,7 +9,8 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("Draw the straight line that comes closest to the points. It is the oldest tool here, the fastest, and the one to beat.")`
+`r lede("Draw the straight line that comes closest to the points. It is the oldest tool here, the fastest, and the one to beat.",
+  "Ordinary least squares estimates the coefficients of a linear model by minimising the residual sum of squares. ols() reports classical and heteroskedasticity-consistent (HC0 to HC3) standard errors.")`
 
 ```{r, echo = FALSE}
 set.seed(54)
@@ -17,18 +18,45 @@ g <- HistData::GaltonFamilies
 i <- sample(nrow(g), 16)
 widget("ols", list(x = g$midparentHeight[i], y = g$childHeight[i], xl = "average height of the parents (inches)",
                    yl = "Height of the child (inches)"),
-       "Drag a point. The line moves to keep the total area of the squares as small as it can.")
+       c("Drag a point. The line moves to keep the total area of the squares as small as it can.",
+         "Drag an observation. The line is the least-squares fit, and the area of each square is a squared residual."))
 ```
 
-## How it works
+## How it works {data-tech="Model and estimator"}
 
+::: plain
 Every line misses each point by some amount. Square those misses, add them up, and pick the line with the smallest total. With several columns the line becomes a flat surface, and each coefficient says how much the outcome changes when that column goes up by one and the others stay put.
 
 Squaring makes big misses count far more than small ones. That is why one point, dragged far enough, can pull the whole line towards it.
+:::
 
-## Real data: where "regression" got its name
+::: tech
+For responses $y_i$ and predictor rows $x_i \in \mathbb{R}^p$ (the intercept included),
 
+$$y_i = x_i^\top \beta + \varepsilon_i, \qquad \mathbb{E}[\varepsilon_i \mid x_i] = 0 .$$
+
+With observation weights $w_i$ (all equal to one by default) and $W = \operatorname{diag}(w)$, the estimator is
+
+$$\hat\beta = \operatorname*{arg\,min}_{\beta} \sum_{i=1}^{n} w_i \,(y_i - x_i^\top \beta)^2 = (X^\top W X)^{-1} X^\top W y .$$
+
+Under homoskedastic errors, $\operatorname{Var}(\hat\beta \mid X) = \sigma^2 (X^\top W X)^{-1}$ with $\hat\sigma^2 = \mathrm{RSS}/(n-p)$. Without that assumption, the unweighted sandwich estimator HC3 is
+
+$$\widehat{\operatorname{Var}}_{\mathrm{HC3}}(\hat\beta) = (X^\top X)^{-1} \Big[ \sum_{i=1}^{n} \frac{e_i^2}{(1-h_i)^2}\, x_i x_i^\top \Big] (X^\top X)^{-1},$$
+
+where $e_i$ is the residual and $h_i = x_i^\top (X^\top X)^{-1} x_i$ the leverage.
+
+**Computation.** Normal equations with one step of iterative refinement for a well-conditioned design, and a Householder QR factorisation otherwise. A rank-deficient design is an error unless `singular.ok = TRUE`.
+:::
+
+## Real data: where "regression" got its name {data-tech="Example: regression to the mean"}
+
+::: plain
 In the 1880s Francis Galton measured `r nrow(g)` adult children and their parents. Tall parents had tall children, but less extreme than themselves. He called it regression towards mediocrity, and the name stuck to the method.
+:::
+
+::: tech
+Galton's data on `r nrow(g)` adult children. Regressing adult height on mid-parental height gives a slope below one: the conditional mean lies closer to the population mean than the parents do.
+:::
 
 ```{r}
 library(roadrunner)
@@ -42,7 +70,13 @@ summary(fit)
 b <- coef(fit)
 ```
 
+::: plain
 An extra inch of parents goes with `r round(b[["midparentHeight"]], 2)` inches of child, not a full inch. Sons are about `r round(b[["gendermale"]], 1)` inches taller than daughters.
+:::
+
+::: tech
+The estimated slope on mid-parental height is `r round(b[["midparentHeight"]], 2)`. Holding it fixed, the male minus female contrast is `r round(b[["gendermale"]], 1)` inches. Siblings share a family, so the errors are not independent and these classical standard errors are likely too small.
+:::
 
 ```{r, echo = FALSE, fig.alt = "Child height against parent height, with separate lines for sons and daughters."}
 d <- GaltonFamilies
@@ -55,9 +89,15 @@ for (g in c("male", "female")) {
 legend("topleft", c("sons", "daughters"), pch = 16, col = 2:3, bty = "n")
 ```
 
-## Real data: when the spread is uneven
+## Real data: when the spread is uneven {data-tech="Example: heteroskedasticity-consistent inference"}
 
+::: plain
 Countries where women have more children also lose more infants. Where families are small, countries look alike; where they are large, countries differ a lot. The usual standard errors assume equal spread everywhere. Robust ones do not.
+:::
+
+::: tech
+The residual variance of infant mortality rises with fertility, so the classical variance estimator is inconsistent. HC3 is consistent under heteroskedasticity of unknown form.
+:::
 
 ```{r}
 un <- na.omit(carData::UN)
@@ -71,23 +111,47 @@ summary(fit, robust = "HC3")$coefficients
 se <- c(summary(fit)$coefficients["fertility", 2], summary(fit, robust = "HC3")$coefficients["fertility", 2])
 ```
 
+::: plain
 The estimate is the same. The honest standard error is `r round(100 * (se[2] / se[1] - 1))`% larger.
+:::
 
-## On every dataset we tried
+::: tech
+The point estimate is unaffected. The HC3 standard error of the slope is `r round(100 * (se[2] / se[1] - 1))`% larger than the classical one.
+:::
+
+## On every dataset we tried {data-tech="Benchmark against stats::lm()"}
 
 ```{r, echo = FALSE}
 scores("ols", "lm()")
 ```
 
+::: plain
 The dots sit on the line because the answer is exact: `ols()` and `lm()` solve the same problem. The difference is time.
+:::
 
-## When to use it
+::: tech
+Both functions solve the same problem, so the errors agree up to numerical precision.
+:::
 
+## When to use it {data-tech="Scope and alternatives"}
+
+::: plain
 - **Good for** clear effects you can explain, quick baselines, and small data.
 - **Look elsewhere** when the pattern bends ([`ares()`](ares.html), [`bgam()`](bgam.html)) or when you have nearly as many columns as rows ([`ridge()` and `lasso()`](enet.html)).
+:::
+
+::: tech
+- **Suited to** inference on the coefficients of a linear conditional mean, or of its best linear approximation.
+- **Consider alternatives** when the conditional mean is nonlinear ([`ares()`](ares.html), [`bgam()`](bgam.html)), or when $p/n$ is not small and the variance of $\hat\beta$ dominates ([`ridge()`, `lasso()`](enet.html)).
+:::
 
 ## Sources
 
 - Galton, F. (1886). Regression towards mediocrity in hereditary stature. *Journal of the Anthropological Institute*, 15, 246--263. [doi:10.2307/2841583](https://doi.org/10.2307/2841583)
 - White, H. (1980). A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. *Econometrica*, 48(4), 817--838. [doi:10.2307/1912934](https://doi.org/10.2307/1912934)
+
+::: tech
+- MacKinnon, J. G. and White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. *Journal of Econometrics*, 29(3), 305--325. [doi:10.1016/0304-4076(85)90158-7](https://doi.org/10.1016/0304-4076(85)90158-7)
+:::
+
 - Help page: `?ols`
