@@ -18,6 +18,7 @@
     overview: ["All learners, formally", "The learners", "Estimators, definitions and how to choose among them."],
     fields: [null, "Benchmark on 56 datasets", "Out-of-sample error of every learner on one dataset from each of 56 fields."],
     tuning: [null, "Hyperparameter tuning: rr_tune()", "Bayesian optimisation of the settings, and held-out results on 60 datasets."],
+    development: [null, "Development and verification", "Reference sources, formal verification, stress tests and limitations."],
     ols: ["ols(): ordinary least squares", "Ordinary least squares: ols()", "Linear projection with classical and heteroskedasticity-consistent standard errors."],
     logreg: ["logreg(): binary logistic regression", "Binary logistic regression: logreg()", "Bernoulli maximum likelihood with a logit link, by Fisher scoring."],
     enet: ["ridge(), lasso(), enet(): penalised regression", "Ridge, lasso and elastic-net regression: ridge(), lasso(), enet()", "Least squares and generalised linear models under L1 and L2 penalties."],

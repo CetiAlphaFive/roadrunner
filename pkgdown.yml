@@ -8,6 +8,7 @@ articles:
   learners/bgam: learners/bgam.html
   learners/boosted_trees: learners/boosted_trees.html
   learners/cart: learners/cart.html
+  learners/development: learners/development.html
   learners/enet: learners/enet.html
   learners/ferns: learners/ferns.html
   learners/fields: learners/fields.html
@@ -21,7 +22,7 @@ articles:
   learners/overview: learners/overview.html
   learners/plda: learners/plda.html
   learners/tuning: learners/tuning.html
-last_built: 2027-01-01T11:57Z
+last_built: 2027-01-01T12:06Z
 urls:
   reference: https://cetialphafive.github.io/roadrunner/reference
   article: https://cetialphafive.github.io/roadrunner/articles

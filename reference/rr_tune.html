@@ -50,6 +50,7 @@ C++; see rr_tune_control() for the methods."></head><body>
   </ul></li>
 <li class="nav-item"><a class="nav-link" href="../articles/learners/fields.html">Datasets</a></li>
 <li class="nav-item"><a class="nav-link" href="../articles/learners/tuning.html">Tuning</a></li>
+<li class="nav-item"><a class="nav-link" href="../articles/learners/development.html">Development</a></li>
 <li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
@@ -231,7 +232,7 @@ the tuned model, use rows the search has not seen.</p>
 <span class="r-in"><span><span class="va">y</span> <span class="op">&lt;-</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">1</span><span class="op">]</span> <span class="op">*</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">2</span><span class="op">]</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/base/Trig.html" class="external-link">sin</a></span><span class="op">(</span><span class="fl">2</span> <span class="op">*</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">3</span><span class="op">]</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">300</span>, sd <span class="op">=</span> <span class="fl">0.3</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">tn</span> <span class="op">&lt;-</span> <span class="fu">rr_tune</span><span class="op">(</span><span class="st">"ares"</span>, <span class="va">x</span>, <span class="va">y</span>, trials <span class="op">=</span> <span class="fl">15</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">tn</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Tuned ares(): 15 trials (gp), 0 s</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Tuned ares(): 15 trials (gp), 0.1 s</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   rmse: 0.89379 (defaults: 1.2236), 5-fold cross-validation</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   degree = 2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   penalty = 1</span>

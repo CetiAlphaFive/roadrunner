@@ -17,6 +17,11 @@
 
   What tune = TRUE gained, and lost, on 60 real datasets.
 
+- [Development](https://cetialphafive.github.io/roadrunner/articles/learners/development.md):
+
+  How roadrunner is built and checked, and why you can trust its
+  answers.
+
 ### The learners
 
 One page each: something to play with, a plain explanation, real data,
