@@ -18,7 +18,7 @@ rr_tune(
 }
 \arguments{
 \item{learner}{Name of a learner: \code{"boosted_trees"}, \code{"frf"}, \code{"bart"}, \code{"ares"},
-\code{"krls"}, \code{"bgam"}, \code{"enet"}, \code{"plda"}, \code{"cart"} or \code{"ferns"}. Or your own model: a list
+\code{"krls"}, \code{"bgam"}, \code{"enet"}, \code{"plda"}, \code{"cart"}, \code{"ferns"}, \code{"mlp"} or \code{"svm"}. Or your own model: a list
 with functions \code{fit(x, y, weights, ...)}, which gets the settings as further arguments,
 and \code{predict(object, newdata)}, which returns numbers, probabilities of the second
 class, or a matrix of class probabilities; it needs a \code{space}.}
@@ -93,6 +93,13 @@ which it does only for a loss at least 5\% lower. \code{squares = FALSE} and
 than 5,000 columns or 20 million values. The search uses \code{thresh = 1e-5} unless you give
 \code{thresh}. With three or more classes a relaxed fit refits at most one coefficient per 10
 rows (\code{maxp}), unless you give \code{relax} or \code{maxp}.
+
+\code{mlp} searches the width of one hidden layer, \code{alpha} and the activation (relu or tanh).
+\code{svm} searches \code{cost}, the kernel's \code{gamma} and, for a numeric response, \code{epsilon}. Its
+classes are scored by the error rate, since a support vector machine gives no
+probabilities; with two classes and \code{probability = TRUE} (or a metric that needs
+probabilities) they are scored by the probabilities of \code{\link[=svm]{svm()}}'s fitted curve, which
+costs about four more fits for each fit.
 
 During the search \code{frf} grows at most 250 trees and \code{bart} keeps at most 300 draws. The
 final fit uses the numbers you asked for, or the defaults.

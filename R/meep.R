@@ -71,8 +71,8 @@
 # ----------------------------------------------------------------------------
 .meep_registry <- function() {
   tok <- c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart",
-           "boosted_trees", "enet", "lasso", "ridge", "tabpfn", "forest",
-           "BART")
+           "boosted_trees", "enet", "lasso", "ridge", "mlp", "svm", "tabpfn",
+           "forest", "BART")
   # One named row per learner; the columns are read off in `tok` order, so a
   # row can not slip against its name.
   row <- function(gaussian, binomial, weights_gaussian, weights_binomial,
@@ -98,6 +98,8 @@
     enet   = enet_row,
     lasso  = enet_row,
     ridge  = enet_row,
+    mlp    = row(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, NA_character_, FALSE),
+    svm    = row(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, NA_character_, FALSE),
     tabpfn = row(TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, "tabpfn", FALSE),
     forest = row(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, "ranger", FALSE,
                  channel = "extra.learners"),
@@ -174,10 +176,10 @@
        drop_spec = drop_spec, reason = reason)
 }
 
-# The seven learner names that resolve through the registry rather than the
+# The learner names that resolve through the registry rather than the
 # legacy `match.arg()` list.
 .meep_new_learner_names <- c("frf", "bart", "boosted_trees", "enet", "lasso",
-                             "ridge", "tabpfn")
+                             "ridge", "mlp", "svm", "tabpfn")
 
 #' List the learners `meep()` can use and what each can take
 #'
@@ -600,7 +602,8 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
                                 frf_args = list(), boosted_trees_args = list(),
                                 enet_args = list(), tabpfn_args = list(),
                                 seed = NULL, nthreads = NULL,
-                                bart_plan = NULL) {
+                                bart_plan = NULL,
+                                mlp_args = list(), svm_args = list()) {
   # Front-end defaults shared by the adapters that run behind a na.action /
   # encoding front end (bart, enet): meep's value unless the user's own
   # `*_args` already names the argument.
@@ -996,6 +999,44 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
   spec_list$enet  <- enet_adapter()
   spec_list$lasso <- enet_adapter(1)
   spec_list$ridge <- enet_adapter(0)
+  # mlp(): a neural network for both families. It fills or drops missing values
+  # and expands factors itself.
+  spec_list$mlp <- list(
+    fit = function(X, y, family, weights, hp) {
+      base <- list(x = X, y = y, family = family)
+      if (!is.null(weights)) base$weights <- weights
+      user <- as.list(mlp_args)
+      user <- utils::modifyList(user[setdiff(names(user), c("x", "y", "family", "weights"))],
+                                as.list(hp))
+      do.call(mlp, c(base, seed_default(user), thread_default(user, "nthreads"),
+                     if (!("na.action" %in% names(user))) list(na.action = na.action),
+                     user))
+    },
+    predict = function(model, newX, family) {
+      as.numeric(predict(model, newX, type = "response"))
+    }
+  )
+  # svm(): regression for a continuous nuisance; for a binary one the two-class
+  # machine with class probabilities (Platt scaling, `probability = TRUE`).
+  spec_list$svm <- list(
+    fit = function(X, y, family, weights, hp) {
+      binom <- identical(family, "binomial")
+      base <- list(x = X, y = if (binom) factor(y, levels = c(0, 1)) else y)
+      if (binom) base$probability <- TRUE
+      if (!is.null(weights)) base$weights <- weights
+      user <- as.list(svm_args)
+      user <- utils::modifyList(user[setdiff(names(user), c("x", "y", "probability", "weights"))],
+                                as.list(hp))
+      do.call(svm, c(base, thread_default(user, "nthreads"),
+                     if (!("na.action" %in% names(user))) list(na.action = na.action),
+                     user))
+    },
+    predict = function(model, newX, family) {
+      if (identical(family, "binomial"))
+        as.numeric(predict(model, newX, type = "prob")[, "1"])
+      else as.numeric(predict(model, newX))
+    }
+  )
   spec_list$tabpfn <- list(
     fit = function(X, y, family, weights, hp) {
       xx <- as.data.frame(X)
@@ -1304,7 +1345,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' and `lambda` by cross-validation, as they do on their own (with `cluster`, in folds of whole
 #' clusters); the others are not tuned.
 #' With `tune.control` every learner that has settings is tuned by [rr_tune()], also
-#' `frf`, `bart`, `boosted_trees` and `enet`: once per family of nuisance on all rows
+#' `frf`, `bart`, `boosted_trees`, `enet`, `mlp` and `svm`: once per family of nuisance on all rows
 #' (`"once"`), or separately in every fold (`"per_fold"`). Arguments in a learner's `*_args`
 #' stay fixed, `cluster` and `weights` are respected, and the searches are returned in
 #' `$tuning` (with `"once"`). Example:
@@ -1386,7 +1427,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #' Besides `"ares"`, `"krls"`, `"ols"`, `"logreg"`, `"plda"` and `"bgam"`,
 #' `learners` accepts `"frf"` ([frf()]), `"bart"` ([bart()]),
 #' `"boosted_trees"` ([boosted_trees()]), `"enet"`, `"lasso"` and `"ridge"`
-#' ([enet()] with its default `alpha`, `alpha = 1` and `alpha = 0`) and
+#' ([enet()] with its default `alpha`, `alpha = 1` and `alpha = 0`), `"mlp"`
+#' ([mlp()], a neural network), `"svm"` ([svm()], a support vector machine:
+#' regression for a continuous nuisance, and for a binary one the two-class
+#' machine with `probability = TRUE`, which costs five more fits each time) and
 #' `"tabpfn"` (the CRAN package \pkg{tabpfn}; it needs a Python environment with the
 #' TabPFN model, see `?tabpfn::tab_pfn`, and is slow per fit, has no
 #' observation weights and CPU row limits -- 5,000 rows on CPU for TabPFN
@@ -1576,7 +1620,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   fold (see `cluster`).
 #' @param learners Character subset of `c("ares", "krls", "ols",
 #'   "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet",
-#'   "lasso", "ridge", "tabpfn")` (see *Learners by name*), or a named list of adapter closures
+#'   "lasso", "ridge", "mlp", "svm", "tabpfn")` (see *Learners by name*), or a named list of adapter closures
 #'   (extensibility hook). The default is
 #'   `c("ares", "krls", "ols", "logreg", "plda")`; `"bgam"` is opt-in.
 #'   `ares` and `krls` are family-agnostic and apply to every nuisance.
@@ -1749,6 +1793,10 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   nuisances). The adapter owns `x`, `y`, `family` and `weights`, and for
 #'   `"lasso"` and `"ridge"` also `alpha` (1 and 0); an `alpha` given here
 #'   applies to `"enet"` only.
+#' @param mlp_args A named list of extra arguments spliced into every [mlp()]
+#'   call. The adapter owns `x`, `y`, `family` and `weights`.
+#' @param svm_args A named list of extra arguments spliced into every [svm()]
+#'   call. The adapter owns `x`, `y`, `weights` and `probability`.
 #' @param tabpfn_args A named list of extra arguments spliced into the
 #'   `tabpfn::tab_pfn()` call (the adapter owns `x` and `y`). When it has no
 #'   `control` element and `seed` is set, `control =
@@ -1760,7 +1808,7 @@ build_folds <- function(n, K, cluster = NULL, seed = NULL) {
 #'   nuisances*.
 #' @param final_fit `"lazy"` (default) or `"eager"`; see *Eager final fit*.
 #' @param tune.control `TRUE`, the name of a search method, or [rr_tune_control()], to tune
-#'   `ares`, `krls`, `plda`, `bgam`, `frf`, `bart`, `boosted_trees` and `enet` with
+#'   `ares`, `krls`, `plda`, `bgam`, `frf`, `bart`, `boosted_trees`, `enet`, `mlp` and `svm` with
 #'   [rr_tune()]; see *Tuning*. `NULL` (default): only `ares` and `krls` that way.
 #' @param ... Currently unused; reserved.
 #'
@@ -1845,6 +1893,8 @@ meep <- function(X, y, treatment = NULL,
                  boosted_trees_args = list(),
                  enet_args = list(),
                  tabpfn_args = list(),
+                 mlp_args = list(),
+                 svm_args = list(),
                  nuisances = NULL,
                  final_fit = c("lazy", "eager"),
                  tune.control = NULL,
@@ -1880,6 +1930,8 @@ meep <- function(X, y, treatment = NULL,
     if (is.null(frf_args[["num.threads"]])) frf_args[["num.threads"]] <- nthreads
     boosted_trees_args <- with_threads(boosted_trees_args)
     enet_args          <- with_threads(enet_args)
+    mlp_args           <- with_threads(mlp_args)
+    svm_args           <- with_threads(svm_args)
     if (is.character(learners) && "bart" %in% learners)
       bart_args <- with_threads(bart_args)
   }
@@ -2041,7 +2093,8 @@ meep <- function(X, y, treatment = NULL,
                                      enet_args = enet_args,
                                      tabpfn_args = tabpfn_args,
                                      seed = seed, nthreads = nthreads,
-                                     bart_plan = bart_plan)
+                                     bart_plan = bart_plan,
+                                     mlp_args = mlp_args, svm_args = svm_args)
     # Append the opt-in external learners (deduped, extras after built-ins).
     learner_names <- unique(c(learners, extra_resolved))
     # roadrunner's bart() lives under an internal key; the legacy key "bart"
@@ -2848,7 +2901,8 @@ meep <- function(X, y, treatment = NULL,
 
 # ---- tune.control: the learners' own `tune` argument, reached through the adapters --------
 
-.meep_tunable <- c("ares", "krls", "plda", "bgam", "frf", "bart", "boosted_trees", "enet")
+.meep_tunable <- c("ares", "krls", "plda", "bgam", "frf", "bart", "boosted_trees", "enet",
+                   "mlp", "svm")
 
 # The settings that make a learner tune itself.
 .meep_tune_hp <- function(control, cluster = NULL, search_only = FALSE) {

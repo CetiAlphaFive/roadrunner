@@ -16,12 +16,12 @@ lr_meep <- function(X, y, ...) {
                         nthreads = 1, ...))
 }
 
-test_that("the registry has 15 tokens with lasso and ridge after enet", {
+test_that("the registry has 17 tokens with lasso and ridge after enet", {
   reg <- .meep_registry()
   expect_identical(reg$learner, c("ares", "krls", "ols", "logreg", "plda", "bgam",
                                   "frf", "bart", "boosted_trees", "enet", "lasso",
-                                  "ridge", "tabpfn", "forest", "BART"))
-  expect_identical(reg$channel, c(rep("learners", 13L), rep("extra.learners", 2L)))
+                                  "ridge", "mlp", "svm", "tabpfn", "forest", "BART"))
+  expect_identical(reg$channel, c(rep("learners", 15L), rep("extra.learners", 2L)))
   for (nm in c("enet", "lasso", "ridge")) {
     r <- reg[reg$learner == nm, ]
     expect_true(all(unlist(r[c("gaussian", "binomial", "weights_gaussian",

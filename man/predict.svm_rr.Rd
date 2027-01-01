@@ -4,7 +4,12 @@
 \alias{predict.svm_rr}
 \title{Predictions from a support vector machine}
 \usage{
-\method{predict}{svm_rr}(object, newdata, type = c("response", "decision", "votes"), ...)
+\method{predict}{svm_rr}(
+  object,
+  newdata,
+  type = c("response", "decision", "votes", "prob"),
+  ...
+)
 }
 \arguments{
 \item{object}{A fit from \code{\link[=svm]{svm()}}.}
@@ -14,7 +19,8 @@
 \item{type}{\code{"response"} (default): the predicted class (a factor) or the
 predicted value. \code{"decision"}: the decision values, one column per pair
 of classes (positive values favour the first class of the pair).
-\code{"votes"}: the number of pairs each class wins.}
+\code{"votes"}: the number of pairs each class wins. \code{"prob"}: class probabilities,
+for a two-class fit with \code{probability = TRUE}.}
 
 \item{...}{Unused.}
 }

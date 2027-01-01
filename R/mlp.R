@@ -78,6 +78,9 @@
 #'   `getOption("roadrunner.nthreads")` or all cores.
 #' @param na.action `"impute"` (missing values are replaced by the column
 #'   median, or the most common level) or `"omit"`.
+#' @param tune `TRUE`, the name of a search method or [rr_tune_control()] to choose the
+#'   settings you leave at their defaults by [rr_tune()]: the width of one hidden layer,
+#'   `alpha` and the activation. An argument you supply keeps your value.
 #' @param ... For the formula method, arguments of the default method.
 #' @return An object of class `"mlp"`: a list with the fitted `weights` and
 #'   `biases` (in the standardised units the network was trained in), the
@@ -137,7 +140,9 @@ mlp.default <- function(x, y, hidden = 100L,
                         beta1 = 0.9, beta2 = 0.999, epsilon = 1e-8, n_iter_no_change = 10L,
                         shuffle = TRUE, memory = 10L, standardize = TRUE, weights = NULL,
                         init = NULL, seed = NULL, nthreads = 0L,
-                        na.action = c("impute", "omit"), ...) {
+                        na.action = c("impute", "omit"), tune = NULL, ...) {
+  if (.tune_given(tune))
+    return(.tune_from_fitter("mlp", tune, match.call(), environment(), x, y))
   cl <- match.call()
   if (length(list(...)))
     stop("mlp: unknown argument(s): ", paste(names(list(...)), collapse = ", "), ".",

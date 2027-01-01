@@ -34,6 +34,7 @@ mlp(x, ...)
   seed = NULL,
   nthreads = 0L,
   na.action = c("impute", "omit"),
+  tune = NULL,
   ...
 )
 }
@@ -91,6 +92,10 @@ Adam. \code{NULL} uses R's generator as it is.}
 
 \item{na.action}{\code{"impute"} (missing values are replaced by the column
 median, or the most common level) or \code{"omit"}.}
+
+\item{tune}{\code{TRUE}, the name of a search method or \code{\link[=rr_tune_control]{rr_tune_control()}} to choose the
+settings you leave at their defaults by \code{\link[=rr_tune]{rr_tune()}}: the width of one hidden layer,
+\code{alpha} and the activation. An argument you supply keeps your value.}
 }
 \value{
 An object of class \code{"mlp"}: a list with the fitted \code{weights} and
