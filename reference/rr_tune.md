@@ -176,7 +176,7 @@ x <- matrix(rnorm(300 * 5), 300, dimnames = list(NULL, letters[1:5]))
 y <- x[, 1] * x[, 2] + sin(2 * x[, 3]) + rnorm(300, sd = 0.3)
 tn <- rr_tune("ares", x, y, trials = 15, seed = 1)
 tn
-#> Tuned ares(): 15 trials (gp), 0.1 s
+#> Tuned ares(): 15 trials (gp), 0 s
 #>   rmse: 0.89379 (defaults: 1.2236), 5-fold cross-validation
 #>   degree = 2
 #>   penalty = 1

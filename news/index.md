@@ -1,5 +1,33 @@
 # Changelog
 
+## roadrunner 0.0.0.9110
+
+### More checks of the answers
+
+No fit changes. New checks, described in
+[`dev/trust`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/trust),
+most of them run every week:
+
+- **[`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md)
+  against NIST’s certified answers** for eleven regression problems made
+  to trip up software. Ten are reproduced, the hardest of them to 6 to 8
+  digits where double precision runs out; the eleventh is singular to
+  working precision and refused, and solved once its predictor is
+  centred and scaled.
+- **[`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)**
+  passes simulation-based calibration in 18 designs: both families, both
+  proposals, native factors and learned missing values.
+- **The C++ code** runs the test suite and random data under GCC’s
+  address and undefined-behaviour checkers. They found one harmless
+  slip, now fixed: [`predict()`](https://rdrr.io/r/stats/predict.html)
+  for a
+  [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md)
+  fit with no rows formed a reference to empty memory.
+- **The Lean proofs** are rebuilt automatically, and every theorem is
+  traced to Lean’s three standard axioms.
+- **The slow tests and every reference package** now run automatically
+  as well.
+
 ## roadrunner 0.0.0.9109
 
 ### Faster survival and quantile forests, `ares()` and sparse `enet()`
@@ -1126,10 +1154,10 @@ depend on the library’s threading.
   predictor for `type = "response"` and `"link"`; `print`, `summary`,
   `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the
   same `foldid` and `thresh = 1e-14` it matches
-  [`glmnet::glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html)
-  and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in
-  coefficients (path lengths and lambdas agree exactly) for `alpha` in
-  0, 0.5, 1, with and without weights, without an intercept and without
+  [`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
+  `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients
+  (path lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1,
+  with and without weights, without an intercept and without
   standardising. Results are identical for any `nthreads`. Binomial
   results are unchanged (identical to 0.0.0.9093 on the fits compared,
   with `MKL_CBWR=COMPATIBLE`); the fit gains a `family` element, and an
