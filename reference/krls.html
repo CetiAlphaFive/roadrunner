@@ -15,7 +15,7 @@ the original (X, y) scale."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9113</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9114</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -249,7 +249,9 @@ are any equal weights up to rounding. Not available with
 
 <dt id="arg-l-u">L, U<a class="anchor" aria-label="anchor" href="#arg-l-u"></a></dt>
 <dd><p>Optional lower / upper bracket for the lambda search.  If
-<code>NULL</code>, defaults follow <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code>. With <code>approx = "nystrom"</code> they
+<code>NULL</code>, defaults follow <code><a href="https://rdrr.io/pkg/KRLS/man/krls.html" class="external-link">KRLS::krls()</a></code>, except that <code>L</code> is at least
+<code>1.5e-8</code> times the largest eigenvalue of a singular kernel matrix (one
+with repeated rows, say): below that the fit is rounding error. With <code>approx = "nystrom"</code> they
 bound its leave-one-out search in the same way.</p></dd>
 
 

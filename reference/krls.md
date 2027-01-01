@@ -169,9 +169,11 @@ predict(
 
   Optional lower / upper bracket for the lambda search. If `NULL`,
   defaults follow
-  [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html). With
-  `approx = "nystrom"` they bound its leave-one-out search in the same
-  way.
+  [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html), except that
+  `L` is at least `1.5e-8` times the largest eigenvalue of a singular
+  kernel matrix (one with repeated rows, say): below that the fit is
+  rounding error. With `approx = "nystrom"` they bound its leave-one-out
+  search in the same way.
 
 - tol:
 

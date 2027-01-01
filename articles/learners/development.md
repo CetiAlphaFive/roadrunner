@@ -8,12 +8,12 @@ software, and tested, and what this evidence does not cover.
 
 **1,634**real datasets in our bug huntsreal datasets in the stress tests
 
-**1,558**automatic testsunit tests (`test_that` blocks)
+**1,560**automatic testsunit tests (`test_that` blocks)
 
 **3,316**facts proved and checked by computertheorems and lemmas checked
 by Lean
 
-**60**numbered tests that keep old bugs from coming backnumbered
+**61**numbered tests that keep old bugs from coming backnumbered
 regression test files
 
 ## We start from the best sources

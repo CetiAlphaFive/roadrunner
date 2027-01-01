@@ -72,7 +72,7 @@ enet_roc(
 `enet_assess()`: a data frame with one row per `s` and columns among
 `deviance`, `mse`, `mae`, `class` (misclassification error), `auc` and
 `C` (concordance). Definitions are those of
-[`glmnet::assess.glmnet()`](https://rdrr.io/pkg/glmnet/man/assess.glmnet.html):
+[`glmnet::assess.glmnet()`](https://glmnet.stanford.edu/reference/assess.glmnet.html):
 means over the observations, the squared and absolute errors of a class
 prediction summed over the classes; the deviance of a Cox model is that
 of the partial likelihood of the new data. `enet_confusion()`: a table

@@ -1,5 +1,23 @@
 # Changelog
 
+## roadrunner 0.0.0.9114
+
+### `krls()`: a penalty at which the fit was rounding error
+
+- **[`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
+  could choose a penalty of about 1e-13** when the data have few
+  distinct rows (11 among 200 in the case found). The true leave-one-out
+  error is flat there, but the computed one is rounding error and looked
+  lower, so the search ran on to it. The fit was then off by up to 0.24
+  standard deviations of `y`. The search, and the default grid of
+  `lambda.method = "cv"`, now start no lower than `sqrt(eps)` times the
+  largest eigenvalue when the kernel matrix is singular to that
+  precision. Of 2,589 random fits the one affected is corrected; 364
+  others move, by at most 6e-4 standard deviations and mostly by less
+  than 1e-6, because the search starts from another point. A `lambda` or
+  `L` you supply is used as given. Found by the weekly check on random
+  data.
+
 ## roadrunner 0.0.0.9113
 
 ### `mlp()` and `svm()` in `meep()` and `rr_tune()`
@@ -1275,10 +1293,10 @@ depend on the library’s threading.
   predictor for `type = "response"` and `"link"`; `print`, `summary`,
   `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the
   same `foldid` and `thresh = 1e-14` it matches
-  [`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
-  `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients
-  (path lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1,
-  with and without weights, without an intercept and without
+  [`glmnet::glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html)
+  and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in
+  coefficients (path lengths and lambdas agree exactly) for `alpha` in
+  0, 0.5, 1, with and without weights, without an intercept and without
   standardising. Results are identical for any `nthreads`. Binomial
   results are unchanged (identical to 0.0.0.9093 on the fits compared,
   with `MKL_CBWR=COMPATIBLE`); the fit gains a `family` element, and an
