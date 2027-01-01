@@ -10,14 +10,14 @@
 Source:
 [`DESCRIPTION`](https://github.com/CetiAlphaFive/roadrunner/blob/main/DESCRIPTION)
 
-Rametta JT (2026). *roadrunner: Fast, Low-Dependency Machine Learning
+Rametta JT (2027). *roadrunner: Fast, Low-Dependency Machine Learning
 Algorithms*. R package version 0.0.0.9109,
 <https://cetialphafive.github.io/roadrunner/>.
 
     @Manual{,
       title = {roadrunner: Fast, Low-Dependency Machine Learning Algorithms},
       author = {Jack T. Rametta},
-      year = {2026},
+      year = {2027},
       note = {R package version 0.0.0.9109},
       url = {https://cetialphafive.github.io/roadrunner/},
     }
