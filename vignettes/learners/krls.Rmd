@@ -1,0 +1,91 @@
+---
+title: "Kernel regression: krls()"
+description: >
+  Smooth surfaces from similarity, with marginal effects.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("Similar cases should have similar outcomes. krls() turns that one idea into a smooth surface, then tells you the effect of each column at every point.")`
+
+```{r, echo = FALSE}
+f <- krls(accel ~ times, crash)
+widget("krls", crash_data(sigma = f$sigma, lambda = f$lambda),
+       "The blue curve is the sum of the thin bumps, one per data point (every third is shown). Change their width and the penalty.")
+```
+
+## How it works
+
+Put a bump on every data point and add the bumps up. Each bump's height is chosen so the sum passes near the data, and a penalty keeps the heights small so the curve stays smooth.
+
+Two settings matter. The *width* says how far similarity reaches, and `krls()` picks the one that spreads out the similarities the most. The *penalty* is set by leaving each point out in turn and predicting it from the rest. That sounds slow, but there is a formula that does it in one go.
+
+## Real data: poison along a river
+
+The river Meuse left zinc on its flood plain. Soil was sampled at 155 places; `krls()` fills in the map.
+
+```{r}
+library(roadrunner)
+data(meuse, package = "sp")
+
+fit <- krls(log(zinc) ~ x + y, data = meuse)
+place <- data.frame(x = 180000, y = 332000)   # anywhere you like
+predict(fit, place, se.fit = TRUE)[c("fit", "se.fit")]
+```
+
+```{r, echo = FALSE, fig.height = 5.6, out.extra = 'style="filter:none"', fig.alt = "Map of estimated zinc beside the river Meuse, highest along the bank."}
+gx <- seq(min(meuse$x), max(meuse$x), length.out = 90)
+gy <- seq(min(meuse$y), max(meuse$y), length.out = 90)
+map <- expand.grid(x = gx, y = gy)
+map$zinc <- as.numeric(predict(fit, map)$fit)
+far <- sapply(seq_len(nrow(map)), function(i) min((meuse$x - map$x[i])^2 + (meuse$y - map$y[i])^2)) > 250^2
+map$zinc[far] <- NA                                   # no guesses far from any sample
+
+shades <- colorRampPalette(c("#e6e0d2", "#d08400", "#5a1f2e"))(40)
+image(gx, gy, matrix(map$zinc, 90), col = shades, asp = 1, axes = FALSE, xlab = "", ylab = "")
+points(y ~ x, meuse, cex = sqrt(meuse$zinc) / 25, pch = 1)
+title("Zinc in the soil: darker is more, circles are samples", cex.main = 1)
+```
+
+The dark band follows the river bank on the west side.
+
+## Real data: what goes with infant deaths?
+
+Hainmueller and Hazlett built this method for social science, where the question is usually "how much does this matter, and for whom?"
+
+```{r}
+un <- na.omit(carData::UN)
+fit <- krls(infantMortality ~ ppgdp + fertility + pctUrban, data = un)
+fit$avgderivatives
+```
+
+Those are averages. The effect of income differs from country to country:
+
+```{r, echo = FALSE, fig.alt = "An extra 1,000 dollars goes with fewer infant deaths in most countries, most of all at middle incomes, and makes no difference in rich ones."}
+plot(un$ppgdp, 1000 * fit$derivatives[, "ppgdp"], log = "x", col = 2,
+     xlab = "Income per person (US dollars, log scale)", ylab = "Change in infant deaths per extra $1,000")
+abline(h = 0, lty = 2)
+```
+
+Each dot is a country. In rich countries, extra income no longer goes with fewer infant deaths. The pull is strongest around the middle, and among the poorest countries it varies a lot.
+
+## On every dataset we tried
+
+```{r, echo = FALSE}
+scores("krls", "KRLS")
+```
+
+These are the datasets with at most 250 rows to learn from, because the original package gets slow beyond that. The two use the same method, but choose the width in slightly different ways.
+
+## When to use it
+
+- **Good for** smooth relationships, a few dozen columns, and effects that differ between cases.
+- **Look elsewhere** for big data, since work grows with the cube of the rows. Use `approx = "nystrom"`, or a [forest](frf.html).
+
+## Sources
+
+- Hainmueller, J. and Hazlett, C. (2014). Kernel regularized least squares: reducing misspecification bias with a flexible and interpretable machine learning approach. *Political Analysis*, 22(2), 143--168. [doi:10.1093/pan/mpt019](https://doi.org/10.1093/pan/mpt019)
+- Help page: `?krls`

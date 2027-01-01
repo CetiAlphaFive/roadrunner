@@ -1,0 +1,92 @@
+---
+title: "Logistic regression: logreg()"
+description: >
+  An S-shaped curve for the chance that something happens.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("Linear regression for yes-or-no questions. It bends the line into an S so that the answer is always a chance between 0 and 100%.")`
+
+```{r, echo = FALSE}
+p <- subset(penguins, species != "Gentoo")
+widget("logreg", list(x = p$body_mass_g / 1000, y = as.integer(p$sex == "male"), xl = "body mass (kg)",
+                      yl = "Chance that the penguin is male"),
+       "Click near the top to add a male penguin, near the bottom to add a female one. Move the cut-off to trade one kind of mistake for the other.")
+```
+
+## How it works
+
+Each column pushes the log-odds up or down by a fixed amount, and the S-curve turns log-odds into a chance. The fit picks the curve that makes what actually happened as likely as possible. There is no formula for the answer, so `logreg()` takes a few quick rounds of weighted least squares to reach it.
+
+A chance is not yet a decision. Where you put the cut-off depends on which mistake costs more.
+
+## Real data: the Donner Party
+
+In the winter of 1846 a wagon train was trapped by snow in the Sierra Nevada, and about half of its members died. The data list `r nrow(vcdExtra::Donner)` of them.
+
+```{r}
+library(roadrunner)
+data(Donner, package = "vcdExtra")
+
+fit <- logreg(survived ~ age + sex, data = Donner)
+summary(fit)
+```
+
+```{r, echo = FALSE, fig.alt = "Chance of survival by age for women and men in the Donner Party."}
+new <- expand.grid(age = 1:65, sex = c("Female", "Male"))
+new$p <- predict(fit, new, type = "response")
+plot(survived ~ age, Donner, col = ifelse(sex == "Male", 2, 3), xlab = "Age", ylab = "Chance of survival")
+lines(p ~ age, subset(new, sex == "Male"), lwd = 3, col = 2)
+lines(p ~ age, subset(new, sex == "Female"), lwd = 3, col = 3)
+legend("right", c("women", "men"), lwd = 3, col = 3:2, bty = "n")
+```
+
+```{r, include = FALSE}
+pr <- function(a, s) round(100 * predict(fit, data.frame(age = a, sex = factor(s, levels = c("Female", "Male"))), type = "response"))
+```
+
+The model gives a 25-year-old woman a `r pr(25, "Female")`% chance and a man of the same age `r pr(25, "Male")`%.
+
+## Real data: the 1984 election
+
+Who turned out to vote? The American National Election Study asked people about themselves, then checked the voter rolls.
+
+```{r}
+data(anes_vote84, package = "stevedata")
+votes <- na.omit(as.data.frame(anes_vote84)[-(1:2)])   # leave out the id and the state
+set.seed(1)
+test <- sample(nrow(votes), nrow(votes) / 4)
+
+fit <- logreg(vote ~ ., data = votes[-test, ])
+chance <- predict(fit, votes[test, ], type = "response")
+group <- cut(chance, c(0, 0.7, 0.8, 0.9, 1))
+data.frame(people = as.vector(table(group)),
+           `model says` = round(tapply(chance, group, mean), 2),
+           `really voted` = round(tapply(votes$vote[test], group, mean), 2),
+           check.names = FALSE)
+```
+
+Most people in this sample voted, so "yes" is nearly always the best single guess. The chances still say more than that: they show who is less likely to go. This model is too gloomy about the lowest group, which voted more than it expected.
+
+## On every dataset we tried
+
+```{r, echo = FALSE}
+scores("logreg", "glm()")
+```
+
+Both packages maximise the same likelihood, so they nearly always agree.
+
+## When to use it
+
+- **Good for** yes-or-no outcomes where you need to explain the effect of each column, and for chances you can trust.
+- **Look elsewhere** with many columns ([`lasso()`](enet.html)) or several classes ([`lda()`](lda.html), [`frf()`](frf.html)).
+
+## Sources
+
+- Cox, D. R. (1958). The regression analysis of binary sequences. *Journal of the Royal Statistical Society, Series B*, 20(2). [doi:10.1111/j.2517-6161.1958.tb00292.x](https://doi.org/10.1111/j.2517-6161.1958.tb00292.x)
+- Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics with S*, 4th ed. Springer.
+- Help page: `?logreg`

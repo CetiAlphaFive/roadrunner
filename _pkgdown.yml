@@ -2,6 +2,50 @@ url: https://cetialphafive.github.io/roadrunner/
 destination: docs
 template:
   bootstrap: 5
+  light-switch: true
+  bslib:
+    primary: "#1f7fa8"
+    base_font: {google: "Source Sans 3"}
+    heading_font: {google: {family: "Zilla Slab", wght: [600, 700]}}
+    code_font: {google: "Source Code Pro"}
+
+home:
+  sidebar:
+    structure: [links, learners, license, community, citation, authors, dev]
+    components:
+      learners:
+        title: Play with the learners
+        text: >
+          An interactive page for [every learner](articles/learners/overview.html),
+          and how they did on [56 datasets from 56 fields](articles/learners/fields.html).
+
+articles:
+- title: Start here
+  navbar: ~
+  contents:
+  - learners/overview
+  - learners/fields
+- title: The learners
+  desc: "One page each: something to play with, a plain explanation, real data, and sources."
+  contents:
+  - learners/ols
+  - learners/logreg
+  - learners/enet
+  - learners/ares
+  - learners/krls
+  - learners/bgam
+  - learners/hal
+  - learners/cart
+  - learners/frf
+  - learners/boosted_trees
+  - learners/bart
+  - learners/ferns
+  - learners/lda
+  - learners/plda
+  - learners/meep
+- title: In depth
+  contents:
+  - ares
 
 reference:
 - title: "Tuning: rr_tune()"
@@ -151,5 +195,52 @@ reference:
 
 navbar:
   structure:
-    left:  [intro, reference, news]
-    right: [search, github]
+    left:  [learners, datasets, reference, news]
+    right: [search, github, lightswitch]
+  components:
+    datasets:
+      text: Datasets
+      href: articles/learners/fields.html
+    learners:
+      text: Learners
+      menu:
+      - text: Meet them all
+        href: articles/learners/overview.html
+      - text: "---------"
+      - text: Lines
+      - text: "ols(): linear regression"
+        href: articles/learners/ols.html
+      - text: "logreg(): logistic regression"
+        href: articles/learners/logreg.html
+      - text: "ridge(), lasso(), enet()"
+        href: articles/learners/enet.html
+      - text: "---------"
+      - text: Curves
+      - text: "ares(): MARS"
+        href: articles/learners/ares.html
+      - text: "krls(): kernel regression"
+        href: articles/learners/krls.html
+      - text: "bgam(): boosted GAM"
+        href: articles/learners/bgam.html
+      - text: "hal(): highly adaptive lasso"
+        href: articles/learners/hal.html
+      - text: "---------"
+      - text: Trees and ferns
+      - text: "cart(): classification tree"
+        href: articles/learners/cart.html
+      - text: "frf(): random forest"
+        href: articles/learners/frf.html
+      - text: "boosted_trees()"
+        href: articles/learners/boosted_trees.html
+      - text: "bart(): Bayesian trees"
+        href: articles/learners/bart.html
+      - text: "ferns(): random ferns"
+        href: articles/learners/ferns.html
+      - text: "---------"
+      - text: Classes and blends
+      - text: "lda(), qda()"
+        href: articles/learners/lda.html
+      - text: "plda(): penalised LDA"
+        href: articles/learners/plda.html
+      - text: "meep(): stacked ensemble"
+        href: articles/learners/meep.html

@@ -1,0 +1,78 @@
+---
+title: "Meet the learners"
+description: >
+  Every learner on the same data, and how to choose one.
+output: rmarkdown::html_document
+---
+
+```{r setup, include = FALSE}
+source("_common.R")
+```
+
+`r lede("Fifteen ways to learn from data. Each page has something to play with, a plain explanation, real data, and the papers behind it.")`
+
+```{r, echo = FALSE, results = "asis"}
+L <- list(c("ols", "ols()", "The straight line with the smallest squared error."), c("logreg", "logreg()", "An S-shaped curve for the chance of yes."),
+  c("enet", "ridge(), lasso(), enet()", "Linear models that stay calm with many columns."), c("ares", "ares()", "A line that bends where the data bend."),
+  c("krls", "krls()", "Smooth surfaces from similarity."), c("bgam", "bgam()", "One smooth curve per column."),
+  c("hal", "hal()", "A budget of up and down, spent where it counts."), c("cart", "cart()", "Twenty questions with your data."),
+  c("frf", "frf()", "Hundreds of trees that vote."), c("boosted_trees", "boosted_trees()", "Small trees that fix each other's mistakes."),
+  c("bart", "bart()", "Trees that tell you how sure they are."), c("ferns", "ferns()", "Hundreds of random quizzes."),
+  c("lda", "lda(), qda()", "A cloud for each class."), c("plda", "plda()", "Clouds for more columns than rows."),
+  c("meep", "meep()", "A blend of the others."))
+cat('```{=html}\n<div class="rr-list">', sapply(L, function(l) sprintf('<a href="%s.html"><b>%s</b><span>%s</span></a>', l[1], l[2], l[3])), "</div>\n```\n")
+```
+
+## Same data, different ideas
+
+A simulated motorcycle crash, used to test helmets. Sensors recorded how hard the head was thrown back and forth.
+
+```{r, echo = FALSE}
+q <- function(name, y, note) list(name = name, y = round(as.numeric(y), 2), note = note)
+widget("curves", crash_data(fits = list(
+  q("ols()", on_grid(ols(accel ~ times, crash)), "A straight line has no way to say down, then up, then flat."),
+  q("ares()", on_grid(ares(accel ~ times, crash)), "Straight pieces joined at knots it found itself."),
+  q("krls()", predict(krls(accel ~ times, crash), data.frame(times = grid))$fit, "One smooth curve. It rounds off the sharp start of the crash a little."),
+  q("bgam()", on_grid(bgam(accel ~ times, crash, seed.cv = 1)), "Smooth, built up from many small steps."),
+  q("hal()", on_grid(hal(accel ~ times, crash, seed = 1)), "Short ramps, only as many as the data support."),
+  q("frf()", predict(frf(accel ~ times, crash, seed = 1), data.frame(times = grid))$predictions, "An average of step functions. It follows single points closely."),
+  q("boosted_trees()", on_grid(boosted_trees(accel ~ times, crash, seed = 1)), "Steps again, stacked up slowly."),
+  q("bart()", on_grid(bart(accel ~ times, crash, seed = 1)), "The average of a thousand plausible curves."))),
+  "Pick a learner. The one you looked at before stays in gold, so you can compare.")
+```
+
+## Three penguins, seven opinions
+
+Each classifier gets the length and depth of a penguin's bill and must name the species.
+
+```{r, echo = FALSE}
+nx <- 90; ny <- 64; d <- penguins[c("bill_length_mm", "bill_depth_mm", "species")]
+G <- expand.grid(bill_length_mm = 31 + (seq_len(nx) - 0.5) / nx * 30, bill_depth_mm = 22 - (seq_len(ny) - 0.5) / ny * 9.5)
+z <- function(p) paste(as.integer(factor(as.character(p), levels(penguins$species))) - 1L, collapse = "")
+m <- function(name, p, note) list(name = name, z = z(p), note = note)
+widget("maps", penguin_data(nx = nx, ny = ny, maps = list(
+  m("cart()", predict(cart(species ~ ., d), G, type = "class"), "A few straight cuts."),
+  m("frf()", predict(frf(species ~ ., d, seed = 1), G)$predictions, "Hundreds of trees, so the borders turn into fine steps."),
+  m("ferns()", predict(ferns(species ~ ., d, seed = 1), G), "Random cuts, added up."),
+  m("lda()", predict(lda(species ~ ., d), G, type = "class"), "Clouds of one shape give straight borders."),
+  m("qda()", predict(qda(species ~ ., d), G, type = "class"), "A shape for each species gives curved borders."),
+  m("lasso()", predict(lasso(species ~ ., d, seed = 1), G, type = "class"), "Straight borders again, found in another way."),
+  m("plda()", predict(plda(species ~ ., d, lambda = 0.01), G), "It treats length and depth as unrelated, and here that costs it."))),
+  "Pick a classifier and look at the corners, where there are no penguins. That is where they disagree.")
+```
+
+## Which one should I use?
+
+| If you want | Start with |
+|:--|:--|
+| to explain the effect of each column | [`ols()`](ols.html), [`logreg()`](logreg.html) |
+| a short list of the columns that matter | [`lasso()`](enet.html), [`plda()`](plda.html) |
+| a model that bends but can be read | [`ares()`](ares.html), [`bgam()`](bgam.html) |
+| rules to follow by hand | [`cart()`](cart.html) |
+| good accuracy with no fuss | [`frf()`](frf.html) |
+| top accuracy on a bigger table | [`boosted_trees()`](boosted_trees.html) |
+| to know how sure the model is | [`bart()`](bart.html) |
+| the most from a small dataset | [`krls()`](krls.html), [`hal()`](hal.html) |
+| not to choose | [`meep()`](meep.html) |
+
+No learner wins everywhere. See for yourself in [56 datasets from 56 fields](fields.html).
