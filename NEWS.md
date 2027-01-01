@@ -1,4 +1,4 @@
-# roadrunner 0.0.0.9111
+# roadrunner 0.0.0.9112
 
 ## New learner: `mlp()`, a neural network
 
@@ -21,6 +21,32 @@
   These are cloud timings; the README benchmarks come from another machine and do not include `mlp()` yet.
 - Not yet: `mlp` as a learner in `meep()` and `rr_tune()`, early stopping on held-out rows, more than one continuous
   outcome.
+
+# roadrunner 0.0.0.9111
+
+## Support vector machines: `svm()`
+
+- **`svm()`** fits support vector machines for classification (two or more classes, by one-against-one voting) and
+  for regression (epsilon-insensitive loss), with linear, polynomial and Gaussian kernels, per-class and
+  per-observation weights, a formula interface and the usual handling of factors and missing values. The problem,
+  the stopping rule and the meaning of the arguments are those of LIBSVM (Chang and Lin 2011), so a fit can be
+  compared directly with `e1071::svm()`; the code is new.
+- **The solver is exact**: sequential minimal optimisation with second-order pair selection (Fan, Chen and Lin 2005),
+  shrinking (Joachims 1999) and a cache of kernel rows, written on the package's vector routines. Fits do not depend
+  on the number of threads, the cache size or the vector build, and shrinking does not change the solution beyond
+  the tolerance.
+- **Checked against a Lean core**
+  ([`dev/lean/core/README-svm.md`](https://github.com/CetiAlphaFive/roadrunner/blob/main/dev/lean/core/README-svm.md)).
+  Proved: the optimality conditions are necessary and sufficient, the stopping rule bounds how far the fit is from
+  them, every solver step stays feasible and strictly lowers the objective, the fitted machine minimises the
+  regularised hinge loss (and the epsilon-insensitive loss for regression) with no duality gap, and the vote has
+  exactly one winner. Four worked examples are solved in exact fractions, and the C++ solver is required to follow
+  an R copy of the Lean definitions step for step.
+- **Speed**, on 4 cloud cores at default settings with a Gaussian kernel, against `e1071::svm()` (same support
+  vectors, same predicted classes) and `kernlab::ksvm()`. On one thread: 4 times faster than both at 2,000 rows and
+  10 predictors; 11 times faster than e1071 and 4 to 7 times faster than kernlab at 5,000 rows and 50 predictors;
+  5 to 9 times faster than e1071 and 3 to 8 times faster than kernlab at 10,000 rows and 20 predictors. With four
+  threads the larger fits are 11 to 20 times faster than e1071.
 
 # roadrunner 0.0.0.9110
 
