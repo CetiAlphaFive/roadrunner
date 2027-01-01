@@ -126,3 +126,6 @@ table.table { width: auto; max-width: 100%; font-variant-numeric: tabular-nums; 
 @media (max-width: 575px) { .katex-display > .katex { padding-left: 0; } .katex-display { font-size: 0.93em; } }
 .rr-pt.rr-open { fill: none; stroke: var(--rr-dim); stroke-width: 1.3; } .rr-k0 { background: var(--rr-ink); opacity: 0.5; }
 @media (max-width: 575px) { main table.table { display: block; overflow-x: auto; font-size: 0.86rem; } main table.table :is(td, th) { padding: 0.4rem 0.45rem; } }
+.rr-facts { margin: 1.4rem 0 0; } .rr-facts div { flex: 1 1 9rem; } .rr-facts b { font-size: 1.8rem; }
+main table.table { --bs-table-bg: transparent; }
+@media (min-width: 992px) and (max-width: 1199px) { .navbar input[type="search"] { width: 6.8rem; } .navbar .nav-link { padding-left: 0.4rem; padding-right: 0.4rem; } .navbar .nav-text { display: none; } }
