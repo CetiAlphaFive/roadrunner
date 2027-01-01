@@ -64,13 +64,17 @@ md <- c(
 if (nzchar(md_file)) writeLines(md, md_file) else writeLines(md)
 
 ## ---- figure -----------------------------------------------------------------
-## One colour where roadrunner is faster, another where it is slower; learners are ordered by
-## their average speed-up and keep the same row in both panels.
+## Learners are ordered by their average speed-up and keep the same row and colour in both
+## panels. The colours are those of a greater roadrunner, bird and desert: they tell
+## neighbouring rows apart and carry no other meaning. A bar left of the line is a slower fit.
 if (anyDuplicated(tab[c("fitter", "regression")]))
   stop("the figure takes one classification and one regression task per learner; run readme_bench.R with TASKS=main")
 avg <- sort(tapply(log2(tab$speedup), tab$fitter, mean))
 n <- length(avg)
-ink <- "#1f2328"; muted <- "#656d76"; grid <- "#e4e7eb"; fast <- "#0072B2"; slow <- "#D55E00"
+ink <- "#1f2328"; muted <- "#656d76"; grid <- "#e4e7eb"
+bird <- c(eye_blue = "#2F7FB8", eye_orange = "#E2622B", leg_blue = "#86BBD0", back_brown = "#6B4A35",
+          iris_gold = "#E3A91C", tail_green = "#4F7F5B", breast_buff = "#CDB083", eye_red = "#B23A2E")
+cols <- rev(rep(bird, length.out = n))
 low <- min(1, tab$speedup); top <- max(tab$speedup)
 ticks <- 2^(floor(log2(low)):ceiling(log2(top)))
 xlim <- log2(c(if (low < 1) 0.85 * low else 1, 2 * top))
@@ -80,7 +84,7 @@ panel <- function(t, main, labels) {
   graphics::mtext(main, side = 3, line = 0.6, adj = 0, at = 0, font = 2, cex = 1.05, col = ink)
   graphics::segments(log2(ticks), 0.4, log2(ticks), n + 0.6, col = grid)
   ok <- which(!is.na(x))
-  graphics::rect(0, ok - 0.3, x[ok], ok + 0.3, col = ifelse(x[ok] < 0, slow, fast), border = NA)
+  graphics::rect(0, ok - 0.3, x[ok], ok + 0.3, col = cols[ok], border = NA)
   graphics::text(pmax(x[ok], 0), ok, paste0(" ", times(2^x[ok])), adj = c(0, 0.5), cex = 0.85, col = ink)
   graphics::segments(0, 0.4, 0, n + 0.6, col = ink, lwd = 1.5)
   graphics::axis(1, at = log2(ticks), labels = paste0(ifelse(ticks < 1, paste0("1/", 1 / ticks), ticks), "\u00d7"),
