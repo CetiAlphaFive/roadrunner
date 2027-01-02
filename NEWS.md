@@ -1,3 +1,7 @@
+# roadrunner 0.0.0.9117
+
+- `plot()` of a `meep()` fit no longer cuts off long learner names such as `boosted_trees` under the R-squared bars.
+
 # roadrunner 0.0.0.9116
 
 ## `meep()`: new default learners, every learner available, no outside packages

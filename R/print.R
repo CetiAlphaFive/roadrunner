@@ -1361,10 +1361,14 @@ plot.bgam <- function(x, ...) {
   heights <- c(r2_learner, stack = r2_stack)
   heights[!is.finite(heights)] <- 0
   cols <- c(.meep_palette(length(present)), "black")
+  # The names stand upright below the bars: room for the longest ("boosted_trees").
+  mar <- graphics::par("mar")
+  graphics::par(mar = replace(mar, 1L, max(mar[1L], 1.5 + 0.36 * max(nchar(names(heights))))))
   graphics::barplot(heights, names.arg = names(heights), las = 2L,
                     col = cols, ylab = "OOF R^2", cex.names = 0.8,
                     main = paste0("OOF R^2: ", nm))
   graphics::abline(h = 0, col = "gray70", lwd = 1)
+  graphics::par(mar = mar)
   # Panel 2: observed vs OOF stack prediction.
   ok <- is.finite(resp) & is.finite(stack)
   if (!any(ok)) {
