@@ -426,7 +426,7 @@
     const ord = range(d.x.length), tr = ord.filter(i => i % 2 === 0), te = ord.filter(i => i % 2), T = 200, at = (ix, a) => ix.map(i => a[i]);
     const mx = mean(d.x), sx = Math.sqrt(mean(d.x.map(v => (v - mx) ** 2))), my = mean(at(tr, d.y)), sy = Math.sqrt(mean(at(tr, d.y).map(v => (v - my) ** 2)));
     const u = at(tr, d.x).map(v => (v - mx) / sx), t = at(tr, d.y).map(v => (v - my) / sy), ut = at(te, d.x).map(v => (v - mx) / sx), yt = at(te, d.y), n = u.length;
-    const gx = range(161).map(i => i * 0.375), gz = gx.map(v => (v - mx) / sx); let H = 10, la = -4, act = "relu", seed = 1, k = T, run, parts = true;
+    const gx = range(161).map(i => i * 0.375), gz = gx.map(v => (v - mx) / sx); let H = 10, la = -1, act = "relu", seed = 1, k = T, run, parts = true;
     const f = frame(host, { x: [0, 60], y: [-145, 90], xl: d.xl, yl: d.yl, label: "Motorcycle crash data with the curve of a small neural network." });
     const U = f.layer("rr-bumps"); dots(f, f.layer(), at(te, d.x), at(te, d.y), "rr-dot rr-open"); dots(f, f.layer(), at(tr, d.x), at(tr, d.y));
     const line = s("path", { class: "rr-line rr-s1" }); f.g.append(line); f.clip(U, line);
@@ -468,7 +468,7 @@
     }
     const c = bar(host), sl = slider(c, tx("Training steps", "L-BFGS iterations"), { min: 0, max: T, value: k }, draw); player(c, sl, T, draw, 50);
     slider(c, tx("Units", "Hidden units H ="), { min: 1, max: 40, value: H }, v => { H = v; train(); });
-    slider(c, tx("Penalty", "Penalty \u03b1 ="), { min: -4, max: 1, step: 0.25, value: la, show: v => isTech() ? sig3(10 ** v) : v < -2.5 ? "light" : v < -0.5 ? "medium" : "heavy" }, v => { la = v; train(); });
+    slider(c, tx("Penalty", "Penalty \u03b1 ="), { min: -4, max: 2, step: 0.25, value: la, show: v => isTech() ? sig3(10 ** v) : v < -1.5 ? "light" : v < 0.75 ? "medium" : "heavy" }, v => { la = v; train(); });
     choose(c, tx("Shape of a unit", "Activation"), [["relu", tx("Hinges", "ReLU")], ["tanh", tx("S-curves", "tanh")]], act, v => { act = v; train(); });
     button(c, tx("New random start", "New starting weights"), () => { seed++; train(); });
     button(c, tx("Hide the units", "Hide the unit contributions"), e => { parts = !parts; e.target.textContent = parts ? tx("Hide the units", "Hide the unit contributions") : tx("Show the units", "Show the unit contributions"); draw(k); });
