@@ -7,9 +7,9 @@
 # used in the first design of the tuning (December 2026); 49 of them were later used to design the squares and
 # interactions of enet(). Error is measured once, on 30% of the rows that neither fit
 # saw: squared error (relative to the variance of the training outcome) for numbers; for classes the log loss, the
-# Brier score for frf and cart, and the share misclassified for ferns. One thread per process; to run everything:
+# Brier score for frf and cart, and the share misclassified for ferns and svm. One thread per process; to run everything:
 #
-#   for l in ares bart bgam boosted_trees cart enet ferns frf krls plda; do for i in $(seq 301 360); do
+#   for l in ares bart bgam boosted_trees cart enet ferns frf krls mlp plda svm; do for i in $(seq 301 360); do
 #     echo "$l $i $i $W"; done; done | xargs -P 4 -L1 timeout 900 Rscript dev/site/run_tuning.R
 #
 # then dev/site/collect_tuning.R.
@@ -118,12 +118,13 @@ pred <- function(l, f, X, y) switch(l,
   krls = { q <- predict(f, X, type = if (is.factor(y)) "prob" else "response"); if (is.list(q)) q$fit else q },
   plda = predict(f, X, type = "posterior"),
   cart = , ferns = predict(f, X, type = "prob"),
+  svm = if (is.factor(y)) diag(nlevels(y))[match(as.character(predict(f, X)), levels(y)), ] else predict(f, X),
   predict(f, X, type = "response"))
 
 loss <- function(l, p, y, sdy) {
   if (!is.factor(y)) return(mean((as.numeric(p) - y)^2) / sdy^2)
   k <- as.integer(y)
-  if (l == "ferns") return(mean(max.col(p, "first") != k))
+  if (l %in% c("ferns", "svm")) return(mean(max.col(p, "first") != k))
   if (is.null(dim(p)) || ncol(p) == 1) p <- cbind(1 - as.numeric(p), as.numeric(p))
   own <- cbind(seq_along(k), k)
   if (l %in% c("frf", "cart")) {
@@ -137,13 +138,13 @@ one <- function(l, i, tasks) {
   X <- tasks[[i]]$X
   cls <- is.factor(y)
   if (l %in% c("cart", "plda", "ferns") && !cls) return(NULL)
-  if (cls && nlevels(y) > 2 && !l %in% c("frf", "cart", "plda", "enet", "ferns")) return(NULL)
+  if (cls && nlevels(y) > 2 && !l %in% c("frf", "cart", "plda", "enet", "ferns", "svm", "mlp")) return(NULL)
   set.seed(i)
   n <- length(y)
   te <- if (cls) unlist(lapply(split(seq_len(n), y), function(v) sample(v, ceiling(length(v) * 0.3)))) else
     sample(n, ceiling(0.3 * n))
   args <- if (!cls) list() else switch(l, krls = list(loss = "logistic"), frf = list(probability = TRUE),
-    boosted_trees = , plda = , cart = , ferns = , enet = list(), list(family = "binomial"))
+    boosted_trees = , plda = , cart = , ferns = , svm = , mlp = , enet = list(), list(family = "binomial"))
   if (l == "krls") args <- c(args, derivative = FALSE, vcov = FALSE)
   ytr <- if (cls && l == "krls") as.numeric(y[-te]) - 1 else y[-te]
   s <- sd(as.numeric(y[-te]))

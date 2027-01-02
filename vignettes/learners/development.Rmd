@@ -23,6 +23,7 @@ r <- unlist(lapply(list.files(file.path(root, "pkgdown/assets/learners"), "^scor
   rows <- jsonlite::fromJSON(sub(";$", "", sub("^[^=]*=[^=]*=", "", paste(readLines(f), collapse = ""))), simplifyVector = FALSE)$rows
   vapply(rows, function(z) pmax(z[[6]], 1e-8) / pmax(z[[7]], 1e-8), 0)
 }))
+n_scored <- length(list.files(file.path(root, "pkgdown/assets/learners"), "^scores-.*[.]js$"))
 pc <- function(x) paste0(round(100 * mean(x)), "%")
 # the weekly checks are described once their workflow is in the repository
 weekly <- file.exists(file.path(root, ".github/workflows/trust.yaml"))
@@ -69,6 +70,7 @@ a <- rbind(
   c("`cart()`", "`rpart`", "cart-rpart", "Same tree", "Identical splits and node counts; probabilities: 1e-12"),
   c("`enet()`", "`glmnet`", "enet-parity", "Same penalty chosen, same predictions", "Same selected $\\lambda$; predicted probabilities: 1e-6"),
   c("`krls()`", "`KRLS`", "krls", "Same fit and marginal effects", "Fit at given $\\sigma$, $\\lambda$: 1e-9; marginal effects: 1e-8"),
+  c("`svm()`", "`e1071`", "svm", "Same border and same classes", "Two classes: decision values 1e-4, same support vectors and classes"),
   c("`bgam()`", "`mboost`", "bug-051-bgam-weighted-df", "Same steps and same fit, with matching settings", "Identical selection path, linear predictor 1e-6, under `mboost`'s trace(S) definition of df"),
   c("`plda()`", "`penalizedLDA`", "plda-parity", "Same discriminant directions", "Discriminant vectors: 1e-4 (first), 1e-3 (two vectors)"),
   c("`ferns()`", "`rFerns`", "ferns-parity", "Same scores, once both use the same random draws", "Scores given the same partition and bag: 1e-12"),
@@ -90,11 +92,11 @@ tab(5, "Required agreement (relative or absolute)")
 :::
 
 ::: plain
-`ares()`, `frf()` and `bart()` can't match digit for digit, because they make random draws or small choices of their own. For those, and for most of the others too, we compare errors on real data. Over `r num(length(r))` comparisons, roadrunner's error was lower by more than 5% in `r pc(r < 0.95)`, higher by more than 5% in `r pc(r > 1.05)`, and about the same in the rest. Each learner's page shows every dataset, including the ones we lose.
+`ares()`, `frf()`, `bart()` and `mlp()` can't match digit for digit, because they make random draws or small choices of their own. For those, and for most of the others too, we compare errors on real data. Over `r num(length(r))` comparisons, roadrunner's error was lower by more than 5% in `r pc(r < 0.95)`, higher by more than 5% in `r pc(r > 1.05)`, and about the same in the rest. Each learner's page shows every dataset, including the ones we lose.
 :::
 
 ::: tech
-`ares()`, `frf()` and `bart()` differ from `earth`, `ranger` and `dbarts` by random streams or search rules, so they are compared by predictive error. Over `r num(length(r))` learner and dataset pairs (14 learners), out-of-sample error was lower than the reference's by more than 5% in `r pc(r < 0.95)`, higher by more than 5% in `r pc(r > 1.05)`, and within 5% otherwise. These results are for version 0.0.0.9101, after faults found on the same datasets had been fixed, so they are not an independent evaluation. Each learner's page plots every pair.
+`ares()`, `frf()`, `bart()` and `mlp()` differ from `earth`, `ranger`, `dbarts` and `nnet` by random streams, search rules or starting weights, so they are compared by predictive error. Over `r num(length(r))` learner and dataset pairs (`r n_scored` learners), out-of-sample error was lower than the reference's by more than 5% in `r pc(r < 0.95)`, higher by more than 5% in `r pc(r > 1.05)`, and within 5% otherwise. These results are for version 0.0.0.9101 (`svm()` and `mlp()`: 0.0.0.9115), after faults found on the same datasets had been fixed, so they are not an independent evaluation. Each learner's page plots every pair.
 :::
 
 ## We prove the maths {data-tech="Formal verification in Lean"}

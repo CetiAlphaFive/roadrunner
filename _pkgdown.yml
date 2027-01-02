@@ -37,6 +37,8 @@ articles:
   - learners/enet
   - learners/ares
   - learners/krls
+  - learners/svm
+  - learners/mlp
   - learners/bgam
   - learners/hal
   - learners/cart
@@ -242,6 +244,10 @@ navbar:
         href: articles/learners/ares.html
       - text: "krls(): kernel regression"
         href: articles/learners/krls.html
+      - text: "svm(): support vector machine"
+        href: articles/learners/svm.html
+      - text: "mlp(): neural network"
+        href: articles/learners/mlp.html
       - text: "bgam(): boosted GAM"
         href: articles/learners/bgam.html
       - text: "hal(): highly adaptive lasso"

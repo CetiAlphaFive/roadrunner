@@ -129,3 +129,5 @@ table.table { width: auto; max-width: 100%; font-variant-numeric: tabular-nums; 
 .rr-facts { margin: 1.4rem 0 0; } .rr-facts div { flex: 1 1 9rem; } .rr-facts b { font-size: 1.8rem; }
 main table.table { --bs-table-bg: transparent; }
 @media (min-width: 992px) and (max-width: 1199px) { .navbar input[type="search"] { width: 6.8rem; } .navbar .nav-link { padding-left: 0.4rem; padding-right: 0.4rem; } .navbar .nav-text { display: none; } }
+.rr-edge { stroke: var(--rr-ink); stroke-width: 2.2; fill: none; } path.rr-cut { fill: none; }
+.rr-sv { fill: none; stroke: var(--rr-ink); stroke-width: 1.6; pointer-events: none; } .rr-key i.rr-sv-key { border: 2px solid var(--rr-ink); }
