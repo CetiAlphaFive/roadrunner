@@ -161,9 +161,11 @@ desktop run (`boosting_defaults.R` with `THREADS=1,8`). Fit seconds at 1 and 8 t
 efficiency cores, 16 logical, AVX2) and 46 GiB of memory; CachyOS, R 4.5.3, OpenBLAS 0.3.34 (pthreads) for BLAS and
 LAPACK, set up as in the cloud run below, with GCC 15.3. On mains power, with the balanced power profile and
 Dropbox and a desktop app open. Eight threads cannot all sit on performance cores, and the processor's sustained
-power limit (28 W) may hold back the longer 8-thread fits; it reached 97 °C but throttled for under 2 seconds
-in the 29-minute run. penalizedLDA and MASS fitted more slowly with OpenBLAS at 8 threads than at 1.
-roadrunner is 0.0.0.9114. Exact versions are in `readme_bench_session.txt`.
+power limit (28 W) may hold back the longer 8-thread fits; it reached 98 °C but throttled for about 5 seconds
+in the 28-minute run. penalizedLDA and `MASS::qda()` fitted more slowly with OpenBLAS at 8 threads than at 1.
+An earlier run the same day (0.0.0.9114) gave one-thread times of the references within 5% of these, but the 8-thread
+times of penalizedLDA, `lm()`, `lda()` and `qda()` were 15 to 37% lower here than there, so read those four as rough.
+roadrunner is 0.0.0.9120. Exact versions are in `readme_bench_session.txt`.
 
 **Desktop (`readme_bench_desktop_9095.csv`).** An Intel Core i7-10700K (8 cores, 16 logical, AVX2) with 62 GiB of memory;
 CachyOS, R 4.5.3, OpenBLAS 0.3.34 (pthreads) for BLAS and LAPACK. The frequency governor was
