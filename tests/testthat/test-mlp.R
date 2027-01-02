@@ -144,3 +144,22 @@ test_that("bad arguments are refused", {
   expect_true(mlp(x, y, hidden = integer(0), max_iter = 500L, nthreads = 1L)$converged)
   expect_error(predict(fit, matrix(0, 2L, 3L)), "column")
 })
+
+test_that("the default penalty is 1 for L-BFGS and acts alike on a row under Adam", {
+  set.seed(4)
+  x <- matrix(rnorm(300), 100)
+  y <- x[, 1] + rnorm(100)
+  expect_identical(mlp(x, y, max_iter = 2L, nthreads = 1L)$alpha, 1)
+  expect_identical(mlp(x, y, max_iter = 2L, alpha = 1e-4, nthreads = 1L)$alpha, 1e-4)
+  expect_identical(mlp(x, y, max_iter = 2L, solver = "adam", batch_size = 25L, nthreads = 1L)$alpha, 0.25)
+  expect_identical(mlp(x, y, max_iter = 2L, solver = "adam", nthreads = 1L)$alpha, 1)   # one batch
+  expect_identical(.mlp_default_alpha(30000L, "auto"), 200 / 30000)
+  expect_identical(.mlp_default_alpha(20000L, "auto"), 1)
+  # a small noisy table: the default generalises better than hardly any penalty
+  set.seed(5)
+  xn <- matrix(rnorm(2000 * 3), 2000)
+  yn <- xn[, 1] + rnorm(2000)
+  f1 <- mlp(x, y, seed = 1, nthreads = 1L)
+  f0 <- mlp(x, y, alpha = 1e-4, seed = 1, nthreads = 1L)
+  expect_lt(mean((predict(f1, xn) - yn)^2), mean((predict(f0, xn) - yn)^2))
+})

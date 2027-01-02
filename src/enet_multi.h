@@ -62,7 +62,10 @@ class MultiFitter {
   const rr_simd::Kernels& kn_ = rr_simd::kernels();
   int n_ = 0, pc_ = 0;
   std::vector<dvec> y_, off_, eta_, pr_;     // per class, n_ long
-  dvec sum_;                                 // multinomial: sum over classes of exp(eta)
+  // multinomial: exp(eta - ref_) per class, 1 over their sum, the log likelihood
+  std::vector<dvec> ex_;
+  dvec ref_, inv_;
+  double ll_ = 0.0;
   double sat_ = 0.0, nulldev_ = 0.0, thr_ = 0.0, npasses_ = 0.0;
   dvec sy_;                                  // squared error: scale of each response
   // grouped solver
@@ -199,7 +202,6 @@ class MultiFitter {
         for (int k = 0; k < K_; ++k) m += b0_[k] = std::log(ybar[k]);
         for (int k = 0; k < K_; ++k) b0_[k] -= m / K_;
       }
-      sum_.assign(n_, 0.0);
       put_b0();
       linear_all();
       if (m_.Off != nullptr && s_.intercept) null_offset();
@@ -237,9 +239,7 @@ class MultiFitter {
 
   // ---- multinomial likelihood --------------------------------------------------
 
-  static double expo(double e) { return std::exp(std::min(std::max(e, -250.0), 250.0)); }
-
-  // eta of every class from the coefficients, and sum_.
+  // eta of every class from the coefficients, and the probabilities.
   void linear_all() {
     for (int k = 0; k < K_; ++k) linear(k);
     sums();
@@ -271,19 +271,30 @@ class MultiFitter {
     if (!off_.empty()) for (int i = 0; i < n_; ++i) e[i] += off_[k][i];
   }
 
-  // Rows are centred on their mean first, so that exp() cannot overflow for a
-  // reason the likelihood does not see.
-  void sums() {
-    std::fill(sum_.begin(), sum_.end(), 0.0);
-    for (int i = 0; i < n_; ++i) {
-      double m = 0.0;
-      for (int k = 0; k < K_; ++k) m += eta_[k][i];
-      m /= K_;
-      double s = 0.0;
-      for (int k = 0; k < K_; ++k) s += pr_[k][i] = expo(eta_[k][i] - m);
-      sum_[i] = s;
-      for (int k = 0; k < K_; ++k) pr_[k][i] /= s;
+  // The probabilities of every class and the log likelihood. Rows are centred
+  // on their mean first, so that exp() cannot overflow for a reason the
+  // likelihood does not see.
+  void sums() { softmax(-1); }
+
+  // The same when only eta_[k] is new since the last sums(). pr_ is left as it
+  // is: class_step() works from ex_ and inv_.
+  void sums_of(int k) { softmax(k); }
+
+  void softmax(int one) {
+    std::vector<const double*> e(K_), y(K_);
+    std::vector<double*> x(K_), p(K_);
+    ex_.resize(K_);
+    ref_.resize(n_);
+    inv_.resize(n_);
+    for (int k = 0; k < K_; ++k) {
+      ex_[k].resize(n_);
+      e[k] = eta_[k].data();
+      y[k] = y_[k].data();
+      x[k] = ex_[k].data();
+      p[k] = pr_[k].data();
     }
+    ll_ = kn_.softmax(K_, one, e.data(), y.data(), d_.wn_.data(), n_, ref_.data(), x.data(),
+                      inv_.data(), one < 0 ? p.data() : nullptr);
   }
   void probabilities() { sums(); }
 
@@ -293,23 +304,14 @@ class MultiFitter {
     return std::max(2.0 * b, 1e-9);
   }
 
-  double deviance() const {
-    double ll = 0.0;
-    for (int k = 0; k < K_; ++k)
-      for (int i = 0; i < n_; ++i)
-        if (y_[k][i] > 0.0) ll += d_.wn_[i] * y_[k][i] * std::log(std::max(pr_[k][i], 1e-300));
-    return std::max(0.0, 2.0 * (sat_ - ll));
-  }
+  double deviance() const { return std::max(0.0, 2.0 * (sat_ - ll_)); }
 
   // ---- ungrouped ------------------------------------------------------------------
 
   void class_step(int k) {
     PathFitter& f = *f_[k];
-    for (int i = 0; i < n_; ++i) {
-      const double p = pr_[k][i], wi = d_.wn_[i];
-      f.w_[i] = wi * std::max(p * (1.0 - p), 1e-9);
-      f.q_[i] = wi * (y_[k][i] - p);
-    }
+    kn_.class_newton(y_[k].data(), ex_[k].data(), inv_.data(), d_.wn_.data(), n_, 1e-9,
+                     f.w_.data(), f.q_.data());
   }
 
   double penalty(const PathFitter& f, double l1, double l2) const {
@@ -340,7 +342,7 @@ class MultiFitter {
         if (!ok || npasses_ > s_.maxit) return false;
         for (int t = 0;; ++t) {
           linear(k);
-          sums();
+          sums_of(k);
           dev = 0.5 * deviance();
           if (dev + penalty(f, l1, l2) <= before + 1e-9 * nulldev_) break;
           const bool stop = t >= 40;
@@ -348,7 +350,7 @@ class MultiFitter {
           for (int jj : f.E_) f.beta_[jj] = stop ? f.bold_[jj] : 0.5 * (f.beta_[jj] + f.bold_[jj]);
           if (stop) {
             linear(k);
-            sums();
+            sums_of(k);
             dev = 0.5 * deviance();
             break;
           }
@@ -417,7 +419,7 @@ class MultiFitter {
         f.beta_[jj] = f.beta_[jj] == c ? 0.0 : f.beta_[jj] - c;
       }
     }
-    if (any) for (int k = 0; k < K_; ++k) linear(k);
+    if (any) linear_all();
   }
 
   // The gradient of every class at the current coefficients, for all columns.
@@ -879,6 +881,7 @@ class MultiFitter {
     const int tile = 512;
     dvec t3(3 * tile), G, h(n_);
     std::vector<double> A(static_cast<std::size_t>(D) * D), b(D), old(D);
+    sums();
     double dev = deviance();
     for (int it = 0; it < 50; ++it) {
       for (int k = 0; k + 1 < K_; ++k) {

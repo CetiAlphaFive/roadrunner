@@ -425,6 +425,7 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
 #
 # @keywords internal
 .rr_drop_empty_level_cols <- function(mm, mf, tt) {
+  if (!.rr_any_cat(mf)) return(mm)
   fac <- attr(tt, "factors")
   asg <- attr(mm, "assign")
   if (is.null(fac) || is.null(asg) || !length(fac)) return(mm)
@@ -480,7 +481,7 @@ rr_encode_apply <- function(newdata, encoding_info, prefix = "encode") {
 # @keywords internal
 .rr_empty_levels_mf <- function(mf, tt) {
   fac <- attr(tt, "factors")
-  if (is.null(fac)) return(NULL)
+  if (is.null(fac) || !.rr_any_cat(mf)) return(NULL)
   .rr_empty_levels_df(mf, intersect(rownames(fac), names(mf)))
 }
 

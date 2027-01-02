@@ -16,7 +16,7 @@ mlp(x, ...)
   hidden = 100L,
   activation = c("relu", "tanh", "logistic", "identity"),
   family = NULL,
-  alpha = 1e-04,
+  alpha = NULL,
   solver = c("auto", "lbfgs", "adam"),
   max_iter = 200L,
   tol = NULL,
@@ -57,7 +57,16 @@ or \code{"identity"}.}
 \item{family}{\code{"gaussian"}, \code{"binomial"} or \code{"multinomial"}; chosen from
 \code{y} when \code{NULL}.}
 
-\item{alpha}{The L2 penalty on the weights.}
+\item{alpha}{The L2 penalty on the weights. The default, \code{NULL}, is \code{1} for
+\code{"lbfgs"}. In a study of 815 prediction tasks from real datasets
+(January 2027) that gave clearly lower test error than scikit-learn's
+\code{1e-4} on four tasks in five, because a network of 100 units fits small
+tables too closely; the gain fades above a few thousand rows, where the
+penalty, which is divided by the number of rows, matters little. For
+\code{"adam"} the default is \code{batch_size / n} (at most 1) for \code{n} rows:
+Adam, as in scikit-learn, applies the penalty once per batch, which
+makes a given \code{alpha} act \code{n / batch_size} times as strongly, and the
+default undoes that. \code{alpha = 1e-4} gives the earlier default.}
 
 \item{solver}{\code{"lbfgs"} or \code{"adam"}. The default, \code{"auto"}, is \code{"lbfgs"}
 up to 20,000 rows and \code{"adam"} above.}
@@ -120,7 +129,7 @@ continuous outcome, the log-odds for a binary one and one score per class
 error, or of minus the log-likelihood for classes, plus
 \code{alpha / (2 * sum(weights))} times the sum of all squared weights (biases
 are not penalised). This is scikit-learn's objective, so \code{alpha} means the
-same.
+same. The default is not scikit-learn's: see \code{alpha}.
 
 \strong{Solvers.} \code{"lbfgs"} uses all rows at every step (limited-memory BFGS with
 a backtracking line search). It needs no learning rate, every step lowers

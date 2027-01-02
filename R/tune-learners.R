@@ -578,9 +578,13 @@
       if (identical(f, "gaussian")) "reg" else if (is.numeric(y)) "bin" else "class"
     },
     auto_metric = "logloss",
-    space = function(ctx) list(hidden = rr_int(8, 256, log = TRUE), alpha = rr_num(1e-6, 1, log = TRUE),
-                               activation = rr_cat("relu", "tanh")),
-    start = function(ctx) list(hidden = 100L, alpha = 1e-4, activation = "relu"),
+    # the penalty from a thousandth of mlp()'s default to 30 times it
+    space = function(ctx) {
+      a <- .tune_mlp_alpha(ctx)
+      list(hidden = rr_int(8, 256, log = TRUE), alpha = rr_num(a / 1000, 30 * a, log = TRUE),
+           activation = rr_cat("relu", "tanh"))
+    },
+    start = function(ctx) list(hidden = 100L, alpha = .tune_mlp_alpha(ctx), activation = "relu"),
     score = .tune_score_folds, fit = .tune_plain_fit("mlp"), pred = .tune_resp,
     weights_arg = "weights", seed_arg = "seed", refuse = "init"),
 
@@ -609,6 +613,10 @@
     },
     weights_arg = "weights")
 )
+
+# mlp()'s default alpha for the rows of a fit
+.tune_mlp_alpha <- function(ctx)
+  .mlp_default_alpha(ctx$nfit, ctx$args$solver %||% "auto", ctx$args$batch_size %||% 200L)
 
 # svm()'s default gamma: one over the number of columns after factors are expanded
 .tune_svm_gamma <- function(ctx) {

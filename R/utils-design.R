@@ -12,6 +12,7 @@
 # stats::model.matrix() for terms and a model frame, except that a categorical
 # variable with one level becomes a numeric column of zeros under its own name.
 .rr_model_matrix <- function(object, data, ...) {
+  if (...length() == 0L && !is.null(mm <- .rr_plain_matrix(object, data))) return(mm)
   cls <- unclass(data)
   one <- vapply(seq_along(cls), function(j) {
     v <- cls[[j]]
@@ -22,6 +23,85 @@
   if (length(resp) && resp > 0L) one[resp] <- FALSE
   for (j in which(one)) data[[j]] <- as.numeric(ifelse(is.na(cls[[j]]), NA, 0))
   stats::model.matrix(object, data, ...)
+}
+
+# TRUE if a column of the list `l` needs levels (factor, character or logical).
+.rr_any_cat <- function(l) {
+  for (v in unclass(l)) if (is.factor(v) || is.character(v) || is.logical(v)) return(TRUE)
+  FALSE
+}
+
+# model.matrix() for terms that are single numeric columns of the model frame:
+# the same matrix with the same attributes. NULL when the terms or the columns
+# are anything else.
+.rr_plain_matrix <- function(tt, mf) {
+  if (!inherits(tt, "terms") || is.null(attr(mf, "terms")) || !is.null(attr(tt, "offset")))
+    return(NULL)
+  lab <- attr(tt, "term.labels")
+  int <- attr(tt, "intercept") == 1L
+  resp <- attr(attr(mf, "terms"), "response")
+  if (length(resp) && resp > 0L && names(mf)[resp] %in% lab) return(NULL)
+  if (!length(lab) || any(attr(tt, "order") != 1L) || anyDuplicated(names(mf)) ||
+      !all(lab %in% names(mf)))
+    return(NULL)
+  rn <- attr(mf, "row.names")
+  x <- rr_design_cpp(.subset(mf, lab), length(rn), int)
+  if (is.null(x)) return(NULL)
+  dimnames(x) <- list(as.character(rn), if (int) c("(Intercept)", lab) else lab)
+  attr(x, "assign") <- if (int) 0L:length(lab) else seq_along(lab)
+  x
+}
+
+# The linear predictor of a single ols() or logreg() fit for new data made of
+# plain, finite numbers, with the names predict() gives it. NULL for anything
+# else (factors, transformations, missing values, dropped columns, ...), which
+# predict() then handles in general.
+.rr_plain_eta <- function(object, newdata) {
+  if (!is.null(object$boot) || !is.null(object$encoding_info) || !is.null(object$factor_info) ||
+      any(object$aliased))
+    return(NULL)
+  b <- object$coefficients
+  nm <- names(b)
+  i0 <- which(nm == "(Intercept)")
+  if (length(i0) > 1L || (length(i0) && i0 != 1L)) return(NULL)
+  b0 <- 0
+  if (length(i0)) {
+    b0 <- b[[1L]]
+    b <- b[-1L]
+    nm <- nm[-1L]
+  }
+  if (!length(b) || anyDuplicated(nm)) return(NULL)
+  if (is.data.frame(newdata)) {
+    tt <- object$terms
+    if (!is.null(tt)) {
+      vars <- attr(tt, "variables")
+      ri <- attr(tt, "response")
+      vn <- character(0)
+      for (i in seq_len(length(vars) - 1L)) {
+        if (i == ri) next
+        if (!is.name(vars[[i + 1L]])) return(NULL)
+        vn <- c(vn, as.character(vars[[i + 1L]]))
+      }
+      # main effects only: one coefficient per variable, under its own name
+      if (!identical(attr(tt, "term.labels"), nm) || !setequal(vn, nm) ||
+          !all(attr(tt, "dataClasses")[nm] %in% "numeric"))
+        return(NULL)
+    }
+    if (anyDuplicated(names(newdata)) || !all(nm %in% names(newdata))) return(NULL)
+    rn <- attr(newdata, "row.names")
+    eta <- rr_eta_cols_cpp(.subset(newdata, nm), length(rn), b, b0)
+    if (!is.null(eta) && (!is.null(tt) || .row_names_info(newdata) > 0L))
+      names(eta) <- as.character(rn)
+  } else if (is.matrix(newdata) && is.double(newdata) && !is.object(newdata) &&
+             is.null(object$terms)) {
+    cn <- colnames(newdata)
+    if (ncol(newdata) != length(b) || !(is.null(cn) || identical(cn, nm))) return(NULL)
+    eta <- rr_eta_mat_cpp(newdata, b, b0)
+    if (!is.null(eta)) names(eta) <- rownames(newdata)
+  } else {
+    return(NULL)
+  }
+  eta
 }
 
 # Column names for a message: the first ten, then a count of the rest.
