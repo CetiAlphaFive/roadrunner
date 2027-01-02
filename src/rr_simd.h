@@ -75,6 +75,12 @@ struct Kernels {
   double (*svm_score)(const double* v, const double* kd, const double* ki,
                       const double* lowneg, double mtop, double kii, double tau, int m,
                       double* sc);
+  void (*svm_lincombs)(const double* X, std::size_t ld, int p, const double* b, int k, int m,
+                       double* const* f);
+  void (*svm_add_rows)(double* f, const double* const* x, const double* b, int k, int n);
+  void (*svm_cross)(const double* P, int p, const double* b, int k, int m, double* const* f);
+  void (*svm_sums)(const double* const* x, int m, const double* b, std::size_t ldb, int k,
+                   double* s);
 };
 
 const Kernels& kernels();       // the build for this processor

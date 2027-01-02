@@ -695,7 +695,8 @@ static double loglik(const double* y, const double* pr, const double* w, int n,
 static const Kernels table = {gram, lincomb, tdots, hat, all_finite, cd_sweep,
                               lincomb_ptr, sum, moments, center_scale, sigmoid,
                               newton, loglik, bit_sweep, ramp_sums4, svm_rbf,
-                              svm_update, svm_score};
+                              svm_update, svm_score, svm_lincombs, svm_add_rows,
+                              svm_cross, svm_sums};
 
 #undef RR_INLINE
 #undef splat

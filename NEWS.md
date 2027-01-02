@@ -1,3 +1,19 @@
+# roadrunner 0.0.0.9115
+
+## Faster `svm()`
+
+- **`svm()`** fits and predicts faster, with the same accuracy. On ten data sets not used to tune it (1,000 to 20,000
+  rows; all three kernels; classification and regression), fits of 3,000 rows or more take between a quarter and
+  two-thirds of the time they did, on one thread and on eight; `predict()` is up to three times faster.
+  - With 1,000 coordinates or more the solver starts with pair steps inside small blocks of the worst violators
+    (Joachims 1999) and computes the kernel rows a block needs together. Each is still a step of the Lean
+    specification on a violating pair, and the solver of the specification finishes from there with its own stopping
+    rule on every coefficient. A new test checks the steps one by one. `shrinking = FALSE` takes the same steps as
+    before.
+  - Predictions go through the support vectors eight rows at a time.
+  - A fit can differ from before within `tol`, as a fit on reordered rows does. It is still identical for every number
+    of threads.
+
 # roadrunner 0.0.0.9114
 
 ## `krls()`: a penalty at which the fit was rounding error

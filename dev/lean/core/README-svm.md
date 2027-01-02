@@ -184,6 +184,12 @@ at random. Three or more classes are not covered.
   rule on all of them, so `stop_near` applies to the result. The tests
   compare fits with and without shrinking. `shrinking = FALSE` takes exactly
   the steps of the specification.
+* **The block phase** (`block_phase()`, with `shrinking = TRUE` and 1000
+  coordinates or more). The solver starts with `smo` steps inside blocks of
+  128 coordinates, so `i` and `j` are then the best of the block. Each is a
+  step on a violating pair (`smo_feas`, `smo_lt` apply) and `viol` follows
+  from `grad_step`, summed over the block. Near the tolerance the solver of
+  the specification takes over from that point and stops by its own rule.
 * **The kernel cache and the threads** change no value (tested: fits are
   identical across thread counts, cache sizes and the two vector builds).
 * **The Gaussian kernel matrix is positive semidefinite.** Assumed, as for
