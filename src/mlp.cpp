@@ -80,11 +80,6 @@ inline double softplus(double t) {
   return (t > 0 ? t : 0.0) + std::log1p(std::exp(-std::fabs(t)));
 }
 
-// y += a * x, element by element (outside the per-row kernels).
-inline void axpy(std::size_t n, double a, const double* x, double* y) {
-  for (std::size_t i = 0; i < n; ++i) y[i] += a * x[i];
-}
-
 // What the per-row kernels (mlp_kernels.h) see of a network and of a batch.
 struct MlpView {
   int nlayer, act;
@@ -108,15 +103,23 @@ struct MlpLane {
   double* lane_w;
 };
 struct MlpKernels {
-  void (*forward)(const MlpView&, const double*, const double*, double*);
+  void (*forward)(const MlpView&, const double*, const double* const*, int, bool, double*);
   void (*lane)(const MlpLane&, std::size_t, double*, double*, double*);
 };
-
-// tanh and logistic activations (not inlined into the kernels).
-__attribute__((noinline)) void mlp_activate(int act, int n, double* z) {
-  if (act == ACT_TANH) for (int j = 0; j < n; ++j) z[j] = std::tanh(z[j]);
-  else for (int j = 0; j < n; ++j) z[j] = sigmoid(z[j]);
-}
+// The solvers' loops over whole parameter vectors (mlp_vectors.h).
+struct MlpVectors {
+  double (*dot)(std::size_t n, const double* x, const double* y);
+  double (*maxabs)(std::size_t n, const double* x);
+  void (*move)(std::size_t n, const double* x, double a, const double* d, double* out);
+  double (*step)(std::size_t n, const double* q, double a, const double* x, double c, double* out,
+                 const double* z);
+  double (*pair)(std::size_t n, double a, const double* d, const double* g1, const double* g0,
+                 double* s, double* y, double* yy);
+  void (*sum)(std::size_t n, int m, const double* G, double* g);
+  double (*penalty)(std::size_t n, double alpha, const double* W, double c, double* g);
+  void (*adam)(std::size_t n, double a, double beta1, double beta2, double eps, const double* g,
+               double* mom, double* vel, double* theta);
+};
 
 // The loss of one row and its derivative in the output (Lean: sqLoss/sqDelta,
 // binLoss/binDelta, mnLoss/mnDelta). `d` receives the derivative.
@@ -162,6 +165,7 @@ __attribute__((noinline)) double mlp_loss_delta(int family, int k, const double*
 #define MLP_WIDE 0
 #endif
 #include "mlp_kernels.h"
+#include "mlp_vectors.h"
 #undef MLP_NS
 #undef MLP_WIDE
 
@@ -175,6 +179,7 @@ __attribute__((noinline)) double mlp_loss_delta(int family, int k, const double*
 #define MLP_NS avx2
 #define MLP_WIDE 1
 #include "mlp_kernels.h"
+#include "mlp_vectors.h"
 #undef MLP_NS
 #undef MLP_WIDE
 #if defined(__clang__)
@@ -188,20 +193,51 @@ inline MlpView Shape::view(int act) const {
   return MlpView{nlayer, act, acts, (std::size_t)maxw, size.data(), woff.data(), boff.data(), aoff.data()};
 }
 
-const MlpKernels* best_kernels() {
 #if MLP_HAVE_AVX2
+bool have_avx2() {
   __builtin_cpu_init();
-  if (__builtin_cpu_supports("avx2")) return &avx2::table;
-#endif
-  return &base::table;
+  return __builtin_cpu_supports("avx2");
 }
-const MlpKernels* const mlp_best = best_kernels();
+const bool mlp_avx2 = have_avx2();
+const MlpKernels* const mlp_best = mlp_avx2 ? &avx2::table : &base::table;
+const MlpVectors* const mlp_best_vectors = mlp_avx2 ? &avx2::vectors : &base::vectors;
+#else
+const MlpKernels* const mlp_best = &base::table;
+const MlpVectors* const mlp_best_vectors = &base::vectors;
+#endif
 
 // The kernels in use: those for this processor unless rr_simd_use_cpp(FALSE)
 // asked for the default build (for the tests).
 inline const MlpKernels& kernels() {
   return rr_simd::vector_build() ? *mlp_best : base::table;
 }
+inline const MlpVectors& vectors() {
+  return rr_simd::vector_build() ? *mlp_best_vectors : base::vectors;
+}
+typedef void (*MlpGather)(const double* x, std::size_t ld, std::size_t m, int p,
+                          const double* center, const double* scale, double* out);
+inline MlpGather gather_rows() {
+#if MLP_HAVE_AVX2
+  if (mlp_avx2 && rr_simd::vector_build()) return avx2::gather;
+#endif
+  return base::gather;
+}
+
+// The units the network sees x in: (x - center) / scale, one value per column,
+// or x as it is when both are missing.
+struct Units {
+  Rcpp::NumericVector center, scale;
+  bool scaled;
+  Units(const Rcpp::Nullable<Rcpp::NumericVector>& c, const Rcpp::Nullable<Rcpp::NumericVector>& s,
+        int p)
+      : center(0), scale(0), scaled(c.isNotNull() || s.isNotNull()) {
+    if (!scaled) return;
+    if (c.isNotNull()) center = Rcpp::NumericVector(c.get());
+    if (s.isNotNull()) scale = Rcpp::NumericVector(s.get());
+    if (center.size() != p || scale.size() != p)
+      Rcpp::stop("mlp: x_center and x_scale need one value per column.");
+  }
+};
 
 struct Problem {
   Shape shape;
@@ -216,7 +252,7 @@ struct Problem {
 
   Problem(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& y,
           const Rcpp::NumericVector& w_, const Rcpp::IntegerVector& sizes, int act_,
-          int family_, double alpha_, int nthreads_)
+          int family_, double alpha_, int nthreads_, const Units* units = nullptr)
       : shape(sizes), act(act_), family(family_), n(x.nrow()), p(x.ncol()), k(y.ncol()),
         xt((std::size_t)x.nrow() * x.ncol()), yt((std::size_t)y.nrow() * y.ncol()),
         w(w_.begin(), w_.end()), alpha(alpha_), nthreads(std::max(1, nthreads_)) {
@@ -224,17 +260,22 @@ struct Problem {
     if (p != shape.size[0] || k != shape.size[shape.nlayer] || (int)w.size() != n ||
         y.nrow() != n)
       Rcpp::stop("mlp: the data do not match the network.");
-    for (int j = 0; j < p; ++j)
-      for (int i = 0; i < n; ++i) xt[(std::size_t)i * p + j] = x(i, j);
+    const bool scaled = units && units->scaled;
+    gather_rows()(x.begin(), (std::size_t)n, (std::size_t)n, p,
+                  scaled ? units->center.begin() : nullptr,
+                  scaled ? units->scale.begin() : nullptr, xt.data());
     for (int j = 0; j < k; ++j)
       for (int i = 0; i < n; ++i) yt[(std::size_t)i * k + j] = y(i, j);
   }
 };
 
 // The number of lanes for a batch of nb rows: a function of nb and the number
-// of parameters only.
+// of parameters only. A lane has about 128 rows, or fewer (at least 25) to make
+// up to 8 lanes of a small batch. A batch whose work (each row costs about
+// npar + 100) does not pay for starting threads is one lane.
 inline int lanes_for(std::size_t nb, std::size_t npar) {
-  std::size_t by_rows = nb / 128;
+  if (nb * (npar + 100) < 80000) return 1;
+  std::size_t by_rows = std::max(nb / 128, std::min<std::size_t>(8, nb / 25));
   std::size_t by_mem = (std::size_t)8000000 / std::max<std::size_t>(npar, 1);
   std::size_t nl = std::min<std::size_t>(64, std::min(by_rows, by_mem));
   return (int)std::max<std::size_t>(nl, 1);
@@ -254,7 +295,8 @@ struct LaneWorker : public RcppParallel::Worker {
   LaneWorker(const MlpLane& args_, const MlpKernels& ker_, std::size_t acts_, std::size_t maxw_)
       : args(args_), ker(ker_), acts(acts_), maxw(maxw_) {}
   void operator()(std::size_t begin, std::size_t end) {
-    std::vector<double> a(4 * acts), d(4 * maxw), e(4 * maxw);
+    const std::size_t m = base::block_rows;   // the same in both builds
+    std::vector<double> a(m * acts), d(m * maxw), e(m * maxw);
     for (std::size_t L = begin; L < end; ++L) ker.lane(args, L, a.data(), d.data(), e.data());
   }
 };
@@ -287,32 +329,22 @@ double objgrad(const Problem& pr, const double* theta, const int* idx, std::size
     sw += wk.lane_w[L];
   }
   // the penalty: alpha / 2 times the squared weights (not the biases)
+  const MlpVectors& vec = vectors();
+  const double inv = 1.0 / sw;
   double pen = 0.0;
+  if (g) vec.sum(s.npar, lanes, wk.lane_g.data(), g);
   for (int l = 0; l < s.nlayer; ++l) {
     const double* W = theta + s.woff[l];
     const std::size_t m = (std::size_t)s.size[l] * s.size[l + 1];
-    double q = 0.0;
-    for (std::size_t t = 0; t < m; ++t) q += W[t] * W[t];
-    pen += q;
-  }
-  if (g) {
-    std::memcpy(g, wk.lane_g.data(), sizeof(double) * s.npar);
-    for (int L = 1; L < lanes; ++L) axpy(s.npar, 1.0, wk.lane_g.data() + L * s.npar, g);
-    for (int l = 0; l < s.nlayer; ++l) {
-      const std::size_t m = (std::size_t)s.size[l] * s.size[l + 1];
-      axpy(m, pr.alpha, theta + s.woff[l], g + s.woff[l]);
+    if (g) {
+      pen += vec.penalty(m, pr.alpha, W, inv, g + s.woff[l]);
+      for (int j = 0; j < s.size[l + 1]; ++j) g[s.boff[l] + j] *= inv;
+    } else {
+      pen += vec.dot(m, W, W);
     }
-    const double inv = 1.0 / sw;
-    for (std::size_t t = 0; t < s.npar; ++t) g[t] *= inv;
   }
   if (sw_out) *sw_out = sw;
   return (loss + pr.alpha / 2.0 * pen) / sw;
-}
-
-double vdot(std::size_t n, const double* a, const double* b) {
-  double s = 0.0;
-  for (std::size_t i = 0; i < n; ++i) s += a[i] * b[i];
-  return s;
 }
 
 // The permutation of epoch `epoch` (from 1): the generator is stepped on from
@@ -357,33 +389,50 @@ Rcpp::List mlp_grad_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix&
   return Rcpp::List::create(Rcpp::Named("objective") = f, Rcpp::Named("gradient") = g);
 }
 
-// The outputs of the network (before the output transformation), n x k.
+// The outputs of the network (before the output transformation), n x k. With
+// x_center and x_scale (one value per column, both or neither) the network
+// sees (x - x_center) / x_scale.
 // [[Rcpp::export]]
 Rcpp::NumericMatrix mlp_predict_cpp(const Rcpp::NumericMatrix& x,
                                     const Rcpp::IntegerVector& sizes, int act,
-                                    const Rcpp::NumericVector& theta, int nthreads = 1) {
+                                    const Rcpp::NumericVector& theta, int nthreads = 1,
+                                    Rcpp::Nullable<Rcpp::NumericVector> x_center = R_NilValue,
+                                    Rcpp::Nullable<Rcpp::NumericVector> x_scale = R_NilValue) {
   Shape s(sizes);
   if ((std::size_t)theta.size() != s.npar) Rcpp::stop("mlp: wrong number of parameters.");
   const int n = x.nrow(), p = x.ncol(), k = s.size[s.nlayer];
   if (p != s.size[0]) Rcpp::stop("mlp: wrong number of columns.");
+  const Units units(x_center, x_scale, p);
   Rcpp::NumericMatrix out(n, k);
   const MlpView view = s.view(act);
   struct PW : public RcppParallel::Worker {
-    const Shape& s; const MlpView& view; const MlpKernels& ker; const double* theta;
+    const Shape& s; const MlpView& view; const MlpKernels& ker; MlpGather gather; const double* theta;
     const double* x; double* out; int n, p, k;
-    PW(const Shape& s_, const MlpView& v_, const MlpKernels& ker_, const double* th,
-       const double* x_, double* o, int n_, int p_, int k_)
-        : s(s_), view(v_), ker(ker_), theta(th), x(x_), out(o), n(n_), p(p_), k(k_) {}
+    const double* center; const double* scale;   // both nullptr: x as it is
+    bool regular;
+    PW(const Shape& s_, const MlpView& v_, const MlpKernels& ker_, MlpGather gather_,
+       const double* th, const double* x_, double* o, int n_, int p_, int k_, const double* c_,
+       const double* d_)
+        : s(s_), view(v_), ker(ker_), gather(gather_), theta(th), x(x_), out(o), n(n_), p(p_),
+          k(k_), center(c_), scale(d_), regular(base::plain(v_, th)) {}
     void operator()(std::size_t begin, std::size_t end) {
-      std::vector<double> a(s.acts), row(p);
-      for (std::size_t i = begin; i < end; ++i) {
-        for (int j = 0; j < p; ++j) row[j] = x[(std::size_t)j * n + i];
-        ker.forward(view, theta, row.data(), a.data());
-        const double* o = a.data() + s.aoff[s.nlayer - 1];
-        for (int j = 0; j < k; ++j) out[(std::size_t)j * n + i] = o[j];
+      const int B = base::block_rows;
+      std::vector<double> a(B * s.acts), rows((std::size_t)B * p);
+      const double* xr[base::block_rows];
+      for (int q = 0; q < B; ++q) xr[q] = rows.data() + (std::size_t)q * p;
+      for (std::size_t i = begin; i < end; i += B) {
+        const int m = (int)std::min<std::size_t>(B, end - i);
+        gather(x + i, (std::size_t)n, (std::size_t)m, p, center, scale, rows.data());
+        ker.forward(view, theta, xr, m, regular, a.data());
+        for (int q = 0; q < m; ++q) {
+          const double* o = a.data() + q * s.acts + s.aoff[s.nlayer - 1];
+          for (int j = 0; j < k; ++j) out[(std::size_t)j * n + i + q] = o[j];
+        }
       }
     }
-  } worker(s, view, kernels(), theta.begin(), x.begin(), out.begin(), n, p, k);
+  } worker(s, view, kernels(), gather_rows(), theta.begin(), x.begin(), out.begin(), n, p, k,
+           units.scaled ? units.center.begin() : nullptr,
+           units.scaled ? units.scale.begin() : nullptr);
   if (nthreads > 1 && n > 256) RcppParallel::parallelFor(0, (std::size_t)n, worker, 256, nthreads);
   else worker(0, (std::size_t)n);
   return out;
@@ -403,14 +452,45 @@ Rcpp::IntegerMatrix mlp_perm_cpp(int seed, int n, int epochs) {
   return out;
 }
 
-// Fit. solver 0: L-BFGS, 1: Adam.
+// For each column of x, the sum over the rows of w (x - center)^2, in four
+// partial sums.
+// [[Rcpp::export]]
+Rcpp::NumericVector mlp_spread_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericVector& w,
+                                   const Rcpp::NumericVector& center) {
+  const int n = x.nrow(), p = x.ncol();
+  if (w.size() != n || center.size() != p) Rcpp::stop("mlp: w or center has the wrong length.");
+  Rcpp::NumericVector out(p);
+  const double* pw = w.begin();
+  for (int j = 0; j < p; ++j) {
+    const double* col = x.begin() + (std::size_t)j * n;
+    const double c = center[j];
+    double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+      const double d0 = col[i] - c, d1 = col[i + 1] - c, d2 = col[i + 2] - c, d3 = col[i + 3] - c;
+      s0 += pw[i] * (d0 * d0);
+      s1 += pw[i + 1] * (d1 * d1);
+      s2 += pw[i + 2] * (d2 * d2);
+      s3 += pw[i + 3] * (d3 * d3);
+    }
+    double s = (s0 + s1) + (s2 + s3);
+    for (; i < n; ++i) s += pw[i] * ((col[i] - c) * (col[i] - c));
+    out[j] = s;
+  }
+  return out;
+}
+
+// Fit. solver 0: L-BFGS, 1: Adam. With x_center and x_scale the network sees
+// (x - x_center) / x_scale, as in mlp_predict_cpp().
 // status: 0 the iteration limit was reached, 1 the stopping rule was met,
 //         2 the line search found no step (L-BFGS), 3 the objective is not finite.
 // [[Rcpp::export]]
 Rcpp::List mlp_fit_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& y,
                        const Rcpp::NumericVector& w, const Rcpp::IntegerVector& sizes,
                        int act, int family, double alpha, const Rcpp::NumericVector& theta0,
-                       int solver, const Rcpp::NumericVector& ctrl, int nthreads = 1) {
+                       int solver, const Rcpp::NumericVector& ctrl, int nthreads = 1,
+                       Rcpp::Nullable<Rcpp::NumericVector> x_center = R_NilValue,
+                       Rcpp::Nullable<Rcpp::NumericVector> x_scale = R_NilValue) {
   // ctrl: max_iter, tol, then for L-BFGS memory, gtol, max_ls, then for Adam
   // batch_size, lr, beta1, beta2, eps, n_iter_no_change, shuffle, seed
   if (ctrl.size() != 13) Rcpp::stop("mlp: wrong control vector.");
@@ -424,8 +504,10 @@ Rcpp::List mlp_fit_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& 
   const int n_iter_no_change = (int)ctrl[10];
   const bool shuffle = ctrl[11] != 0.0;
   const int seed = (int)ctrl[12];
-  Problem pr(x, y, w, sizes, act, family, alpha, nthreads);
+  const Units units(x_center, x_scale, x.ncol());
+  Problem pr(x, y, w, sizes, act, family, alpha, nthreads, &units);
   const std::size_t P = pr.shape.npar;
+  const MlpVectors& vec = vectors();
   if ((std::size_t)theta0.size() != P) Rcpp::stop("mlp: wrong number of parameters.");
   Work wk;
   std::vector<double> theta(theta0.begin(), theta0.end());
@@ -438,38 +520,45 @@ Rcpp::List mlp_fit_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& 
     std::vector<double> g(P), gn(P), d(P), tn(P), q(P);
     std::vector<std::vector<double> > S, Y;   // newest first
     std::vector<double> rho, al;
+    double gamma = 1.0;                       // y's / y'y of the newest pair
     double f = objgrad(pr, theta.data(), nullptr, pr.n, g.data(), wk);
     curve.push_back(f);
     if (!std::isfinite(f)) status = 3;
     const double c1 = 1e-4;
     while (status == 0 && iter < max_iter) {
-      double gmax = 0.0;
-      for (std::size_t t = 0; t < P; ++t) gmax = std::max(gmax, std::fabs(g[t]));
-      if (gmax <= gtol) { status = 1; break; }
-      // two-loop recursion
+      if (vec.maxabs(P, g.data()) <= gtol) { status = 1; break; }
+      // two-loop recursion: q = g, then q -= al_i y_i from the newest pair to
+      // the oldest, q *= gamma, q += (al_i - be_i) s_i back to the newest, and
+      // d = -q. Each step also returns the dot product the next one needs; the
+      // last returns g'd.
       const int m = (int)S.size();
-      double gamma = 1.0;
-      if (m > 0) gamma = vdot(P, Y[0].data(), S[0].data()) / vdot(P, Y[0].data(), Y[0].data());
-      q = g;
-      al.assign(m, 0.0);
-      for (int i = 0; i < m; ++i) {
-        al[i] = rho[i] * vdot(P, S[i].data(), q.data());
-        for (std::size_t t = 0; t < P; ++t) q[t] -= al[i] * Y[i][t];
+      double gd, t0 = 1.0;
+      if (m == 0) {
+        for (std::size_t t = 0; t < P; ++t) d[t] = -g[t];
+        gd = vec.dot(P, g.data(), d.data());
+        t0 = std::min(1.0, 1.0 / std::sqrt(vec.dot(P, g.data(), g.data())));
+      } else {
+        al.assign(m, 0.0);
+        const double* from = g.data();
+        double dt = vec.dot(P, S[0].data(), from);
+        for (int i = 0; i < m; ++i) {
+          const bool last = i + 1 == m;
+          al[i] = rho[i] * dt;
+          dt = vec.step(P, from, -al[i], Y[i].data(), last ? gamma : 1.0, q.data(),
+                        last ? Y[i].data() : S[i + 1].data());
+          from = q.data();
+        }
+        for (int i = m - 1; i > 0; --i) {
+          const double be = rho[i] * dt;
+          dt = vec.step(P, q.data(), al[i] - be, S[i].data(), 1.0, q.data(), Y[i - 1].data());
+        }
+        gd = vec.step(P, q.data(), al[0] - rho[0] * dt, S[0].data(), -1.0, d.data(), g.data());
       }
-      for (std::size_t t = 0; t < P; ++t) q[t] *= gamma;
-      for (int i = m - 1; i >= 0; --i) {
-        const double be = rho[i] * vdot(P, Y[i].data(), q.data());
-        for (std::size_t t = 0; t < P; ++t) q[t] += (al[i] - be) * S[i][t];
-      }
-      for (std::size_t t = 0; t < P; ++t) d[t] = -q[t];
-      double gd = vdot(P, g.data(), d.data());
-      double t0 = 1.0;
-      if (m == 0) t0 = std::min(1.0, 1.0 / std::sqrt(vdot(P, g.data(), g.data())));
       // backtracking line search
       double step = t0, fn = 0.0;
       bool ok = false;
       for (int ls = 0; ls <= max_ls; ++ls) {
-        for (std::size_t t = 0; t < P; ++t) tn[t] = theta[t] + step * d[t];
+        vec.move(P, theta.data(), step, d.data(), tn.data());
         fn = objgrad(pr, tn.data(), nullptr, pr.n, gn.data(), wk);
         if (std::isfinite(fn) && fn <= f + c1 * step * gd) { ok = true; break; }
         step /= 2.0;
@@ -478,12 +567,13 @@ Rcpp::List mlp_fit_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& 
       ++iter;
       // the new pair
       std::vector<double> s(P), yv(P);
-      for (std::size_t t = 0; t < P; ++t) { s[t] = step * d[t]; yv[t] = gn[t] - g[t]; }
-      const double ys = vdot(P, yv.data(), s.data()), yy = vdot(P, yv.data(), yv.data());
+      double yy;
+      const double ys = vec.pair(P, step, d.data(), gn.data(), g.data(), s.data(), yv.data(), &yy);
       if (1e-10 * yy < ys) {
         S.insert(S.begin(), std::move(s));
         Y.insert(Y.begin(), std::move(yv));
         rho.insert(rho.begin(), 1.0 / ys);
+        gamma = ys / yy;
         if ((int)S.size() > memory) { S.pop_back(); Y.pop_back(); rho.pop_back(); }
       }
       const double rel = (f - fn) / std::max(std::max(std::fabs(f), std::fabs(fn)), 1.0);
@@ -520,11 +610,7 @@ Rcpp::List mlp_fit_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericMatrix& 
         b1t *= beta1;
         b2t *= beta2;
         const double a = lr * std::sqrt(1.0 - b2t) / (1.0 - b1t);
-        for (std::size_t t = 0; t < P; ++t) {
-          mom[t] = beta1 * mom[t] + (1.0 - beta1) * g[t];
-          vel[t] = beta2 * vel[t] + (1.0 - beta2) * g[t] * g[t];
-          theta[t] -= a * mom[t] / (std::sqrt(vel[t]) + eps);
-        }
+        vec.adam(P, a, beta1, beta2, eps, g.data(), mom.data(), vel.data(), theta.data());
       }
       if (bad) { status = 3; break; }
       ++iter;
