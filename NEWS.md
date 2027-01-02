@@ -11,8 +11,7 @@
   clearly worse there. On the 24 tasks with more than 20,000 training rows the new default is level with the old one.
 - `alpha = 1e-4` gives the earlier fits. `rr_tune()` searches `alpha` from a thousandth of the default to 30 times it
   (before: `1e-6` to `1`), and starts from the default.
-- The `mlp()` page of the website says which default its results were made with; its charts and the tuning table have
-  not been rerun yet.
+- The website's results for `mlp()` were rerun with the new default.
 
 # roadrunner 0.0.0.9119
 
