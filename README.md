@@ -37,7 +37,7 @@ Plus **`meep()`** -- a cross-fitted, stacked ensemble of these built-in algorith
 - **Low dependency.** Only `Rcpp`, `RcppArmadillo`, and `RcppParallel`. 
 - **Fast.** C++ engines via `Rcpp` with multi-core fitting and scoring via `RcppParallel`.
 - **Deterministic.** Fits are bit-for-bit identical across thread counts at a fixed seed (`krls()` can differ in the last digits when the math library is threaded).
-- **Checked.** Every learner has a specification with machine-checked proofs in Lean, and tests that hold the code to it. [`dev/lean/core`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/lean/core) lists what is proved and what is only tested.
+- **Checked.** Every learner has a specification with machine-checked proofs in Lean, and tests that hold the code to it. [`dev/lean`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/lean) lists what is proved and what is only tested.
 - **Simple API.** Base-R style: formula and matrix interfaces and standard S3 methods (`predict`, `print`, `summary`, `plot`).
 
 ## Install
