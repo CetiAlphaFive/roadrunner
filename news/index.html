@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9117</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9118</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -70,6 +70,11 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9118" id="roadrunner-0009118">roadrunner 0.0.0.9118<a class="anchor" aria-label="anchor" href="#roadrunner-0009118"></a></h2>
+<ul><li>
+<code><a href="../reference/mlp.html">mlp()</a></code> fits and predicts faster, with the same accuracy. The network sees up to sixteen rows at a time, the tanh and logistic functions are computed on several units at once, the solvers’ loops over the parameters are vectorized, and the predictors are standardized while they are copied. The solvers take the same steps as before up to rounding, and a fit is still the same for any number of threads.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9117" id="roadrunner-0009117">roadrunner 0.0.0.9117<a class="anchor" aria-label="anchor" href="#roadrunner-0009117"></a></h2>
 <ul><li>

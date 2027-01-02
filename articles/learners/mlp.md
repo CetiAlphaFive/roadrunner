@@ -91,7 +91,7 @@ error <- sapply(units, function(u)
   sapply(1:5, function(s) wrong(if (u) u else integer(0), s)))
 round(setNames(colMeans(error), units), 3)
 #>     0     2     3     6    12    24   100 
-#> 0.239 0.203 0.168 0.146 0.130 0.112 0.120
+#> 0.237 0.203 0.169 0.147 0.130 0.112 0.120
 ```
 
 ![The error falls as hidden units are added, and levels off at about two
@@ -133,7 +133,7 @@ truth <- bikes$bikers[test]
 rmse <- function(fit) sqrt(mean((predict(fit, bikes[test, ]) - truth)^2))
 c(ols = rmse(line), mlp = rmse(net))   # bikes per hour
 #>    ols    mlp 
-#> 100.84  43.49
+#> 100.84  43.51
 ```
 
 ![On workdays the predicted rentals peak at 8 in the morning and around

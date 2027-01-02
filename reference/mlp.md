@@ -225,7 +225,7 @@ fit
 #> Neural network (gaussian)
 #> 200 rows, 3 predictors
 #> Hidden layers: 16 (relu); 81 parameters, alpha = 1e-04
-#> Solver lbfgs: 200 iterations, stopped at max_iter; objective 0.0085063
+#> Solver lbfgs: 200 iterations, stopped at max_iter; objective 0.0085331
 head(predict(fit, x))
-#> [1]  1.1955755  0.7953499  0.1681950 -0.3050570  1.2323445 -0.2118284
+#> [1]  1.1933592  0.7861309  0.1636184 -0.2995555  1.2354114 -0.2110922
 ```
