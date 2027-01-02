@@ -93,7 +93,7 @@ pak::pak("CetiAlphaFive/roadrunner")
   
 ![A race: when each roadrunner learner crosses the finish line, bars
 show how far its reference package has got, for classification and
-regression on one thread. The reference takes 1.8 to 30 times
+regression on one thread. The reference takes 1.8 to 29 times
 longer.](reference/figures/README-speed.png)
 
 **Eight threads** (click to show)
@@ -101,7 +101,7 @@ longer.](reference/figures/README-speed.png)
   
 ![A race: when each roadrunner learner crosses the finish line, bars
 show how far its reference package has got, for classification and
-regression on up to eight threads. The reference takes 2.1 to 96 times
+regression on up to eight threads. The reference takes 2.2 to 78 times
 longer.](reference/figures/README-speed-threads.png)
 
 ![Difference in test error between each roadrunner learner and its
@@ -116,49 +116,44 @@ roadrunner / reference, and accuracy is measured on held-out rows.
 
 | Fitter | Reference | Task | Rows × columns | Fit, 1 thread | Fit, 8 threads | Accuracy |
 |:---|:---|:---|:---|---:|---:|:---|
-| [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md) | [`earth::earth()`](https://rdrr.io/pkg/earth/man/earth.html) | MARS regression, degree 2 | 10,000 × 10 | 32 ms / 243 ms (7.7×) | 22 ms / 244 ms (11×) † | MSE: 1.09 / 1.13 |
-| [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md) | [`earth::earth()`](https://rdrr.io/pkg/earth/man/earth.html) | MARS classification, degree 2 | 10,000 × 10 | 43 ms / 251 ms (5.8×) | 33 ms / 246 ms (7.3×) † | log loss: 0.527 / 0.527 |
-| [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md) | [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html) | kernel regularised least squares, exact | 1,500 × 5 | 697 ms / 4.6 s (6.5×) | 401 ms / 3.0 s (7.5×) † | MSE: 0.386 / 0.408 |
-| [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md) | `penalizedLDA::PenalizedLDA()` | penalised LDA, L1, K = 2 | 2,000 × 500 | 1.5 ms / 46 ms (30×) | 0.83 ms / 80 ms (96×) † | misclassification: 0.189 / 0.189 |
-| [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md) | [`stats::lm()`](https://rdrr.io/r/stats/lm.html) | least squares, formula | 200,000 × 20 | 20 ms / 104 ms (5.1×) | 13 ms / 113 ms (9.0×) † | MSE: 1.35 / 1.35 |
-| [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md) | [`stats::glm()`](https://rdrr.io/r/stats/glm.html) | logistic regression, formula | 200,000 × 20 | 93 ms / 591 ms (6.4×) | 48 ms / 620 ms (13×) † | misclassification: 0.252 / 0.252 |
-| [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md) | [`mboost::gamboost()`](https://rdrr.io/pkg/mboost/man/gamboost.html) | P-spline boosting, 200 steps | 5,000 × 6 | 7.0 ms / 140 ms (20×) | 7.1 ms / 139 ms (20×) † | MSE: 2.87 / 2.88 |
-| [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md) | [`mboost::gamboost()`](https://rdrr.io/pkg/mboost/man/gamboost.html) | P-spline boosting, 200 steps, binary | 5,000 × 6 | 27 ms / 180 ms (6.6×) | 27 ms / 179 ms (6.6×) † | log loss: 0.542 / 0.540 |
-| [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md) | [`dbarts::bart()`](https://rdrr.io/pkg/dbarts/man/bart.html) | BART, 4 chains of 250 draws | 5,000 × 10 | 2.5 s / 4.9 s (2.0×) | 728 ms / 1.8 s (2.5×) | MSE: 1.11 / 1.10 |
-| [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md) | [`dbarts::bart()`](https://rdrr.io/pkg/dbarts/man/bart.html) | BART, 4 chains of 250 draws, binary | 5,000 × 10 | 2.9 s / 5.5 s (1.9×) | 839 ms / 1.9 s (2.3×) | log loss: 0.535 / 0.536 |
-| [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md) | [`ranger::ranger()`](http://imbs-hl.github.io/ranger/reference/ranger.md) | forest, classification | 20,000 × 20 | 3.7 s / 26 s (7.2×) | 680 ms / 5.5 s (8.1×) | misclassification: 0.326 / 0.327 |
-| [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md) | [`ranger::ranger()`](http://imbs-hl.github.io/ranger/reference/ranger.md) | forest, regression | 20,000 × 20 | 5.3 s / 28 s (5.3×) | 1.0 s / 5.5 s (5.3×) | MSE: 1.39 / 1.44 |
-| [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md) | `catboost::catboost.train()` | boosted trees, 4 factors | 20,000 × 14 | 3.0 s / 10.0 s (3.4×) | 1.3 s / 4.8 s (3.7×) | MSE: 1.50 / 1.52 |
-| [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md) | `catboost::catboost.train()` | boosted trees, 4 factors, binary | 20,000 × 14 | 3.1 s / 15 s (4.9×) | 1.7 s / 8.0 s (4.7×) | log loss: 0.567 / 0.569 |
-| [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md) | [`rFerns::rFerns()`](https://rdrr.io/pkg/rFerns/man/rFerns.html) | random ferns, 500 of depth 5 | 20,000 × 20 | 33 ms / 87 ms (2.6×) | 14 ms / 29 ms (2.1×) | misclassification: 0.344 / 0.349 |
-| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://rdrr.io/pkg/glmnet/man/cv.glmnet.html) | elastic-net logistic, 5-fold CV | 20,000 × 50 | 255 ms / 646 ms (2.5×) | 150 ms / 646 ms (4.3×) † | log loss: 0.510 / 0.510 |
-| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://rdrr.io/pkg/glmnet/man/cv.glmnet.html) | elastic-net least squares, 5-fold CV | 20,000 × 50 | 7.3 ms / 128 ms (18×) | 6.0 ms / 127 ms (21×) † | MSE: 1.32 / 1.32 |
-| [`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md) | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV | 300 × 4 | 578 ms / 4.5 s (7.9×) | 149 ms / 4.5 s (30×) † | MSE: 3.22 / 3.17 |
-| [`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md) | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV, binary | 300 × 4 | 2.1 s / 27 s (13×) | 557 ms / 27 s (49×) † | log loss: 0.560 / 0.555 |
-| [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md) | [`e1071::svm()`](https://rdrr.io/pkg/e1071/man/svm.html) | support vector regression, Gaussian kernel | 5,000 × 10 | 248 ms / 861 ms (3.5×) | 242 ms / 873 ms (3.6×) † | MSE: 1.49 / 1.49 |
-| [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md) | [`e1071::svm()`](https://rdrr.io/pkg/e1071/man/svm.html) | support vector classification, Gaussian kernel | 5,000 × 10 | 113 ms / 644 ms (5.7×) | 111 ms / 644 ms (5.8×) † | misclassification: 0.280 / 0.280 |
-| [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md) | [`nnet::nnet()`](https://rdrr.io/pkg/nnet/man/nnet.html) | neural net, 20 hidden units, regression | 5,000 × 10 | 168 ms / 1.1 s (6.7×) | 45 ms / 1.1 s (24×) † | MSE: 1.11 / 1.18 |
-| [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md) | [`nnet::nnet()`](https://rdrr.io/pkg/nnet/man/nnet.html) | neural net, 20 hidden units, binary | 5,000 × 10 | 194 ms / 970 ms (5.0×) | 51 ms / 967 ms (19×) † | log loss: 0.552 / 0.553 |
-| [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md) | [`rpart::rpart()`](https://rdrr.io/pkg/rpart/man/rpart.html) | classification tree | 20,000 × 20 | 24 ms / 75 ms (3.2×) | 13 ms / 75 ms (5.6×) † | misclassification: 0.389 / 0.389 |
-| [`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md) | [`MASS::lda()`](https://rdrr.io/pkg/MASS/man/lda.html) | linear discriminant analysis | 20,000 × 50 | 18 ms / 89 ms (4.9×) | 11 ms / 120 ms (10×) † | misclassification: 0.314 / 0.314 |
-| [`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md) | [`MASS::qda()`](https://rdrr.io/pkg/MASS/man/qda.html) | quadratic discriminant analysis | 20,000 × 50 | 27 ms / 49 ms (1.8×) | 21 ms / 91 ms (4.4×) † | misclassification: 0.322 / 0.322 |
-| [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md) | `SuperLearner::SuperLearner()` | stack of 4 learners, 5 folds | 5,000 × 20 | 4.3 s / 23 s (5.4×) | 945 ms / 5.4 s (5.7×) | MSE: 1.27 / 1.29 |
-| [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md) | `SuperLearner::SuperLearner()` | stack of 4 learners, 5 folds, binary | 5,000 × 20 | 4.1 s / 19 s (4.7×) | 996 ms / 6.0 s (6.0×) | log loss: 0.498 / 0.511 |
+| [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md) | [`earth::earth()`](https://rdrr.io/pkg/earth/man/earth.html) | MARS regression, degree 2 | 10,000 × 10 | 32 ms / 246 ms (7.6×) | 21 ms / 244 ms (12×) † | MSE: 1.09 / 1.13 |
+| [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md) | [`earth::earth()`](https://rdrr.io/pkg/earth/man/earth.html) | MARS classification, degree 2 | 10,000 × 10 | 41 ms / 247 ms (6.0×) | 33 ms / 249 ms (7.5×) † | log loss: 0.527 / 0.527 |
+| [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md) | [`KRLS::krls()`](https://rdrr.io/pkg/KRLS/man/krls.html) | kernel regularised least squares, exact | 1,500 × 5 | 666 ms / 4.7 s (7.1×) | 396 ms / 3.1 s (7.9×) † | MSE: 0.386 / 0.408 |
+| [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md) | `penalizedLDA::PenalizedLDA()` | penalised LDA, L1, K = 2 | 2,000 × 500 | 1.6 ms / 47 ms (29×) | 0.87 ms / 68 ms (78×) † | misclassification: 0.189 / 0.189 |
+| [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md) | [`stats::lm()`](https://rdrr.io/r/stats/lm.html) | least squares, formula | 200,000 × 20 | 21 ms / 108 ms (5.3×) | 12 ms / 93 ms (7.9×) † | MSE: 1.35 / 1.35 |
+| [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md) | [`stats::glm()`](https://rdrr.io/r/stats/glm.html) | logistic regression, formula | 200,000 × 20 | 92 ms / 598 ms (6.5×) | 48 ms / 664 ms (14×) † | misclassification: 0.252 / 0.252 |
+| [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md) | [`mboost::gamboost()`](https://rdrr.io/pkg/mboost/man/gamboost.html) | P-spline boosting, 200 steps | 5,000 × 6 | 7.1 ms / 146 ms (21×) | 7.1 ms / 142 ms (20×) † | MSE: 2.87 / 2.88 |
+| [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md) | [`mboost::gamboost()`](https://rdrr.io/pkg/mboost/man/gamboost.html) | P-spline boosting, 200 steps, binary | 5,000 × 6 | 27 ms / 179 ms (6.6×) | 27 ms / 180 ms (6.6×) † | log loss: 0.542 / 0.540 |
+| [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md) | [`dbarts::bart()`](https://rdrr.io/pkg/dbarts/man/bart.html) | BART, 4 chains of 250 draws | 5,000 × 10 | 2.5 s / 4.9 s (2.0×) | 728 ms / 1.7 s (2.4×) | MSE: 1.11 / 1.10 |
+| [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md) | [`dbarts::bart()`](https://rdrr.io/pkg/dbarts/man/bart.html) | BART, 4 chains of 250 draws, binary | 5,000 × 10 | 2.9 s / 5.3 s (1.8×) | 835 ms / 1.8 s (2.2×) | log loss: 0.535 / 0.536 |
+| [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md) | [`ranger::ranger()`](http://imbs-hl.github.io/ranger/reference/ranger.md) | forest, classification | 20,000 × 20 | 3.5 s / 26 s (7.3×) | 648 ms / 5.4 s (8.3×) | misclassification: 0.326 / 0.327 |
+| [`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md) | [`ranger::ranger()`](http://imbs-hl.github.io/ranger/reference/ranger.md) | forest, regression | 20,000 × 20 | 5.3 s / 28 s (5.3×) | 991 ms / 5.4 s (5.5×) | MSE: 1.39 / 1.44 |
+| [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md) | `catboost::catboost.train()` | boosted trees, 4 factors | 20,000 × 14 | 2.9 s / 10.0 s (3.4×) | 1.3 s / 4.9 s (3.7×) | MSE: 1.50 / 1.52 |
+| [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md) | `catboost::catboost.train()` | boosted trees, 4 factors, binary | 20,000 × 14 | 3.0 s / 15 s (5.0×) | 1.3 s / 8.0 s (6.0×) | log loss: 0.567 / 0.569 |
+| [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md) | [`rFerns::rFerns()`](https://rdrr.io/pkg/rFerns/man/rFerns.html) | random ferns, 500 of depth 5 | 20,000 × 20 | 33 ms / 87 ms (2.6×) | 13 ms / 29 ms (2.2×) | misclassification: 0.344 / 0.349 |
+| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://glmnet.stanford.edu/reference/cv.glmnet.html) | elastic-net logistic, 5-fold CV | 20,000 × 50 | 270 ms / 625 ms (2.3×) | 150 ms / 625 ms (4.2×) † | log loss: 0.510 / 0.510 |
+| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://glmnet.stanford.edu/reference/cv.glmnet.html) | elastic-net least squares, 5-fold CV | 20,000 × 50 | 7.0 ms / 124 ms (18×) | 6.0 ms / 125 ms (21×) † | MSE: 1.32 / 1.32 |
+| [`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md) | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV | 300 × 4 | 528 ms / 4.4 s (8.3×) | 143 ms / 4.4 s (31×) † | MSE: 3.22 / 3.17 |
+| [`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md) | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV, binary | 300 × 4 | 2.1 s / 27 s (13×) | 578 ms / 27 s (46×) † | log loss: 0.560 / 0.555 |
+| [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md) | [`e1071::svm()`](https://rdrr.io/pkg/e1071/man/svm.html) | support vector regression, Gaussian kernel | 5,000 × 10 | 148 ms / 862 ms (5.8×) | 146 ms / 870 ms (6.0×) † | MSE: 1.49 / 1.49 |
+| [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md) | [`e1071::svm()`](https://rdrr.io/pkg/e1071/man/svm.html) | support vector classification, Gaussian kernel | 5,000 × 10 | 70 ms / 656 ms (9.3×) | 48 ms / 660 ms (14×) † | misclassification: 0.280 / 0.280 |
+| [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md) | [`nnet::nnet()`](https://rdrr.io/pkg/nnet/man/nnet.html) | neural net, 20 hidden units, regression | 5,000 × 10 | 84 ms / 1.1 s (13×) | 26 ms / 1.1 s (42×) † | MSE: 1.12 / 1.18 |
+| [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md) | [`nnet::nnet()`](https://rdrr.io/pkg/nnet/man/nnet.html) | neural net, 20 hidden units, binary | 5,000 × 10 | 99 ms / 964 ms (9.7×) | 29 ms / 965 ms (33×) † | log loss: 0.552 / 0.553 |
+| [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md) | [`rpart::rpart()`](https://rdrr.io/pkg/rpart/man/rpart.html) | classification tree | 20,000 × 20 | 25 ms / 73 ms (2.9×) | 13 ms / 74 ms (5.7×) † | misclassification: 0.389 / 0.389 |
+| [`lda()`](https://cetialphafive.github.io/roadrunner/reference/lda.md) | [`MASS::lda()`](https://rdrr.io/pkg/MASS/man/lda.html) | linear discriminant analysis | 20,000 × 50 | 18 ms / 89 ms (4.9×) | 11 ms / 89 ms (8.2×) † | misclassification: 0.314 / 0.314 |
+| [`qda()`](https://cetialphafive.github.io/roadrunner/reference/qda.md) | [`MASS::qda()`](https://rdrr.io/pkg/MASS/man/qda.html) | quadratic discriminant analysis | 20,000 × 50 | 25 ms / 48 ms (1.9×) | 21 ms / 58 ms (2.8×) † | misclassification: 0.322 / 0.322 |
+| [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md) | `SuperLearner::SuperLearner()` | stack of 4 learners, 5 folds | 5,000 × 20 | 4.3 s / 23 s (5.4×) | 910 ms / 5.4 s (5.9×) | MSE: 1.27 / 1.29 |
+| [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md) | `SuperLearner::SuperLearner()` | stack of 4 learners, 5 folds, binary | 5,000 × 20 | 4.1 s / 19 s (4.7×) | 998 ms / 5.9 s (6.0×) | log loss: 0.498 / 0.511 |
 
 † The reference has no thread option of its own; only the math library
 can use the extra threads. Times are medians of three runs on a
 Framework laptop (Intel Core i5-1240P, 4 performance and 8 efficiency
 cores, on mains power) with OpenBLAS, a tuned math library, held to the
-thread count of the column. roadrunner is version 0.0.0.9114.
+thread count of the column. roadrunner is version 0.0.0.9120.
 
-**Where roadrunner is slower.** In fitting, nowhere in this table. In
-prediction (not shown),
-[`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md)
-and
-[`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md)
-take about twice as long as [`lm()`](https://rdrr.io/r/stats/lm.html)
-and [`glm()`](https://rdrr.io/r/stats/glm.html), about 4 ms against 2 ms
-for 20,000 rows. LightGBM, which is not in the table, fits faster than
+**Where roadrunner is slower.** Nowhere in this table, in fitting or in
+prediction (not shown). LightGBM, which is not in the table, fits faster
+than
 [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
 on data with factors, with a larger error at the settings tried.
 
@@ -169,10 +164,12 @@ accuracy gap. Each accuracy comes from one simulated data set, so small
 differences can be chance. The factors in the boosted trees rows, one of
 them with 1,000 levels, are the kind of data that CatBoost and
 [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
-are made for. penalizedLDA and MASS fit more slowly with 8 math-library
-threads than with one on this laptop, so their one-thread column is the
-fairer one. Settings, package versions, scripts and earlier runs on
-other machines, with more references (grf, XGBoost, LightGBM), are in
+are made for. penalizedLDA and
+[`MASS::qda()`](https://rdrr.io/pkg/MASS/man/qda.html) fit more slowly
+with 8 math-library threads than with one on this laptop, so their
+one-thread column is the fairer one. Settings, package versions, scripts
+and earlier runs on other machines, with more references (grf, XGBoost,
+LightGBM), are in
 [`dev/bench`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench).
 
 ## Usage
@@ -503,7 +500,7 @@ predictors are built while each tree is grown. It fits numeric and
 binary responses, takes an evaluation set for early stopping, and a
 seeded fit does not depend on the thread count. Prediction is about
 three times as fast as CatBoost’s in the comparison above (20,000 rows,
-numeric outcome: 0.042 s against 0.126 s on one thread, 0.011 s against
+numeric outcome: 0.041 s against 0.125 s on one thread, 0.011 s against
 0.033 s on eight).
 
 ``` r
