@@ -33,7 +33,7 @@
 
     <a class="navbar-brand me-2" href="../../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9115</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9116</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -130,7 +130,8 @@ row.</p>
 <p>Now find the blend of those predictions that comes closest to the
 truth, with no negative weights. That is <em>stacking</em>. A learner
 that only repeats what another one says gets little weight, even if it
-is good on its own.</p>
+is good on its own. Unless you name learners yourself, the blend holds
+five that go wrong in different places: <a href="enet.html"><code>enet()</code></a>, <a href="ares.html"><code>ares()</code></a>, <a href="bgam.html"><code>bgam()</code></a>, <a href="frf.html"><code>frf()</code></a> and <a href="boosted_trees.html"><code>boosted_trees()</code></a>.</p>
 </div>
 <div class="tech">
 <p>Partition the rows into <span class="math inline">V</span> folds
@@ -155,6 +156,10 @@ Tuning parameters are selected once on all rows
 (<code>tune = "once"</code>), and the weights use all out-of-fold
 predictions; <code>tune = "per_fold"</code> removes the first
 dependence.</p>
+<p>The default library is <code>enet</code>, <code>ares</code>,
+<code>bgam</code>, <code>frf</code> and <code>boosted_trees</code>: a
+penalised linear model, two smooth additive or low-order models and two
+tree ensembles. <code><a href="../../reference/meep_learners.html">meep_learners()</a></code> lists the others.</p>
 </div>
 <p><img src="meep_files/figure-html/unnamed-chunk-2-1.png" class="r-plt" alt="Five rows of five blocks; in each row a different block is held out." width="100%" style="display: block; margin: auto auto auto 0;"></p>
 </div>

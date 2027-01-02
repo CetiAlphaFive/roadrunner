@@ -10,8 +10,7 @@ missing values and factor columns are passed through natively, whether
 for every thread count. The table is the one
 [`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)
 itself dispatches on, so a caller does not need to hard-code learner
-lists. The `forest` extra (ranger) takes missing values with a ranger
-version that accepts them (checked with ranger 0.18.0).
+lists. All of them are roadrunner's own except `tabpfn`.
 
 ## Usage
 
@@ -29,10 +28,9 @@ meep_learners(installed = FALSE)
 
 ## Value
 
-A `data.frame` with columns `learner` (the token to pass), `channel`
-(`"learners"` or `"extra.learners"`), `gaussian` and `binomial` (can
-serve a nuisance of that family), `weights_gaussian` and
-`weights_binomial` (observation weights accepted for that family;
+A `data.frame` with columns `learner` (the token to pass), `gaussian`
+and `binomial` (can serve a nuisance of that family), `weights_gaussian`
+and `weights_binomial` (observation weights accepted for that family;
 `FALSE` where the family is unsupported), `na_native` and
 `factor_native` (missing values / factor columns passed through
 untouched), `seed`
@@ -64,60 +62,48 @@ and the call's `learner_info` records what actually happened.
 
 ``` r
 meep_learners()
-#>          learner        channel gaussian binomial weights_gaussian
-#> 1           ares       learners     TRUE     TRUE             TRUE
-#> 2           krls       learners     TRUE     TRUE             TRUE
-#> 3            ols       learners     TRUE    FALSE             TRUE
-#> 4         logreg       learners    FALSE     TRUE            FALSE
-#> 5           plda       learners    FALSE     TRUE            FALSE
-#> 6           bgam       learners     TRUE     TRUE             TRUE
-#> 7            frf       learners     TRUE     TRUE             TRUE
-#> 8           bart       learners     TRUE     TRUE             TRUE
-#> 9  boosted_trees       learners     TRUE     TRUE             TRUE
-#> 10          enet       learners     TRUE     TRUE             TRUE
-#> 11         lasso       learners     TRUE     TRUE             TRUE
-#> 12         ridge       learners     TRUE     TRUE             TRUE
-#> 13           mlp       learners     TRUE     TRUE             TRUE
-#> 14           svm       learners     TRUE     TRUE             TRUE
-#> 15        tabpfn       learners     TRUE     TRUE            FALSE
-#> 16        forest extra.learners     TRUE     TRUE             TRUE
-#> 17          BART extra.learners     TRUE     TRUE             TRUE
-#>    weights_binomial na_native factor_native  seed thread_invariant tuned
-#> 1              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
-#> 2              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
-#> 3             FALSE     FALSE         FALSE FALSE             TRUE FALSE
-#> 4              TRUE     FALSE         FALSE FALSE             TRUE FALSE
-#> 5             FALSE     FALSE         FALSE FALSE             TRUE  TRUE
-#> 6              TRUE     FALSE         FALSE FALSE             TRUE  TRUE
-#> 7              TRUE      TRUE          TRUE  TRUE             TRUE FALSE
-#> 8             FALSE      TRUE         FALSE  TRUE             TRUE FALSE
-#> 9              TRUE      TRUE          TRUE  TRUE             TRUE FALSE
-#> 10             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
-#> 11             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
-#> 12             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
-#> 13             TRUE     FALSE         FALSE  TRUE             TRUE FALSE
-#> 14             TRUE     FALSE         FALSE FALSE             TRUE FALSE
-#> 15            FALSE      TRUE          TRUE  TRUE            FALSE FALSE
-#> 16             TRUE      TRUE          TRUE FALSE            FALSE FALSE
-#> 17             TRUE     FALSE         FALSE FALSE            FALSE FALSE
-#>    tunable package installed default
-#> 1     TRUE    <NA>      TRUE    TRUE
-#> 2     TRUE    <NA>      TRUE    TRUE
-#> 3    FALSE    <NA>      TRUE    TRUE
-#> 4    FALSE    <NA>      TRUE    TRUE
-#> 5     TRUE    <NA>      TRUE    TRUE
-#> 6     TRUE    <NA>      TRUE   FALSE
-#> 7     TRUE    <NA>      TRUE   FALSE
-#> 8     TRUE    <NA>      TRUE   FALSE
-#> 9     TRUE    <NA>      TRUE   FALSE
-#> 10    TRUE    <NA>      TRUE   FALSE
-#> 11   FALSE    <NA>      TRUE   FALSE
-#> 12   FALSE    <NA>      TRUE   FALSE
-#> 13    TRUE    <NA>      TRUE   FALSE
-#> 14    TRUE    <NA>      TRUE   FALSE
-#> 15   FALSE  tabpfn      TRUE   FALSE
-#> 16   FALSE  ranger      TRUE   FALSE
-#> 17   FALSE  dbarts      TRUE   FALSE
+#>          learner gaussian binomial weights_gaussian weights_binomial na_native
+#> 1           ares     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 2           krls     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 3            ols     TRUE    FALSE             TRUE            FALSE     FALSE
+#> 4         logreg    FALSE     TRUE            FALSE             TRUE     FALSE
+#> 5           plda    FALSE     TRUE            FALSE            FALSE     FALSE
+#> 6           bgam     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 7            frf     TRUE     TRUE             TRUE             TRUE      TRUE
+#> 8           bart     TRUE     TRUE             TRUE            FALSE      TRUE
+#> 9  boosted_trees     TRUE     TRUE             TRUE             TRUE      TRUE
+#> 10          enet     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 11         lasso     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 12         ridge     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 13           mlp     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 14           svm     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 15           lda    FALSE     TRUE            FALSE            FALSE     FALSE
+#> 16           qda    FALSE     TRUE            FALSE            FALSE     FALSE
+#> 17          cart    FALSE     TRUE            FALSE            FALSE     FALSE
+#> 18         ferns    FALSE     TRUE            FALSE            FALSE      TRUE
+#> 19           hal     TRUE     TRUE             TRUE             TRUE     FALSE
+#> 20        tabpfn     TRUE     TRUE            FALSE            FALSE      TRUE
+#>    factor_native  seed thread_invariant tuned tunable package installed default
+#> 1          FALSE FALSE             TRUE  TRUE    TRUE    <NA>      TRUE    TRUE
+#> 2          FALSE FALSE             TRUE  TRUE    TRUE    <NA>      TRUE   FALSE
+#> 3          FALSE FALSE             TRUE FALSE   FALSE    <NA>      TRUE   FALSE
+#> 4          FALSE FALSE             TRUE FALSE   FALSE    <NA>      TRUE   FALSE
+#> 5          FALSE FALSE             TRUE  TRUE    TRUE    <NA>      TRUE   FALSE
+#> 6          FALSE FALSE             TRUE  TRUE    TRUE    <NA>      TRUE    TRUE
+#> 7           TRUE  TRUE             TRUE FALSE    TRUE    <NA>      TRUE    TRUE
+#> 8          FALSE  TRUE             TRUE FALSE    TRUE    <NA>      TRUE   FALSE
+#> 9           TRUE  TRUE             TRUE FALSE    TRUE    <NA>      TRUE    TRUE
+#> 10         FALSE  TRUE             TRUE FALSE    TRUE    <NA>      TRUE    TRUE
+#> 11         FALSE  TRUE             TRUE FALSE   FALSE    <NA>      TRUE   FALSE
+#> 12         FALSE  TRUE             TRUE FALSE   FALSE    <NA>      TRUE   FALSE
+#> 13         FALSE  TRUE             TRUE FALSE    TRUE    <NA>      TRUE   FALSE
+#> 14         FALSE FALSE             TRUE FALSE    TRUE    <NA>      TRUE   FALSE
+#> 15         FALSE FALSE             TRUE FALSE   FALSE    <NA>      TRUE   FALSE
+#> 16         FALSE FALSE             TRUE FALSE   FALSE    <NA>      TRUE   FALSE
+#> 17          TRUE FALSE             TRUE FALSE    TRUE    <NA>      TRUE   FALSE
+#> 18          TRUE  TRUE             TRUE FALSE    TRUE    <NA>      TRUE   FALSE
+#> 19         FALSE  TRUE             TRUE FALSE   FALSE    <NA>      TRUE   FALSE
+#> 20          TRUE  TRUE            FALSE FALSE   FALSE  tabpfn      TRUE   FALSE
 meep_learners()[, c("learner", "na_native", "factor_native")]
 #>          learner na_native factor_native
 #> 1           ares     FALSE         FALSE
@@ -134,7 +120,10 @@ meep_learners()[, c("learner", "na_native", "factor_native")]
 #> 12         ridge     FALSE         FALSE
 #> 13           mlp     FALSE         FALSE
 #> 14           svm     FALSE         FALSE
-#> 15        tabpfn      TRUE          TRUE
-#> 16        forest      TRUE          TRUE
-#> 17          BART     FALSE         FALSE
+#> 15           lda     FALSE         FALSE
+#> 16           qda     FALSE         FALSE
+#> 17          cart     FALSE          TRUE
+#> 18         ferns      TRUE          TRUE
+#> 19           hal     FALSE         FALSE
+#> 20        tabpfn      TRUE          TRUE
 ```

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9115</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9116</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -68,6 +68,27 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9116" id="roadrunner-0009116">roadrunner 0.0.0.9116<a class="anchor" aria-label="anchor" href="#roadrunner-0009116"></a></h2>
+<div class="section level3">
+<h3 id="meep-new-default-learners-every-learner-available-no-outside-packages-0-0-0-9116">
+<code>meep()</code>: new default learners, every learner available, no outside packages<a class="anchor" aria-label="anchor" href="#meep-new-default-learners-every-learner-available-no-outside-packages-0-0-0-9116"></a></h3>
+<ul><li>
+<strong>New default learners: <code>enet</code>, <code>ares</code>, <code>bgam</code>, <code>frf</code> and <code>boosted_trees</code></strong> (before: <code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code> and <code>plda</code>). Chosen from 126 stacking runs on seven simulated surfaces and 35 real datasets, scored on held-out rows. Forest, boosting and <code>enet</code> alone had 12% more error than the five; leaving any one of the five out raised the average error, by 1% (<code>frf</code>) to 8% (<code>enet</code>); adding any other single learner changed it by 1% or less. Scripts and results: <code>dev/bench/meep_defaults</code>.
+<ul><li>On the 72 runs where the old default could be fitted too, it had 7% more error on average (95% interval: 0 to 14%). The new one was better by over 5% in 46% of them and worse by over 5% in 21%, mostly small data with a linear signal spread over many columns, or a very smooth one.</li>
+<li>In simulated effect estimates (four designs, 400 rows) the new default was best or close to it in each. With effects that come in steps the 95% interval held the truth in 84% of data sets, against 50% with the old default. Forest, boosting and <code>enet</code> alone managed 77% with a smooth signal and a binary treatment, against 94%.</li>
+<li>It is much faster where the old one was slow (one thread, five folds, medians): 2.4 seconds against 21 for a binary outcome with up to 600 rows, and 3.8 against 61 for a continuous one with 700 to 1,500. For a continuous outcome with up to 600 rows it is a little slower, 2.0 seconds against 1.5.</li>
+<li>
+<code>weights</code> now work with the default learners. Before, <code>plda</code> in the default made any call with <code>weights</code> an error.</li>
+<li>Results of calls that leave <code>learners</code> at its default change. <code>learners = c("ares", "krls", "ols", "logreg", "plda")</code> gives the old set.</li>
+</ul></li>
+<li>
+<strong>Five more learners</strong>: <code>"lda"</code>, <code>"qda"</code>, <code>"cart"</code>, <code>"ferns"</code> (binary nuisances) and <code>"hal"</code> (both kinds, slow beyond about ten predictors and a few hundred rows), with <code>lda_args</code>, <code>qda_args</code>, <code>cart_args</code>, <code>ferns_args</code> and <code>hal_args</code>. With <code>tune.control</code>, <code>cart</code> and <code>ferns</code> are tuned. Every learner of the package that predicts a mean or a class probability can now be used by name; <code><a href="../reference/meep.html">?meep</a></code> says which cannot, and why.</li>
+<li>
+<strong>ranger and dbarts are gone</strong> from the package: <code>extra.learners</code> and <code>forest_args</code> are removed (an error that points to <code>"frf"</code> and <code>"bart"</code>, the package’s own forest and BART), and both left <code>Suggests</code>. <code><a href="../reference/meep_learners.html">meep_learners()</a></code> loses its <code>channel</code> column. <code>tabpfn</code> stays as the one optional outside learner.</li>
+<li>The tests that compared <code><a href="../reference/frf.html">frf()</a></code> with ranger now compare it with ranger’s recorded numbers, and about 30 tests of <code>bart</code> in <code><a href="../reference/meep.html">meep()</a></code> that were skipped without dbarts, although they never used it, always run.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9115" id="roadrunner-0009115">roadrunner 0.0.0.9115<a class="anchor" aria-label="anchor" href="#roadrunner-0009115"></a></h2>
 <div class="section level3">

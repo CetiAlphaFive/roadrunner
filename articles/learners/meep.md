@@ -23,7 +23,14 @@ a prediction from every learner, made without having seen that row.
 Now find the blend of those predictions that comes closest to the truth,
 with no negative weights. That is *stacking*. A learner that only
 repeats what another one says gets little weight, even if it is good on
-its own.
+its own. Unless you name learners yourself, the blend holds five that go
+wrong in different places:
+[`enet()`](https://cetialphafive.github.io/roadrunner/articles/learners/enet.md),
+[`ares()`](https://cetialphafive.github.io/roadrunner/articles/learners/ares.md),
+[`bgam()`](https://cetialphafive.github.io/roadrunner/articles/learners/bgam.md),
+[`frf()`](https://cetialphafive.github.io/roadrunner/articles/learners/frf.md)
+and
+[`boosted_trees()`](https://cetialphafive.github.io/roadrunner/articles/learners/boosted_trees.md).
 
 Partition the rows into V folds (five by default) and let v(i) be the
 fold of row i. For learners j = 1, \dots, J, fitted without fold v(i),
@@ -49,6 +56,12 @@ calibrated by isotonic regression by default. Two qualifications apply.
 Tuning parameters are selected once on all rows (`tune = "once"`), and
 the weights use all out-of-fold predictions; `tune = "per_fold"` removes
 the first dependence.
+
+The default library is `enet`, `ares`, `bgam`, `frf` and
+`boosted_trees`: a penalised linear model, two smooth additive or
+low-order models and two tree ensembles.
+[`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
+lists the others.
 
 ![Five rows of five blocks; in each row a different block is held
 out.](meep_files/figure-html/unnamed-chunk-2-1.png)

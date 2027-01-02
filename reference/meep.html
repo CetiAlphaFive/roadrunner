@@ -3,18 +3,18 @@
 for use in Double Machine Learning (DML) and causal-forest workflows.
 For an outcome y, an optional treatment, and covariates X, it
 cross-fits an ensemble of the package's base learners – by default
-ares() (MARS), krls() (Kernel Regularized Least Squares), ols(),
-logreg(), and plda() (penalized LDA), with bgam() (P-spline
-boosting) available opt-in – and returns the
+enet() (elastic net), ares() (MARS), bgam() (boosted splines),
+frf() (random forest) and boosted_trees(), with the others available by
+name – and returns the
 out-of-fold predictions \(\hat E[Y\mid X]\) and (when treatment is
 supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 \(D-\hat D\)."><meta property="og:description" content="meep() produces honest, cross-fitted (out-of-fold) nuisance estimates
 for use in Double Machine Learning (DML) and causal-forest workflows.
 For an outcome y, an optional treatment, and covariates X, it
 cross-fits an ensemble of the package's base learners – by default
-ares() (MARS), krls() (Kernel Regularized Least Squares), ols(),
-logreg(), and plda() (penalized LDA), with bgam() (P-spline
-boosting) available opt-in – and returns the
+enet() (elastic net), ares() (MARS), bgam() (boosted splines),
+frf() (random forest) and boosted_trees(), with the others available by
+name – and returns the
 out-of-fold predictions \(\hat E[Y\mid X]\) and (when treatment is
 supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 \(D-\hat D\)."></head><body>
@@ -25,7 +25,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9115</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9116</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -92,9 +92,9 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 for use in Double Machine Learning (DML) and causal-forest workflows.
 For an outcome <code>y</code>, an optional <code>treatment</code>, and covariates <code>X</code>, it
 cross-fits an ensemble of the package's base learners – by default
-<code><a href="ares.html">ares()</a></code> (MARS), <code><a href="krls.html">krls()</a></code> (Kernel Regularized Least Squares), <code><a href="ols.html">ols()</a></code>,
-<code><a href="logreg.html">logreg()</a></code>, and <code><a href="plda.html">plda()</a></code> (penalized LDA), with <code><a href="bgam.html">bgam()</a></code> (P-spline
-boosting) available opt-in – and returns the
+<code><a href="enet.html">enet()</a></code> (elastic net), <code><a href="ares.html">ares()</a></code> (MARS), <code><a href="bgam.html">bgam()</a></code> (boosted splines),
+<code><a href="frf.html">frf()</a></code> (random forest) and <code><a href="boosted_trees.html">boosted_trees()</a></code>, with the others available by
+name – and returns the
 out-of-fold predictions \(\hat E[Y\mid X]\) and (when <code>treatment</code> is
 supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 \(D-\hat D\).</p>
@@ -107,8 +107,7 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 <span>  <span class="va">y</span>,</span>
 <span>  treatment <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  folds <span class="op">=</span> <span class="fl">5L</span>,</span>
-<span>  learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ares"</span>, <span class="st">"krls"</span>, <span class="st">"ols"</span>, <span class="st">"logreg"</span>, <span class="st">"plda"</span><span class="op">)</span>,</span>
-<span>  extra.learners <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"enet"</span>, <span class="st">"ares"</span>, <span class="st">"bgam"</span>, <span class="st">"frf"</span>, <span class="st">"boosted_trees"</span><span class="op">)</span>,</span>
 <span>  ensemble <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"stack"</span>, <span class="st">"average"</span>, <span class="st">"best"</span><span class="op">)</span>,</span>
 <span>  arm_models <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"always"</span>, <span class="st">"never"</span><span class="op">)</span>,</span>
 <span>  family <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -129,7 +128,6 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 <span>  logreg_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  bgam_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  plda_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  forest_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  bart_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  frf_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
@@ -141,6 +139,11 @@ supplied) \(\hat E[D\mid X]\), plus the residuals \(Y-\hat Y\) and
 <span>  nuisances <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  final_fit <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"lazy"</span>, <span class="st">"eager"</span><span class="op">)</span>,</span>
 <span>  tune.control <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  lda_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  qda_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  cart_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  ferns_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  hal_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -173,40 +176,14 @@ fold (see <code>cluster</code>).</p></dd>
 
 
 <dt id="arg-learners">learners<a class="anchor" aria-label="anchor" href="#arg-learners"></a></dt>
-<dd><p>Character subset of <code>c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart", "boosted_trees", "enet", "lasso", "ridge", "mlp", "svm", "tabpfn")</code> (see <em>Learners by name</em>), or a named list of adapter closures
-(extensibility hook). The default is
-<code>c("ares", "krls", "ols", "logreg", "plda")</code>; <code>"bgam"</code> is opt-in.
-<code>ares</code> and <code>krls</code> are family-agnostic and apply to every nuisance.
-<code>"ols"</code>, <code>"logreg"</code>, and <code>"plda"</code> are applied <em>per nuisance by
-family</em>: gaussian (continuous) targets get <code>ols</code>, binomial (binary)
-targets get <code>logreg</code> and <code>plda</code>. So gaussian nuisances draw on
-<code>{ares, krls, ols}</code> and binomial nuisances on
-<code>{ares, krls, logreg, plda}</code>. <code>ols</code>/<code>logreg</code> are unregularized linear
-learners with no hyperparameters (so <code>tune</code> is a no-op for them – a
-plain refit per fold); <code>plda</code> is the penalized-LDA classifier and is
-classification-only. <code>plda</code> has no observation-weight support: passing
-<code>weights</code> while <code>"plda"</code> is among the (built-in) <code>learners</code> is an
-error. A learner that does not apply to a nuisance is skipped, leaving
-an all-<code>NA</code> OOF column that the ensemble excludes; it is not counted as
-a fold failure. Narrowing <code>learners</code> to names that are all
-family-incompatible with a nuisance (for example <code>learners = "ols"</code>
-with a binary outcome) is an error. Custom list-learners are never
-family-filtered.</p></dd>
-
-
-<dt id="arg-extra-learners">extra.learners<a class="anchor" aria-label="anchor" href="#arg-extra-learners"></a></dt>
-<dd><p><code>NULL</code> (default, off). A character vector subset of
-<code>c("forest", "BART")</code> adding external-package learners to the stack:
-<code>"forest"</code> = random forest via the suggested <span class="pkg">ranger</span> package,
-<code>"BART"</code> = Bayesian Additive Regression Trees via the suggested
-<span class="pkg">dbarts</span> package. These packages are <strong>not</strong> dependencies of
-<span class="pkg">roadrunner</span>; if an extra learner is requested but its package is not
-installed, <code>meep()</code> errors with an install hint. Both are family-agnostic
-(gaussian + binomial) and use package defaults – <code>tune</code> is a no-op for
-them (a plain refit per fold, no tuning / freeze), exactly like
-<code>ols</code>/<code>logreg</code>. Tokens are case-insensitive (<code>"BART"</code>, <code>"bart"</code> both
-resolve to the same learner). Cannot be combined with a custom list of
-<code>learners</code>.</p></dd>
+<dd><p>Character vector of learner names, or a named list of adapter
+closures (extensibility hook). The default is <code>c("enet", "ares", "bgam", "frf", "boosted_trees")</code>; see <em>The default learners</em>. All names are listed
+under <em>The learners</em> and by <code><a href="meep_learners.html">meep_learners()</a></code>. A learner that cannot serve
+the family of a nuisance is skipped there, leaving an all-<code>NA</code> OOF column
+that the ensemble excludes; it is not counted as a fold failure. Names that
+are all incompatible with a nuisance (for example <code>learners = "ols"</code> with a
+binary outcome) are an error, and so are <code>weights</code> with a learner that does
+not take them. Custom list-learners are never family-filtered.</p></dd>
 
 
 <dt id="arg-ensemble">ensemble<a class="anchor" aria-label="anchor" href="#arg-ensemble"></a></dt>
@@ -251,8 +228,7 @@ rule). One of <code>"impute"</code> (default;
 median fill) or <code>"omit"</code> (drop rows
 with non-finite predictors). A per-learner <code>*_args</code> entry (e.g.
 <code>ols_args = list(na.action = "omit")</code>) overrides this value for that
-learner. The external <code>extra.learners</code> (<code>"forest"</code>, <code>"BART"</code>) are
-<strong>not</strong> passed <code>na.action</code>. For the
+learner. For the
 expand-first learners (<code>ols</code>, <code>logreg</code>, <code>bgam</code>, <code>plda</code>), <code>NA</code>s in
 factor / character predictor columns are imputed on the expanded
 indicator scale under <code>"impute"</code>; use <code>"omit"</code> to drop such rows.</p></dd>
@@ -273,15 +249,13 @@ numeric covariate. This intentionally lets learners encode factors
 differently, which decorrelates the stacked ensemble. Any other value
 forces that single mode on all built-in learners. A per-learner <code>*_args</code>
 entry (e.g. <code>ols_args = list(encoding = "means")</code>) overrides this for that
-learner. The external <code>extra.learners</code> (<code>"forest"</code>, <code>"BART"</code>) are
-<strong>not</strong> passed <code>encoding</code>.</p></dd>
+learner.</p></dd>
 
 
 <dt id="arg-encoding-spec">encoding_spec<a class="anchor" aria-label="anchor" href="#arg-encoding-spec"></a></dt>
 <dd><p>Optional explicit encoding specification threaded
 into the built-in learners alongside <code>encoding</code> (<code>NULL</code> by default). A
-per-learner <code>*_args</code> entry overrides it; the external <code>extra.learners</code>
-are not passed <code>encoding_spec</code>.</p></dd>
+per-learner <code>*_args</code> entry overrides it.</p></dd>
 
 
 <dt id="arg-calibrate">calibrate<a class="anchor" aria-label="anchor" href="#arg-calibrate"></a></dt>
@@ -330,27 +304,25 @@ class, that learner fails there and is reported in <code>fold_failures</code>.</
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
 <dd><p>Optional length-n case weights, forwarded to every base
-fit and into the NNLS stacking objective. Not supported by <code>plda</code> or
-<code>tabpfn</code>, nor by <code>bart</code> for a binomial nuisance (an error before any
+fit and into the NNLS stacking objective. Not supported by <code>plda</code>,
+<code>lda</code>, <code>qda</code>, <code>cart</code>, <code>ferns</code> or <code>tabpfn</code>, nor by <code>bart</code> for a binomial nuisance (an error before any
 fitting).</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
 <dd><p>Optional integer seed for fold construction. It is also the
-seed of every fit of <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>tabpfn</code> and
+seed of every fit of a learner that has one and
 of custom adapters that name a <code>seed</code> argument; see <em>Seeds and threads</em>.</p></dd>
 
 
 <dt id="arg-nthreads">nthreads<a class="anchor" aria-label="anchor" href="#arg-nthreads"></a></dt>
 <dd><p>Number of threads for the learners, or <code>NULL</code> (default) to
-leave each learner at its own default. A single integer is passed as
-<code>nthreads</code> to every built-in learner (<code>0</code> = all available threads) and
-as <code>num.threads</code> to the forest and to <code>frf</code>; it also reaches <code>bart</code>,
-<code>boosted_trees</code>, <code>enet</code> and adapters that name an <code>nthreads</code> argument (not
-<code>tabpfn</code>). An <code>nthreads</code> given in a learner's own argument list takes
-precedence. The built-in learners return the same fit for every thread
-count, so the ensemble does too (not promised for <code>tabpfn</code>, <code>forest</code>,
-<code>BART</code>).</p></dd>
+leave each learner at its own default. A single integer is passed to
+every built-in learner except <code>tabpfn</code> (<code>0</code> = all available threads) and to
+adapters that name an <code>nthreads</code> argument. An <code>nthreads</code> given in a learner's
+own argument list takes precedence. The built-in learners return the same
+fit for every thread count, so the ensemble does too (not promised for
+<code>tabpfn</code>).</p></dd>
 
 
 <dt id="arg-ares-args">ares_args<a class="anchor" aria-label="anchor" href="#arg-ares-args"></a></dt>
@@ -385,23 +357,12 @@ count, so the ensemble does too (not promised for <code>tabpfn</code>, <code>for
 is binomial-only).</p></dd>
 
 
-<dt id="arg-forest-args">forest_args<a class="anchor" aria-label="anchor" href="#arg-forest-args"></a></dt>
-<dd><p>A named list of extra arguments spliced into every
-<code><a href="http://imbs-hl.github.io/ranger/reference/ranger.html" class="external-link">ranger::ranger()</a></code> call (only relevant when <code>"forest"</code> is among
-<code>extra.learners</code>). By default the forest uses all available cores
-(<code>num.threads = 0</code>); override with <code>forest_args = list(num.threads = k)</code>.
-The adapter-set <code>x</code>/<code>y</code>/<code>probability</code> arguments are not overridable.</p></dd>
-
-
 <dt id="arg-bart-args">bart_args<a class="anchor" aria-label="anchor" href="#arg-bart-args"></a></dt>
-<dd><p>A named list of extra arguments spliced into every
-<code><a href="https://rdrr.io/pkg/dbarts/man/bart.html" class="external-link">dbarts::bart()</a></code> call when <code>"BART"</code> is among <code>extra.learners</code> (a key the
-adapter also sets, e.g. <code>keeptrees</code>, <code>verbose</code>, takes the user value), or
-into every roadrunner <code><a href="bart.html">bart()</a></code> call when <code>"bart"</code> is among <code>learners</code>
-(the adapter owns <code>x</code>, <code>y</code>, <code>family</code>, <code>weights</code>). For roadrunner's
-<code><a href="bart.html">bart()</a></code>: <code>na.action</code> (default <code>"na.learn"</code>, see <em>Missing values and
-factors</em>) and <code>encoding = "native"</code> (native factors, opt-in) are the two
-entries that change how missing values and factors are handled.</p></dd>
+<dd><p>A named list of extra arguments spliced into every <code><a href="bart.html">bart()</a></code>
+call (the adapter owns <code>x</code>, <code>y</code>, <code>family</code>, <code>weights</code>). <code>na.action</code> (default
+<code>"na.learn"</code>, see <em>Missing values and factors</em>) and <code>encoding = "native"</code>
+(native factors, opt-in) are the two entries that change how missing values
+and factors are handled.</p></dd>
 
 
 <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
@@ -459,8 +420,15 @@ nuisances</em>.</p></dd>
 
 <dt id="arg-tune-control">tune.control<a class="anchor" aria-label="anchor" href="#arg-tune-control"></a></dt>
 <dd><p><code>TRUE</code>, the name of a search method, or <code><a href="rr_tune_control.html">rr_tune_control()</a></code>, to tune
-<code>ares</code>, <code>krls</code>, <code>plda</code>, <code>bgam</code>, <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>mlp</code> and <code>svm</code> with
-<code><a href="rr_tune.html">rr_tune()</a></code>; see <em>Tuning</em>. <code>NULL</code> (default): only <code>ares</code> and <code>krls</code> that way.</p></dd>
+<code>ares</code>, <code>krls</code>, <code>plda</code>, <code>bgam</code>, <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>mlp</code>, <code>svm</code>,
+<code>cart</code> and <code>ferns</code> with <code><a href="rr_tune.html">rr_tune()</a></code>; see <em>Tuning</em>. <code>NULL</code> (default): only <code>ares</code> and <code>krls</code> that way.</p></dd>
+
+
+<dt id="arg-lda-args-qda-args-cart-args-ferns-args-hal-args">lda_args, qda_args, cart_args, ferns_args, hal_args<a class="anchor" aria-label="anchor" href="#arg-lda-args-qda-args-cart-args-ferns-args-hal-args"></a></dt>
+<dd><p>Named lists of extra
+arguments spliced into every <code><a href="lda.html">lda()</a></code>, <code><a href="qda.html">qda()</a></code>, <code><a href="cart.html">cart()</a></code>, <code><a href="ferns.html">ferns()</a></code> and
+<code><a href="hal.html">hal()</a></code> call. The adapters own <code>x</code> and <code>y</code>, and for <code>hal</code> also <code>family</code> and
+<code>weights</code>.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -538,16 +506,15 @@ otherwise the gaussian path is used. The same logic applies to
 score via logistic regression, a continuous treatment via gaussian
 regression. A treatment with three or more distinct values is rejected
 (multi-valued / continuous-treatment IRM is out of scope).</p>
-<p>The family also governs which default learners are fitted for each
-nuisance. <code>ares</code> and <code>krls</code> are family-agnostic and always apply.
-<code>ols</code> is fitted only for gaussian (continuous) nuisances; <code>logreg</code> and
-<code>plda</code> are classification learners fitted only for binomial (binary)
-nuisances. Because the Y-model and the D-model can differ in family,
-applicability is resolved <em>per nuisance</em>: a gaussian outcome with a
-binary treatment fits <code>ols</code> for <code>outcome</code>/<code>mu0</code>/<code>mu1</code> and
-<code>logreg</code>/<code>plda</code> for <code>treatment</code>. A learner that does not apply to a
-nuisance is simply skipped – its OOF column stays all-<code>NA</code> and it is
-<em>not</em> recorded as a fold failure.</p>
+<p>The family also governs which learners are fitted for each nuisance. The
+default learners serve both families. <code>ols</code> is fitted only for gaussian
+(continuous) nuisances; <code>logreg</code>, <code>plda</code>, <code>lda</code>, <code>qda</code>, <code>cart</code> and <code>ferns</code>
+only for binomial (binary) ones. Because the Y-model and the D-model can
+differ in family, applicability is resolved <em>per nuisance</em>: with
+<code>learners = c("ols", "logreg")</code>, a gaussian outcome and a binary treatment,
+<code>ols</code> is fitted for <code>outcome</code>/<code>mu0</code>/<code>mu1</code> and <code>logreg</code> for <code>treatment</code>. A
+learner that does not apply to a nuisance is skipped – its OOF column stays
+all-<code>NA</code> and it is <em>not</em> recorded as a fold failure.</p>
     </div>
     <div class="section level2">
     <h2 id="tuning-tune-">Tuning (<code>tune</code>)<a class="anchor" aria-label="anchor" href="#tuning-tune-"></a></h2>
@@ -563,14 +530,14 @@ prediction is not strictly independent of the responses of its own fold
 (see <em>What is honest, and the stacking weights</em>).</p></li>
 <li><p><code>"per_fold"</code> – tune independently inside every fold, on the training
 rows of that fold only. Purist option; slower.</p></li>
-<li><p><code>"none"</code> – the fast path. Call <code><a href="ares.html">ares()</a></code> and <code><a href="krls.html">krls()</a></code> with their own
-default arguments (plus anything passed via <code>ares_args</code> / <code>krls_args</code>).
+<li><p><code>"none"</code> – the fast path. Every learner runs with its own default
+arguments (plus anything passed via its <code>*_args</code>).
 Nothing is tuned; <code>bgam</code> runs <code>mstop_max</code> (300) steps unless <code>bgam_args</code> has <code>mstop</code>.</p></li>
-</ul><p>By default <code>ares</code> and <code>krls</code> are tuned by <code><a href="rr_tune.html">rr_tune()</a></code>, and <code>bgam</code> and <code>plda</code> choose <code>mstop</code>
-and <code>lambda</code> by cross-validation, as they do on their own (with <code>cluster</code>, in folds of whole
+</ul><p>Without <code>tune.control</code>, <code>ares</code> and <code>krls</code> are tuned by <code><a href="rr_tune.html">rr_tune()</a></code>, and <code>bgam</code> and <code>plda</code> choose
+<code>mstop</code> and <code>lambda</code> by cross-validation, as they do on their own (with <code>cluster</code>, in folds of whole
 clusters); the others are not tuned.
 With <code>tune.control</code> every learner that has settings is tuned by <code><a href="rr_tune.html">rr_tune()</a></code>, also
-<code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>mlp</code> and <code>svm</code>: once per family of nuisance on all rows
+<code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>mlp</code>, <code>svm</code>, <code>cart</code> and <code>ferns</code>: once per family of nuisance on all rows
 (<code>"once"</code>), or separately in every fold (<code>"per_fold"</code>). Arguments in a learner's <code>*_args</code>
 stay fixed, <code>cluster</code> and <code>weights</code> are respected, and the searches are returned in
 <code>$tuning</code> (with <code>"once"</code>). Example:
@@ -600,46 +567,29 @@ with the new arguments: a binary arm model (<code>mu0</code>, <code>mu1</code>) 
 too, and <code>calibrate = "none"</code> turns it off.</p>
     </div>
     <div class="section level2">
-    <h2 id="external-learners">External learners<a class="anchor" aria-label="anchor" href="#external-learners"></a></h2>
+    <h2 id="the-default-learners">The default learners<a class="anchor" aria-label="anchor" href="#the-default-learners"></a></h2>
 
 
-<p><code>extra.learners</code> opts external-package models into the stack without making
-those packages dependencies of <span class="pkg">roadrunner</span>. <code>"forest"</code> uses
-<span class="pkg">ranger</span> and <code>"BART"</code> uses <span class="pkg">dbarts</span>; both live in <code>Suggests</code>, so
-you must install them yourself (<code>install.packages("ranger")</code> /
-<code>install.packages("dbarts")</code>). Requesting an extra learner whose package is
-absent is a clear error, not a silent skip. The external learners are
-family-agnostic (they serve gaussian and binomial nuisances alike) and run
-with package defaults plus any <code>forest_args</code> / <code>bart_args</code>; <code>tune</code> does not
-apply to them (no tuning, no hyperparameter freezing – a plain refit per
-fold). Their cross-fitted OOF columns join the same NNLS stacking / average
-/ best ensemble as the built-in learners.</p>
-    </div>
-    <div class="section level2">
-    <h2 id="what-stays-the-same">What stays the same<a class="anchor" aria-label="anchor" href="#what-stays-the-same"></a></h2>
-
-
-<p>Defaults are unchanged. <code>nuisances = NULL</code>, <code>final_fit = "lazy"</code> and the
-default <code>learners</code> behave as before, and 20 calls checked against 0.0.0.9085
-were equal or within the release's own run-to-run noise (largest difference
-1.8e-14). Two kinds of call change on purpose: (1) a <code>learners</code> vector that
-includes <code>"frf"</code>, <code>"bart"</code>, <code>"boosted_trees"</code>, <code>"enet"</code>, <code>"lasso"</code>, <code>"ridge"</code> or <code>"tabpfn"</code> now
-fits that learner; on 0.0.0.9085 such a name was silently ignored when
-another name in the vector was valid; (2) a custom adapter whose <code>fit</code> or
-<code>predict</code> names a <code>seed</code> or <code>nthreads</code> argument now receives meep's <code>seed</code> /
-<code>nthreads</code> when you pass them. A user-supplied list of adapters is otherwise
-treated exactly as before, whatever its element names (checked: 20
-adapter-name by family by alone/mixed cells and 8 legacy-name cells were
-identical to the release with deterministic adapters). The 20 calls covered
-default learners, binary and continuous treatment, outcome-only fits,
-ensemble rules, tuning settings, weights, clusters, user folds, <code>arm_models</code>,
-<code>nthreads</code>, data frames with factors and missing values, <code>extra.learners</code>, a
-custom adapter and calibration bounds. The release is not
-bit-for-bit repeatable on some fields. One caveat that is older than this
-version: with a <code>folds</code> vector, <code>seed</code> did not govern the tuning of <code>ares</code>
-and <code>krls</code>; it now seeds R's random number generator before they run, so two
-identical calls agree (with a single <code>folds</code> number, <code>seed</code> already did).</p>
-    </div>
+<p>The default stack holds five learners that go wrong in different places: a
+penalised linear model (<code>enet</code>), two smooth ones (<code>ares</code>, <code>bgam</code>) and two
+ensembles of trees (<code>frf</code>, <code>boosted_trees</code>). All five serve continuous and
+binary nuisances, and all take observation weights.</p>
+<p>They were chosen by comparing stacks of the package's learners on held-out
+data, over simulated surfaces and real datasets (<code>dev/bench/meep_defaults</code> in
+the source repository): 126 runs of 45 to 1,500 rows. Forest, boosting and
+<code>enet</code> alone had 12% more error than the five. Leaving out any one of the
+five raised the average error, by 1% (<code>frf</code>) to 8% (<code>enet</code>), and adding any
+other single learner changed it by 1% or less. Single datasets differ: no
+set is best everywhere.</p>
+<p>What is left out, and when to add it:</p><ul><li><p><code>krls</code> was in the default up to 0.0.0.9115. Its time grows with the cube of
+the number of rows, and with the tuning <code>meep()</code> does it is slow for a
+binary nuisance even with a few hundred. Add it for small data with a
+smooth signal.</p></li>
+<li><p><code>bart</code> improves the stack a little more, at about 1.5 times the time, and
+takes no weights for a binary nuisance.</p></li>
+<li><p><code>ols</code> and <code>logreg</code> cost almost nothing, but <code>enet</code> nearly always does their
+work. Add them when you want the plain linear fit in the stack.</p></li>
+</ul></div>
     <div class="section level2">
     <h2 id="choosing-nuisances">Choosing nuisances<a class="anchor" aria-label="anchor" href="#choosing-nuisances"></a></h2>
 
@@ -661,65 +611,64 @@ are returned in <code>$nuisances</code>. With <code>tune = "once"</code>, hyperp
 frozen only for the families of the nuisances that are fitted.</p>
     </div>
     <div class="section level2">
-    <h2 id="learners-by-name">Learners by name<a class="anchor" aria-label="anchor" href="#learners-by-name"></a></h2>
+    <h2 id="the-learners">The learners<a class="anchor" aria-label="anchor" href="#the-learners"></a></h2>
 
 
-<p>Besides <code>"ares"</code>, <code>"krls"</code>, <code>"ols"</code>, <code>"logreg"</code>, <code>"plda"</code> and <code>"bgam"</code>,
-<code>learners</code> accepts <code>"frf"</code> (<code><a href="frf.html">frf()</a></code>), <code>"bart"</code> (<code><a href="bart.html">bart()</a></code>),
-<code>"boosted_trees"</code> (<code><a href="boosted_trees.html">boosted_trees()</a></code>), <code>"enet"</code>, <code>"lasso"</code> and <code>"ridge"</code>
-(<code><a href="enet.html">enet()</a></code> with its default <code>alpha</code>, <code>alpha = 1</code> and <code>alpha = 0</code>), <code>"mlp"</code>
-(<code><a href="mlp.html">mlp()</a></code>, a neural network), <code>"svm"</code> (<code><a href="svm.html">svm()</a></code>, a support vector machine:
-regression for a continuous nuisance, and for a binary one the two-class
-machine with <code>probability = TRUE</code>, which costs five more fits each time) and
-<code>"tabpfn"</code> (the CRAN package <span class="pkg">tabpfn</span>; it needs a Python environment with the
-TabPFN model, see <code><a href="https://tabpfn.tidymodels.org/reference/tab_pfn.html" class="external-link">?tabpfn::tab_pfn</a></code>, and is slow per fit, has no
-observation weights and CPU row limits – 5,000 rows on CPU for TabPFN
-v3.5 unless <code>ignore_pretraining_limits = TRUE</code> in <code>tabpfn_args</code>). These
-names match exactly (no partial matching). <code>frf</code>, <code>bart</code> and
-<code>boosted_trees</code> serve gaussian and binary nuisances, as do <code>enet</code>, <code>lasso</code>,
-<code>ridge</code> (elastic-net linear or logistic regression) and <code>tabpfn</code>. <code>lasso</code>
-and <code>ridge</code> are <code>enet</code> with <code>alpha</code> fixed at 1 and 0, so that one stack can
-hold both (a stack column is keyed by learner name); they share <code>enet_args</code>,
-which may not set <code>alpha</code> for them, while <code>enet</code> keeps <code><a href="enet.html">enet()</a></code>'s 0.5 or
-<code>enet_args$alpha</code>. <code>tune</code> does not apply to the new names: they are
-plain refits per fold. Observation weights: <code>bart</code> accepts them for a
-gaussian nuisance only, <code>tabpfn</code> not at all (both are checked before any
-fitting). <code><a href="meep_learners.html">meep_learners()</a></code> returns this table, and the capabilities it
-lists (families, weights, native missing values / factors, seed, thread
-invariance, tuning, required package) are the ones <code>meep()</code> dispatches on.
-<code>learners = "bart"</code> is roadrunner's own <code><a href="bart.html">bart()</a></code>; <code>extra.learners = "BART"</code>
-is the <span class="pkg">dbarts</span> sampler. They are different models, and requesting both
-is an error (both would produce a column named <code>bart</code>). <code>bart</code> with
-<code>weights</code> is an error for a binary nuisance (gaussian is fine). <code>tabpfn</code> is
-an optional dependency: it needs the R package <span class="pkg">tabpfn</span> (in <code>Suggests</code>)
-and a working Python environment, takes no weights, and is slow on a CPU.</p>
-<p>The capabilities are, in short: <code>frf</code>, <code>boosted_trees</code> and <code>tabpfn</code> take
-missing values and factors natively; <code>bart</code> takes missing values natively by
-default (its <code>na.action = "na.learn"</code>) and expands factors unless
-<code>bart_args = list(encoding = "native")</code>; <code>enet</code>, <code>lasso</code> and <code>ridge</code>, like the six original
-learners, gets missing values filled and factors expanded first (see
-<em>Missing values and factors</em>). Weights are not accepted by <code>plda</code> or
-<code>tabpfn</code>, and by <code>bart</code> only for a gaussian nuisance. The full table is
-<code><a href="meep_learners.html">meep_learners()</a></code>.</p>
+<p><code>learners</code> takes any of these names, exactly as written for all but the first
+six (which may be abbreviated):</p><ul><li><p>both kinds of nuisance: <code>"ares"</code> (<code><a href="ares.html">ares()</a></code>), <code>"krls"</code> (<code><a href="krls.html">krls()</a></code>), <code>"bgam"</code>
+(<code><a href="bgam.html">bgam()</a></code>), <code>"frf"</code> (<code><a href="frf.html">frf()</a></code>), <code>"bart"</code> (<code><a href="bart.html">bart()</a></code>), <code>"boosted_trees"</code>
+(<code><a href="boosted_trees.html">boosted_trees()</a></code>), <code>"enet"</code>, <code>"lasso"</code>, <code>"ridge"</code> (<code><a href="enet.html">enet()</a></code> with its default
+<code>alpha</code>, with 1 and with 0), <code>"mlp"</code> (<code><a href="mlp.html">mlp()</a></code>, a neural network), <code>"svm"</code>
+(<code><a href="svm.html">svm()</a></code>), <code>"hal"</code> (<code><a href="hal.html">hal()</a></code>) and <code>"tabpfn"</code>;</p></li>
+<li><p>continuous nuisances only: <code>"ols"</code> (<code><a href="ols.html">ols()</a></code>);</p></li>
+<li><p>binary nuisances only: <code>"logreg"</code> (<code><a href="logreg.html">logreg()</a></code>), <code>"plda"</code> (<code><a href="plda.html">plda()</a></code>), <code>"lda"</code>
+(<code><a href="lda.html">lda()</a></code>), <code>"qda"</code> (<code><a href="qda.html">qda()</a></code>), <code>"cart"</code> (<code><a href="cart.html">cart()</a></code>) and <code>"ferns"</code> (<code><a href="ferns.html">ferns()</a></code>,
+with the probabilities of <code>type = "prob"</code>).</p></li>
+</ul><p>All are <span class="pkg">roadrunner</span>'s own, apart from <code>"tabpfn"</code> (see below).
+<code><a href="meep_learners.html">meep_learners()</a></code> returns the table <code>meep()</code> works from: families, weights,
+missing values, factors, seed and threads.</p>
+<p><code>lasso</code> and <code>ridge</code> are <code>enet</code> with <code>alpha</code> fixed at 1 and 0, so that one
+stack can hold all three; they share <code>enet_args</code>, whose <code>alpha</code> applies to
+<code>enet</code> only. <code>svm</code> uses, for a binary nuisance, the two-class machine with
+<code>probability = TRUE</code>, which costs five more fits each time. <code>hal</code> makes a very
+large basis from the data and is slow: think of it for up to ten or so
+predictors and a few hundred rows, or lower <code>max_degree</code> and <code>num_knots</code> in
+<code>hal_args</code>. <code>lda</code> and <code>qda</code> stop on data they cannot handle (a predictor that
+is constant within the classes, a singular covariance matrix), and then have
+no prediction for that fold (see <em>Graceful degradation</em>).</p>
+<p>Observation weights are not accepted by <code>plda</code>, <code>lda</code>, <code>qda</code>, <code>cart</code>, <code>ferns</code>
+and <code>tabpfn</code>, and by <code>bart</code> for a continuous nuisance only; this is checked
+before any fitting.</p>
+<p><code>tabpfn</code> is an optional outside learner: it needs the R package <span class="pkg">tabpfn</span>
+(in <code>Suggests</code>) and a Python environment with the TabPFN model, see
+<code><a href="https://tabpfn.tidymodels.org/reference/tab_pfn.html" class="external-link">?tabpfn::tab_pfn</a></code>. It is slow on a CPU, and has row limits there (5,000 rows
+for TabPFN v3.5 unless <code>ignore_pretraining_limits = TRUE</code> in <code>tabpfn_args</code>).</p>
+<p><em>Not available in <code>meep()</code>:</em> <code><a href="survival_frf.html">survival_frf()</a></code> (its response is a survival
+time), <code><a href="quantile_frf.html">quantile_frf()</a></code> (quantiles, not a mean), <code><a href="multi_regression_frf.html">multi_regression_frf()</a></code>
+(several responses), and the other variants of the random forest
+(<code><a href="probability_frf.html">probability_frf()</a></code>, <code><a href="boosted_regression_frf.html">boosted_regression_frf()</a></code>, <code><a href="ll_regression_frf.html">ll_regression_frf()</a></code>),
+which would repeat what <code>frf</code> does. Any of them can be used through a list of
+adapters.</p>
     </div>
     <div class="section level2">
     <h2 id="missing-values-and-factors">Missing values and factors<a class="anchor" aria-label="anchor" href="#missing-values-and-factors"></a></h2>
 
 
-<p><code>frf</code>, <code>boosted_trees</code> and <code>tabpfn</code> take missing values and factor columns
-natively. They are called <strong>without</strong> <code>na.action</code>, <code>encoding</code> and
+<p><code>frf</code>, <code>boosted_trees</code>, <code>ferns</code> and <code>tabpfn</code> take missing values and factor
+columns natively. They are called <strong>without</strong> <code>na.action</code>, <code>encoding</code> and
 <code>encoding_spec</code> and receive <code>X</code> exactly as supplied (in cross-fitting, the
 eager final fit and the lazy refit in <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>); a level absent from the
 training rows of an arm stays a known level. Every other built-in learner
-(<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>plda</code>, <code>bgam</code>, and the new <code>bart</code>,
-<code>enet</code>, <code>lasso</code> and <code>ridge</code>) keeps receiving <code>na.action</code> / <code>encoding</code> / <code>encoding_spec</code>, fills or
-drops missing values, and expands factors, exactly as before; a set of
-learners can mix both kinds. <code>bart</code> is the exception for missing values (next
-paragraph). The external <code>extra.learners</code> are never passed
-these arguments. With <code>na.action = "omit"</code> a non-native learner returns <code>NA</code>
+(<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>plda</code>, <code>lda</code>, <code>qda</code>, <code>bgam</code>, <code>bart</code>,
+<code>enet</code>, <code>lasso</code> and <code>ridge</code>) receives <code>na.action</code> / <code>encoding</code> / <code>encoding_spec</code>, fills or
+drops missing values, and expands factors; a set of
+learners can mix both kinds. <code>mlp</code>, <code>svm</code>, <code>hal</code> and <code>cart</code> receive <code>na.action</code>
+only: the first three expand factors one-hot, <code>cart</code> splits on them as they
+are. <code>bart</code> is the exception for missing values (next
+paragraph). With <code>na.action = "omit"</code> a non-native learner returns <code>NA</code>
 for rows with missing predictors, while a native one would use them, which
 would silently change the stacking sample. So this is an error: <code>na.action = "omit"</code> given explicitly, <code>X</code> with missing values, and at least one of
-<code>frf</code>, <code>boosted_trees</code>, <code>tabpfn</code> requested together with at least one
+<code>frf</code>, <code>boosted_trees</code>, <code>ferns</code>, <code>tabpfn</code> requested together with at least one
 non-native learner (<code>bart</code> counts as native in this rule whenever it uses
 missing values natively, see below).</p>
 <p><code>bart</code> (<code><a href="bart.html">bart()</a></code>) takes missing values natively by default: <code>meep()</code> passes
@@ -781,18 +730,17 @@ and <code>logreg</code> for a factor level with no training row is not changed.<
 
 
 <p>When <code>seed</code> is not <code>NULL</code>, it is the seed of every fit of a learner that has
-one – <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>lasso</code>, <code>ridge</code>, <code>tabpfn</code> (as <code>random_state</code>)
+one – <code>frf</code>, <code>bart</code>, <code>boosted_trees</code>, <code>enet</code>, <code>lasso</code>, <code>ridge</code>, <code>mlp</code>, <code>ferns</code>, <code>hal</code>, <code>tabpfn</code> (as <code>random_state</code>)
 and any custom adapter whose <code>fit</code> names a <code>seed</code> argument – in every
 nuisance, every fold, the eager final fit and the lazy refit. A fit then
 depends on its training rows, the arguments and the seed, not on the
 nuisance, the fold, the other learners or the thread count. The same <code>seed</code>
 is passed to every fit (every fold, every nuisance), which is what makes an
 arms-only forest equal a hand-written fold loop. A <code>seed</code> in a
-learner's own <code>*_args</code> wins. <code>nthreads</code> reaches <code>frf</code> (as <code>num.threads</code>,
-also in <code>predict</code>), <code>boosted_trees</code>, <code>enet</code>, <code>lasso</code>, <code>ridge</code>, <code>bart</code> and any adapter whose
-<code>fit</code> / <code>predict</code> names an <code>nthreads</code> argument. <code>frf</code>, <code>bart</code> (with a
-seed), <code>boosted_trees</code>, <code>enet</code>, <code>lasso</code> and <code>ridge</code> return the same fit for every thread
-count; no such promise is made for <code>tabpfn</code>, <code>forest</code> and <code>BART</code>. For <code>ares</code>
+learner's own <code>*_args</code> wins. <code>nthreads</code> reaches every learner but <code>tabpfn</code>
+(<code>frf</code> as <code>num.threads</code>, also in <code>predict</code>) and any adapter whose
+<code>fit</code> / <code>predict</code> names an <code>nthreads</code> argument. All learners but <code>tabpfn</code>
+return the same fit for every thread count (<code>bart</code> with a seed). For <code>ares</code>
 and <code>krls</code>, <code>seed</code> seeds R's random number generator (when <code>folds</code> is a
 single number this happens while the folds are built, with a <code>folds</code> vector
 right after it is read), so their tuning and internal CV repeat.</p>
@@ -842,12 +790,12 @@ an entry with <code>learner = "(stack)"</code>.</p>
 
 
 <p>A learner you name in <code>learners</code> that cannot serve a nuisance's family
-(<code>ols</code> on a binary target, <code>logreg</code> or <code>plda</code> on a continuous one) is left
+(<code>ols</code> on a binary target, a classifier such as <code>logreg</code> on a continuous one) is left
 out of that nuisance's stack with weight 0. <code>meep()</code> says so once, in a
 warning that names the learner and the nuisance(s). The warning is not
 given when <code>learners</code> is left at its default, when <code>learners</code> is a list of
-adapters, or when the usual pair is present (<code>ols</code> with <code>logreg</code> or <code>plda</code>,
-which cover each other's family). If no named learner can serve a nuisance,
+adapters, or when the other family has a learner of its own in <code>learners</code>
+(<code>ols</code> together with <code>logreg</code>, <code>plda</code>, <code>lda</code>, <code>qda</code>, <code>cart</code> or <code>ferns</code>). If no named learner can serve a nuisance,
 <code>meep()</code> stops. <code>ols</code> and <code>logreg</code> fit with <code>singular.ok = TRUE</code> inside
 <code>meep()</code> (aliased columns are dropped, as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">stats::lm()</a></code> does, instead of
 losing the learner on that fold); a <code>singular.ok</code> in <code>ols_args</code> or
@@ -884,17 +832,17 @@ losing the learner on that fold); a <code>singular.ok</code> in <code>ols_args</
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   n = 800,  p = 5</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   folds: 5-fold cross-fitting</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   learners: ares, krls, ols, logreg, plda</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   learners: enet, ares, bgam, frf, boosted_trees</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   outcome family: gaussian  |  treatment family: gaussian</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   ensemble: stack  |  tune: once</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Ensemble weights:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : ares=0.000  krls=0.309  ols=0.691  logreg=0.000  plda=0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: ares=0.370  krls=0.630  ols=0.000  logreg=0.000  plda=0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : enet=0.389  ares=0.000  bgam=0.556  frf=0.000  boosted_trees=0.055</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: enet=0.000  ares=0.126  bgam=0.705  frf=0.109  boosted_trees=0.060</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> OOF loss (per nuisance, ensemble):</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : mse = 0.3784</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: mse = 0.09265</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   outcome  : mse = 0.3771</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   treatment: mse = 0.09323</span>
 <span class="r-in"><span><span class="co"># Hand the honest OOF nuisances to a causal forest:</span></span></span>
 <span class="r-in"><span><span class="co"># grf::causal_forest(X, Y, D, Y.hat = fit$y_hat_oof, W.hat = fit$d_hat_oof)</span></span></span>
 <span class="r-in"><span><span class="co"># }</span></span></span>

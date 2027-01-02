@@ -5,15 +5,15 @@ whether observation weights are accepted, whether missing values and factor
 columns are passed through natively, whether meep()'s seed reaches the
 fit, and whether the fit is promised to be identical for every thread count.
 The table is the one meep() itself dispatches on, so a caller does not
-need to hard-code learner lists. The forest extra (ranger) takes missing
-values with a ranger version that accepts them (checked with ranger 0.18.0)."><meta property="og:description" content="Returns one row per learner token that meep() accepts, with the
+need to hard-code learner lists. All of
+them are roadrunner's own except tabpfn."><meta property="og:description" content="Returns one row per learner token that meep() accepts, with the
 capabilities it relies on: which nuisance families the learner can serve,
 whether observation weights are accepted, whether missing values and factor
 columns are passed through natively, whether meep()'s seed reaches the
 fit, and whether the fit is promised to be identical for every thread count.
 The table is the one meep() itself dispatches on, so a caller does not
-need to hard-code learner lists. The forest extra (ranger) takes missing
-values with a ranger version that accepts them (checked with ranger 0.18.0)."></head><body>
+need to hard-code learner lists. All of
+them are roadrunner's own except tabpfn."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -21,7 +21,7 @@ values with a ranger version that accepts them (checked with ranger 0.18.0)."></
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9115</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9116</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -90,8 +90,8 @@ whether observation weights are accepted, whether missing values and factor
 columns are passed through natively, whether <code><a href="meep.html">meep()</a></code>'s <code>seed</code> reaches the
 fit, and whether the fit is promised to be identical for every thread count.
 The table is the one <code><a href="meep.html">meep()</a></code> itself dispatches on, so a caller does not
-need to hard-code learner lists. The <code>forest</code> extra (ranger) takes missing
-values with a ranger version that accepts them (checked with ranger 0.18.0).</p>
+need to hard-code learner lists. All of
+them are <span class="pkg">roadrunner</span>'s own except <code>tabpfn</code>.</p>
     </div>
 
     <div class="section level2">
@@ -112,7 +112,7 @@ Python environment.</p></dd>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A <code>data.frame</code> with columns <code>learner</code> (the token to pass),
-<code>channel</code> (<code>"learners"</code> or <code>"extra.learners"</code>), <code>gaussian</code> and <code>binomial</code>
+<code>gaussian</code> and <code>binomial</code>
 (can serve a nuisance of that family), <code>weights_gaussian</code> and
 <code>weights_binomial</code> (observation weights accepted for that family; <code>FALSE</code>
 where the family is unsupported), <code>na_native</code> and <code>factor_native</code> (missing
@@ -142,60 +142,48 @@ call's <code>learner_info</code> records what actually happened.</p>
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="fu">meep_learners</span><span class="op">(</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>          learner        channel gaussian binomial weights_gaussian</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1           ares       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2           krls       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3            ols       learners     TRUE    FALSE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4         logreg       learners    FALSE     TRUE            FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 5           plda       learners    FALSE     TRUE            FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 6           bgam       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 7            frf       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8           bart       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 9  boosted_trees       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10          enet       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11         lasso       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12         ridge       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13           mlp       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 14           svm       learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 15        tabpfn       learners     TRUE     TRUE            FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 16        forest extra.learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 17          BART extra.learners     TRUE     TRUE             TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    weights_binomial na_native factor_native  seed thread_invariant tuned</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1              TRUE     FALSE         FALSE FALSE             TRUE  TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2              TRUE     FALSE         FALSE FALSE             TRUE  TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3             FALSE     FALSE         FALSE FALSE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4              TRUE     FALSE         FALSE FALSE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 5             FALSE     FALSE         FALSE FALSE             TRUE  TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 6              TRUE     FALSE         FALSE FALSE             TRUE  TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 7              TRUE      TRUE          TRUE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8             FALSE      TRUE         FALSE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 9              TRUE      TRUE          TRUE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13             TRUE     FALSE         FALSE  TRUE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 14             TRUE     FALSE         FALSE FALSE             TRUE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 15            FALSE      TRUE          TRUE  TRUE            FALSE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 16             TRUE      TRUE          TRUE FALSE            FALSE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 17             TRUE     FALSE         FALSE FALSE            FALSE FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    tunable package installed default</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1     TRUE    &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2     TRUE    &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3    FALSE    &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4    FALSE    &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 5     TRUE    &lt;NA&gt;      TRUE    TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 6     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 7     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 9     TRUE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 14    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 15   FALSE  tabpfn      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 16   FALSE  ranger      TRUE   FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 17   FALSE  dbarts      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>          learner gaussian binomial weights_gaussian weights_binomial na_native</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1           ares     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2           krls     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3            ols     TRUE    FALSE             TRUE            FALSE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4         logreg    FALSE     TRUE            FALSE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5           plda    FALSE     TRUE            FALSE            FALSE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 6           bgam     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 7            frf     TRUE     TRUE             TRUE             TRUE      TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8           bart     TRUE     TRUE             TRUE            FALSE      TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 9  boosted_trees     TRUE     TRUE             TRUE             TRUE      TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 10          enet     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11         lasso     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12         ridge     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13           mlp     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14           svm     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15           lda    FALSE     TRUE            FALSE            FALSE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 16           qda    FALSE     TRUE            FALSE            FALSE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 17          cart    FALSE     TRUE            FALSE            FALSE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 18         ferns    FALSE     TRUE            FALSE            FALSE      TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 19           hal     TRUE     TRUE             TRUE             TRUE     FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 20        tabpfn     TRUE     TRUE            FALSE            FALSE      TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    factor_native  seed thread_invariant tuned tunable package installed default</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1          FALSE FALSE             TRUE  TRUE    TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2          FALSE FALSE             TRUE  TRUE    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3          FALSE FALSE             TRUE FALSE   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4          FALSE FALSE             TRUE FALSE   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5          FALSE FALSE             TRUE  TRUE    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 6          FALSE FALSE             TRUE  TRUE    TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 7           TRUE  TRUE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8          FALSE  TRUE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 9           TRUE  TRUE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 10         FALSE  TRUE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE    TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11         FALSE  TRUE             TRUE FALSE   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12         FALSE  TRUE             TRUE FALSE   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13         FALSE  TRUE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14         FALSE FALSE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15         FALSE FALSE             TRUE FALSE   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 16         FALSE FALSE             TRUE FALSE   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 17          TRUE FALSE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 18          TRUE  TRUE             TRUE FALSE    TRUE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 19         FALSE  TRUE             TRUE FALSE   FALSE    &lt;NA&gt;      TRUE   FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 20          TRUE  TRUE            FALSE FALSE   FALSE  tabpfn      TRUE   FALSE</span>
 <span class="r-in"><span><span class="fu">meep_learners</span><span class="op">(</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"learner"</span>, <span class="st">"na_native"</span>, <span class="st">"factor_native"</span><span class="op">)</span><span class="op">]</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>          learner na_native factor_native</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1           ares     FALSE         FALSE</span>
@@ -212,9 +200,12 @@ call's <code>learner_info</code> records what actually happened.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 12         ridge     FALSE         FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 13           mlp     FALSE         FALSE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 14           svm     FALSE         FALSE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 15        tabpfn      TRUE          TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 16        forest      TRUE          TRUE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 17          BART     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15           lda     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 16           qda     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 17          cart     FALSE          TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 18         ferns      TRUE          TRUE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 19           hal     FALSE         FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 20        tabpfn      TRUE          TRUE</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
