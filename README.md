@@ -35,8 +35,9 @@ Plus **`meep()`** -- a cross-fitted, stacked ensemble of these built-in algorith
 ## Package design
 
 - **Low dependency.** Only `Rcpp`, `RcppArmadillo`, and `RcppParallel`. 
-- **Fast.** C++ engines via `Rcpp` with multi-core scoring via `RcppParallel`.
-- **Deterministic.** Fits are bit-for-bit identical across thread counts at a fixed seed.
+- **Fast.** C++ engines via `Rcpp` with multi-core fitting and scoring via `RcppParallel`.
+- **Deterministic.** Fits are bit-for-bit identical across thread counts at a fixed seed (`krls()` can differ in the last digits when the math library is threaded).
+- **Checked.** Every learner has a specification with machine-checked proofs in Lean, and tests that hold the code to it. [`dev/lean/core`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/lean/core) lists what is proved and what is only tested.
 - **Simple API.** Base-R style: formula and matrix interfaces and standard S3 methods (`predict`, `print`, `summary`, `plot`).
 
 ## Install
@@ -108,7 +109,8 @@ count of the column. roadrunner is version 0.0.0.9114.
 data with factors, with a larger error at the settings tried.
 
 **Reading the rows.** `krls()` and KRLS choose different default kernel widths and
-penalties, hence the accuracy gap. The factors in the boosted trees rows, one of them with 1,000
+penalties, hence the accuracy gap. Each accuracy comes from one simulated data set, so small differences can be
+chance. The factors in the boosted trees rows, one of them with 1,000
 levels, are the kind of data that CatBoost and `boosted_trees()` are made for. penalizedLDA and MASS
 fit more slowly with 8 math-library threads than with one on this laptop, so their one-thread
 column is the fairer one. Settings, package
@@ -278,7 +280,7 @@ The basis, the lasso problem and the conditions for its optimum are also written
 
 ### Support vector machines: `svm()`
 
-`svm()` fits support vector machines for classification (two or more classes) and regression, with a Gaussian, linear or polynomial kernel. The arguments mean the same as in `e1071::svm()`.
+`svm()` fits support vector machines for classification (two or more classes) and regression, with a Gaussian, linear or polynomial kernel. The arguments mean the same as in `e1071::svm()`. `probability = TRUE` adds class probabilities when there are two classes.
 
 ```r
 fit <- svm(Species ~ ., data = iris)
@@ -328,7 +330,7 @@ fit <- bart(d, y, encoding = "native")   # d: data frame with a many-level facto
 
 ### Boosted trees with categorical predictors via `boosted_trees()`
 
-`boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost's in the comparison above (20,000 rows, 1,000 trees: 0.078 s against 0.216 s on one thread, 0.026 s against 0.071 s on four).
+`boosted_trees()` is gradient boosting on symmetric trees with CatBoost's defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row's own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost's in the comparison above (20,000 rows, numeric outcome: 0.042 s against 0.126 s on one thread, 0.011 s against 0.033 s on eight).
 
 ```r
 set.seed(1)
@@ -350,7 +352,7 @@ Every learner with settings to tune takes `tune =`. Arguments you supply stay as
 
 ```r
 fit <- boosted_trees(x, y, tune = TRUE)               # 40 trials, 5 folds, Gaussian-process search
-fit <- frf(x, y, mtry = 3, tune = "random")           # mtry stays 3
+fit <- frf(x = x, y = y, mtry = 3, tune = "random")   # mtry stays 3
 fit <- ares(x, y, tune = rr_tune_control("tpe", trials = 100, metric = "mae"))
 fit$tuning                                            # what was tried, and what it gained
 plot(fit$tuning)
@@ -482,6 +484,20 @@ plot(m2)
   *Classification and Regression Trees*. Wadsworth.
 - Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics
   with S*, 4th ed. Springer.
+- Benkeser, D. and van der Laan, M. (2016). The highly adaptive lasso
+  estimator. *IEEE International Conference on Data Science and Advanced
+  Analytics*, 689-696.
+- Prokhorenkova, L., Gusev, G., Vorobev, A., Dorogush, A. V. and Gulin, A.
+  (2018). CatBoost: unbiased boosting with categorical features. *NeurIPS*.
+- Cortes, C. and Vapnik, V. (1995). Support-vector networks. *Machine
+  Learning*, 20:273-297.
+- Platt, J. C. (1999). Fast training of support vector machines using
+  sequential minimal optimization. In *Advances in Kernel Methods: Support
+  Vector Learning*, 185-208. MIT Press.
+- Liu, D. C. and Nocedal, J. (1989). On the limited memory BFGS method for
+  large scale optimization. *Mathematical Programming*, 45:503-528.
+- Kingma, D. P. and Ba, J. (2015). Adam: a method for stochastic
+  optimization. *ICLR*.
 
 ## License
 
