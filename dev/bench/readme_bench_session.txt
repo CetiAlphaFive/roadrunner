@@ -14,7 +14,7 @@ c++ flags: -fvisibility-inlines-hidden -fmessage-length=0 -march=nocona -mtune=h
 thread counts: 1, 8
 repetitions: 3
 packages:
-  roadrunner 0.0.0.9114
+  roadrunner 0.0.0.9120
   Rcpp 1.1.2
   RcppArmadillo 15.8.1.1
   RcppParallel 6.2.2
