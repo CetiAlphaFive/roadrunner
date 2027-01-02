@@ -688,6 +688,105 @@ static double loglik(const double* y, const double* pr, const double* w, int n,
   return hsum(s);
 }
 
+// Class probabilities of K linear predictors. ex[k] = exp(eta[k] - ref), with
+// eta[k] - ref held to [-250, 250], and inv = 1 / (sum of ex over the classes),
+// so class k has probability ex[k] * inv, written to pr[k] unless pr is null.
+// With one < 0, ref is set to the row's mean predictor and every class is done;
+// otherwise only class `one` has a new predictor. Returns
+// sum_i w_i sum_k y[k]_i log(probability), which needs one logarithm per row.
+static double softmax(int K, int one, const double* const* eta, const double* const* y,
+                      const double* w, int n, double* ref, double* const* ex, double* inv,
+                      double* const* pr) {
+  const v4d top = RR_ALL(250.0), low = RR_ALL(-250.0), kk = RR_ALL((double)K), unit = RR_ALL(1.0);
+  v4d total = RR_ZERO;
+  for (int i = 0; i < n; i += 4) {
+    const int m = n - i < 4 ? n - i : 4;
+    double buf[4] = {0.0};
+    v4d mean = RR_ZERO, sum = RR_ZERO, fit = RR_ZERO, ys = RR_ZERO, x, v;
+#define RR_GET(to, from)                              \
+    if (m == 4) {                                     \
+      RR_LD(to, (from) + i);                          \
+    } else {                                          \
+      for (int h = 0; h < 4; ++h) buf[h] = h < m ? (from)[i + h] : 0.0; \
+      RR_LD(to, buf);                                 \
+    }
+#define RR_PUT(to, from)                              \
+    if (m == 4) {                                     \
+      RR_ST((to) + i, from);                          \
+    } else {                                          \
+      RR_ST(buf, from);                               \
+      for (int h = 0; h < m; ++h) (to)[i + h] = buf[h]; \
+    }
+    if (one < 0) {
+      for (int k = 0; k < K; ++k) {
+        RR_GET(x, eta[k])
+        mean += x;
+      }
+      mean = mean / kk;
+      RR_PUT(ref, mean)
+    } else {
+      RR_GET(mean, ref)
+    }
+    for (int k = 0; k < K; ++k) {
+      RR_GET(x, eta[k])
+      x = x - mean;
+      select(greater(x, top), top, x, x);
+      select(greater(low, x), low, x, x);
+      RR_GET(v, y[k])
+      fit += v * x;
+      ys += v;
+      if (one < 0 || one == k) {
+        vexp(x);
+        RR_PUT(ex[k], x)
+      } else {
+        RR_GET(x, ex[k])
+      }
+      sum += x;
+    }
+    if (m < 4) {                     // lanes without a row: any positive sum will do
+      RR_ST(buf, sum);
+      for (int h = m; h < 4; ++h) buf[h] = 1.0;
+      RR_LD(sum, buf);
+    }
+    const v4d r = unit / sum;
+    RR_PUT(inv, r)
+    for (int k = 0; pr != nullptr && k < K; ++k) {
+      RR_GET(x, ex[k])
+      x = x * r;
+      RR_PUT(pr[k], x)
+    }
+    vlog(sum);
+    RR_GET(v, w)
+    total += v * (fit - ys * sum);
+#undef RR_GET
+#undef RR_PUT
+  }
+  return hsum(total);
+}
+
+// The working weights and residual of one class with probability p = ex * inv:
+// v = w max(p (1 - p), lo) and q = w (y - p).
+static void class_newton(const double* y, const double* ex, const double* inv, const double* w,
+                         int n, double lo, double* v, double* q) {
+  const v4d one = RR_ALL(1.0), a = RR_ALL(lo);
+  int i = 0;
+  for (; i + 3 < n; i += 4) {
+    v4d p, r, wi, yi, wt;
+    RR_LD(p, ex + i); RR_LD(r, inv + i); RR_LD(wi, w + i); RR_LD(yi, y + i);
+    p = p * r;
+    wt = p * (one - p);
+    select(greater(a, wt), a, wt, wt);
+    wt = wi * wt;
+    p = wi * (yi - p);
+    RR_ST(v + i, wt); RR_ST(q + i, p);
+  }
+  for (; i < n; ++i) {
+    const double p = ex[i] * inv[i], wt = p * (1.0 - p);
+    v[i] = w[i] * (lo > wt ? lo : wt);
+    q[i] = w[i] * (y[i] - p);
+  }
+}
+
 #include "hal_bit_kernel.h"
 #include "hal_ramp_kernel.h"
 #include "svm_kernel.h"
@@ -696,7 +795,7 @@ static const Kernels table = {gram, lincomb, tdots, hat, all_finite, cd_sweep,
                               lincomb_ptr, sum, moments, center_scale, sigmoid,
                               newton, loglik, bit_sweep, ramp_sums4, svm_rbf,
                               svm_update, svm_score, svm_lincombs, svm_add_rows,
-                              svm_cross, svm_sums};
+                              svm_cross, svm_sums, softmax, class_newton};
 
 #undef RR_INLINE
 #undef splat
