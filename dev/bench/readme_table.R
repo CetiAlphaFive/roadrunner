@@ -25,6 +25,12 @@ ref_fun <- c(ares = "earth::earth()", krls = "KRLS::krls()", plda = "penalizedLD
              boosted_trees = "catboost::catboost.train()", ferns = "rFerns::rFerns()", enet = "glmnet::cv.glmnet()",
              hal = "hal9001::fit_hal()", svm = "e1071::svm()", mlp = "nnet::nnet()", cart = "rpart::rpart()",
              lda = "MASS::lda()", qda = "MASS::qda()", meep = "SuperLearner::SuperLearner()")
+## The name of each algorithm, for the figure.
+algo <- c(ares = "MARS", krls = "Kernel Least Squares", plda = "Penalized LDA", ols = "Linear Regression",
+          logreg = "Logistic Regression", bgam = "Boosted GAM", bart = "Bayesian Trees (BART)", frf = "Random Forest",
+          boosted_trees = "Boosted Trees", ferns = "Random Ferns", enet = "Elastic Net", hal = "Highly Adaptive Lasso",
+          svm = "Support Vector Machine", mlp = "Neural Network", cart = "Classification Tree",
+          lda = "Linear Discriminant", qda = "Quadratic Discriminant", meep = "Stacked Ensemble")
 tasks <- unique(d$task)
 hi <- max(d$threads)
 get <- function(tn, pkg_is_ours, th, col) {
@@ -71,18 +77,18 @@ if (anyDuplicated(tab[c("fitter", "regression")]))
   stop("the figure takes one classification and one regression task per learner; run readme_bench.R with TASKS=main")
 avg <- sort(tapply(log2(tab$speedup), tab$fitter, mean))    # slowest at the bottom
 n <- length(avg)
-## colours of the hex logo; blue and orange from the skin around the bird's eye
+## colours of the hex logo: the bird's dark plumage and the gold of the lettering
 sage <- "#ABBB8B"; ink <- "#3B1F1F"; sand <- "#DCD2A6"
-col <- c(classification = "#2F7FB8", regression = "#E2622B")
+col <- c(classification = "#5B2A2A", regression = "#F2B91D")
 spd <- sapply(names(col), function(k) {
   t <- tab[tab$regression == (k == "regression"), ]
   t$speedup[match(names(avg), t$fitter)]
 })
-wd <- 2000; ht <- 440 + 62 * n; yl <- c(-1.6, n + 4.2)
+wd <- 2000; ht <- 440 + 70 * n; yl <- c(-1.6, n + 4.2)
 grDevices::png(png_file, width = wd, height = ht, res = 220, type = "cairo")
 graphics::par(mar = c(0, 0, 0, 0), bg = sage, family = "sans")
 graphics::plot(NA, xlim = c(0, 100), ylim = yl, axes = FALSE, xlab = "", ylab = "", xaxs = "i", yaxs = "i")
-x0 <- 33; end <- 80; bottom <- 0.35; top <- n + 0.65
+x0 <- 29; end <- 80; bottom <- 0.35; top <- n + 0.65
 ## the finish line sits at the right end, or further left if a reference beat roadrunner
 finish <- x0 + (end - x0) / max(1, 1.12 / min(tab$speedup) * (min(tab$speedup) < 1))
 at <- function(share) x0 + (finish - x0) * share
@@ -98,13 +104,14 @@ for (i in seq_len(n)) {
   two <- !anyNA(spd[i, ])
   for (k in names(col)) if (!is.na(s <- spd[i, k])) {
     y <- i + if (two) c(classification = 0.21, regression = -0.21)[[k]] else 0
-    graphics::rect(x0, y - 0.17, at(1 / s), y + 0.17, col = col[[k]], border = NA)
+    graphics::rect(x0, y - 0.17, at(1 / s), y + 0.17, col = col[[k]], border = ink, lwd = 1.2)
     graphics::text(at(1 / s) + 0.7, y, times(s), adj = c(0, 0.5), cex = 0.6, font = 2, col = ink)
   }
 }
 bare <- sub("[()]+$", "", names(avg))
-graphics::text(14.2, seq_len(n), bare, adj = c(1, 0.5), cex = 0.8, font = 2, col = ink)
-graphics::text(15.2, seq_len(n), paste("vs", sub("[()]+$", "", ref_fun[bare])), adj = c(0, 0.5), cex = 0.62, col = ink)
+graphics::text(x0 - 1, seq_len(n) + 0.19, algo[bare], adj = c(1, 0.5), cex = 0.8, font = 2, col = ink)
+graphics::text(x0 - 1, seq_len(n) - 0.22, paste(bare, "vs", sub("[()]+$", "", ref_fun[bare])), adj = c(1, 0.5), cex = 0.58,
+               col = ink)
 bird <- png::readPNG("dev/bench/roadrunner_bird.png")       # cut from man/figures/roadrunner_hex.png
 bw <- 17.4
 bh <- bw / 100 * wd * nrow(bird) / ncol(bird) / ht * diff(yl)
@@ -113,8 +120,11 @@ graphics::rasterImage(bird, 82, by, 82 + bw, by + bh)
 graphics::text(90.7, by - 0.9, "roadrunner\nfinishes here", cex = 0.8, font = 2, col = ink)
 graphics::text(3, n + 3.3, "When roadrunner crosses the finish line...", adj = c(0, 0.5), cex = 1.35, font = 2, col = ink)
 graphics::text(3, n + 1.9, "...this is how far the other package has got. Shorter is slower.", adj = c(0, 0.5), cex = 0.9, col = ink)
-graphics::rect(c(73, 86), n + 1.65, c(74.6, 87.6), n + 2.15, col = col, border = NA)
-graphics::text(c(75.2, 88.2), n + 1.9, c("Classification", "Regression"), adj = c(0, 0.5), cex = 0.72, col = ink)
+## the legend, on the track's empty top right: the biggest speed-ups (shortest bars) are up there
+graphics::rect(finish - 17.5, n - 1.3, finish - 2, n + 0.3, col = "#F6EFD9", border = ink, lwd = 1.5)
+ky <- n + c(-0.12, -0.88)
+graphics::rect(finish - 16.4, ky - 0.2, finish - 14.2, ky + 0.2, col = col, border = ink, lwd = 1.2)
+graphics::text(finish - 13.3, ky, c("Classification", "Regression"), adj = c(0, 0.5), cex = 0.78, col = ink)
 graphics::text(at(c(0, 0.5, 1)), -0.25, c("start", "halfway", "finish"), cex = 0.68, col = ink)
 graphics::text(x0, -1.05, "Numbers: how many times longer the other package takes to fit, one thread", adj = c(0, 0.5),
                cex = 0.62, col = ink)
