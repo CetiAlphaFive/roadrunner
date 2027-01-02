@@ -46,8 +46,10 @@ J(W, b) = \frac1n \left\[ \sum\_{i=1}^{n} \ell\big( y_i, \eta(x_i)
 \big) + \frac{\alpha}{2} \sum\_{l} \lVert W_l \rVert_F^2 \right\],
 
 where \ell is half the squared error or the negative log-likelihood, and
-\alpha = 10^{-4}. Biases are not penalised. Predictors and a numeric
-response are standardised.
+\alpha = 1 by default (with Adam, the batch size over n, which acts on a
+row as strongly, because Adam applies the penalty once per batch).
+Biases are not penalised. Predictors and a numeric response are
+standardised.
 
 **Algorithm.** J is not convex, so the fit is a low point that depends
 on the random starting weights (Glorot and Bengio’s uniform rule).
@@ -91,7 +93,7 @@ error <- sapply(units, function(u)
   sapply(1:5, function(s) wrong(if (u) u else integer(0), s)))
 round(setNames(colMeans(error), units), 3)
 #>     0     2     3     6    12    24   100 
-#> 0.237 0.203 0.169 0.147 0.130 0.112 0.120
+#> 0.221 0.178 0.160 0.125 0.124 0.114 0.118
 ```
 
 ![The error falls as hidden units are added, and levels off at about two
@@ -132,8 +134,8 @@ line <- ols(bikers ~ ., data = bikes[-test, ])
 truth <- bikes$bikers[test]
 rmse <- function(fit) sqrt(mean((predict(fit, bikes[test, ]) - truth)^2))
 c(ols = rmse(line), mlp = rmse(net))   # bikes per hour
-#>    ols    mlp 
-#> 100.84  43.51
+#>   ols   mlp 
+#> 100.8  44.4
 ```
 
 ![On workdays the predicted rentals peak at 8 in the morning and around
@@ -183,14 +185,21 @@ the ratio of tuned to default error is 0.38. Method and results:
 [hyperparameter
 tuning](https://cetialphafive.github.io/roadrunner/articles/learners/tuning.md).
 
-No other learner gains this much. As it comes, the network has a hundred
-units and hardly any penalty, so on a small table it learns the noise
-too and is far too sure of itself. Tune it, or raise `alpha`.
+No other learner gains this much. These runs used the network as it came
+up to version 0.0.0.9119: a hundred units and hardly any penalty, so on
+a small table it learned the noise too and was far too sure of itself.
+The penalty it comes with is now much stronger (`alpha = 1` in place of
+`0.0001`), which on 815 prediction tasks from real datasets cut its
+error by about two fifths on average.
 
 The gain is the largest of all learners. These training sets have at
-most 700 rows, where the default \alpha = 10^{-4}, scikit-learn’s value,
-leaves 100 hidden units close to unregularised: the fit interpolates and
-its class probabilities are overconfident, which the log loss punishes.
+most 700 rows, and the runs used the default up to version 0.0.0.9119,
+\alpha = 10^{-4} (scikit-learn’s value), which leaves 100 hidden units
+close to unregularised: the fit interpolates and its class probabilities
+are overconfident, which the log loss punishes. The default is now
+\alpha = 1; on 815 tasks from real datasets (three 70/30 splits each)
+that lowered the test loss by 39% in the geometric mean, by more than 5%
+on 79% of the tasks and raised it by more than 5% on 6%.
 
 ## When to use it
 
@@ -210,9 +219,9 @@ its class probabilities are overconfident, which the log loss punishes.
   member of a stacked ensemble, and as a nuisance estimator.
 - **Consider alternatives** when predictors are heavy-tailed or mostly
   irrelevant; tree ensembles are less sensitive to both. With small n,
-  tune \alpha rather than rely on the default. Results vary with `seed`,
-  and averaging several fits reduces that variance. There are no
-  convolutional or recurrent layers, and no dropout.
+  tuning \alpha can still help. Results vary with `seed`, and averaging
+  several fits reduces that variance. There are no convolutional or
+  recurrent layers, and no dropout.
 
 ## Sources
 

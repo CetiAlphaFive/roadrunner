@@ -33,7 +33,7 @@
 
     <a class="navbar-brand me-2" href="../../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9118</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9120</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -151,8 +151,9 @@ of a softmax for more. The weights minimise</p>
 \rVert_F^2 \right],</span></p>
 <p>where <span class="math inline">\ell</span> is half the squared error
 or the negative log-likelihood, and <span class="math inline">\alpha =
-10^{-4}</span>. Biases are not penalised. Predictors and a numeric
-response are standardised.</p>
+1</span> by default (with Adam, the batch size over <span class="math inline">n</span>, which acts on a row as strongly, because
+Adam applies the penalty once per batch). Biases are not penalised.
+Predictors and a numeric response are standardised.</p>
 <p><strong>Algorithm.</strong> <span class="math inline">J</span> is not
 convex, so the fit is a low point that depends on the random starting
 weights (Glorot and Bengio’s uniform rule). Gradients come from
@@ -196,7 +197,7 @@ logistic regression.</p>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">sapply</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">5</span>, <span class="kw">function</span><span class="op">(</span><span class="va">s</span><span class="op">)</span> <span class="fu">wrong</span><span class="op">(</span><span class="kw">if</span> <span class="op">(</span><span class="va">u</span><span class="op">)</span> <span class="va">u</span> <span class="kw">else</span> <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">integer</a></span><span class="op">(</span><span class="fl">0</span><span class="op">)</span>, <span class="va">s</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/setNames.html" class="external-link">setNames</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/colSums.html" class="external-link">colMeans</a></span><span class="op">(</span><span class="va">error</span><span class="op">)</span>, <span class="va">units</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span></span>
 <span><span class="co">#&gt;     0     2     3     6    12    24   100 </span></span>
-<span><span class="co">#&gt; 0.237 0.203 0.169 0.147 0.130 0.112 0.120</span></span></code></pre></div>
+<span><span class="co">#&gt; 0.221 0.178 0.160 0.125 0.124 0.114 0.118</span></span></code></pre></div>
 <p><img src="mlp_files/figure-html/unnamed-chunk-3-1.png" class="r-plt" alt="The error falls as hidden units are added, and levels off at about two dozen." width="100%" style="display: block; margin: auto auto auto 0;"></p>
 <div class="plain">
 <p>The dots are five random starts. With no hidden units the network can
@@ -238,8 +239,8 @@ specified:</p>
 <span><span class="va">truth</span> <span class="op">&lt;-</span> <span class="va">bikes</span><span class="op">$</span><span class="va">bikers</span><span class="op">[</span><span class="va">test</span><span class="op">]</span></span>
 <span><span class="va">rmse</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">fit</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="va">bikes</span><span class="op">[</span><span class="va">test</span>, <span class="op">]</span><span class="op">)</span> <span class="op">-</span> <span class="va">truth</span><span class="op">)</span><span class="op">^</span><span class="fl">2</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>ols <span class="op">=</span> <span class="fu">rmse</span><span class="op">(</span><span class="va">line</span><span class="op">)</span>, mlp <span class="op">=</span> <span class="fu">rmse</span><span class="op">(</span><span class="va">net</span><span class="op">)</span><span class="op">)</span>   <span class="co"># bikes per hour</span></span>
-<span><span class="co">#&gt;    ols    mlp </span></span>
-<span><span class="co">#&gt; 100.84  43.51</span></span></code></pre></div>
+<span><span class="co">#&gt;   ols   mlp </span></span>
+<span><span class="co">#&gt; 100.8  44.4</span></span></code></pre></div>
 <p><img src="mlp_files/figure-html/unnamed-chunk-5-1.png" class="r-plt" alt="On workdays the predicted rentals peak at 8 in the morning and around 5 in the afternoon; on days off there is one broad hump after noon." width="100%" style="display: block; margin: auto auto auto 0;"></p>
 <div class="plain">
 <p>The lines are the network, the dots are the true averages. It found
@@ -295,17 +296,24 @@ by more than 5% on 2; the geometric mean of the ratio of tuned to
 default error is 0.38. Method and results: <a href="tuning.html">hyperparameter tuning</a>.</p>
 </div>
 <div class="plain">
-<p>No other learner gains this much. As it comes, the network has a
-hundred units and hardly any penalty, so on a small table it learns the
-noise too and is far too sure of itself. Tune it, or raise
-<code>alpha</code>.</p>
+<p>No other learner gains this much. These runs used the network as it
+came up to version 0.0.0.9119: a hundred units and hardly any penalty,
+so on a small table it learned the noise too and was far too sure of
+itself. The penalty it comes with is now much stronger
+(<code>alpha = 1</code> in place of <code>0.0001</code>), which on 815
+prediction tasks from real datasets cut its error by about two fifths on
+average.</p>
 </div>
 <div class="tech">
 <p>The gain is the largest of all learners. These training sets have at
-most 700 rows, where the default <span class="math inline">\alpha =
-10^{-4}</span>, scikit-learn’s value, leaves 100 hidden units close to
-unregularised: the fit interpolates and its class probabilities are
-overconfident, which the log loss punishes.</p>
+most 700 rows, and the runs used the default up to version 0.0.0.9119,
+<span class="math inline">\alpha = 10^{-4}</span> (scikit-learn’s
+value), which leaves 100 hidden units close to unregularised: the fit
+interpolates and its class probabilities are overconfident, which the
+log loss punishes. The default is now <span class="math inline">\alpha =
+1</span>; on 815 tasks from real datasets (three 70/30 splits each) that
+lowered the test loss by 39% in the geometric mean, by more than 5% on
+79% of the tasks and raised it by more than 5% on 6%.</p>
 </div>
 </div>
 <div class="section level2" data-tech="Scope and alternatives">
@@ -335,10 +343,9 @@ estimator.</li>
 <li>
 <strong>Consider alternatives</strong> when predictors are
 heavy-tailed or mostly irrelevant; tree ensembles are less sensitive to
-both. With small <span class="math inline">n</span>, tune <span class="math inline">\alpha</span> rather than rely on the default.
-Results vary with <code>seed</code>, and averaging several fits reduces
-that variance. There are no convolutional or recurrent layers, and no
-dropout.</li>
+both. With small <span class="math inline">n</span>, tuning <span class="math inline">\alpha</span> can still help. Results vary with
+<code>seed</code>, and averaging several fits reduces that variance.
+There are no convolutional or recurrent layers, and no dropout.</li>
 </ul>
 </div>
 </div>

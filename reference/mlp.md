@@ -21,7 +21,7 @@ mlp(
   hidden = 100L,
   activation = c("relu", "tanh", "logistic", "identity"),
   family = NULL,
-  alpha = 1e-04,
+  alpha = NULL,
   solver = c("auto", "lbfgs", "adam"),
   max_iter = 200L,
   tol = NULL,
@@ -80,7 +80,17 @@ mlp(
 
 - alpha:
 
-  The L2 penalty on the weights.
+  The L2 penalty on the weights. The default, `NULL`, is `1` for
+  `"lbfgs"`. In a study of 815 prediction tasks from real datasets
+  (January 2027) that gave clearly lower test error than scikit-learn's
+  `1e-4` on four tasks in five, because a network of 100 units fits
+  small tables too closely; the gain fades above a few thousand rows,
+  where the penalty, which is divided by the number of rows, matters
+  little. For `"adam"` the default is `batch_size / n` (at most 1) for
+  `n` rows: Adam, as in scikit-learn, applies the penalty once per
+  batch, which makes a given `alpha` act `n / batch_size` times as
+  strongly, and the default undoes that. `alpha = 1e-4` gives the
+  earlier default.
 
 - solver:
 
@@ -171,7 +181,7 @@ classes.
 squared error, or of minus the log-likelihood for classes, plus
 `alpha / (2 * sum(weights))` times the sum of all squared weights
 (biases are not penalised). This is scikit-learn's objective, so `alpha`
-means the same.
+means the same. The default is not scikit-learn's: see `alpha`.
 
 **Solvers.** `"lbfgs"` uses all rows at every step (limited-memory BFGS
 with a backtracking line search). It needs no learning rate, every step
@@ -224,8 +234,8 @@ fit <- mlp(x, y, hidden = 16, seed = 1, nthreads = 1)
 fit
 #> Neural network (gaussian)
 #> 200 rows, 3 predictors
-#> Hidden layers: 16 (relu); 81 parameters, alpha = 1e-04
-#> Solver lbfgs: 200 iterations, stopped at max_iter; objective 0.0085331
+#> Hidden layers: 16 (relu); 81 parameters, alpha = 1
+#> Solver lbfgs: 76 iterations, converged; objective 0.043344
 head(predict(fit, x))
-#> [1]  1.1933592  0.7861309  0.1636184 -0.2995555  1.2354114 -0.2110922
+#> [1]  1.1889168  0.6261332  0.1853369 -0.2749086  1.1475225 -0.2302933
 ```

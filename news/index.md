@@ -1,5 +1,48 @@
 # Changelog
 
+## roadrunner 0.0.0.9120
+
+- **[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
+  has a stronger default penalty**: `alpha = 1` in place of
+  scikit-learn’s `1e-4`. With hardly any penalty a network of 100 units
+  fits a small table too closely. On 815 prediction tasks from real
+  datasets (150 to 40,000 rows, three 70/30 splits each), on the 791
+  with up to 20,000 training rows `alpha = 1` lowered the test error by
+  39% in the geometric mean (by half up to 500 training rows, by about a
+  fifth from 3,500 to 20,000), by more than 5% on 79% of the tasks, and
+  raised it by more than 5% on 6%, most of those tasks where the outcome
+  is an exact function of the predictors and the error stays near zero.
+  A penalty that grows with the number of rows was no better than the
+  constant. Small fits take about a fifth longer.
+- With `solver = "adam"` (the default above 20,000 rows) the default is
+  `batch_size / n`: Adam, as in scikit-learn, applies the penalty once
+  per batch, so a given `alpha` acts `n / batch_size` times as strongly,
+  and `alpha = 1` was clearly worse there. On the 24 tasks with more
+  than 20,000 training rows the new default is level with the old one.
+- `alpha = 1e-4` gives the earlier fits.
+  [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
+  searches `alpha` from a thousandth of the default to 30 times it
+  (before: `1e-6` to `1`), and starts from the default.
+- The
+  [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
+  page of the website says which default its results were made with; its
+  charts and the tuning table have not been rerun yet.
+
+## roadrunner 0.0.0.9119
+
+- [`predict()`](https://rdrr.io/r/stats/predict.html) for
+  [`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md)
+  and
+  [`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md)
+  fits is 5 to 18 times as fast on plain numeric columns, and now ahead
+  of [`lm()`](https://rdrr.io/r/stats/lm.html) and
+  [`glm()`](https://rdrr.io/r/stats/glm.html). Fitting either with a
+  formula on small data is faster too.
+- Multinomial
+  [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md)
+  with a few columns is two to four times as fast, with the same
+  solution.
+
 ## roadrunner 0.0.0.9118
 
 - [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
