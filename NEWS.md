@@ -14,6 +14,12 @@
   (before: `1e-6` to `1`), and starts from the default.
 - The `mlp()` page of the website says which default its results were made with; its charts and the tuning table have
   not been rerun yet.
+# roadrunner 0.0.0.9118
+
+- `mlp()` fits and predicts faster, with the same accuracy. The network sees up to sixteen rows at a time, the tanh and
+  logistic functions are computed on several units at once, the solvers' loops over the parameters are vectorized, and
+  the predictors are standardized while they are copied. The solvers take the same steps as before up to rounding, and a
+  fit is still the same for any number of threads.
 
 # roadrunner 0.0.0.9117
 

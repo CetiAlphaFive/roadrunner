@@ -291,10 +291,8 @@ mlp.default <- function(x, y, hidden = 100L,
   y_scale <- 1
   if (standardize) {
     x_center <- as.numeric(crossprod(w, x)) / sw
-    x <- sweep(x, 2L, x_center, "-")
-    x_scale <- sqrt(as.numeric(crossprod(w, x^2)) / sw)
+    x_scale <- sqrt(mlp_spread_cpp(x, w, x_center) / sw)
     x_scale[!is.finite(x_scale) | x_scale <= 0] <- 1
-    x <- sweep(x, 2L, x_scale, "/")
     if (family == "gaussian") {
       y_center <- sum(w * ymat[, 1L]) / sw
       y_scale <- sqrt(sum(w * (ymat[, 1L] - y_center)^2) / sw)
@@ -313,7 +311,8 @@ mlp.default <- function(x, y, hidden = 100L,
   eng <- mlp_fit_cpp(x, ymat, w, sizes, .mlp_act(activation), .mlp_fam(family), alpha,
                      start$theta, if (solver == "lbfgs") 0L else 1L,
                      c(max_iter, tol, memory, 0, 30, batch_size, learning_rate, beta1, beta2,
-                       epsilon, n_iter_no_change, shuffle, start$seed), threads)
+                       epsilon, n_iter_no_change, shuffle, start$seed), threads,
+                     if (standardize) x_center, if (standardize) x_scale)
   if (eng$status == 3L || any(!is.finite(eng$theta)))
     stop("mlp: the objective became infinite or undefined",
          if (solver == "adam") "; try a smaller learning_rate." else ".", call. = FALSE)
@@ -386,7 +385,7 @@ mlp.default <- function(x, y, hidden = 100L,
   list(weights = weights, biases = biases)
 }
 
-# The numeric predictor matrix of newdata, in the units of the network.
+# The numeric predictor matrix of newdata, in the units of the data.
 .mlp_newdata <- function(object, newdata) {
   if (inherits(newdata, "Matrix")) newdata <- as.matrix(newdata)
   x <- .enet_newdata_matrix(object, newdata)
@@ -394,10 +393,7 @@ mlp.default <- function(x, y, hidden = 100L,
   if (anyNA(x)) x <- .rr_na_impute_newdata(x, object$na.medians, prefix = "mlp")
   else x <- list(x = x, na_rows_mask = NULL)
   na_rows <- x$na_rows_mask
-  x <- x$x
-  if (object$standardize)
-    x <- sweep(sweep(x, 2L, object$x_center, "-"), 2L, object$x_scale, "/")
-  list(x = x, na_rows = na_rows)
+  list(x = x$x, na_rows = na_rows)
 }
 
 #' Predictions from a neural network
@@ -422,7 +418,8 @@ predict.mlp <- function(object, newdata = NULL, type = c("response", "link", "cl
   nd <- .mlp_newdata(object, newdata)
   theta <- .mlp_flatten(object, object$sizes)
   o <- mlp_predict_cpp(nd$x, object$sizes, .mlp_act(object$activation), theta,
-                       .hal_threads(nthreads))
+                       .hal_threads(nthreads), if (object$standardize) object$x_center,
+                       if (object$standardize) object$x_scale)
   rn <- rownames(nd$x)
   if (object$family == "gaussian") {
     out <- o[, 1L] * object$y_scale + object$y_center

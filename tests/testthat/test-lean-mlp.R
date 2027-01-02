@@ -586,3 +586,55 @@ test_that("the vector build and the default build of the engine return the same 
     }
   }
 })
+
+test_that("every kernel width: gradient and outputs agree with the definitions, in both builds", {
+  on.exit(roadrunner:::rr_simd_use_cpp(TRUE))
+  # widths on both sides of the vector lengths, of the 2-to-7 and 8-or-more
+  # branches and of the 64 columns turned at a time; row counts that leave every
+  # remainder of a block of sixteen
+  nets <- list(c(1L, 1L), c(2L, 9L), c(5L, 1L, 2L), c(3L, 17L, 7L), c(9L, 8L, 11L), c(4L, 70L, 5L),
+               c(13L, 10L, 23L, 1L), c(6L, 2L, 66L, 3L))
+  rows <- c(1L, 3L, 4L, 15L, 16L, 17L, 21L, 30L)
+  for (i in seq_along(nets)) for (act in names(ACT)) {
+    sizes <- nets[[i]]
+    k <- sizes[length(sizes)]
+    n <- rows[i]
+    set.seed(40L + i)
+    x <- matrix(rnorm(n * sizes[1L]), n)
+    x[sample(length(x), length(x) %/% 4L)] <- 0
+    y <- matrix(rnorm(n * k), n)
+    w <- c(1.5, 0, 0.7)[1L + (seq_len(n) - 1L) %% 3L]
+    net <- random_net(sizes, seed = i)
+    th <- flat(net, sizes)
+    sg <- flat(spec_grad(spec_act[[act]], spec_loss$gaussian, 0.2, w, x, y, net), sizes)
+    so <- matrix(vapply(seq_len(n), function(r) spec_eval(spec_act[[act]], net, x[r, ]), numeric(k)),
+                 n, k, byrow = TRUE)
+    for (vec in c(TRUE, FALSE)) {
+      roadrunner:::rr_simd_use_cpp(vec)
+      info <- paste(paste(sizes, collapse = "-"), act, vec)
+      e <- roadrunner:::mlp_grad_cpp(x, y, w, sizes, ACT[[act]], 0L, 0.2, th, integer(0), 1L)
+      expect_equal(e$gradient, sg, tolerance = 1e-12, info = info)
+      expect_equal(roadrunner:::mlp_predict_cpp(x, sizes, ACT[[act]], th, 1L), so,
+                   tolerance = 1e-13, info = info)
+    }
+  }
+})
+
+test_that("tanh and the logistic function of the engine are those of R, over their whole range", {
+  on.exit(roadrunner:::rr_simd_use_cpp(TRUE))
+  v <- c(0, 10^seq(-300, 2.9, length.out = 400), seq(0.01, 40, length.out = 801), 707.9, 708.1, 1e300, Inf)
+  v <- c(v, -v)
+  sizes <- c(1L, 1L, 1L)                            # out = act(x)
+  th <- flat(list(weights = list(matrix(1), matrix(1)), biases = list(0, 0)), sizes)
+  for (vec in c(TRUE, FALSE)) {
+    roadrunner:::rr_simd_use_cpp(vec)
+    f <- function(act) roadrunner:::mlp_predict_cpp(matrix(v), sizes, act, th, 1L)[, 1L]
+    a <- f(1L)
+    expect_lt(max(abs(a - tanh(v)) / pmax(abs(tanh(v)), 1e-300)), 1e-15)
+    b <- f(2L)
+    ref <- stats::plogis(v)
+    ok <- v > -700                                  # below, the result is a tiny number or 0
+    expect_lt(max(abs(b - ref)[ok] / ref[ok]), 1e-15)
+    expect_true(all(b[!ok] >= 0 & b[!ok] < 1e-300))
+  }
+})
