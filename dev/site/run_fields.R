@@ -2,7 +2,7 @@
 #   Rscript dev/site/run_fields.R <out folder> [ids ...]
 # Each learner is fitted on 75% of at most 1,500 rows and judged on the rest,
 # for three random splits. A fit gets 60 seconds on one thread. Results go to
-# <out folder>/<id>.csv; collect_fields.R joins them for the website.
+# <out folder>/<id>.csv; collect_fields.R joins them for the website. LEARNERS=meep,frf runs only those.
 suppressMessages(library(roadrunner))
 options(roadrunner.nthreads = 1, warn = -1); RcppParallel::setThreadOptions(1)
 a <- commandArgs(TRUE); tab <- read.delim("dev/site/fields.tsv", quote = "", na.strings = character())
@@ -39,6 +39,7 @@ learners <- function(A, B, XA, XB, y, s) { # matrices for most, data frames for 
     L <- list(ridge = quote(as.character(predict(lin(ridge), B, type = "class"))), lasso = quote(as.character(predict(lin(lasso), B, type = "class"))),
       enet = quote(as.character(predict(lin(enet), B, type = "class"))), cart = quote(as.character(predict(cart(XA, y), XB, type = "class"))),
       frf = quote(as.character(predict(frf(x = XA, y = y, seed = s), XB)$predictions)), ferns = quote(as.character(predict(ferns(XA, y, seed = s), XB))),
+      svm = quote(as.character(predict(svm(A, y), B))), mlp = quote(as.character(predict(mlp(A, y, seed = s), B, type = "class"))),
       lda = quote(lab(predict(lda(A, y), B))), qda = quote(lab(predict(qda(A, y), B))), plda = quote({ set.seed(s); as.character(predict(plda(A, y), B)) }))
     if (nlevels(y) == 2) L <- c(L, list(logreg = quote(h(predict(logreg(A, z, singular.ok = TRUE), B, type = "response"))),
       ares = quote(h(predict(ares(A, z, family = "binomial"), B))), krls = quote(h(predict(krls(A, z, derivative = FALSE), B)$fit)),
@@ -47,7 +48,8 @@ learners <- function(A, B, XA, XB, y, s) { # matrices for most, data frames for 
       meep = quote(h(predict(meep(as.data.frame(A), z, seed = s), as.data.frame(B), nuisance = "outcome")))))
   } else L <- list(ols = quote(predict(ols(A, y, singular.ok = TRUE), B)), ridge = quote(predict(lin(ridge), B)), lasso = quote(predict(lin(lasso), B)),
       enet = quote(predict(lin(enet), B)), ares = quote(predict(ares(A, y), B)), krls = quote(predict(krls(A, y, derivative = FALSE), B)$fit),
-      bgam = quote(predict(bgam(A, y, seed.cv = s), B)), hal = quote(predict(hal(A, y, seed = s), B)), frf = quote(predict(frf(x = XA, y = y, seed = s), XB)$predictions),
+      bgam = quote(predict(bgam(A, y, seed.cv = s), B)), hal = quote(predict(hal(A, y, seed = s), B)),
+      svm = quote(predict(svm(A, y), B)), mlp = quote(predict(mlp(A, y, seed = s), B)), frf = quote(predict(frf(x = XA, y = y, seed = s), XB)$predictions),
       bart = quote(predict(bart(XA, y, seed = s), XB)), boosted_trees = quote(predict(boosted_trees(XA, y, seed = s), XB)),
       meep = quote(predict(meep(as.data.frame(A), y, seed = s), as.data.frame(B), nuisance = "outcome")))
   lapply(L, function(q) list(q, environment()))
@@ -75,6 +77,7 @@ for (id in if (length(a) > 1) a[-1] else tab$id) {
     yy <- if (r$kind == "cls") factor(y[tr], levels = sort(unique(y[tr]))) else y[tr]
     score <- function(p) if (r$kind == "surv") survival::concordance(y[te] ~ p, reverse = TRUE)$concordance else if (r$kind == "cls") mean(p != y[te]) else sqrt(mean((as.numeric(p) - y[te])^2) / mean((y[te] - mean(yy))^2))
     Q <- learners(M[i, , drop = FALSE], M[-i, , drop = FALSE], Z[i, , drop = FALSE], Z[-i, , drop = FALSE], yy, s)
+    if (nzchar(Sys.getenv("LEARNERS"))) Q <- Q[intersect(names(Q), strsplit(Sys.getenv("LEARNERS"), ",")[[1]])]
     nul <- if (r$kind == "cls") mean(y[te] != names(which.max(table(y[tr])))) else if (r$kind == "surv") 0.5 else 1
     for (l in names(Q)) {
       if (s > 1 && !is.null(out) && any(out$learner == l & out$split == 1 & is.na(out$score))) next

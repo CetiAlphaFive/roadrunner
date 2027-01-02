@@ -24,6 +24,8 @@
     enet: ["ridge(), lasso(), enet(): penalised regression", "Ridge, lasso and elastic-net regression: ridge(), lasso(), enet()", "Least squares and generalised linear models under L1 and L2 penalties."],
     ares: ["ares(): multivariate adaptive regression splines", "Multivariate adaptive regression splines: ares()", "Adaptive hinge-function bases, pruned by generalised cross-validation."],
     krls: ["krls(): kernel regularized least squares", "Kernel regularized least squares: krls()", "Regression in a Gaussian reproducing kernel Hilbert space, with marginal effects."],
+    svm: ["svm(): support vector machine", "Support vector machine: svm()", "Maximum-margin classification and epsilon-insensitive regression with kernels."],
+    mlp: ["mlp(): multilayer perceptron", "Multilayer perceptron: mlp()", "A feed-forward neural network with a weight penalty, trained by L-BFGS or Adam."],
     bgam: ["bgam(): boosted generalised additive model", "Component-wise boosted generalised additive model: bgam()", "Gradient boosting with one penalised B-spline base-learner per predictor."],
     hal: ["hal(): highly adaptive lasso", "Highly adaptive lasso: hal()", "L1-penalised regression on a data-adaptive tensor-product spline basis."],
     cart: ["cart(): classification tree (CART)", "Classification tree (CART): cart()", "Recursive partitioning by the Gini index with cost-complexity pruning."],

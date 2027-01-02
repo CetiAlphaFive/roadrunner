@@ -9,8 +9,8 @@ output: rmarkdown::html_document
 source("_common.R")
 ```
 
-`r lede("Fifteen ways to learn from data. Each page has something to play with, a plain explanation, real data, and the papers behind it.",
-  "Fifteen estimators with their full names, the function each one fits and how it is fitted. Every page gives the model, the objective and algorithm, worked examples on real data, and references.")`
+`r lede("Seventeen ways to learn from data. Each page has something to play with, a plain explanation, real data, and the papers behind it.",
+  "Seventeen estimators with their full names, the function each one fits and how it is fitted. Every page gives the model, the objective and algorithm, worked examples on real data, and references.")`
 
 ```{r, echo = FALSE, results = "asis"}
 L <- list(c("ols", "ols()", "The straight line with the smallest squared error.",
@@ -20,7 +20,10 @@ L <- list(c("ols", "ols()", "The straight line with the smallest squared error."
     "Ridge regression, the least absolute shrinkage and selection operator, and the elastic net."), c("ares", "ares()", "A line that bends where the data bend.",
     "Multivariate adaptive regression splines."),
   c("krls", "krls()", "Smooth surfaces from similarity.",
-    "Kernel regularized least squares."), c("bgam", "bgam()", "One smooth curve per column.",
+    "Kernel regularized least squares."), c("svm", "svm()", "The widest gap between two groups.",
+    "Support vector machine, for classes and numbers."),
+  c("mlp", "mlp()", "Simple bends, added up and adjusted.",
+    "Multilayer perceptron, a feed-forward neural network."), c("bgam", "bgam()", "One smooth curve per column.",
     "Component-wise boosted generalised additive model."),
   c("hal", "hal()", "A budget of up and down, spent where it counts.",
     "Highly adaptive lasso."), c("cart", "cart()", "Twenty questions with your data.",
@@ -39,7 +42,7 @@ L <- list(c("ols", "ols()", "The straight line with the smallest squared error."
 cat('```{=html}\n<div class="rr-list">', sapply(L, function(l) sprintf('<a href="%s.html"><b>%s</b><span class="plain">%s</span><span class="tech">%s</span></a>', l[1], l[2], l[3], l[4])), "</div>\n```\n")
 ```
 
-## Same data, different ideas {data-tech="One regression function, eight estimators"}
+## Same data, different ideas {data-tech="One regression function, ten estimators"}
 
 ::: plain
 A simulated motorcycle crash, used to test helmets. Sensors recorded how hard the head was thrown back and forth.
@@ -58,6 +61,10 @@ widget("curves", crash_data(fits = list(
     "Multivariate adaptive regression splines. Piecewise linear, with selected knots."),
   q("krls()", predict(krls(accel ~ times, crash), data.frame(times = grid))$fit, "One smooth curve. It rounds off the sharp start of the crash a little.",
     "Kernel regularized least squares. One global bandwidth, so bias is largest where curvature is highest."),
+  q("svm()", on_grid(svm(accel ~ times, crash)), "Smooth, and too gentle for a crash until you tune it.",
+    "Support vector regression. Gaussian kernel and error-insensitive loss; the default bandwidth over-smooths here."),
+  q("mlp()", on_grid(mlp(accel ~ times, crash, seed = 1)), "A hundred small bends, added up. It follows the crash closely.",
+    "Multilayer perceptron. Piecewise linear, one hidden layer of 100 rectified linear units."),
   q("bgam()", on_grid(bgam(accel ~ times, crash, seed.cv = 1)), "Smooth, built up from many small steps.",
     "Boosted generalised additive model. With one predictor, an early-stopped cubic P-spline."),
   q("hal()", on_grid(hal(accel ~ times, crash, seed = 1)), "Short ramps, only as many as the data support.",
@@ -72,7 +79,7 @@ widget("curves", crash_data(fits = list(
          "Select an estimator. The previous selection stays in gold for comparison."))
 ```
 
-## Three penguins, seven opinions {data-tech="Decision regions of seven classifiers"}
+## Three penguins, nine opinions {data-tech="Decision regions of nine classifiers"}
 
 ::: plain
 Each classifier gets the length and depth of a penguin's bill and must name the species.
@@ -100,6 +107,10 @@ widget("maps", penguin_data(nx = nx, ny = ny, maps = list(
     "Quadratic discriminant analysis. Class-specific Gaussian covariances, hence quadratic boundaries."),
   m("lasso()", predict(lasso(species ~ ., d, seed = 1), G, type = "class"), "Straight borders again, found in another way.",
     "L1-penalised multinomial logistic regression. Linear log-odds, hence linear boundaries."),
+  m("svm()", predict(svm(species ~ ., d), G), "The widest gap between each pair of species, with gentle curves.",
+    "Support vector machine. Gaussian kernel, one machine per pair of species, combined by voting."),
+  m("mlp()", predict(mlp(species ~ ., d, seed = 1), G, type = "class"), "Flexible borders that chase single penguins, so they get ragged.",
+    "Multilayer perceptron. 100 rectified linear units with a very light penalty, hence irregular boundaries."),
   m("plda()", predict(plda(species ~ ., d, lambda = 0.01), G), "It treats length and depth as unrelated, and here that costs it.",
     "Penalised linear discriminant analysis. Diagonal within-class covariance; here the within-species correlation of the two measurements matters."))),
   c("Pick a classifier and look at the corners, where there are no penguins. That is where they disagree.",
@@ -117,6 +128,8 @@ widget("maps", penguin_data(nx = nx, ny = ny, maps = list(
 | rules to follow by hand | [`cart()`](cart.html) |
 | good accuracy with no fuss | [`frf()`](frf.html) |
 | top accuracy on a bigger table | [`boosted_trees()`](boosted_trees.html) |
+| curved borders between groups | [`svm()`](svm.html) |
+| smooth patterns from many rows | [`mlp()`](mlp.html) |
 | to know how sure the model is | [`bart()`](bart.html) |
 | the most from a small dataset | [`krls()`](krls.html), [`hal()`](hal.html) |
 | not to choose | [`meep()`](meep.html) |
@@ -130,6 +143,8 @@ widget("maps", penguin_data(nx = nx, ny = ny, maps = list(
 | [Ridge, lasso, elastic net](enet.html) | $x^\top \beta$ | loss plus $\lambda [\alpha \lVert \beta \rVert_1 + \frac{1-\alpha}{2} \lVert \beta \rVert_2^2]$ |
 | [Multivariate adaptive regression splines](ares.html) | $\sum_m \beta_m \prod_k [\pm(x_{v_{km}} - t_{km})]_+$ | greedy search, generalised cross-validation |
 | [Kernel regularized least squares](krls.html) | $\sum_i c_i\, k(x, x_i)$ | squared error plus $\lambda\, c^\top K c$ |
+| [Support vector machine](svm.html) | $\sum_i \alpha_i y_i\, k(x, x_i) + b$ | hinge loss plus $\frac12 \lVert w \rVert^2$, by its dual |
+| [Multilayer perceptron](mlp.html) | $W_2\, \sigma(W_1 x + b_1) + b_2$ | loss plus $\frac{\alpha}{2} \lVert W \rVert_F^2$, by L-BFGS |
 | [Boosted generalised additive model](bgam.html) | $\sum_j f_j(x_j)$ | component-wise gradient boosting |
 | [Highly adaptive lasso](hal.html) | $\sum_{s,u} \beta_{s,u}\, \phi_{s,u}(x)$ | squared error plus $\lambda \lVert \beta \rVert_1$ |
 | [Classification tree](cart.html) | $\sum_\ell \hat p_\ell\, \mathbf{1}\{x \in R_\ell\}$ | recursive partitioning, cost-complexity pruning |
