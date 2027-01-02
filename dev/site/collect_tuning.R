@@ -2,7 +2,7 @@
 # vignettes/learners/_tuning.csv (the counts in the text).   Rscript dev/site/collect_tuning.R <work folder>
 L <- lapply(Sys.glob(file.path(commandArgs(TRUE)[1], "tr", "*.rds")), readRDS)
 L <- Filter(function(r) !is.null(r$runs$gp) && is.finite(r$def) && is.finite(r$runs$gp$test), L)
-ord <- c("boosted_trees", "frf", "bart", "ares", "krls", "bgam", "enet", "cart", "plda", "ferns")
+ord <- c("boosted_trees", "frf", "bart", "ares", "krls", "svm", "mlp", "bgam", "enet", "cart", "plda", "ferns")
 L <- L[order(match(vapply(L, `[[`, "", "l"), ord), vapply(L, `[[`, 1, "i"))]
 short <- function(v) if (is.numeric(v)) signif(v, 3) else as.character(v)
 rec <- lapply(L, function(r) {

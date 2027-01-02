@@ -101,7 +101,7 @@ Let $\theta \in \Theta$ collect the settings and let $\hat f_\theta^{\,(-v)}$ be
 
 $$L(\theta) = \frac1n \sum_{i=1}^{n} \ell\big( y_i,\ \hat f_\theta^{\,(-v(i))}(x_i) \big) .$$
 
-Random forests and random ferns use their out-of-bag predictions instead, and least-squares kernel regression its leave-one-out formula. The default loss $\ell$ is squared error for a numeric response. For classes it is the log loss, the Brier score for `frf()` and `cart()`, and the misclassification rate for `ferns()`.
+Random forests and random ferns use their out-of-bag predictions instead, and least-squares kernel regression its leave-one-out formula. The default loss $\ell$ is squared error for a numeric response. For classes it is the log loss, the Brier score for `frf()` and `cart()`, and the misclassification rate for `ferns()` and `svm()`.
 
 **Proposals.** The defaults come first, then a space-filling design, ten trials in all. From then on $L$ has a Gaussian process prior with a Matérn 5/2 kernel, one length scale per setting and a noise variance. With posterior mean $\mu(\theta)$, standard deviation $s(\theta)$ and best loss so far $L^\star$, the next setting maximises the expected improvement
 
@@ -123,10 +123,10 @@ The datasets come from R packages. They were set aside while the tuning was firs
 :::
 
 ::: tech
-Sixty tasks with at most 1,000 rows, from CRAN packages. They are disjoint from the tasks used to design the original search. Later refinements of `ares()`, `krls()` and `enet()` were checked on some of them, and 49 of the 60 entered the design of the squares and interactions of `enet()`, whose result here is therefore optimistic. On 98 tasks outside that design (version 0.0.0.9105) the count for `enet()` was 37 better and 4 worse. One random split per task: 70% for the default fit and for the entire search, 30% for a single evaluation. Loss is the squared error for numeric responses; for classes the log loss, the Brier score (`frf()`, `cart()`) or the misclassification rate (`ferns()`). Learners are absent where they do not apply.
+Sixty tasks with at most 1,000 rows, from CRAN packages. They are disjoint from the tasks used to design the original search. Later refinements of `ares()`, `krls()` and `enet()` were checked on some of them, and 49 of the 60 entered the design of the squares and interactions of `enet()`, whose result here is therefore optimistic. On 98 tasks outside that design (version 0.0.0.9105) the count for `enet()` was 37 better and 4 worse. One random split per task: 70% for the default fit and for the entire search, 30% for a single evaluation. Loss is the squared error for numeric responses; for classes the log loss, the Brier score (`frf()`, `cart()`) or the misclassification rate (`ferns()`, `svm()`). Learners are absent where they do not apply.
 :::
 
-Made with roadrunner `r read.dcf("../../DESCRIPTION", "Version")[1]`; the code is in [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
+Made with roadrunner 0.0.0.9109 (`svm()` and `mlp()`: 0.0.0.9115); the code is in [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
 
 ## Sources
 
