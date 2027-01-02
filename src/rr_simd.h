@@ -81,6 +81,12 @@ struct Kernels {
   void (*svm_cross)(const double* P, int p, const double* b, int k, int m, double* const* f);
   void (*svm_sums)(const double* const* x, int m, const double* b, std::size_t ldb, int k,
                    double* s);
+  // enet_multi.h: class probabilities, and one class's quadratic approximation
+  double (*softmax)(int K, int one, const double* const* eta, const double* const* y,
+                    const double* w, int n, double* ref, double* const* ex, double* inv,
+                    double* const* pr);
+  void (*class_newton)(const double* y, const double* ex, const double* inv, const double* w,
+                       int n, double lo, double* v, double* q);
 };
 
 const Kernels& kernels();       // the build for this processor

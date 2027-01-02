@@ -1,3 +1,9 @@
+# roadrunner 0.0.0.9119
+
+- `predict()` for `ols()` and `logreg()` fits is 5 to 18 times as fast on plain numeric columns, and now ahead of
+  `lm()` and `glm()`. Fitting either with a formula on small data is faster too.
+- Multinomial `enet()` with a few columns is two to four times as fast, with the same solution.
+
 # roadrunner 0.0.0.9117
 
 - `plot()` of a `meep()` fit no longer cuts off long learner names such as `boosted_trees` under the R-squared bars.

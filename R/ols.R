@@ -169,7 +169,7 @@ ols.formula <- function(x, data = NULL, subset = NULL,
   out$call <- cl
   tt <- attr(mf, "terms")   # with "predvars": poly(), scale(), ... keep their basis
   out$terms <- tt
-  out$xlevels <- stats::.getXlevels(tt, mf)
+  out$xlevels <- if (.rr_any_cat(mf)) stats::.getXlevels(tt, mf)
   out$empty.levels <- .rr_empty_levels_mf(mf, tt)
   out
 }

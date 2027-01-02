@@ -1555,6 +1555,46 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// rr_design_cpp
+SEXP rr_design_cpp(const Rcpp::List& cols, double nrow, bool intercept);
+RcppExport SEXP _roadrunner_rr_design_cpp(SEXP colsSEXP, SEXP nrowSEXP, SEXP interceptSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type cols(colsSEXP);
+    Rcpp::traits::input_parameter< double >::type nrow(nrowSEXP);
+    Rcpp::traits::input_parameter< bool >::type intercept(interceptSEXP);
+    rcpp_result_gen = Rcpp::wrap(rr_design_cpp(cols, nrow, intercept));
+    return rcpp_result_gen;
+END_RCPP
+}
+// rr_eta_cols_cpp
+SEXP rr_eta_cols_cpp(const Rcpp::List& cols, double nrow, const Rcpp::NumericVector& b, double b0);
+RcppExport SEXP _roadrunner_rr_eta_cols_cpp(SEXP colsSEXP, SEXP nrowSEXP, SEXP bSEXP, SEXP b0SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type cols(colsSEXP);
+    Rcpp::traits::input_parameter< double >::type nrow(nrowSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type b(bSEXP);
+    Rcpp::traits::input_parameter< double >::type b0(b0SEXP);
+    rcpp_result_gen = Rcpp::wrap(rr_eta_cols_cpp(cols, nrow, b, b0));
+    return rcpp_result_gen;
+END_RCPP
+}
+// rr_eta_mat_cpp
+SEXP rr_eta_mat_cpp(const Rcpp::NumericMatrix& x, const Rcpp::NumericVector& b, double b0);
+RcppExport SEXP _roadrunner_rr_eta_mat_cpp(SEXP xSEXP, SEXP bSEXP, SEXP b0SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type x(xSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type b(bSEXP);
+    Rcpp::traits::input_parameter< double >::type b0(b0SEXP);
+    rcpp_result_gen = Rcpp::wrap(rr_eta_mat_cpp(x, b, b0));
+    return rcpp_result_gen;
+END_RCPP
+}
 // logreg_fit_cpp
 Rcpp::List logreg_fit_cpp(const arma::mat& X, const arma::vec& y, const arma::vec& w, int maxit, double tol, bool has_intercept, int nthreads);
 RcppExport SEXP _roadrunner_logreg_fit_cpp(SEXP XSEXP, SEXP ySEXP, SEXP wSEXP, SEXP maxitSEXP, SEXP tolSEXP, SEXP has_interceptSEXP, SEXP nthreadsSEXP) {
@@ -2110,6 +2150,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_roadrunner_qda_fit_cpp", (DL_FUNC) &_roadrunner_qda_fit_cpp, 4},
     {"_roadrunner_qda_predict_cpp", (DL_FUNC) &_roadrunner_qda_predict_cpp, 6},
     {"_roadrunner_da_bind_cpp", (DL_FUNC) &_roadrunner_da_bind_cpp, 3},
+    {"_roadrunner_rr_design_cpp", (DL_FUNC) &_roadrunner_rr_design_cpp, 3},
+    {"_roadrunner_rr_eta_cols_cpp", (DL_FUNC) &_roadrunner_rr_eta_cols_cpp, 4},
+    {"_roadrunner_rr_eta_mat_cpp", (DL_FUNC) &_roadrunner_rr_eta_mat_cpp, 3},
     {"_roadrunner_logreg_fit_cpp", (DL_FUNC) &_roadrunner_logreg_fit_cpp, 7},
     {"_roadrunner_logreg_boot_cpp", (DL_FUNC) &_roadrunner_logreg_boot_cpp, 9},
     {"_roadrunner_logreg_vcov_cpp", (DL_FUNC) &_roadrunner_logreg_vcov_cpp, 7},

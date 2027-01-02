@@ -369,6 +369,18 @@ da_bind_cpp <- function(cols, n, nm) {
     .Call(`_roadrunner_da_bind_cpp`, cols, n, nm)
 }
 
+rr_design_cpp <- function(cols, nrow, intercept) {
+    .Call(`_roadrunner_rr_design_cpp`, cols, nrow, intercept)
+}
+
+rr_eta_cols_cpp <- function(cols, nrow, b, b0) {
+    .Call(`_roadrunner_rr_eta_cols_cpp`, cols, nrow, b, b0)
+}
+
+rr_eta_mat_cpp <- function(x, b, b0) {
+    .Call(`_roadrunner_rr_eta_mat_cpp`, x, b, b0)
+}
+
 logreg_fit_cpp <- function(X, y, w, maxit, tol, has_intercept = TRUE, nthreads = 1L) {
     .Call(`_roadrunner_logreg_fit_cpp`, X, y, w, maxit, tol, has_intercept, nthreads)
 }

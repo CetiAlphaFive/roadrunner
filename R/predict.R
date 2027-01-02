@@ -399,6 +399,11 @@ predict.ols <- function(object, newdata = NULL,
   interval <- match.arg(interval)
   robust <- match.arg(robust)
 
+  # ---- plain numeric newdata, predictions only ----------------------------
+  if (!is.null(newdata) && !isTRUE(se.fit) && interval == "none" &&
+      !is.null(eta <- .rr_plain_eta(object, newdata)))
+    return(eta)
+
   # ---- newdata = NULL fast path -------------------------------------------
   # For a single (non-bagged) fit, predict(object) is just $fitted.values.
   # For a bagged fit it must be the bag mean (matching predict(object,
@@ -684,6 +689,12 @@ predict.logreg <- function(object, newdata = NULL,
     stop("logreg: se.fit is not available for type = 'class'.",
          call. = FALSE)
 
+  # ---- plain numeric newdata, predictions only ----------------------------
+  if (!is.null(newdata) && !isTRUE(se.fit) &&
+      !is.null(eta <- .rr_plain_eta(object, newdata)))
+    return(switch(type, link = eta, response = stats::plogis(eta),
+                  class = .logreg_class(object, stats::plogis(eta), threshold)))
+
   # ---- newdata = NULL fast path -------------------------------------------
   # For a single (non-bagged) fit, the training-data predictions are
   # already stored; with no SE / class request we can return them
@@ -783,10 +794,16 @@ predict.logreg <- function(object, newdata = NULL,
   }
   # type == "class": threshold the probability. When the fit was built
   # from a factor response, return the original factor levels.
+  cls <- .logreg_class(object, prob, threshold)
+  if (has_na_rows) cls[lr_na_mask] <- NA
+  cls
+}
+
+# The predicted classes: 0 and 1, or the levels of a factor response.
+.logreg_class <- function(object, prob, threshold) {
   cls <- as.integer(prob > threshold)
   if (!is.null(object$y.levels))
     cls <- factor(object$y.levels[cls + 1L], levels = object$y.levels)
-  if (has_na_rows) cls[lr_na_mask] <- NA
   cls
 }
 

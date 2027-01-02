@@ -163,3 +163,25 @@ test_that("the CV curve of enet() least squares is that of separate fits to the 
     expect_identical(strip(full), strip(f(seq_len(n), fid, 3)))
   }
 })
+
+test_that("multinomial enet() is identical in both builds, and its probabilities are right", {
+  set.seed(21)
+  for (n in c(201L, 302L, 403L, 200L)) {             # every remainder of four rows
+    x <- matrix(rnorm(n * 5), n, 5)
+    eta <- cbind(x[, 1], -x[, 2], 0.5 * x[, 3], 0)
+    y <- factor(apply(eta + matrix(-log(-log(runif(4 * n))), n), 1, which.max))
+    for (type in c("ungrouped", "grouped")) {
+      f <- function() strip(enet(x, y, family = "multinomial", alpha = 0.7, nfolds = 0,
+                                 type.multinomial = type, nthreads = 1))
+      a <- f()
+      expect_identical(a, with_default_build(f()))
+      # the deviance the engine reports, from predicted probabilities in plain R
+      k <- length(a$lambda)
+      p <- predict(a, x, s = a$lambda[k], type = "response")
+      p <- matrix(p, n)
+      dev <- -2 * sum(log(p[cbind(seq_len(n), as.integer(y))]))
+      null <- -2 * sum(log(as.numeric(prop.table(table(y)))[as.integer(y)]))
+      expect_equal(a$dev.ratio[k], 1 - dev / null, tolerance = 1e-9)
+    }
+  }
+})
