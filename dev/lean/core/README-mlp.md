@@ -27,7 +27,7 @@ The code minimises
 
 with `ℓ` half the squared error (`sqLoss`), the logistic loss `softplus o - y o`
 (`binLoss`) or the softmax cross-entropy `log Σ exp o - Σ y o` (`mnLoss`).
-Biases are not penalised. This is scikit-learn's objective. Predictors, and a
+Biases are not penalised. This is scikit-learn's objective (the default value of `alpha` is not scikit-learn's; it is a choice made on real data and no theorem depends on it). Predictors, and a
 continuous outcome, are standardised first; that is a change of the first and
 last layer (below).
 

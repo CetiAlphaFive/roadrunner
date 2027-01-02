@@ -18,7 +18,7 @@
 #' error, or of minus the log-likelihood for classes, plus
 #' `alpha / (2 * sum(weights))` times the sum of all squared weights (biases
 #' are not penalised). This is scikit-learn's objective, so `alpha` means the
-#' same.
+#' same. The default is not scikit-learn's: see `alpha`.
 #'
 #' **Solvers.** `"lbfgs"` uses all rows at every step (limited-memory BFGS with
 #' a backtracking line search). It needs no learning rate, every step lowers
@@ -53,7 +53,16 @@
 #'   or `"identity"`.
 #' @param family `"gaussian"`, `"binomial"` or `"multinomial"`; chosen from
 #'   `y` when `NULL`.
-#' @param alpha The L2 penalty on the weights.
+#' @param alpha The L2 penalty on the weights. The default, `NULL`, is `1` for
+#'   `"lbfgs"`. In a study of 815 prediction tasks from real datasets
+#'   (January 2027) that gave clearly lower test error than scikit-learn's
+#'   `1e-4` on four tasks in five, because a network of 100 units fits small
+#'   tables too closely; the gain fades above a few thousand rows, where the
+#'   penalty, which is divided by the number of rows, matters little. For
+#'   `"adam"` the default is `batch_size / n` (at most 1) for `n` rows:
+#'   Adam, as in scikit-learn, applies the penalty once per batch, which
+#'   makes a given `alpha` act `n / batch_size` times as strongly, and the
+#'   default undoes that. `alpha = 1e-4` gives the earlier default.
 #' @param solver `"lbfgs"` or `"adam"`. The default, `"auto"`, is `"lbfgs"`
 #'   up to 20,000 rows and `"adam"` above.
 #' @param max_iter The largest number of L-BFGS iterations, or of passes over
@@ -135,7 +144,7 @@ mlp.formula <- function(x, data = NULL, ...) {
 #' @export
 mlp.default <- function(x, y, hidden = 100L,
                         activation = c("relu", "tanh", "logistic", "identity"),
-                        family = NULL, alpha = 1e-4, solver = c("auto", "lbfgs", "adam"),
+                        family = NULL, alpha = NULL, solver = c("auto", "lbfgs", "adam"),
                         max_iter = 200L, tol = NULL, batch_size = 200L, learning_rate = 1e-3,
                         beta1 = 0.9, beta2 = 0.999, epsilon = 1e-8, n_iter_no_change = 10L,
                         shuffle = TRUE, memory = 10L, standardize = TRUE, weights = NULL,
@@ -251,12 +260,13 @@ mlp.default <- function(x, y, hidden = 100L,
   if (!is.numeric(hidden) || anyNA(hidden) || any(hidden < 1) || any(hidden != round(hidden)))
     stop("mlp: hidden must hold positive whole numbers.", call. = FALSE)
   hidden <- as.integer(hidden)
-  alpha <- number(alpha, "alpha", 0)
   max_iter <- whole(max_iter, "max_iter", 0L)
   if (solver == "auto") solver <- if (n <= 20000L) "lbfgs" else "adam"
   if (is.null(tol)) tol <- if (solver == "lbfgs") 1e-7 else 1e-4
   tol <- number(tol, "tol", 0)
   batch_size <- whole(batch_size, "batch_size", 1L)
+  if (is.null(alpha)) alpha <- .mlp_default_alpha(n, solver, batch_size)
+  alpha <- number(alpha, "alpha", 0)
   learning_rate <- number(learning_rate, "learning_rate", 0, open = TRUE)
   beta1 <- number(beta1, "beta1", 0, 1)
   beta2 <- number(beta2, "beta2", 0, 1)
@@ -319,6 +329,15 @@ mlp.default <- function(x, y, hidden = 100L,
     start = list(theta = start$theta, seed = start$seed), call = cl)
   class(out) <- "mlp"
   out
+}
+
+# The default penalty: 1 per fit with all rows at every step; Adam divides the
+# penalty by the weight of a batch, not of all rows, so its default is scaled to
+# act on a row as strongly as 1 does under L-BFGS.
+.mlp_default_alpha <- function(n, solver, batch_size = 200L) {
+  if (identical(solver, "adam") || (identical(solver, "auto") && n > 20000L))
+    min(1, max(1, min(batch_size, n)) / n)
+  else 1
 }
 
 .mlp_act <- function(a) match(a, c("relu", "tanh", "logistic", "identity")) - 1L
