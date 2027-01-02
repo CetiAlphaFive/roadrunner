@@ -165,41 +165,34 @@ Both with one hidden layer of 20 logistic units, the same penalty
 response as `nnet` does not halve the squared error) and at most 200
 iterations. `nnet` received standardised data. It also penalises the
 biases, uses full BFGS and draws uniform starting weights on (-0.7,
-0.7), so the two can stop at different minima. These are not the
-defaults of
-[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md).
+0.7), so the two can stop at different minima. The defaults of
+[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
+have the same penalty but 100 rectified linear units.
 
 ## Does tuning help?
 
 Add `tune = TRUE` and
 [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
 tries other numbers of units, penalties and shapes of the bend for you.
-On 60 real datasets, that cut the error by more than 5% on 54 and raised
-it by more than 5% on 2. [Replay the
+On 60 real datasets, that cut the error by more than 5% on 35 and raised
+it by more than 5% on 3. [Replay the
 searches](https://cetialphafive.github.io/roadrunner/articles/learners/tuning.md).
 
 `mlp(..., tune = TRUE)` searches the width of one hidden layer, \alpha
 and the activation. On 60 benchmark datasets, held-out error fell by
-more than 5% on 54 and rose by more than 5% on 2; the geometric mean of
-the ratio of tuned to default error is 0.38. Method and results:
+more than 5% on 35 and rose by more than 5% on 3; the geometric mean of
+the ratio of tuned to default error is 0.76. Method and results:
 [hyperparameter
 tuning](https://cetialphafive.github.io/roadrunner/articles/learners/tuning.md).
 
-No other learner gains this much. These runs used the network as it came
-up to version 0.0.0.9119: a hundred units and hardly any penalty, so on
-a small table it learned the noise too and was far too sure of itself.
-The penalty it comes with is now much stronger (`alpha = 1` in place of
-`0.0001`), which on 815 prediction tasks from real datasets cut its
-error by about two fifths on average.
+As it comes, the network has a hundred units and a penalty strong enough
+to keep it calm on small tables.
 
-The gain is the largest of all learners. These training sets have at
-most 700 rows, and the runs used the default up to version 0.0.0.9119,
-\alpha = 10^{-4} (scikit-learn’s value), which leaves 100 hidden units
-close to unregularised: the fit interpolates and its class probabilities
-are overconfident, which the log loss punishes. The default is now
-\alpha = 1; on 815 tasks from real datasets (three 70/30 splits each)
-that lowered the test loss by 39% in the geometric mean, by more than 5%
-on 79% of the tasks and raised it by more than 5% on 6%.
+The default \alpha = 1 replaced scikit-learn’s 10^{-4} in version
+0.0.0.9120, because 100 hidden units with hardly any penalty interpolate
+small tables. On 791 tasks from real datasets with up to 20,000 training
+rows (three 70/30 splits each) the change raised the test error by more
+than 5% on 6% of the tasks and lowered it by more than 5% on 79%.
 
 ## When to use it
 

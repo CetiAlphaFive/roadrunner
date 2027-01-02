@@ -275,8 +275,8 @@ response as <code>nnet</code> does not halve the squared error) and at
 most 200 iterations. <code>nnet</code> received standardised data. It
 also penalises the biases, uses full BFGS and draws uniform starting
 weights on <span class="math inline">(-0.7, 0.7)</span>, so the two can
-stop at different minima. These are not the defaults of
-<code><a href="../../reference/mlp.html">mlp()</a></code>.</p>
+stop at different minima. The defaults of <code><a href="../../reference/mlp.html">mlp()</a></code> have the
+same penalty but 100 rectified linear units.</p>
 </div>
 </div>
 <div class="section level2" data-tech="Hyperparameter tuning">
@@ -285,35 +285,27 @@ stop at different minima. These are not the defaults of
 <div class="plain">
 <p>Add <code>tune = TRUE</code> and <code><a href="../../reference/mlp.html">mlp()</a></code> tries other
 numbers of units, penalties and shapes of the bend for you. On 60 real
-datasets, that cut the error by more than 5% on 54 and raised it by more
-than 5% on 2. <a href="tuning.html">Replay the searches</a>.</p>
+datasets, that cut the error by more than 5% on 35 and raised it by more
+than 5% on 3. <a href="tuning.html">Replay the searches</a>.</p>
 </div>
 <div class="tech">
 <p><code>mlp(..., tune = TRUE)</code> searches the width of one hidden
 layer, <span class="math inline">\alpha</span> and the activation. On 60
-benchmark datasets, held-out error fell by more than 5% on 54 and rose
-by more than 5% on 2; the geometric mean of the ratio of tuned to
-default error is 0.38. Method and results: <a href="tuning.html">hyperparameter tuning</a>.</p>
+benchmark datasets, held-out error fell by more than 5% on 35 and rose
+by more than 5% on 3; the geometric mean of the ratio of tuned to
+default error is 0.76. Method and results: <a href="tuning.html">hyperparameter tuning</a>.</p>
 </div>
 <div class="plain">
-<p>No other learner gains this much. These runs used the network as it
-came up to version 0.0.0.9119: a hundred units and hardly any penalty,
-so on a small table it learned the noise too and was far too sure of
-itself. The penalty it comes with is now much stronger
-(<code>alpha = 1</code> in place of <code>0.0001</code>), which on 815
-prediction tasks from real datasets cut its error by about two fifths on
-average.</p>
+<p>As it comes, the network has a hundred units and a penalty strong
+enough to keep it calm on small tables.</p>
 </div>
 <div class="tech">
-<p>The gain is the largest of all learners. These training sets have at
-most 700 rows, and the runs used the default up to version 0.0.0.9119,
-<span class="math inline">\alpha = 10^{-4}</span> (scikit-learn’s
-value), which leaves 100 hidden units close to unregularised: the fit
-interpolates and its class probabilities are overconfident, which the
-log loss punishes. The default is now <span class="math inline">\alpha =
-1</span>; on 815 tasks from real datasets (three 70/30 splits each) that
-lowered the test loss by 39% in the geometric mean, by more than 5% on
-79% of the tasks and raised it by more than 5% on 6%.</p>
+<p>The default <span class="math inline">\alpha = 1</span> replaced
+scikit-learn’s <span class="math inline">10^{-4}</span> in version
+0.0.0.9120, because 100 hidden units with hardly any penalty interpolate
+small tables. On 791 tasks from real datasets with up to 20,000 training
+rows (three 70/30 splits each) the change raised the test error by more
+than 5% on 6% of the tasks and lowered it by more than 5% on 79%.</p>
 </div>
 </div>
 <div class="section level2" data-tech="Scope and alternatives">

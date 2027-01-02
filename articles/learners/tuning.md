@@ -20,21 +20,21 @@ one learner and dataset; select one to replay its search.
 We took 60 real datasets and fitted each learner twice, once as it comes
 and once tuned. That made 564 pairs.
 
-- **Better, 252 times.** The error on new rows fell by more than 5%.
-- **About the same, 280 times.** The defaults were already good.
-- **Worse, 32 times.** The settings that looked best in the search did
+- **Better, 233 times.** The error on new rows fell by more than 5%.
+- **About the same, 298 times.** The defaults were already good.
+- **Worse, 33 times.** The settings that looked best in the search did
   worse on new rows.
 
-Trouble comes mostly with little data: 66% of the bad cases had 500 rows
+Trouble comes mostly with little data: 67% of the bad cases had 500 rows
 or fewer to learn from, against 46% of all pairs.
 
 Of 564 learner and dataset pairs, held-out error fell by more than 5% in
-252, rose by more than 5% in 32, and changed by less in 280. The
-geometric mean of the error ratio is 0.77.
+233, rose by more than 5% in 33, and changed by less in 298. The
+geometric mean of the error ratio is 0.83.
 
 | Learner | Datasets | Better | Worse | Error ratio | Search |
 |:---|---:|---:|---:|---:|---:|
-| [`mlp()`](https://cetialphafive.github.io/roadrunner/articles/learners/mlp.md) | 60 | 54 | 2 | 0.51 | 7.5 s |
+| [`mlp()`](https://cetialphafive.github.io/roadrunner/articles/learners/mlp.md) | 60 | 35 | 3 | 0.91 | 3.9 s |
 | [`svm()`](https://cetialphafive.github.io/roadrunner/articles/learners/svm.md) | 60 | 30 | 7 | 0.95 | 0.8 s |
 | [`enet()`](https://cetialphafive.github.io/roadrunner/articles/learners/enet.md) | 60 | 29 | 2 | 0.95 | 0.8 s |
 | [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/articles/learners/boosted_trees.md) | 50 | 24 | 5 | 0.95 | 6.8 s |
@@ -53,7 +53,7 @@ processor core.
 
 Medians of the ratio and of the search time on one thread. With one
 split per dataset and no standard errors, small differences between
-learners should not be interpreted. Of the 32 clear losses, 21 had at
+learners should not be interpreted. Of the 33 clear losses, 22 had at
 most 500 training rows.
 
 ## Try it
@@ -201,10 +201,10 @@ or the misclassification rate
 Learners are absent where they do not apply.
 
 Made with roadrunner 0.0.0.9109
-([`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md)
-and
+([`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md):
+0.0.0.9115,
 [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md):
-0.0.0.9115); the code is in
+0.0.0.9120); the code is in
 [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
 
 ## Sources

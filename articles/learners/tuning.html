@@ -129,22 +129,22 @@
 comes and once tuned. That made 564 pairs.</p>
 <ul>
 <li>
-<strong>Better, 252 times.</strong> The error on new rows fell by
+<strong>Better, 233 times.</strong> The error on new rows fell by
 more than 5%.</li>
 <li>
-<strong>About the same, 280 times.</strong> The defaults were
+<strong>About the same, 298 times.</strong> The defaults were
 already good.</li>
 <li>
-<strong>Worse, 32 times.</strong> The settings that looked best in
+<strong>Worse, 33 times.</strong> The settings that looked best in
 the search did worse on new rows.</li>
 </ul>
-<p>Trouble comes mostly with little data: 66% of the bad cases had 500
+<p>Trouble comes mostly with little data: 67% of the bad cases had 500
 rows or fewer to learn from, against 46% of all pairs.</p>
 </div>
 <div class="tech">
 <p>Of 564 learner and dataset pairs, held-out error fell by more than 5%
-in 252, rose by more than 5% in 32, and changed by less in 280. The
-geometric mean of the error ratio is 0.77.</p>
+in 233, rose by more than 5% in 33, and changed by less in 298. The
+geometric mean of the error ratio is 0.83.</p>
 </div>
 <table class="table">
 <colgroup>
@@ -167,10 +167,10 @@ geometric mean of the error ratio is 0.77.</p>
 <tr class="odd">
 <td align="left"><a href="mlp.html"><code>mlp()</code></a></td>
 <td align="right">60</td>
-<td align="right">54</td>
-<td align="right">2</td>
-<td align="right">0.51</td>
-<td align="right">7.5 s</td>
+<td align="right">35</td>
+<td align="right">3</td>
+<td align="right">0.91</td>
+<td align="right">3.9 s</td>
 </tr>
 <tr class="even">
 <td align="left"><a href="svm.html"><code>svm()</code></a></td>
@@ -270,7 +270,7 @@ processor core.</p>
 <div class="tech">
 <p>Medians of the ratio and of the search time on one thread. With one
 split per dataset and no standard errors, small differences between
-learners should not be interpreted. Of the 32 clear losses, 21 had at
+learners should not be interpreted. Of the 33 clear losses, 22 had at
 most 500 training rows.</p>
 </div>
 </div>
@@ -404,8 +404,8 @@ classes the log loss, the Brier score (<code><a href="../../reference/frf.html">
 (<code><a href="../../reference/ferns.html">ferns()</a></code>, <code><a href="../../reference/svm.html">svm()</a></code>). Learners are absent where
 they do not apply.</p>
 </div>
-<p>Made with roadrunner 0.0.0.9109 (<code><a href="../../reference/svm.html">svm()</a></code> and
-<code><a href="../../reference/mlp.html">mlp()</a></code>: 0.0.0.9115); the code is in <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site" class="external-link"><code>dev/site</code></a>.</p>
+<p>Made with roadrunner 0.0.0.9109 (<code><a href="../../reference/svm.html">svm()</a></code>: 0.0.0.9115,
+<code><a href="../../reference/mlp.html">mlp()</a></code>: 0.0.0.9120); the code is in <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site" class="external-link"><code>dev/site</code></a>.</p>
 </div>
 <div class="section level2">
 <h2 id="sources">Sources<a class="anchor" aria-label="anchor" href="#sources"></a>

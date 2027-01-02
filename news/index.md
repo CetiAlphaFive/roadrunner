@@ -23,10 +23,9 @@
   [`rr_tune()`](https://cetialphafive.github.io/roadrunner/reference/rr_tune.md)
   searches `alpha` from a thousandth of the default to 30 times it
   (before: `1e-6` to `1`), and starts from the default.
-- The
+- The website’s results for
   [`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
-  page of the website says which default its results were made with; its
-  charts and the tuning table have not been rerun yet.
+  were rerun with the new default.
 
 ## roadrunner 0.0.0.9119
 
@@ -1430,10 +1429,10 @@ depend on the library’s threading.
   predictor for `type = "response"` and `"link"`; `print`, `summary`,
   `dev.ratio` (R^2) and `nulldev` follow the gaussian wording. With the
   same `foldid` and `thresh = 1e-14` it matches
-  [`glmnet::glmnet()`](https://glmnet.stanford.edu/reference/glmnet.html)
-  and `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in
-  coefficients (path lengths and lambdas agree exactly) for `alpha` in
-  0, 0.5, 1, with and without weights, without an intercept and without
+  [`glmnet::glmnet()`](https://rdrr.io/pkg/glmnet/man/glmnet.html) and
+  `cv.glmnet()` to 1e-6 in the CV curve and 1e-8 to 1e-5 in coefficients
+  (path lengths and lambdas agree exactly) for `alpha` in 0, 0.5, 1,
+  with and without weights, without an intercept and without
   standardising. Results are identical for any `nthreads`. Binomial
   results are unchanged (identical to 0.0.0.9093 on the fits compared,
   with `MKL_CBWR=COMPATIBLE`); the fit gains a `family` element, and an
