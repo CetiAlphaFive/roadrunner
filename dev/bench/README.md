@@ -6,7 +6,7 @@ Timing and agreement scripts. None of them is part of the test suite.
 |:---|:---|
 | `readme_bench.R` | Times and scores every fitter against its reference package. `TASKS=main` runs the README's comparison: one classification and one regression task per learner, each against one named reference. Without it, the wider set of tasks runs, with grf, XGBoost and LightGBM. Writes `readme_bench.csv` and `readme_bench_session.txt` (hardware, math library, compiler, package versions). |
 | `readme_bench_desktop_9095.csv`, `readme_bench_cloud_9094.csv`, `readme_bench_arm_9083.csv` | Earlier runs of the wider set on a desktop, a cloud Intel machine and an Arm machine, kept for comparison (see below). |
-| `readme_table.R` | Draws the README table and `man/figures/README-speed.png` from that CSV. |
+| `readme_table.R` | Draws the README table, `man/figures/README-speed.png` (one thread), `README-speed-threads.png` (8 threads) and `README-accuracy.png` from that CSV. |
 | `boosting_defaults.R` | XGBoost and LightGBM at their own defaults on the same data. |
 | `cart.R`, `enet.R`, `ferns.R`, `lda.R` | Closer studies of one fitter against rpart, glmnet, rFerns and MASS. |
 
