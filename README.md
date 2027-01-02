@@ -60,6 +60,8 @@ pak::pak("CetiAlphaFive/roadrunner")
 <img src="man/figures/README-speed-threads.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on up to eight threads. The reference takes 2.1 to 96 times longer." width="100%" />
 </details>
 
+<img src="man/figures/README-accuracy.png" alt="Difference in test error between each roadrunner learner and its reference package, for classification and regression. roadrunner's error is lower or within 2% in all 28 comparisons." width="100%" />
+
 Each learner against the package it is usually compared with, on the same simulated data: one
 classification and one regression task, where the learner and its reference do both. In the
 table each cell is roadrunner / reference, and accuracy is measured on held-out rows.

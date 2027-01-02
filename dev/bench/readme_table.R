@@ -1,7 +1,8 @@
 ## Turns dev/bench/readme_bench.csv into the README's comparison table (printed as
 ## markdown) and its figures (man/figures/README-speed.png at one thread, README-speed-threads.png
 ## at the highest thread count): a race with one lane per learner, showing how far the one
-## reference package it is named with has got when roadrunner finishes. Needs the png package.
+## reference package it is named with has got when roadrunner finishes. README-accuracy.png
+## compares their held-out errors. Needs the png package.
 ##
 ## Run from the package source directory:  Rscript dev/bench/readme_table.R
 ## Environment: CSV (input), PNG (chart file), MD (table file; default stdout).
@@ -58,6 +59,7 @@ rows <- lapply(tasks, function(tn) {
     speedup = get(tn, FALSE, 1L, "fit_s") / get(tn, TRUE, 1L, "fit_s"),
     speedup_hi = if (o$threaded) get(tn, FALSE, ref_hi, "fit_s") / get(tn, TRUE, hi, "fit_s") else NA_real_,
     ref_serial = !r$threaded,
+    metric = o$metric, err = o$value, err_ref = r$value,
     stringsAsFactors = FALSE)
 })
 tab <- do.call(rbind, rows)
@@ -143,3 +145,65 @@ race <- function(file, speedup, threads, marked = character()) {
 }
 race(png_file, tab$speedup, "one thread each")
 race(sub("[.]png$", "-threads.png", png_file), tab$speedup_hi, sprintf("up to %d threads each", hi), unique(tab$fitter[tab$ref_serial]))
+
+## ---- accuracy figure --------------------------------------------------------
+## Held-out error against the reference's, as a lollipop from a centre line that means "the
+## same". To the right roadrunner's error is lower. All three measures are errors.
+accuracy <- function(file) {
+  gain <- 100 * (1 - tab$err / tab$err_ref)
+  f <- names(sort(tapply(gain, tab$fitter, mean)))          # most gained on top
+  b <- sub("[()]+$", "", f)
+  n <- length(f)
+  wd <- 2000; yl <- c(-3.3, n + 4.4); ht <- round(84 * diff(yl))
+  grDevices::png(file, width = wd, height = ht, res = 220, type = "cairo")
+  on.exit(grDevices::dev.off())
+  graphics::par(mar = c(0, 0, 0, 0), bg = sage, family = "sans")
+  graphics::plot(NA, xlim = c(0, 100), ylim = yl, axes = FALSE, xlab = "", ylab = "", xaxs = "i", yaxs = "i")
+  txt <- function(x, y, label, cex, adj = 0.5, font = 1) {
+    graphics::text(x, y, label, adj = c(adj, 0.5), cex = cex, font = font, col = ink)
+  }
+  x0 <- 35; end <- 80; mid <- (x0 + end) / 2; bottom <- 0.35; top <- n + 0.65
+  lim <- max(4, 2 * ceiling(1.25 * max(abs(gain)) / 2))     # the same reach on both sides
+  at <- function(g) mid + g / lim * (end - x0) / 2
+  graphics::rect(x0, bottom, end, top, col = sand, border = NA)
+  graphics::segments(x0, 0:n + 0.5, end, col = sage, lwd = 2)
+  graphics::segments(mid, bottom, mid, top, col = ink, lwd = 3)
+  for (j in seq_len(nrow(tab))) {
+    i <- match(tab$fitter[j], f); k <- if (tab$regression[j]) "regression" else "classification"
+    two <- sum(tab$fitter == tab$fitter[j]) == 2L
+    y <- i + if (two) c(classification = 0.21, regression = -0.21)[[k]] else 0
+    g <- gain[j]; same <- abs(g) < 0.05
+    graphics::segments(mid, y, at(g), y, col = ink, lwd = 9, lend = 1)
+    graphics::segments(mid, y, at(g), y, col = col[[k]], lwd = 6, lend = 1)
+    graphics::points(at(g), y, pch = 21, bg = col[[k]], col = ink, cex = 1.45, lwd = 1.4)
+    txt(at(g) + if (g < 0 && !same) -1.3 else 1.3, y, if (same) "same" else sprintf("%.1f%%", abs(g)), 0.72,
+        adj = if (g < 0 && !same) 1 else 0, font = if (same) 1 else 2)
+    v <- formatC(c(tab$err[j], tab$err_ref[j]), digits = 3, format = "fg", flag = "#")
+    txt(end + 1.2, y, sprintf("%s vs %s", v[1], v[2]), 0.7, adj = 0, font = 2)
+    txt(98.8, y, c(MSE = "MSE", "log loss" = "log loss", misclassification = "wrong")[[tab$metric[j]]], 0.66, adj = 1)
+  }
+  txt(x0 - 1, n + 1.72, "Algorithm", 1, adj = 1, font = 2)
+  txt(x0 - 1, n + 1.1, "roadrunner vs other package", 0.76, adj = 1)
+  txt(x0 - 1, seq_len(n) + 0.19, algo[b], 0.92, adj = 1, font = 2)
+  txt(x0 - 1, seq_len(n) - 0.23, paste(b, "vs", sub("[()]+$", "", ref_fun[b])), 0.68, adj = 1)
+  txt(c((x0 + mid) / 2, (mid + end) / 2), n + 1.1, c("\u2190 Other more accurate", "roadrunner more accurate \u2192"), 0.8, font = 2)
+  txt(end + 1.2, n + 1.72, "Test error", 1, adj = 0, font = 2)
+  txt(end + 1.2, n + 1.1, "roadrunner vs other", 0.76, adj = 0)
+  tk <- lim * c(-1, -0.5, 0, 0.5, 1)
+  graphics::segments(at(tk), bottom, at(tk), bottom - 0.16, col = ink, lwd = 2)
+  txt(at(tk), -0.15, ifelse(tk == 0, "Same", sprintf("%g%%", abs(tk))), 0.86, font = 2)
+  txt(mid, -1, "Difference in test error", 1, font = 2)
+  txt(mid, -1.75, "Measured on new rows that neither package saw", 0.76)
+  txt(mid, -2.45, "wrong = share of rows put in the wrong class", 0.76)
+  graphics::rect(end - 17.1, 0.72, end - 1.2, 2.32, col = "#F6EFD9", border = ink, lwd = 1.5)
+  ky <- 1.52 + c(0.38, -0.38)
+  graphics::points(rep(end - 15.3, 2), ky, pch = 21, bg = col, col = ink, cex = 1.6, lwd = 1.4)
+  txt(end - 13.5, ky, c("Classification", "Regression"), 0.84, adj = 0)
+  bw <- 11; bh <- bw / 100 * wd * nrow(bird) / ncol(bird) / ht * diff(yl)
+  graphics::rasterImage(bird, 87, n + 2.05, 87 + bw, n + 2.05 + bh)
+  txt(3, n + 3.65, "Faster, and just as accurate", 1.6, adj = 0, font = 2)
+  txt(3, n + 2.65, sprintf("roadrunner's error is lower or within %s%% in all %d comparisons.",
+                           formatC(ceiling(max(0, -gain)), format = "d"), nrow(tab)), 1.08, adj = 0)
+  cat("wrote", file, "\n", file = stderr())
+}
+accuracy(sub("speed[.]png$", "accuracy.png", png_file))
