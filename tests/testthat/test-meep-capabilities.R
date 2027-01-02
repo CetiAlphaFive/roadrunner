@@ -1,5 +1,5 @@
 # S9: meep_learners()
-cols <- c("learner", "channel", "gaussian", "binomial", "weights_gaussian", "weights_binomial",
+cols <- c("learner", "gaussian", "binomial", "weights_gaussian", "weights_binomial",
           "na_native", "factor_native", "seed", "thread_invariant", "tuned", "tunable", "package", "installed", "default")
 tb <- roadrunner::meep_learners()
 row <- function(nm) tb[tb$learner == nm, , drop = FALSE]
@@ -8,12 +8,13 @@ test_that("S9.1 shape of the table", {
   expect_identical(class(tb), "data.frame")
   expect_identical(names(tb), cols)  # spec order: ..., package, installed, default
   expect_identical(tb$learner, c("ares", "krls", "ols", "logreg", "plda", "bgam", "frf", "bart",
-                                 "boosted_trees", "enet", "lasso", "ridge", "mlp", "svm", "tabpfn", "forest", "BART"))
-  expect_true(is.character(tb$learner) && is.character(tb$channel) && is.character(tb$package))
-  for (v in setdiff(cols, c("learner", "channel", "package"))) {
+                                 "boosted_trees", "enet", "lasso", "ridge", "mlp", "svm",
+                                 "lda", "qda", "cart", "ferns", "hal", "tabpfn"))
+  expect_true(is.character(tb$learner) && is.character(tb$package))
+  for (v in setdiff(cols, c("learner", "package"))) {
     expect_type(tb[[v]], "logical"); expect_false(anyNA(tb[[v]]), info = v)
   }
-  expect_identical(rownames(tb), as.character(1:17))
+  expect_identical(rownames(tb), as.character(1:20))
   expect_false(anyDuplicated(tb$learner) > 0)
 })
 
@@ -38,27 +39,30 @@ test_that("S9.2 cell values", {
   for (nm in c("ares", "krls", "bgam", "ols", "logreg", "plda")) {
     expect_false(row(nm)$na_native, info = nm); expect_false(row(nm)$factor_native, info = nm)
   }
-  expect_identical(tb$learner[tb$channel == "extra.learners"], c("forest", "BART"))
-  expect_identical(tb$learner[tb$default], c("ares", "krls", "ols", "logreg", "plda"))
-  expect_identical(tb$learner[tb$default], eval(formals(roadrunner::meep)$learners))
-  own <- tb$learner[tb$channel == "learners" & tb$learner != "tabpfn"]
+  for (nm in c("lda", "qda", "cart", "ferns")) {
+    r <- row(nm); expect_true(r$binomial, info = nm)
+    expect_false(r$gaussian || r$weights_gaussian || r$weights_binomial, info = nm)
+  }
+  h <- row("hal"); expect_true(h$gaussian && h$binomial && h$weights_gaussian && h$weights_binomial)
+  expect_setequal(tb$learner[tb$default], eval(formals(roadrunner::meep)$learners))
+  own <- tb$learner[tb$learner != "tabpfn"]
   expect_true(all(tb$installed[tb$learner %in% own]))
   expect_identical(row("tabpfn")$installed, requireNamespace("tabpfn", quietly = TRUE))
-  expect_identical(row("forest")$installed, requireNamespace("ranger", quietly = TRUE))
-  expect_identical(row("BART")$installed, requireNamespace("dbarts", quietly = TRUE))
+  # every learner except tabpfn is the package's own
+  expect_identical(tb$learner[!is.na(tb$package)], "tabpfn")
 })
 
 test_that("S9.3 installed filter, determinism", {
   ti <- roadrunner::meep_learners(installed = TRUE)
   expect_identical(ti$learner, tb$learner[tb$installed])
-  expect_identical(nrow(roadrunner::meep_learners(installed = FALSE)), 17L)
+  expect_identical(nrow(roadrunner::meep_learners(installed = FALSE)), 20L)
   expect_identical(roadrunner::meep_learners(), roadrunner::meep_learners())
 })
 
 test_that("S9.4 table agrees with behaviour (small sweep)", {
   skip_if_quick()
   d <- mn_data(120, 4, 94)
-  ok <- tb[tb$channel == "learners" & tb$installed & tb$learner != "tabpfn", ]
+  ok <- tb[tb$installed & tb$learner != "tabpfn", ]
   run <- function(l, y, nu, ..., X = d$X) suppressWarnings(mn_meep(X, y, d$D, learners = l, nuisances = nu,
                                                                folds = d$f, seed = 3, ...))
   for (l in ok$learner) {

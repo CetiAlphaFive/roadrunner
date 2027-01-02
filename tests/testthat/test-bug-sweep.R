@@ -2,7 +2,6 @@
 #   A  meep(folds = <vector>, seed = s) is reproducible for ares/krls
 #   B  unknown learner names are an error, never a silent drop
 #   C  ols()/logreg() with an empty factor level (direct and inside meep)
-#   D  extra.learners = "BART" (dbarts) with missing predictors fails cleanly
 # Quick by default; heavier cells need ARES_FULL_TESTS=1 (see helper-slow.R).
 
 .bs_data <- function(n = 120, seed = 42) {
@@ -180,37 +179,6 @@ test_that("C: meep() with a level only in the treated arm / first level missing 
     expect_lte(sum(sep), 5L, label = kind)
     expect_true(all(is.finite(fit$mu0_hat_oof)), info = kind)
     expect_true(all(is.finite(fit$y_hat_oof)), info = kind)
-  }
-})
-
-# ---- D ---------------------------------------------------------------------
-.bs_has_dbarts_guard <- function() {
-  ns <- asNamespace("roadrunner")
-  any(vapply(ls(ns, all.names = TRUE), function(n) {
-    f <- get(n, ns); is.function(f) && any(grepl("cannot use missing predictor", deparse(f), fixed = TRUE))
-  }, logical(1)))
-}
-
-test_that("D: extra.learners = 'BART' with complete data fits", {
-  skip_if_not_installed("dbarts")
-  d <- .bs_data(100)
-  fit <- suppressWarnings(meep(d$X, d$Y, treatment = d$D, folds = 3L, learners = c("ols", "logreg"),
-                               extra.learners = "BART", tune = "none", seed = 1, calibrate = "none"))
-  expect_true(all(is.finite(fit$y_hat_oof)))
-})
-
-test_that("D: extra.learners = 'BART' with missing predictors is a recorded failure, not a crash", {
-  skip_if_not_installed("dbarts")
-  skip_if_not(.bs_has_dbarts_guard(), "this build lacks the dbarts missing-data guard (input crashes R)")
-  d <- .bs_data(100)
-  Xn <- d$X; Xn[1:6, 2] <- NA
-  Xf <- data.frame(Xn, g = factor(sample(letters[1:3], d$n, TRUE))); Xf$g[1:5] <- NA
-  for (X in list(Xn, Xf)) {
-    fit <- suppressWarnings(meep(X, d$Y, treatment = d$D, folds = 3L, learners = c("ols", "logreg"),
-                                 extra.learners = "BART", tune = "none", seed = 1, calibrate = "none"))
-    msgs <- unlist(lapply(fit$fold_failures, `[[`, "reason"))
-    expect_true(any(grepl("cannot use missing predictor values", msgs, fixed = TRUE)))
-    expect_true(all(is.finite(fit$y_hat_oof)))   # the non-BART learners carry the fit
   }
 })
 

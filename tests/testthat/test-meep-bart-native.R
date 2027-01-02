@@ -49,16 +49,13 @@ test_that("B1 capability table: bart row and nothing else changed", {
   tb <- roadrunner::meep_learners()
   b <- tb[tb$learner == "bart", ]
   expect_true(b$na_native); expect_false(b$factor_native)
-  expect_identical(names(tb)[1:3], c("learner", "channel", "gaussian"))
   nat <- tb$learner[tb$na_native]; fac <- tb$learner[tb$factor_native]
-  expect_setequal(nat, c("frf", "bart", "boosted_trees", "tabpfn", "forest"))
-  expect_setequal(fac, c("frf", "boosted_trees", "tabpfn", "forest"))
-  expect_identical(tb$learner, c("ares","krls","ols","logreg","plda","bgam","frf","bart","boosted_trees","enet","lasso","ridge","mlp","svm","tabpfn","forest","BART"))
+  expect_setequal(nat, c("frf", "bart", "boosted_trees", "ferns", "tabpfn"))
+  expect_setequal(fac, c("frf", "boosted_trees", "cart", "ferns", "tabpfn"))
   expect_type(tb$na_native, "logical"); expect_type(tb$factor_native, "logical")
 })
 
 test_that("4.1 default bart with NAs equals hand loop over bart(na.action = 'na.learn')", {
-  skip_if_not_installed("dbarts")
   d <- mbn_dfdata()
   for (nm in c("dna", "mna")) {
     X <- d[[nm]]
@@ -84,7 +81,6 @@ test_that("4.1 default bart with NAs equals hand loop over bart(na.action = 'na.
 })
 
 test_that("4.2/default: no 'Missing values' warning from default bart on mn_data()$Xna", {
-  skip_if_not_installed("dbarts")
   dd <- mn_data()
   r <- mn_collect(mn_meep(dd$Xna, dd$Y, dd$D, learners = "bart", seed = 1, folds = dd$f, nuisances = c("outcome", "mu0")))
   expect_false(any(grepl("Missing values", r$warnings)))
@@ -123,7 +119,6 @@ test_that("4.3/4.4/4.6 overrides keep the legacy path and report it", {
 })
 
 test_that("4.5 mixed sets and the omit rule", {
-  skip_if_not_installed("ranger")
   d <- mbn_dfdata()
   for (nm in c("dna", "mna")) {
     X <- d[[nm]]
@@ -183,7 +178,6 @@ test_that("5.1 default keeps one-hot (factor_native FALSE)", {
 })
 
 test_that("5.2/5.3 opt-in native factors; hand-loop equality; matrix X accepted", {
-  skip_if_not_installed("dbarts")
   set.seed(100); n <- 400
   g <- factor(sample(paste0("g", sprintf("%02d", 1:12)), n, TRUE)); eff <- stats::rnorm(12)
   X <- data.frame(x1 = stats::rnorm(n), x2 = stats::rnorm(n), g = g)
@@ -208,7 +202,6 @@ test_that("5.2/5.3 opt-in native factors; hand-loop equality; matrix X accepted"
 })
 
 test_that("5.5 native factors plus missing values equal the hand loop", {
-  skip_if_not_installed("dbarts")
   d <- mbn_dfdata(); nat <- c(mbn_ba, list(encoding = "native"))
   fit <- mn_collect(mbn_meep(d$dna, d$y, d$D, learners = "bart", folds = d$f, bart_args = nat))
   expect_length(fit$value$fold_failures, 0L)

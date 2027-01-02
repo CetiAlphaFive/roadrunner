@@ -75,7 +75,6 @@ test_that("U1 inputs that worked before behave as before (legacy partial matchin
 })
 
 test_that("U2 verbose: no 'froze hyperparameters' line for never-tuned learners", {
-  skip_if_not_installed("dbarts")
   for (lr in c("frf", "bart", "boosted_trees")) {
     out <- capture.output(
       mn_meep(d$X, d$Y, d$D, learners = lr, folds = d$f, seed = 1, nuisances = "outcome", tune = "once", verbose = TRUE),

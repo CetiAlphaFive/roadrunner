@@ -20,7 +20,7 @@ test_that("S7.1 eager equals lazy (frf + ols)", {
 })
 
 test_that("S7.1 eager equals lazy (bart; ares/krls/ols/logreg default tuning)", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   r <- compare_modes("bart", nuisances = c("outcome", "mu1"))
   for (nm in c("y_hat_oof", "mu1_hat_oof", "oof_matrix", "ensemble_weights")) expect_identical(r$e[[nm]], r$l[[nm]], info = nm)
   for (nu in r$l$nuisances) expect_identical(predict(r$e, newX, nuisance = nu), predict(r$l, newX, nuisance = nu), info = nu)

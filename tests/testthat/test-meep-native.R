@@ -28,7 +28,7 @@ test_that("S4.1 boosted_trees takes NAs and factors raw", {
 })
 
 test_that("S4.2 non-native learners keep filling (and warn)", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   chk <- function(...) {
     r <- mn_collect(mn_meep(d$Xna, ..., seed = 1, folds = d$f, nuisances = c("outcome", "mu0")))
     expect_true(any(grepl("Missing values", r$warnings)))

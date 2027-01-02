@@ -42,7 +42,6 @@ rb_hand <- function(X, y, folds, arm = NULL) {
 }
 
 test_that("R3 ordered factor next to a categorical NA stays native and equals the hand loop", {
-  skip_if_not_installed("dbarts")
   d <- rb_data()
   r <- rb_run(d$Xna, d, nuisances = c("outcome", "mu0"))
   expect_length(r$msg, 0L)
@@ -60,7 +59,6 @@ test_that("R3 ordered factor next to a categorical NA stays native and equals th
 })
 
 test_that("R5a numcut >= 255 with NAs keeps imputation: exactly one message, same numbers as the legacy call", {
-  skip_if_not_installed("dbarts")
   d <- rb_data()
   for (nm in c("Xnum", "Xna")) {
     r <- rb_run(d[[nm]], d, bart_args = c(rb_ba, list(numcut = 255)))
@@ -78,7 +76,6 @@ test_that("R5a numcut >= 255 with NAs keeps imputation: exactly one message, sam
 })
 
 test_that("R5b non-one-hot encoding with a categorical NA keeps imputation with one message", {
-  skip_if_not_installed("dbarts")
   d <- rb_data()
   pat <- "^meep: bart keeps median imputation for this call \\(an encoding other than one-hot with a categorical NA\\); see fit\\$learner_info\\$bart$"
   cases <- list(means = list(encoding = "means"), integer = list(encoding = "integer"),
@@ -96,7 +93,6 @@ test_that("R5b non-one-hot encoding with a categorical NA keeps imputation with 
 })
 
 test_that("R6 explicit na.action = 'omit' / bart_args na.action = 'impute' use the old path silently", {
-  skip_if_not_installed("dbarts")
   d <- rb_data()
   r1 <- rb_run(d$Xna, d, bart_args = c(rb_ba, list(na.action = "impute")))
   expect_length(r1$msg, 0L); expect_false(r1$fit$learner_info$bart$na_native)
@@ -111,7 +107,6 @@ test_that("R6 explicit na.action = 'omit' / bart_args na.action = 'impute' use t
 })
 
 test_that("R7 a user all-onehot encoding_spec with a categorical NA does not error and stays native", {
-  skip_if_not_installed("dbarts")
   d <- rb_data()
   spec <- list(f4 = "onehot", ch = "onehot", o = "onehot")
   r <- expect_no_error(rb_run(d$Xna, d, bart_args = c(rb_ba, list(encoding_spec = spec))))
@@ -121,7 +116,6 @@ test_that("R7 a user all-onehot encoding_spec with a categorical NA does not err
 })
 
 test_that("R8 at most one message per meep() call across nuisances, arms and folds", {
-  skip_if_not_installed("dbarts")
   d <- rb_data()
   r <- rb_run(d$Xnum, d, nuisances = c("outcome", "mu0", "mu1"), bart_args = c(rb_ba, list(numcut = 255)))
   expect_length(r$msg, 1L)

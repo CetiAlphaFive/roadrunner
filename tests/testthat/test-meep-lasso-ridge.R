@@ -16,18 +16,15 @@ lr_meep <- function(X, y, ...) {
                         nthreads = 1, ...))
 }
 
-test_that("the registry has 17 tokens with lasso and ridge after enet", {
+test_that("the registry has enet, lasso and ridge with the same row", {
   reg <- .meep_registry()
-  expect_identical(reg$learner, c("ares", "krls", "ols", "logreg", "plda", "bgam",
-                                  "frf", "bart", "boosted_trees", "enet", "lasso",
-                                  "ridge", "mlp", "svm", "tabpfn", "forest", "BART"))
-  expect_identical(reg$channel, c(rep("learners", 15L), rep("extra.learners", 2L)))
   for (nm in c("enet", "lasso", "ridge")) {
     r <- reg[reg$learner == nm, ]
     expect_true(all(unlist(r[c("gaussian", "binomial", "weights_gaussian",
                                "weights_binomial", "seed", "thread_invariant")])), info = nm)
-    expect_false(any(unlist(r[c("na_native", "factor_native", "tuned", "default")])), info = nm)
+    expect_false(any(unlist(r[c("na_native", "factor_native", "tuned")])), info = nm)
     expect_true(is.na(r$package))
+    expect_identical(r$default, nm == "enet")
   }
   expect_true(all(c("lasso", "ridge") %in% meep_learners()$learner))
   expect_true(all(c("lasso", "ridge") %in% .meep_new_learner_names))

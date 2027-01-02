@@ -96,7 +96,8 @@ test_that("ares dominates on hinge DGP; krls dominates on Gaussian-bump DGP", {
   n <- 500; p <- 4
   Xh <- matrix(runif(n * p, -1, 1), n, p)
   yh <- pmax(0, Xh[, 1]) + pmax(0, -Xh[, 2]) + rnorm(n, sd = 0.15)
-  fit_h <- meep(Xh, yh, folds = 5L, tune = "none", seed = 31)
+  fit_h <- meep(Xh, yh, folds = 5L, tune = "none", seed = 31,
+                learners = c("ares", "krls", "ols"))
   expect_gt(fit_h$ensemble_weights$outcome["ares"], 0.8)
 
   # smooth radial Gaussian-bump DGP -- kernel native territory
@@ -104,7 +105,8 @@ test_that("ares dominates on hinge DGP; krls dominates on Gaussian-bump DGP", {
   Xb <- matrix(runif(n * p, -1, 1), n, p)
   r2 <- Xb[, 1]^2 + Xb[, 2]^2
   yb <- exp(-3 * r2) + rnorm(n, sd = 0.05)
-  fit_b <- meep(Xb, yb, folds = 5L, tune = "none", seed = 32)
+  fit_b <- meep(Xb, yb, folds = 5L, tune = "none", seed = 32,
+                learners = c("ares", "krls", "ols"))
   expect_gt(fit_b$ensemble_weights$outcome["krls"],
             fit_b$ensemble_weights$outcome["ares"])
 })

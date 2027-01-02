@@ -1,6 +1,6 @@
 Package: roadrunner
 Title: Fast, Low-Dependency Machine Learning Algorithms
-Version: 0.0.0.9115
+Version: 0.0.0.9116
 Authors@R:
     person(c("Jack", "T."), "Rametta", , "jtrametta@gmail.com",
            role = c("aut", "cre"),
@@ -36,7 +36,6 @@ Imports:
     RcppParallel
 Suggests:
     bench,
-    dbarts,
     e1071,
     earth,
     glmnet,
@@ -46,7 +45,6 @@ Suggests:
     MASS,
     Matrix,
     mboost,
-    ranger,
     reticulate,
     rFerns,
     rpart,

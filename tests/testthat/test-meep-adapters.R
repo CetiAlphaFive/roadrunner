@@ -65,15 +65,13 @@ test_that("R2b adapters naming seed / nthreads receive them; others are called a
   expect_gt(length(rec$plain), 0); expect_true(all(rec$plain == 5L))
 })
 
-test_that("R3a omit error names the non-native learner (ols), not the external forest", {
-  skip_if_not_installed("ranger")
+test_that("R3a omit error names the non-native learner (ols), not the native forest", {
   Xn <- d$X; Xn[sample(nrow(Xn), 10), 1] <- NA
-  m <- tryCatch(roadrunner::meep(Xn, d$Y, treatment = d$D, learners = c("frf", "ols"), extra.learners = "forest",
+  m <- tryCatch(roadrunner::meep(Xn, d$Y, treatment = d$D, learners = c("frf", "ols"),
                                  na.action = "omit", folds = d$f, seed = 1), error = function(e) conditionMessage(e))
-  expect_type(m, "character")
-  expect_match(m, "omit", fixed = TRUE); expect_match(m, "ols", fixed = TRUE)
+  expect_match(m, "omit", fixed = TRUE)
   non_native <- sub("(?s).*non-native learners \\(([^)]*)\\).*", "\\1", m, perl = TRUE)
-  expect_false(grepl("forest", non_native, fixed = TRUE))
+  expect_identical(non_native, "ols")
 })
 
 test_that("R3b enet serves a continuous outcome; a learner that cannot (logreg) gives the informative error", {

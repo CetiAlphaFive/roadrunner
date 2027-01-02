@@ -65,7 +65,7 @@ For every nuisance (outcome; treatment; the arm models `mu0`, `mu1`):
 | `oof`, `oofMat` | out-of-fold prediction of a row (`none` with fewer than two training rows); the matrix | the fold loop of `meep()`, `oof_matrix` |
 | `RespectsClusters cl f` | folds keep clusters together | `cluster`; `.meep_check_fold_clusters()` for a fold vector |
 | `RespectsClustersOn s cl g` | folds keep clusters together among the rows `s` | the rows a learner is given |
-| `subFold K s cl cpos i` | inner fold of row `i` of `s` (from zero): the position of its cluster in the shuffled order of the clusters present in `s`, modulo `K` | `.rr_cluster_folds()` in `bgam(cluster = )`, `plda(cluster = )` and meep's `enet` adapter |
+| `subFold K s cl cpos i` | inner fold of row `i` of `s` (from zero): the position of its cluster in the shuffled order of the clusters present in `s`, modulo `K` | `.rr_cluster_folds()` in `bgam(cluster = )`, `plda(cluster = )` and meep's `enet` and `hal` adapters |
 | `cvLearner Ls g x sel`, `SelLocal` | a learner that chooses its setting from its own inner validation predictions; the choice looks at the rows given only | `bgam()` choosing `mstop`, `plda()` `lambda` and `K`, `enet()` `lambda` |
 | `recallL` | a learner that hands back the data of its training rows (for `oof_cluster_leak`) | |
 | `tunedOof` | settings chosen on all rows, then used in every fold | `tune = "once"` |
@@ -320,7 +320,7 @@ Lean does not read the R code. The link is `tests/testthat/test-lean-meep.R`:
 * Family detection, the recoding of a binary response, factor encoding,
   missing values in `X`, `nuisances`, `final_fit`, `predict.meep()` (refits
   on all rows and applies the same weights and calibrator), printing and
-  plotting, external learners, threads.
+  plotting, threads.
 * The statistical theory of double machine learning: Neyman orthogonality,
   rates, the partialling-out estimator beyond the algebra of `slope_eq`.
 * Lean's `x / 0` is `0`; `normalize` is used only when the sum is positive
