@@ -3,7 +3,8 @@
 A formal specification of the feed-forward network `mlp()` fits and of the two
 methods it fits it with, in `RR/Mlp/` (namespace `RR.Mlp`). Unlike the other
 learners here, `mlp()` was written after its specification: the Lean came
-first and the C++ engine (`src/mlp.cpp`, `src/mlp_kernels.h`) follows its
+first and the C++ engine (`src/mlp.cpp`, `src/mlp_kernels.h`,
+`src/mlp_vectors.h`) follows its
 definitions name by name.
 
 The network, back-propagation, the objective, its gradient and the L-BFGS
@@ -177,7 +178,7 @@ Lean does not read the C++ or R code. The link is
   `status = 2` when it does not.
 * Statistics: consistency, rates, what early stopping does to the fit.
 * Floating-point rounding, and the order in which the engine adds the rows
-  (in lanes, four rows at a time): the tests compare to `1e-12` or so, and the
+  (in lanes, up to sixteen rows at a time): the tests compare to `1e-12` or so, and the
   training loops to `1e-7` after a dozen iterations, because rounding
   differences grow along a path. The engine's stable forms of `softplus`, the
   logistic function and the softmax are the same functions (`softmax_shift`)

@@ -385,16 +385,20 @@ mlp_grad_cpp <- function(x, y, w, sizes, act, family, alpha, theta, rows, nthrea
     .Call(`_roadrunner_mlp_grad_cpp`, x, y, w, sizes, act, family, alpha, theta, rows, nthreads)
 }
 
-mlp_predict_cpp <- function(x, sizes, act, theta, nthreads = 1L) {
-    .Call(`_roadrunner_mlp_predict_cpp`, x, sizes, act, theta, nthreads)
+mlp_predict_cpp <- function(x, sizes, act, theta, nthreads = 1L, x_center = NULL, x_scale = NULL) {
+    .Call(`_roadrunner_mlp_predict_cpp`, x, sizes, act, theta, nthreads, x_center, x_scale)
 }
 
 mlp_perm_cpp <- function(seed, n, epochs) {
     .Call(`_roadrunner_mlp_perm_cpp`, seed, n, epochs)
 }
 
-mlp_fit_cpp <- function(x, y, w, sizes, act, family, alpha, theta0, solver, ctrl, nthreads = 1L) {
-    .Call(`_roadrunner_mlp_fit_cpp`, x, y, w, sizes, act, family, alpha, theta0, solver, ctrl, nthreads)
+mlp_spread_cpp <- function(x, w, center) {
+    .Call(`_roadrunner_mlp_spread_cpp`, x, w, center)
+}
+
+mlp_fit_cpp <- function(x, y, w, sizes, act, family, alpha, theta0, solver, ctrl, nthreads = 1L, x_center = NULL, x_scale = NULL) {
+    .Call(`_roadrunner_mlp_fit_cpp`, x, y, w, sizes, act, family, alpha, theta0, solver, ctrl, nthreads, x_center, x_scale)
 }
 
 ols_fit_cpp <- function(X, y, w, nthreads = 1L) {
