@@ -146,9 +146,11 @@
 <li>
 <strong>Low dependency.</strong> Only <code>Rcpp</code>, <code>RcppArmadillo</code>, and <code>RcppParallel</code>.</li>
 <li>
-<strong>Fast.</strong> C++ engines via <code>Rcpp</code> with multi-core scoring via <code>RcppParallel</code>.</li>
+<strong>Fast.</strong> C++ engines via <code>Rcpp</code> with multi-core fitting and scoring via <code>RcppParallel</code>.</li>
 <li>
-<strong>Deterministic.</strong> Fits are bit-for-bit identical across thread counts at a fixed seed.</li>
+<strong>Deterministic.</strong> Fits are bit-for-bit identical across thread counts at a fixed seed (<code><a href="reference/krls.html">krls()</a></code> can differ in the last digits when the math library is threaded).</li>
+<li>
+<strong>Checked.</strong> Every learner has a specification with machine-checked proofs in Lean, and tests that hold the code to it. <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/lean" class="external-link"><code>dev/lean</code></a> lists what is proved and what is only tested.</li>
 <li>
 <strong>Simple API.</strong> Base-R style: formula and matrix interfaces and standard S3 methods (<code>predict</code>, <code>print</code>, <code>summary</code>, <code>plot</code>).</li>
 </ul>
@@ -163,7 +165,9 @@
 <div class="section level2">
 <h2 id="speed-and-accuracy-against-the-reference-packages">Speed and accuracy against the reference packages<a class="anchor" aria-label="anchor" href="#speed-and-accuracy-against-the-reference-packages"></a>
 </h2>
-<p><img src="reference/figures/README-speed.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on one thread. The reference takes 1.8 to 30 times longer." width="100%"></p>
+<details name="speed" open><summary><b>One thread</b>
+</summary><br><img src="reference/figures/README-speed.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on one thread. The reference takes 1.8 to 30 times longer." width="100%"></details><details name="speed"><summary><b>Eight threads</b> (click to show)
+</summary><br><img src="reference/figures/README-speed-threads.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on up to eight threads. The reference takes 2.1 to 96 times longer." width="100%"></details><p><img src="reference/figures/README-accuracy.png" alt="Difference in test error between each roadrunner learner and its reference package, for classification and regression. roadrunner's error is lower or within 2% in all 28 comparisons." width="100%"></p>
 <p>Each learner against the package it is usually compared with, on the same simulated data: one classification and one regression task, where the learner and its reference do both. In the table each cell is roadrunner / reference, and accuracy is measured on held-out rows.</p>
 <table style="width:100%;" class="table">
 <colgroup>
@@ -322,7 +326,7 @@
 </tr>
 <tr>
 <td align="left"><code><a href="reference/enet.html">enet()</a></code></td>
-<td align="left"><code><a href="https://rdrr.io/pkg/glmnet/man/cv.glmnet.html" class="external-link">glmnet::cv.glmnet()</a></code></td>
+<td align="left"><code><a href="https://glmnet.stanford.edu/reference/cv.glmnet.html" class="external-link">glmnet::cv.glmnet()</a></code></td>
 <td align="left">elastic-net logistic, 5-fold CV</td>
 <td align="left">20,000 × 50</td>
 <td align="right">255 ms / 646 ms (2.5×)</td>
@@ -331,7 +335,7 @@
 </tr>
 <tr>
 <td align="left"><code><a href="reference/enet.html">enet()</a></code></td>
-<td align="left"><code><a href="https://rdrr.io/pkg/glmnet/man/cv.glmnet.html" class="external-link">glmnet::cv.glmnet()</a></code></td>
+<td align="left"><code><a href="https://glmnet.stanford.edu/reference/cv.glmnet.html" class="external-link">glmnet::cv.glmnet()</a></code></td>
 <td align="left">elastic-net least squares, 5-fold CV</td>
 <td align="left">20,000 × 50</td>
 <td align="right">7.3 ms / 128 ms (18×)</td>
@@ -441,7 +445,7 @@
 </table>
 <p>† The reference has no thread option of its own; only the math library can use the extra threads. Times are medians of three runs on a Framework laptop (Intel Core i5-1240P, 4 performance and 8 efficiency cores, on mains power) with OpenBLAS, a tuned math library, held to the thread count of the column. roadrunner is version 0.0.0.9114.</p>
 <p><strong>Where roadrunner is slower.</strong> In fitting, nowhere in this table. In prediction (not shown), <code><a href="reference/ols.html">ols()</a></code> and <code><a href="reference/logreg.html">logreg()</a></code> take about twice as long as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm()</a></code> and <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm()</a></code>, about 4 ms against 2 ms for 20,000 rows. LightGBM, which is not in the table, fits faster than <code><a href="reference/boosted_trees.html">boosted_trees()</a></code> on data with factors, with a larger error at the settings tried.</p>
-<p><strong>Reading the rows.</strong> <code><a href="reference/krls.html">krls()</a></code> and KRLS choose different default kernel widths and penalties, hence the accuracy gap. The factors in the boosted trees rows, one of them with 1,000 levels, are the kind of data that CatBoost and <code><a href="reference/boosted_trees.html">boosted_trees()</a></code> are made for. penalizedLDA and MASS fit more slowly with 8 math-library threads than with one on this laptop, so their one-thread column is the fairer one. Settings, package versions, scripts and earlier runs on other machines, with more references (grf, XGBoost, LightGBM), are in <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench" class="external-link"><code>dev/bench</code></a>.</p>
+<p><strong>Reading the rows.</strong> <code><a href="reference/krls.html">krls()</a></code> and KRLS choose different default kernel widths and penalties, hence the accuracy gap. Each accuracy comes from one simulated data set, so small differences can be chance. The factors in the boosted trees rows, one of them with 1,000 levels, are the kind of data that CatBoost and <code><a href="reference/boosted_trees.html">boosted_trees()</a></code> are made for. penalizedLDA and MASS fit more slowly with 8 math-library threads than with one on this laptop, so their one-thread column is the fairer one. Settings, package versions, scripts and earlier runs on other machines, with more references (grf, XGBoost, LightGBM), are in <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench" class="external-link"><code>dev/bench</code></a>.</p>
 </div>
 <div class="section level2">
 <h2 id="usage">Usage<a class="anchor" aria-label="anchor" href="#usage"></a>
@@ -604,7 +608,7 @@
 <h3 id="support-vector-machines-svm">Support vector machines: <code>svm()</code>
 <a class="anchor" aria-label="anchor" href="#support-vector-machines-svm"></a>
 </h3>
-<p><code><a href="reference/svm.html">svm()</a></code> fits support vector machines for classification (two or more classes) and regression, with a Gaussian, linear or polynomial kernel. The arguments mean the same as in <code><a href="https://rdrr.io/pkg/e1071/man/svm.html" class="external-link">e1071::svm()</a></code>.</p>
+<p><code><a href="reference/svm.html">svm()</a></code> fits support vector machines for classification (two or more classes) and regression, with a Gaussian, linear or polynomial kernel. The arguments mean the same as in <code><a href="https://rdrr.io/pkg/e1071/man/svm.html" class="external-link">e1071::svm()</a></code>. <code>probability = TRUE</code> adds class probabilities when there are two classes.</p>
 <div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/svm.html">svm</a></span><span class="op">(</span><span class="va">Species</span> <span class="op">~</span> <span class="va">.</span>, data <span class="op">=</span> <span class="va">iris</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>, <span class="va">iris</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">51</span>, <span class="fl">101</span><span class="op">)</span>, <span class="op">]</span><span class="op">)</span></span>
@@ -646,7 +650,7 @@
 <h3 id="boosted-trees-with-categorical-predictors-via-boosted_trees">Boosted trees with categorical predictors via <code>boosted_trees()</code>
 <a class="anchor" aria-label="anchor" href="#boosted-trees-with-categorical-predictors-via-boosted_trees"></a>
 </h3>
-<p><code><a href="reference/boosted_trees.html">boosted_trees()</a></code> is gradient boosting on symmetric trees with CatBoost’s defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row’s own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost’s in the comparison above (20,000 rows, 1,000 trees: 0.078 s against 0.216 s on one thread, 0.026 s against 0.071 s on four).</p>
+<p><code><a href="reference/boosted_trees.html">boosted_trees()</a></code> is gradient boosting on symmetric trees with CatBoost’s defaults and its handling of categorical predictors: factor and character columns go in as they are and are encoded by ordered target statistics, so a row’s own response never enters its own encoding, and combinations of categorical predictors are built while each tree is grown. It fits numeric and binary responses, takes an evaluation set for early stopping, and a seeded fit does not depend on the thread count. Prediction is about three times as fast as CatBoost’s in the comparison above (20,000 rows, numeric outcome: 0.042 s against 0.126 s on one thread, 0.011 s against 0.033 s on eight).</p>
 <div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span></span>
 <span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">2000</span></span>
@@ -667,7 +671,7 @@
 <p>Every learner with settings to tune takes <code>tune =</code>. Arguments you supply stay as given, the others are searched:</p>
 <div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/boosted_trees.html">boosted_trees</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, tune <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>               <span class="co"># 40 trials, 5 folds, Gaussian-process search</span></span>
-<span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/frf.html">frf</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, mtry <span class="op">=</span> <span class="fl">3</span>, tune <span class="op">=</span> <span class="st">"random"</span><span class="op">)</span>           <span class="co"># mtry stays 3</span></span>
+<span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/frf.html">frf</a></span><span class="op">(</span>x <span class="op">=</span> <span class="va">x</span>, y <span class="op">=</span> <span class="va">y</span>, mtry <span class="op">=</span> <span class="fl">3</span>, tune <span class="op">=</span> <span class="st">"random"</span><span class="op">)</span>   <span class="co"># mtry stays 3</span></span>
 <span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/ares.html">ares</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, tune <span class="op">=</span> <span class="fu"><a href="reference/rr_tune_control.html">rr_tune_control</a></span><span class="op">(</span><span class="st">"tpe"</span>, trials <span class="op">=</span> <span class="fl">100</span>, metric <span class="op">=</span> <span class="st">"mae"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">fit</span><span class="op">$</span><span class="va">tuning</span>                                            <span class="co"># what was tried, and what it gained</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">fit</span><span class="op">$</span><span class="va">tuning</span><span class="op">)</span></span></code></pre></div>
@@ -751,6 +755,12 @@
 <li><p>He, J. and Hahn, P. R. (2023). Stochastic tree ensembles for regularized nonlinear regression. <em>Journal of the American Statistical Association</em>, 118(541):551-570.</p></li>
 <li><p>Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). <em>Classification and Regression Trees</em>. Wadsworth.</p></li>
 <li><p>Venables, W. N. and Ripley, B. D. (2002). <em>Modern Applied Statistics with S</em>, 4th ed. Springer.</p></li>
+<li><p>Benkeser, D. and van der Laan, M. (2016). The highly adaptive lasso estimator. <em>IEEE International Conference on Data Science and Advanced Analytics</em>, 689-696.</p></li>
+<li><p>Prokhorenkova, L., Gusev, G., Vorobev, A., Dorogush, A. V. and Gulin, A. (2018). CatBoost: unbiased boosting with categorical features. <em>NeurIPS</em>.</p></li>
+<li><p>Cortes, C. and Vapnik, V. (1995). Support-vector networks. <em>Machine Learning</em>, 20:273-297.</p></li>
+<li><p>Platt, J. C. (1999). Fast training of support vector machines using sequential minimal optimization. In <em>Advances in Kernel Methods: Support Vector Learning</em>, 185-208. MIT Press.</p></li>
+<li><p>Liu, D. C. and Nocedal, J. (1989). On the limited memory BFGS method for large scale optimization. <em>Mathematical Programming</em>, 45:503-528.</p></li>
+<li><p>Kingma, D. P. and Ba, J. (2015). Adam: a method for stochastic optimization. <em>ICLR</em>.</p></li>
 </ul>
 </div>
 <div class="section level2">

@@ -67,10 +67,16 @@ estimation.
 ## Package design
 
 - **Low dependency.** Only `Rcpp`, `RcppArmadillo`, and `RcppParallel`.
-- **Fast.** C++ engines via `Rcpp` with multi-core scoring via
-  `RcppParallel`.
+- **Fast.** C++ engines via `Rcpp` with multi-core fitting and scoring
+  via `RcppParallel`.
 - **Deterministic.** Fits are bit-for-bit identical across thread counts
-  at a fixed seed.
+  at a fixed seed
+  ([`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
+  can differ in the last digits when the math library is threaded).
+- **Checked.** Every learner has a specification with machine-checked
+  proofs in Lean, and tests that hold the code to it.
+  [`dev/lean`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/lean)
+  lists what is proved and what is only tested.
 - **Simple API.** Base-R style: formula and matrix interfaces and
   standard S3 methods (`predict`, `print`, `summary`, `plot`).
 
@@ -84,10 +90,26 @@ pak::pak("CetiAlphaFive/roadrunner")
 
 ## Speed and accuracy against the reference packages
 
+**One thread**
+
+  
 ![A race: when each roadrunner learner crosses the finish line, bars
 show how far its reference package has got, for classification and
 regression on one thread. The reference takes 1.8 to 30 times
 longer.](reference/figures/README-speed.png)
+
+**Eight threads** (click to show)
+
+  
+![A race: when each roadrunner learner crosses the finish line, bars
+show how far its reference package has got, for classification and
+regression on up to eight threads. The reference takes 2.1 to 96 times
+longer.](reference/figures/README-speed-threads.png)
+
+![Difference in test error between each roadrunner learner and its
+reference package, for classification and regression. roadrunner's error
+is lower or within 2% in all 28
+comparisons.](reference/figures/README-accuracy.png)
 
 Each learner against the package it is usually compared with, on the
 same simulated data: one classification and one regression task, where
@@ -111,8 +133,8 @@ roadrunner / reference, and accuracy is measured on held-out rows.
 | [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md) | `catboost::catboost.train()` | boosted trees, 4 factors | 20,000 × 14 | 3.0 s / 10.0 s (3.4×) | 1.3 s / 4.8 s (3.7×) | MSE: 1.50 / 1.52 |
 | [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md) | `catboost::catboost.train()` | boosted trees, 4 factors, binary | 20,000 × 14 | 3.1 s / 15 s (4.9×) | 1.7 s / 8.0 s (4.7×) | log loss: 0.567 / 0.569 |
 | [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md) | [`rFerns::rFerns()`](https://rdrr.io/pkg/rFerns/man/rFerns.html) | random ferns, 500 of depth 5 | 20,000 × 20 | 33 ms / 87 ms (2.6×) | 14 ms / 29 ms (2.1×) | misclassification: 0.344 / 0.349 |
-| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://rdrr.io/pkg/glmnet/man/cv.glmnet.html) | elastic-net logistic, 5-fold CV | 20,000 × 50 | 255 ms / 646 ms (2.5×) | 150 ms / 646 ms (4.3×) † | log loss: 0.510 / 0.510 |
-| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://rdrr.io/pkg/glmnet/man/cv.glmnet.html) | elastic-net least squares, 5-fold CV | 20,000 × 50 | 7.3 ms / 128 ms (18×) | 6.0 ms / 127 ms (21×) † | MSE: 1.32 / 1.32 |
+| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://glmnet.stanford.edu/reference/cv.glmnet.html) | elastic-net logistic, 5-fold CV | 20,000 × 50 | 255 ms / 646 ms (2.5×) | 150 ms / 646 ms (4.3×) † | log loss: 0.510 / 0.510 |
+| [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | [`glmnet::cv.glmnet()`](https://glmnet.stanford.edu/reference/cv.glmnet.html) | elastic-net least squares, 5-fold CV | 20,000 × 50 | 7.3 ms / 128 ms (18×) | 6.0 ms / 127 ms (21×) † | MSE: 1.32 / 1.32 |
 | [`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md) | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV | 300 × 4 | 578 ms / 4.5 s (7.9×) | 149 ms / 4.5 s (30×) † | MSE: 3.22 / 3.17 |
 | [`hal()`](https://cetialphafive.github.io/roadrunner/reference/hal.md) | `hal9001::fit_hal()` | highly adaptive lasso, 10-fold CV, binary | 300 × 4 | 2.1 s / 27 s (13×) | 557 ms / 27 s (49×) † | log loss: 0.560 / 0.555 |
 | [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md) | [`e1071::svm()`](https://rdrr.io/pkg/e1071/man/svm.html) | support vector regression, Gaussian kernel | 5,000 × 10 | 248 ms / 861 ms (3.5×) | 242 ms / 873 ms (3.6×) † | MSE: 1.49 / 1.49 |
@@ -145,8 +167,9 @@ on data with factors, with a larger error at the settings tried.
 **Reading the rows.**
 [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md)
 and KRLS choose different default kernel widths and penalties, hence the
-accuracy gap. The factors in the boosted trees rows, one of them with
-1,000 levels, are the kind of data that CatBoost and
+accuracy gap. Each accuracy comes from one simulated data set, so small
+differences can be chance. The factors in the boosted trees rows, one of
+them with 1,000 levels, are the kind of data that CatBoost and
 [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md)
 are made for. penalizedLDA and MASS fit more slowly with 8 math-library
 threads than with one on this laptop, so their one-thread column is the
@@ -383,6 +406,8 @@ fits support vector machines for classification (two or more classes)
 and regression, with a Gaussian, linear or polynomial kernel. The
 arguments mean the same as in
 [`e1071::svm()`](https://rdrr.io/pkg/e1071/man/svm.html).
+`probability = TRUE` adds class probabilities when there are two
+classes.
 
 ``` r
 
@@ -480,8 +505,8 @@ predictors are built while each tree is grown. It fits numeric and
 binary responses, takes an evaluation set for early stopping, and a
 seeded fit does not depend on the thread count. Prediction is about
 three times as fast as CatBoost’s in the comparison above (20,000 rows,
-1,000 trees: 0.078 s against 0.216 s on one thread, 0.026 s against
-0.071 s on four).
+numeric outcome: 0.042 s against 0.126 s on one thread, 0.011 s against
+0.033 s on eight).
 
 ``` r
 
@@ -506,7 +531,7 @@ stay as given, the others are searched:
 ``` r
 
 fit <- boosted_trees(x, y, tune = TRUE)               # 40 trials, 5 folds, Gaussian-process search
-fit <- frf(x, y, mtry = 3, tune = "random")           # mtry stays 3
+fit <- frf(x = x, y = y, mtry = 3, tune = "random")   # mtry stays 3
 fit <- ares(x, y, tune = rr_tune_control("tpe", trials = 100, metric = "mae"))
 fit$tuning                                            # what was tried, and what it gained
 plot(fit$tuning)
@@ -694,6 +719,27 @@ nuisance.
 
 - Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics
   with S*, 4th ed. Springer.
+
+- Benkeser, D. and van der Laan, M. (2016). The highly adaptive lasso
+  estimator. *IEEE International Conference on Data Science and Advanced
+  Analytics*, 689-696.
+
+- Prokhorenkova, L., Gusev, G., Vorobev, A., Dorogush, A. V. and
+  Gulin, A. (2018). CatBoost: unbiased boosting with categorical
+  features. *NeurIPS*.
+
+- Cortes, C. and Vapnik, V. (1995). Support-vector networks. *Machine
+  Learning*, 20:273-297.
+
+- Platt, J. C. (1999). Fast training of support vector machines using
+  sequential minimal optimization. In *Advances in Kernel Methods:
+  Support Vector Learning*, 185-208. MIT Press.
+
+- Liu, D. C. and Nocedal, J. (1989). On the limited memory BFGS method
+  for large scale optimization. *Mathematical Programming*, 45:503-528.
+
+- Kingma, D. P. and Ba, J. (2015). Adam: a method for stochastic
+  optimization. *ICLR*.
 
 ## License
 
