@@ -48,7 +48,17 @@ pak::pak("CetiAlphaFive/roadrunner")
 
 ## Speed and accuracy against the reference packages
 
+<details name="speed" open>
+<summary><b>One thread</b></summary>
+<br>
 <img src="man/figures/README-speed.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on one thread. The reference takes 1.8 to 30 times longer." width="100%" />
+</details>
+
+<details name="speed">
+<summary><b>Eight threads</b> (click to show)</summary>
+<br>
+<img src="man/figures/README-speed-threads.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on up to eight threads. The reference takes 2.1 to 96 times longer." width="100%" />
+</details>
 
 Each learner against the package it is usually compared with, on the same simulated data: one
 classification and one regression task, where the learner and its reference do both. In the
