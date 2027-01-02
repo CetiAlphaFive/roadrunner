@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9114</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9115</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -68,6 +68,19 @@
       <small>Source: <a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.0.9115" id="roadrunner-0009115">roadrunner 0.0.0.9115<a class="anchor" aria-label="anchor" href="#roadrunner-0009115"></a></h2>
+<div class="section level3">
+<h3 id="faster-svm-0-0-0-9115">Faster <code>svm()</code>
+<a class="anchor" aria-label="anchor" href="#faster-svm-0-0-0-9115"></a></h3>
+<ul><li>
+<strong><code><a href="../reference/svm.html">svm()</a></code></strong> fits and predicts faster, with the same accuracy. On ten data sets not used to tune it (1,000 to 20,000 rows; all three kernels; classification and regression), fits of 3,000 rows or more take between a quarter and two-thirds of the time they did, on one thread and on eight; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> is up to three times faster.
+<ul><li>With 1,000 coordinates or more the solver starts with pair steps inside small blocks of the worst violators (Joachims 1999) and computes the kernel rows a block needs together. Each is still a step of the Lean specification on a violating pair, and the solver of the specification finishes from there with its own stopping rule on every coefficient. A new test checks the steps one by one. <code>shrinking = FALSE</code> takes the same steps as before.</li>
+<li>Predictions go through the support vectors eight rows at a time.</li>
+<li>A fit can differ from before within <code>tol</code>, as a fit on reordered rows does. It is still identical for every number of threads.</li>
+</ul></li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.0.9114" id="roadrunner-0009114">roadrunner 0.0.0.9114<a class="anchor" aria-label="anchor" href="#roadrunner-0009114"></a></h2>
 <div class="section level3">
