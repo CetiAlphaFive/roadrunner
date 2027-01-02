@@ -57,14 +57,23 @@ test_that("meep registers ols/logreg as learners and produces OOF predictions", 
 })
 
 # ----------------------------------------------------------------------------
-#  Test 2 -- default learners include ols/logreg (family-aware)
+#  Test 2 -- the default learners
 # ----------------------------------------------------------------------------
 
-test_that("default learners are c('ares','krls','ols','logreg','plda')", {
+test_that("default learners: enet, ares, bgam, frf, boosted_trees, on every nuisance", {
   d <- .meep_lin_dgp(n = 200, p = 3, seed = 102)
-  fit <- meep(d$X, d$y, folds = 4L, tune = "none", seed = 102)
-  expect_identical(fit$learners,
-                   c("ares", "krls", "ols", "logreg", "plda"))
+  tr <- rbinom(200, 1, 0.5)
+  w <- runif(200, 0.5, 1.5)
+  # observation weights work with the default learners
+  fit <- meep(d$X, d$y, treatment = tr, folds = 4L, tune = "none", seed = 102, weights = w)
+  five <- c("enet", "ares", "bgam", "frf", "boosted_trees")
+  expect_identical(fit$learners, five)
+  expect_identical(meep_learners()$learner[meep_learners()$default], c("ares", "bgam", "frf", "boosted_trees", "enet"))
+  expect_length(fit$fold_failures, 0L)
+  for (nm in names(fit$oof_matrix)) {
+    expect_identical(colnames(fit$oof_matrix[[nm]]), five)
+    expect_true(all(is.finite(fit$oof_matrix[[nm]])), info = nm)
+  }
 })
 
 # ----------------------------------------------------------------------------
@@ -256,12 +265,13 @@ test_that("a failing ols fold yields an NA column and renormalized weights", {
 })
 
 # ----------------------------------------------------------------------------
-#  Test 9 -- DEFAULT learners: gaussian outcome uses ols, excludes logreg
+#  Test 9 -- gaussian and binary learners together: gaussian outcome uses ols, excludes logreg
 # ----------------------------------------------------------------------------
 
-test_that("default learners: gaussian outcome fits ols, skips logreg cleanly", {
+test_that("five learners: gaussian outcome fits ols, skips logreg cleanly", {
   d <- .meep_lin_dgp(n = 280, p = 4, seed = 201)
-  fit <- meep(d$X, d$y, folds = 4L, tune = "none", seed = 201)
+  fit <- meep(d$X, d$y, folds = 4L, tune = "none", seed = 201,
+              learners = c("ares", "krls", "ols", "logreg", "plda"))
 
   expect_identical(fit$learners,
                    c("ares", "krls", "ols", "logreg", "plda"))
@@ -288,10 +298,10 @@ test_that("default learners: gaussian outcome fits ols, skips logreg cleanly", {
 })
 
 # ----------------------------------------------------------------------------
-#  Test 10 -- DEFAULT learners: binary outcome + binary treatment use logreg
+#  Test 10 -- gaussian and binary learners together: binary outcome + binary treatment use logreg
 # ----------------------------------------------------------------------------
 
-test_that("default learners: binary nuisances fit logreg, skip ols cleanly", {
+test_that("five learners: binary nuisances fit logreg, skip ols cleanly", {
   set.seed(202)
   n <- 320; p <- 4
   X <- matrix(runif(n * p), n, p)
@@ -299,7 +309,8 @@ test_that("default learners: binary nuisances fit logreg, skip ols cleanly", {
   y <- rbinom(n, 1, plogis(0.6 * X[, 1] - 0.4 * X[, 2]))
 
   fit <- suppressWarnings(
-    meep(X, y, treatment = D, folds = 4L, tune = "none", seed = 202))
+    meep(X, y, treatment = D, folds = 4L, tune = "none", seed = 202,
+         learners = c("ares", "krls", "ols", "logreg", "plda")))
 
   expect_identical(fit$family, "binomial")
   expect_identical(fit$treatment_family, "binomial")
@@ -324,7 +335,7 @@ test_that("default learners: binary nuisances fit logreg, skip ols cleanly", {
 #  Test 11 -- family mixing: gaussian Y + binary D resolves per nuisance
 # ----------------------------------------------------------------------------
 
-test_that("default learners mix per nuisance: ols for Y/mu0/mu1, logreg for D", {
+test_that("learners mix per nuisance: ols for Y/mu0/mu1, logreg for D", {
   set.seed(203)
   n <- 400; p <- 4
   X <- matrix(runif(n * p), n, p)
@@ -333,7 +344,8 @@ test_that("default learners mix per nuisance: ols for Y/mu0/mu1, logreg for D", 
   y <- 1 + 0.8 * X[, 1] - 0.5 * X[, 2] + 0.6 * D + rnorm(n, sd = 0.3)
 
   fit <- suppressWarnings(
-    meep(X, y, treatment = D, folds = 4L, tune = "none", seed = 203))
+    meep(X, y, treatment = D, folds = 4L, tune = "none", seed = 203,
+         learners = c("ares", "krls", "ols", "logreg", "plda")))
 
   expect_identical(fit$family, "gaussian")
   expect_identical(fit$treatment_family, "binomial")

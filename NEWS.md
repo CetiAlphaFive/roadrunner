@@ -1,3 +1,34 @@
+# roadrunner 0.0.0.9116
+
+## `meep()`: new default learners, every learner available, no outside packages
+
+- **New default learners: `enet`, `ares`, `bgam`, `frf` and `boosted_trees`** (before: `ares`, `krls`, `ols`, `logreg`
+  and `plda`). Chosen from 126 stacking runs on seven simulated surfaces and 35 real datasets, scored on held-out rows.
+  Forest, boosting and `enet` alone had 12% more error than the five; leaving any one of the five out raised the average
+  error, by 1% (`frf`) to 8% (`enet`); adding any other single learner changed it by 1% or less. Scripts and results:
+  `dev/bench/meep_defaults`.
+  - On the 72 runs where the old default could be fitted too, it had 7% more error on average (95% interval: 0 to 14%).
+    The new one was better by over 5% in 46% of them and worse by over 5% in 21%, mostly small data with a linear
+    signal spread over many columns, or a very smooth one.
+  - In simulated effect estimates (four designs, 400 rows) the new default was best or close to it in each. With effects
+    that come in steps the 95% interval held the truth in 84% of data sets, against 50% with the old default. Forest,
+    boosting and `enet` alone managed 77% with a smooth signal and a binary treatment, against 94%.
+  - It is much faster where the old one was slow (one thread, five folds, medians): 2.4 seconds against 21 for a binary
+    outcome with up to 600 rows, and 3.8 against 61 for a continuous one with 700 to 1,500. For a continuous outcome
+    with up to 600 rows it is a little slower, 2.0 seconds against 1.5.
+  - `weights` now work with the default learners. Before, `plda` in the default made any call with `weights` an error.
+  - Results of calls that leave `learners` at its default change. `learners = c("ares", "krls", "ols", "logreg",
+    "plda")` gives the old set.
+- **Five more learners**: `"lda"`, `"qda"`, `"cart"`, `"ferns"` (binary nuisances) and `"hal"` (both kinds, slow beyond
+  about ten predictors and a few hundred rows), with `lda_args`, `qda_args`, `cart_args`, `ferns_args` and `hal_args`.
+  With `tune.control`, `cart` and `ferns` are tuned. Every learner of the package that predicts a mean or a class
+  probability can now be used by name; `?meep` says which cannot, and why.
+- **ranger and dbarts are gone** from the package: `extra.learners` and `forest_args` are removed (an error
+  that points to `"frf"` and `"bart"`, the package's own forest and BART), and both left `Suggests`. `meep_learners()`
+  loses its `channel` column. `tabpfn` stays as the one optional outside learner.
+- The tests that compared `frf()` with ranger now compare it with ranger's recorded numbers, and about 30 tests of `bart` in
+  `meep()` that were skipped without dbarts, although they never used it, always run.
+
 # roadrunner 0.0.0.9115
 
 ## Faster `svm()`

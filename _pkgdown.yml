@@ -83,7 +83,7 @@ reference:
   - predict.svm_rr
   - print.svm_rr
 - title: "Causal ensemble: meep()"
-  desc: "Cross-fitted, stacked ensemble of the package's base learners (frf, bart, boosted_trees, enet, lasso, ridge and TabPFN by name; optionally ranger/dbarts) for DML and causal-forest nuisance estimation, with a choice of nuisances."
+  desc: "Cross-fitted, stacked ensemble of the package's learners (by default enet, ares, bgam, frf and boosted_trees; the others and TabPFN by name) for DML and causal-forest nuisance estimation, with a choice of nuisances."
   contents:
   - meep
   - meep_learners

@@ -70,7 +70,7 @@ test_that("S3.6 seed NULL follows R's RNG", {
 test_that("S3.7 R's RNG is left alone with user folds", {
   dd <- mn_data(200, 5, 37)
   set.seed(5); a <- runif(1)
-  lrn <- c("frf", if (requireNamespace("dbarts", quietly = TRUE)) "bart", "boosted_trees")
+  lrn <- c("frf", "bart", "boosted_trees")
   if (!nzchar(Sys.getenv("ARES_FULL_TESTS"))) lrn <- "frf"
   for (l in lrn) {
     set.seed(5)
@@ -82,7 +82,7 @@ test_that("S3.7 R's RNG is left alone with user folds", {
 
 # ---- S5 -------------------------------------------------------------------
 test_that("S5.1 thread-count invariance (frf, boosted_trees, bart, enet; gaussian and binary)", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   dd <- mn_data(250, 5, 51)
   chk <- function(learners, y, ...) {
     r <- lapply(list(1, 2, 4, NULL), function(k)

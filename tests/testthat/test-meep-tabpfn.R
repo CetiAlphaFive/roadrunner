@@ -69,7 +69,7 @@ test_that("S10.3 / S4.1 / S7.6 raw NA and factors, predict with raw newdata, eag
 })
 
 test_that("S10.5 stacked frf + bart + tabpfn, arms only", {
-  skip_if_quick(); skip_if_no_tabpfn(); skip_if_not_installed("dbarts")
+  skip_if_quick(); skip_if_no_tabpfn()
   a <- mn_meep(d$X, d$Y, d$D, learners = c("frf", "bart", "tabpfn"), nuisances = c("mu0", "mu1"),
                folds = 3, seed = 3, tune = "none", calibrate = "none")
   for (nu in c("mu0", "mu1")) {

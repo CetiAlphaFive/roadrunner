@@ -28,13 +28,14 @@
 }
 
 # ----------------------------------------------------------------------------
-#  Test 1 -- plda in default learners on a binary outcome
+#  Test 1 -- plda among other learners on a binary outcome
 # ----------------------------------------------------------------------------
 
-test_that("default learners include plda; binary OOF preds are finite in (0,1)", {
+test_that("plda next to other learners: binary OOF preds are finite in (0,1)", {
   d <- .meep_plda_dgp_binary(n = 320, p = 4, seed = 301)
   fit <- suppressWarnings(
-    meep(d$X, d$y, folds = 4L, tune = "none", seed = 301))
+    meep(d$X, d$y, folds = 4L, tune = "none", seed = 301,
+         learners = c("ares", "krls", "ols", "logreg", "plda")))
 
   expect_s3_class(fit, "meep")
   expect_identical(fit$learners,
@@ -59,7 +60,8 @@ test_that("default learners include plda; binary OOF preds are finite in (0,1)",
 
 test_that("plda is filtered out (all-NA) on a gaussian outcome", {
   d <- .meep_plda_dgp_gaussian(n = 280, p = 4, seed = 302)
-  fit <- meep(d$X, d$y, folds = 4L, tune = "none", seed = 302)
+  fit <- meep(d$X, d$y, folds = 4L, tune = "none", seed = 302,
+              learners = c("ols", "logreg", "plda"))
 
   expect_identical(fit$family, "gaussian")
   oof <- fit$oof_matrix$outcome
@@ -90,13 +92,6 @@ test_that("plda in learners with weights errors clearly", {
     meep(d$X, d$y, folds = 4L,
          learners = c("logreg", "plda"), weights = w,
          tune = "none", seed = 303),
-    "does not support observation weights")
-
-  # the default learner set also triggers the error when weights are given
-  # and the outcome is binomial (plda is in the default set).
-  expect_error(
-    suppressWarnings(meep(d$X, d$y, folds = 4L, weights = w,
-                          tune = "none", seed = 303)),
     "does not support observation weights")
 })
 

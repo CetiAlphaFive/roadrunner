@@ -32,7 +32,7 @@ test_that("C1 character column with a level missing from a fold or arm: frf and 
 })
 
 test_that("C1 / 3.1 encoder learners complete with character levels absent from a fold or arm", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   for (case in c("arm", "fold")) for (arms in c(TRUE, FALSE)) {
     d <- cl_data(case)
     for (l in c("bgam", "bart")) cl_ok(cl_meep(d, l, arms), paste(case, arms, l))
@@ -49,15 +49,13 @@ test_that("C1 / 3.1 encoder learners complete with character levels absent from 
   }
 })
 
-test_that("3.1 default learners and forest next to ols", {
-  skip_if_quick(); skip_if_not_installed("ranger")
+test_that("3.1 several learners together", {
+  skip_if_quick()
   d <- cl_data("arm")
-  set.seed(7); cl_ok(cl_meep(d, c("ares", "krls", "ols", "logreg", "plda"), FALSE), "default")
-  cl_ok(cl_meep(d, "ols", TRUE, extra.learners = "forest", forest_args = list(num.trees = 50, seed = 1)), "ols+forest")
+  set.seed(7); cl_ok(cl_meep(d, c("ares", "krls", "ols", "logreg", "plda"), FALSE), "five learners")
 })
 
 test_that("3.2 character equals factor with sorted levels", {
-  skip_if_not_installed("dbarts")
   for (case in c("arm", "fold")) {
     dc <- cl_data(case, "character"); df <- cl_data(case, "factor")
     for (l in list("bart", "frf", "boosted_trees", c("ols", "bart"), "bgam")) {
@@ -72,7 +70,6 @@ test_that("3.2 character equals factor with sorted levels", {
 })
 
 test_that("3.3 eager and lazy predictions agree on character data", {
-  skip_if_not_installed("dbarts")
   d <- cl_data("arm"); nd <- d$X[1:20, ]
   for (l in c("bart", "frf")) {
     lz <- cl_meep(d, l, TRUE, final_fit = "lazy"); eg <- cl_meep(d, l, TRUE, final_fit = "eager")
@@ -85,7 +82,6 @@ test_that("3.3 eager and lazy predictions agree on character data", {
 })
 
 test_that("3.4 predict() aligns character columns to the training levels", {
-  skip_if_not_installed("dbarts")
   d <- cl_data("arm", "character"); dfc <- cl_data("arm", "factor")
   nd <- d$X[1:20, ]
   for (l in c("bart", "frf")) {
@@ -105,7 +101,6 @@ test_that("3.4 predict() aligns character columns to the training levels", {
 })
 
 test_that("3.4c an unseen level is not silently mapped (bart: NA with a prediction-failed warning)", {
-  skip_if_not_installed("dbarts")
   d <- cl_data("arm", "character"); nd <- d$X[1:20, ]; nd$g[3] <- "new"
   fit <- cl_meep(d, "bart", FALSE)
   ws <- character()

@@ -3,7 +3,6 @@ d <- mn_data(300, 5, 2)
 oofs <- function(fit) fit[c("y_hat_oof", "d_hat_oof", "mu0_hat_oof", "mu1_hat_oof", "y_resid", "d_resid")]
 
 test_that("S2.1a bart end to end, gaussian outcome, four nuisances", {
-  skip_if_not_installed("dbarts")
   fit <- mn_meep(d$X, d$Y, d$D, learners = "bart", seed = 21, folds = d$f)
   for (v in c("y_hat_oof", "d_hat_oof", "mu0_hat_oof", "mu1_hat_oof")) {
     expect_length(fit[[v]], d$n); expect_true(all(is.finite(fit[[v]])), info = v)
@@ -14,20 +13,19 @@ test_that("S2.1a bart end to end, gaussian outcome, four nuisances", {
 })
 
 test_that("S2.1b bart binary outcome stays in [0,1]", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   fit <- mn_meep(d$X, d$Yb, d$D, learners = "bart", seed = 21, folds = d$f)
   for (v in c("y_hat_oof", "mu0_hat_oof", "mu1_hat_oof")) expect_true(all(fit[[v]] >= 0 & fit[[v]] <= 1), info = v)
   expect_true("bart" %in% colnames(fit$oof_matrix$outcome))
 })
 
 test_that("S2.1c bart with factor columns", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   fit <- mn_meep(d$Xdf, d$Y, d$D, learners = "bart", seed = 21, folds = d$f)
   expect_true(all(is.finite(fit$y_hat_oof))); expect_true(all(is.finite(fit$mu1_hat_oof)))
 })
 
 test_that("S2.1d bart weights rules", {
-  skip_if_not_installed("dbarts")
   ok <- mn_meep(d$X, d$Y, d$D, learners = "bart", nuisances = c("mu0", "mu1"), weights = d$w,
                 seed = 21, folds = d$f)
   expect_true(all(is.finite(ok$mu1_hat_oof)))
@@ -39,7 +37,7 @@ test_that("S2.1d bart weights rules", {
 })
 
 test_that("S2.1e bart thread counts give identical results", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   r <- lapply(c(1, 2, 4), function(k) mn_meep(d$X, d$Y, d$D, learners = "bart", seed = 21,
                                                 folds = d$f, nthreads = k))
   for (i in 2:3) {
@@ -49,7 +47,6 @@ test_that("S2.1e bart thread counts give identical results", {
 })
 
 test_that("S2.1f bart seed behaviour", {
-  skip_if_not_installed("dbarts")
   a <- mn_meep(d$X, d$Y, d$D, learners = "bart", nuisances = "outcome", seed = 21, folds = d$f)
   b <- mn_meep(d$X, d$Y, d$D, learners = "bart", nuisances = "outcome", seed = 21, folds = d$f)
   cc <- mn_meep(d$X, d$Y, d$D, learners = "bart", nuisances = "outcome", seed = 22, folds = d$f)
@@ -58,7 +55,6 @@ test_that("S2.1f bart seed behaviour", {
 })
 
 test_that("S2.1g bart_args reach the fit", {
-  skip_if_not_installed("dbarts")
   a <- mn_meep(d$X, d$Y, d$D, learners = "bart", nuisances = "outcome", seed = 21, folds = d$f)
   b <- mn_meep(d$X, d$Y, d$D, learners = "bart", nuisances = "outcome", seed = 21, folds = d$f,
                bart_args = list(n.samples = 200, n.burn = 100, n.trees = 50))
@@ -91,7 +87,7 @@ test_that("S2.2 frf, boosted_trees, enet by name", {
 })
 
 test_that("S2.3 stacked and mixed sets", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   s <- mn_meep(d$X, d$Y, d$D, learners = c("frf", "bart", "ols"), nuisances = c("outcome", "mu0"),
                seed = 3, folds = d$f)
   w <- s$ensemble_weights$outcome
@@ -116,19 +112,10 @@ test_that("S2.4 name resolution", {
   a <- mn_meep(d$X, d$Y, d$D, learners = "frf", nuisances = "outcome", seed = 1, folds = d$f)
   b <- mn_meep(d$X, d$Y, d$D, learners = c("frf", "frf"), nuisances = "outcome", seed = 1, folds = d$f)
   expect_identical(a$y_hat_oof, b$y_hat_oof); expect_identical(a$oof_matrix, b$oof_matrix)
-  skip_if_not_installed("dbarts")
-  expect_error(mn_meep(d$X, d$Y, d$D, learners = "bart", extra.learners = "BART", folds = d$f),
-               "(?s)BART.*bart|bart.*BART", perl = TRUE)
-  x <- mn_meep(d$X, d$Y, d$D, learners = "ols", extra.learners = "BART", nuisances = "outcome",
-               seed = 4, folds = d$f, bart_args = list(ndpost = 50, nskip = 20))
-  expect_true("bart" %in% colnames(x$oof_matrix$outcome))
-  y <- mn_meep(d$X, d$Y, d$D, learners = "ols", extra.learners = "BART", nuisances = "outcome",
-               seed = 4, folds = d$f, bart_args = list(ndpost = 50, nskip = 20, ntree = 10))
-  expect_false(identical(x$oof_matrix$outcome, y$oof_matrix$outcome))
 })
 
 test_that("S2.5 tune does not touch the new names", {
-  skip_if_quick(); skip_if_not_installed("dbarts")
+  skip_if_quick()
   for (lr in c("frf", "bart", "boosted_trees", "enet")) {
     yy <- if (lr == "enet") d$Yb else d$Y
     r <- lapply(c("once", "per_fold", "none"), function(tn)
