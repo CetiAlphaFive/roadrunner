@@ -364,6 +364,117 @@
     draw();
   };
 
+  // ---- support vector machine: the dual solved in the page, as svm() does ----
+  // lines where a grid of values crosses a level
+  function contour(f, v, lev) {
+    const at = (i, j) => v[j * f.nx + i] - lev, out = [], mid = (a, b, p, q) => p + (q - p) * a / (a - b);
+    for (let j = 0; j < f.ny - 1; j++) for (let i = 0; i < f.nx - 1; i++) {
+      const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1), x0 = f.X(f.gx[i]), x1 = f.X(f.gx[i + 1]), y0 = f.Y(f.gy[j]), y1 = f.Y(f.gy[j + 1]), p = [];
+      if (a * b < 0) p.push([mid(a, b, x0, x1), y0]); if (b * c < 0) p.push([x1, mid(b, c, y0, y1)]);
+      if (d * c < 0) p.push([mid(d, c, x0, x1), y1]); if (a * d < 0) p.push([x0, mid(a, d, y0, y1)]);
+      for (let k = 0; k + 1 < p.length; k += 2) out.push("M" + p[k].map(z => z.toFixed(1)).join(" ") + "L" + p[k + 1].map(z => z.toFixed(1)).join(" "));
+    }
+    return out.join("");
+  }
+  // sequential minimal optimisation with second-order choice of the pair (Fan, Chen and Lin 2005)
+  function smo(K, y, C) {
+    const n = y.length, a = new Float64Array(n), v = Float64Array.from(y); // v = -y * gradient
+    const up = i => y[i] > 0 ? a[i] < C : a[i] > 0, low = i => y[i] > 0 ? a[i] > 0 : a[i] < C; let hi, lo;
+    for (let it = 0; it < 50000; it++) {
+      let i = -1, j = -1, best = 0; hi = -Infinity; lo = Infinity;
+      for (let t = 0; t < n; t++) if (up(t) && v[t] > hi) { hi = v[t]; i = t; }
+      for (let t = 0; t < n; t++) if (low(t)) { if (v[t] < lo) lo = v[t]; const g = hi - v[t]; if (g > 0) { const s = g * g / Math.max(K[i][i] + K[t][t] - 2 * K[i][t], 1e-12); if (s > best) { best = s; j = t; } } }
+      if (j < 0 || hi - lo <= 1e-3) break;
+      const e = Math.min((hi - v[j]) / Math.max(K[i][i] + K[j][j] - 2 * K[i][j], 1e-12), y[i] > 0 ? C - a[i] : a[i], y[j] > 0 ? a[j] : C - a[j]);
+      a[i] = clamp(a[i] + y[i] * e, 0, C); a[j] = clamp(a[j] - y[j] * e, 0, C);
+      if (a[i] > C - 1e-10 * C) a[i] = C; if (a[j] > C - 1e-10 * C) a[j] = C;
+      for (let t = 0; t < n; t++) v[t] -= e * (K[i][t] - K[j][t]);
+    }
+    const free = range(n).filter(t => a[t] > 0 && a[t] < C);
+    return { a, rho: free.length ? mean(free.map(t => v[t])) : (hi + lo) / 2 };
+  }
+  WIDGETS.svm = function (host, d) {
+    let P, kern = "rbf", lc = 0, lg = Math.log10(0.5), brush = 0;
+    const f = classMap(host, { x: d.xr, y: d.yr, xl: d.xl, yl: d.yl, label: "Penguins by bill length and depth, with the border between chinstraps and the other two species. Click to add a penguin." });
+    const M = s("path", { class: "rr-cut" }), B = s("path", { class: "rr-line rr-edge" }), D = f.layer(), R = f.layer(); f.g.insertBefore(M, D); f.g.insertBefore(B, D); f.clip(M, B);
+    const read = readout(host, tx(["penguins that hold the border", "penguins on the wrong side"], ["support vectors", "training misclassifications"]));
+    function draw() {
+      const n = P.x.length, sd = a => { const m = mean(a); return [m, Math.sqrt(sum(a.map(v => (v - m) ** 2)) / (a.length - 1))]; }, [mx, sx] = sd(P.x), [my, sy] = sd(P.y);
+      const u = P.x.map(v => (v - mx) / sx), w = P.y.map(v => (v - my) / sy), y = P.c.map(c => c ? -1 : 1), g = 10 ** lg, C = 10 ** lc;
+      const k = kern === "rbf" ? (a, b, i) => Math.exp(-g * ((a - u[i]) ** 2 + (b - w[i]) ** 2)) : (a, b, i) => a * u[i] + b * w[i];
+      const K = u.map((_, i) => Float64Array.from(u, (_, j) => k(u[j], w[j], i))), { a, rho } = smo(K, y, C), sv = range(n).filter(i => a[i] > 0);
+      const dec = (p, q) => { let t = rho; for (const i of sv) t += a[i] * y[i] * k(p, q, i); return t; };
+      const V = new Float64Array(f.nx * f.ny); f.gy.forEach((q, j) => f.gx.forEach((p, i) => { V[j * f.nx + i] = dec((p - mx) / sx, (q - my) / sy); }));
+      f.paint((i, j) => { const q = 0.5 + 0.5 * clamp(V[j * f.nx + i], -1, 1); return [q, 1 - q]; });
+      B.setAttribute("d", contour(f, V, 0)); M.setAttribute("d", contour(f, V, 1) + contour(f, V, -1));
+      classDots(f, D, P); R.replaceChildren(...sv.map(i => s("circle", { cx: f.X(P.x[i]), cy: f.Y(P.y[i]), r: 5.5, class: "rr-sv" })));
+      read(sv.length + " of " + n, range(n).filter(i => (dec(u[i], w[i]) > 0) !== (y[i] > 0)).length);
+    }
+    const c = bar(host);
+    choose(c, tx("Shape of the border", "Kernel"), [["rbf", tx("Curved", "Gaussian kernel")], ["linear", tx("Straight", "Linear kernel")]], kern, v => { kern = v; draw(); });
+    slider(c, tx("Price of a mistake", "Cost C ="), { min: -2, max: 3, step: 0.25, value: lc, show: v => isTech() ? sig3(10 ** v) : v < -0.75 ? "low" : v < 1.25 ? "medium" : "high" }, v => { lc = v; draw(); });
+    slider(c, tx("Bendiness", "Kernel parameter \u03b3 ="), { min: -2, max: 2, step: 0.1, value: lg, show: v => isTech() ? sig3(10 ** v) : v < -0.9 ? "stiff" : v < 0.6 ? "medium" : "very bendy" }, v => { lg = v; if (kern === "rbf") draw(); });
+    choose(c, "Penguin to add", d.lv.map((t, i) => [i, "Add " + t]), 0, v => { brush = v; });
+    const reset = () => { P = { x: d.x.slice(), y: d.y.slice(), c: d.c.slice() }; draw(); }; button(c, tx("Start over", "Reset"), reset);
+    f.svg.style.cursor = "crosshair";
+    f.svg.addEventListener("click", e => { const [a, b] = f.at(e); if (a < f.m.l || a > f.W - f.m.r || b < f.m.t || b > f.H - f.m.b) return; P.x.push(f.ix(a)); P.y.push(f.iy(b)); P.c.push(brush); draw(); });
+    legend(host, [["rr-c1", d.lv[0]], ["rr-c2", d.lv[1]], ["rr-sv-key", tx("holds the border", "support vector")]]); reset();
+  };
+
+  // ---- neural network: one hidden layer, trained in the page by L-BFGS as mlp() does ----
+  WIDGETS.mlp = function (host, d) {
+    const ord = range(d.x.length), tr = ord.filter(i => i % 2 === 0), te = ord.filter(i => i % 2), T = 200, at = (ix, a) => ix.map(i => a[i]);
+    const mx = mean(d.x), sx = Math.sqrt(mean(d.x.map(v => (v - mx) ** 2))), my = mean(at(tr, d.y)), sy = Math.sqrt(mean(at(tr, d.y).map(v => (v - my) ** 2)));
+    const u = at(tr, d.x).map(v => (v - mx) / sx), t = at(tr, d.y).map(v => (v - my) / sy), ut = at(te, d.x).map(v => (v - mx) / sx), yt = at(te, d.y), n = u.length;
+    const gx = range(161).map(i => i * 0.375), gz = gx.map(v => (v - mx) / sx); let H = 10, la = -4, act = "relu", seed = 1, k = T, run, parts = true;
+    const f = frame(host, { x: [0, 60], y: [-145, 90], xl: d.xl, yl: d.yl, label: "Motorcycle crash data with the curve of a small neural network." });
+    const U = f.layer("rr-bumps"); dots(f, f.layer(), at(te, d.x), at(te, d.y), "rr-dot rr-open"); dots(f, f.layer(), at(tr, d.x), at(tr, d.y));
+    const line = s("path", { class: "rr-line rr-s1" }); f.g.append(line); f.clip(U, line);
+    const read = readout(host, tx(["error on the points it learns from (g)", "error on the points held back (g)", "numbers it has learned"], ["training root mean squared error (g)", "held-out root mean squared error (g)", "parameters"]));
+    const sig = z => act === "relu" ? Math.max(z, 0) : Math.tanh(z), dsig = (z, a) => act === "relu" ? +(z > 0) : 1 - a * a;
+    // parameters: H weights in, H biases, H weights out, one bias
+    const out = (w, z) => { let o = w[3 * H]; for (let j = 0; j < H; j++) o += w[2 * H + j] * sig(w[j] * z + w[H + j]); return o; };
+    function obj(w, g) {
+      const al = 10 ** la; let v = 0; if (g) g.fill(0);
+      for (let i = 0; i < n; i++) {
+        const e = out(w, u[i]) - t[i]; v += e * e / 2; if (!g) continue; g[3 * H] += e;
+        for (let j = 0; j < H; j++) { const z = w[j] * u[i] + w[H + j], a = sig(z), b = e * w[2 * H + j] * dsig(z, a); g[j] += b * u[i]; g[H + j] += b; g[2 * H + j] += e * a; }
+      }
+      for (let j = 0; j < 3 * H; j++) { if (j >= H && j < 2 * H) continue; v += al / 2 * w[j] * w[j]; if (g) g[j] += al * w[j]; }
+      if (g) for (let j = 0; j < g.length; j++) g[j] /= n;
+      return v / n;
+    }
+    function train() {
+      const r = rng(100 + seed), m = 3 * H + 1, lim = Math.sqrt(6 / (1 + H)), dot = (a, b) => { let v = 0; for (let i = 0; i < m; i++) v += a[i] * b[i]; return v; };
+      let w = Float64Array.from(range(m), () => lim * (2 * r() - 1)), g = new Float64Array(m), v = obj(w, g), mem = []; run = [w];
+      for (let it = 0; it < T; it++) {
+        const q = g.slice(), al = []; for (let i = mem.length - 1; i >= 0; i--) { const p = mem[i]; al[i] = dot(p.s, q) / p.sy; for (let j = 0; j < m; j++) q[j] -= al[i] * p.y[j]; }
+        if (mem.length) { const p = mem[mem.length - 1], c = p.sy / dot(p.y, p.y); for (let j = 0; j < m; j++) q[j] *= c; }
+        mem.forEach((p, i) => { const b = dot(p.y, q) / p.sy; for (let j = 0; j < m; j++) q[j] += (al[i] - b) * p.s[j]; });
+        const gd = -dot(g, q); let st = mem.length ? 1 : Math.min(1, 1 / Math.sqrt(dot(g, g))), w2, v2, ok = false;
+        for (let b = 0; b < 30 && !ok; b++) { w2 = w.map((a, j) => a - st * q[j]); v2 = obj(w2); ok = v2 <= v + 1e-4 * st * gd; if (!ok) st /= 2; }
+        if (!ok) { while (run.length <= T) run.push(w); break; }
+        const g2 = new Float64Array(m); obj(w2, g2); const S = w2.map((a, j) => a - w[j]), Y = g2.map((a, j) => a - g[j]), c = dot(S, Y);
+        if (c > 1e-10 * dot(Y, Y)) { mem.push({ s: S, y: Y, sy: c }); if (mem.length > 10) mem.shift(); }
+        w = w2; g = g2; v = v2; run.push(w);
+      }
+      draw(k);
+    }
+    const rmse = (w, z, y) => Math.sqrt(mean(z.map((a, i) => (my + sy * out(w, a) - y[i]) ** 2)));
+    function draw(q) {
+      k = q; const w = run[k]; line.setAttribute("d", f.path(gx, gz.map(z => clamp(my + sy * out(w, z), -400, 400))));
+      U.replaceChildren(...(parts ? range(H).map(j => s("path", { d: f.path(gx, gz.map(z => clamp(my + sy * w[2 * H + j] * sig(w[j] * z + w[H + j]), -400, 400))) })) : []));
+      read(fmt(rmse(w, u, at(tr, d.y)), 1), fmt(rmse(w, ut, yt), 1), 3 * H + 1);
+    }
+    const c = bar(host), sl = slider(c, tx("Training steps", "L-BFGS iterations"), { min: 0, max: T, value: k }, draw); player(c, sl, T, draw, 50);
+    slider(c, tx("Units", "Hidden units H ="), { min: 1, max: 40, value: H }, v => { H = v; train(); });
+    slider(c, tx("Penalty", "Penalty \u03b1 ="), { min: -4, max: 1, step: 0.25, value: la, show: v => isTech() ? sig3(10 ** v) : v < -2.5 ? "light" : v < -0.5 ? "medium" : "heavy" }, v => { la = v; train(); });
+    choose(c, tx("Shape of a unit", "Activation"), [["relu", tx("Hinges", "ReLU")], ["tanh", tx("S-curves", "tanh")]], act, v => { act = v; train(); });
+    button(c, tx("New random start", "New starting weights"), () => { seed++; train(); });
+    button(c, tx("Hide the units", "Hide the unit contributions"), e => { parts = !parts; e.target.textContent = parts ? tx("Hide the units", "Hide the unit contributions") : tx("Show the units", "Show the unit contributions"); draw(k); });
+    train();
+  };
+
   // curves computed in R, one per slider step
   WIDGETS.hal = function (host, d) {
     let m = "1", k = d.s1.best;
@@ -613,7 +724,7 @@
     ols: "ordinary least squares", logreg: "logistic regression", ridge: "ridge regression", lasso: "least absolute shrinkage and selection operator", enet: "elastic net",
     ares: "multivariate adaptive regression splines", krls: "kernel regularized least squares", bgam: "boosted generalised additive model", hal: "highly adaptive lasso",
     cart: "classification tree", frf: "random forest", survival_frf: "random survival forest", boosted_trees: "gradient-boosted symmetric trees", bart: "Bayesian additive regression trees",
-    ferns: "random ferns", lda: "linear discriminant analysis", qda: "quadratic discriminant analysis", plda: "penalised linear discriminant analysis", meep: "stacked ensemble"
+    svm: "support vector machine", mlp: "multilayer perceptron", ferns: "random ferns", lda: "linear discriminant analysis", qda: "quadratic discriminant analysis", plda: "penalised linear discriminant analysis", meep: "stacked ensemble"
   };
   WIDGETS.fields = function (host, d) {
     const c = bar(host), sel = h("select", { "aria-label": "Field", class: "rr-find", onchange: () => draw(+sel.value) }); d.sets.forEach((q, i) => sel.append(h("option", { value: i, text: q.field })));

@@ -31,7 +31,7 @@
 
     <a class="navbar-brand me-2" href="index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9116</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9117</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -53,6 +53,8 @@
     <li><h6 class="dropdown-header" data-toc-skip>Curves</h6></li>
     <li><a class="dropdown-item" href="articles/learners/ares.html">ares(): MARS</a></li>
     <li><a class="dropdown-item" href="articles/learners/krls.html">krls(): kernel regression</a></li>
+    <li><a class="dropdown-item" href="articles/learners/svm.html">svm(): support vector machine</a></li>
+    <li><a class="dropdown-item" href="articles/learners/mlp.html">mlp(): neural network</a></li>
     <li><a class="dropdown-item" href="articles/learners/bgam.html">bgam(): boosted GAM</a></li>
     <li><a class="dropdown-item" href="articles/learners/hal.html">hal(): highly adaptive lasso</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -138,7 +140,7 @@
 <li>
 <strong><code><a href="reference/lda.html">lda()</a></code></strong>, <strong><code><a href="reference/qda.html">qda()</a></code></strong> – Linear and quadratic discriminant analysis.</li>
 </ul>
-<p>Plus <strong><code><a href="reference/meep.html">meep()</a></code></strong> – a cross-fitted, stacked ensemble of these built-in algorithms and optionally external learners (<code>ranger</code> random forests and <code>dbarts</code> BART), built for Double Machine Learning and causal-forest nuisance estimation.</p>
+<p>Plus <strong><code><a href="reference/meep.html">meep()</a></code></strong> – a cross-fitted, stacked ensemble of these built-in algorithms, built for Double Machine Learning and causal-forest nuisance estimation.</p>
 <div class="section level2">
 <h2 id="package-design">Package design<a class="anchor" aria-label="anchor" href="#package-design"></a>
 </h2>
@@ -167,7 +169,9 @@
 </h2>
 <details name="speed" open><summary><b>One thread</b>
 </summary><br><img src="reference/figures/README-speed.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on one thread. The reference takes 1.8 to 30 times longer." width="100%"></details><details name="speed"><summary><b>Eight threads</b> (click to show)
-</summary><br><img src="reference/figures/README-speed-threads.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on up to eight threads. The reference takes 2.1 to 96 times longer." width="100%"></details><p><img src="reference/figures/README-accuracy.png" alt="Difference in test error between each roadrunner learner and its reference package, for classification and regression. roadrunner's error is lower or within 2% in all 28 comparisons." width="100%"></p>
+</summary><br><img src="reference/figures/README-speed-threads.png" alt="A race: when each roadrunner learner crosses the finish line, bars show how far its reference package has got, for classification and regression on up to eight threads. The reference takes 2.1 to 96 times longer." width="100%"></details><div>
+<img src="reference/figures/README-accuracy.png" alt="Difference in test error between each roadrunner learner and its reference package, for classification and regression. roadrunner's error is lower or within 2% in all 28 comparisons." width="100%">
+</div>
 <p>Each learner against the package it is usually compared with, on the same simulated data: one classification and one regression task, where the learner and its reference do both. In the table each cell is roadrunner / reference, and accuracy is measured on held-out rows.</p>
 <table style="width:100%;" class="table">
 <colgroup>
@@ -691,7 +695,7 @@
 <h3 id="causal-ensembles-via-meep">Causal ensembles via <code>meep()</code>
 <a class="anchor" aria-label="anchor" href="#causal-ensembles-via-meep"></a>
 </h3>
-<p><code><a href="reference/meep.html">meep()</a></code> cross-fits an ensemble of base learners and returns out-of-fold predictions designed to drop into Double Machine Learning (<code>DoubleML</code>) or causal forest (<code>grf</code>) implementations. The default learners are <code><a href="reference/ares.html">ares()</a></code>, <code><a href="reference/krls.html">krls()</a></code>, <code><a href="reference/ols.html">ols()</a></code>, <code><a href="reference/logreg.html">logreg()</a></code>, and <code><a href="reference/plda.html">plda()</a></code>, chosen automatically per nuisance by family: regression nuisances use <code>ares</code>/<code>krls</code>/<code>ols</code>, classification nuisances use <code>ares</code>/<code>krls</code>/<code>logreg</code>/<code>plda</code>. By default the cross-fitted propensity is isotonically calibrated (van der Laan et al. 2023) for more reliable DML/AIPW inference; disable with <code>calibrate = "none"</code>. <code>learners</code> also accepts <code>"frf"</code>, <code>"bart"</code>, <code>"boosted_trees"</code>, <code>"enet"</code>, <code>"lasso"</code>, <code>"ridge"</code> and <code>"tabpfn"</code> by name (<code>"lasso"</code> and <code>"ridge"</code> are <code>enet</code> with <code>alpha</code> fixed at 1 and 0, so one stack can hold both; <code>enet</code>, <code>lasso</code> and <code>ridge</code> serve continuous and binary nuisances) (<code>"tabpfn"</code> needs the optional <code>tabpfn</code> package and a Python environment). <code><a href="reference/meep_learners.html">meep_learners()</a></code> lists what each can take: missing values, factors, weights, families. <code>bart</code> takes missing values natively through <code><a href="reference/meep.html">meep()</a></code> and one-hot expands factors unless <code>bart_args = list(encoding = "native")</code>.</p>
+<p><code><a href="reference/meep.html">meep()</a></code> cross-fits an ensemble of base learners and returns out-of-fold predictions designed to drop into Double Machine Learning (<code>DoubleML</code>) or causal forest (<code>grf</code>) implementations. The default learners are <code><a href="reference/enet.html">enet()</a></code>, <code><a href="reference/ares.html">ares()</a></code>, <code><a href="reference/bgam.html">bgam()</a></code>, <code><a href="reference/frf.html">frf()</a></code> and <code><a href="reference/boosted_trees.html">boosted_trees()</a></code>, for continuous and binary nuisances alike. On <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench/meep_defaults" class="external-link">72 test runs</a> the earlier default (<code>ares</code>, <code>krls</code>, <code>ols</code>, <code>logreg</code>, <code>plda</code>) had about 7% more held-out error (95% interval 0 to 14%). By default the cross-fitted propensity is isotonically calibrated (van der Laan et al. 2023) for more reliable DML/AIPW inference; disable with <code>calibrate = "none"</code>. <code>learners</code> takes every algorithm in the package by name: also <code>"krls"</code>, <code>"ols"</code>, <code>"logreg"</code>, <code>"plda"</code>, <code>"bart"</code>, <code>"mlp"</code>, <code>"svm"</code>, <code>"hal"</code>, <code>"lasso"</code>, <code>"ridge"</code>, <code>"lda"</code>, <code>"qda"</code>, <code>"cart"</code> and <code>"ferns"</code>, plus <code>"tabpfn"</code>, the one outside learner, which needs the optional <code>tabpfn</code> package and a Python environment. <code>"lasso"</code> and <code>"ridge"</code> are <code>enet</code> with <code>alpha</code> fixed at 1 and 0, so one stack can hold both. <code><a href="reference/meep_learners.html">meep_learners()</a></code> lists what each can take: missing values, factors, weights, families. <code>bart</code> takes missing values natively through <code><a href="reference/meep.html">meep()</a></code> and one-hot expands factors unless <code>bart_args = list(encoding = "native")</code>.</p>
 <div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1995</span><span class="op">)</span></span>
 <span><span class="va">n</span> <span class="op">&lt;-</span> <span class="fl">800</span></span>
@@ -723,12 +727,12 @@
 <span>  meep_oof_r2 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fu">r2</span><span class="op">(</span><span class="va">m</span><span class="op">$</span><span class="va">y_hat_oof</span>, <span class="va">Y</span><span class="op">)</span>,  <span class="fu">r2</span><span class="op">(</span><span class="va">m</span><span class="op">$</span><span class="va">d_hat_oof</span>, <span class="va">D</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="co">#&gt;  nuisance grf_oob_r2 meep_oof_r2</span></span>
-<span><span class="co">#&gt;    E[Y|X]      0.179       0.203</span></span>
-<span><span class="co">#&gt;    E[D|X]      0.162       0.199</span></span></code></pre></div>
-<p>Add random-forest and BART learners to the stack with <code>extra.learners</code> (the external packages stay optional – you install them yourself), and use <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for a quick read on each learner and the stack – ROC curves for binary nuisances, OOF R-squared and observed-vs-predicted for continuous ones:</p>
+<span><span class="co">#&gt;    E[Y|X]      0.179       0.214</span></span>
+<span><span class="co">#&gt;    E[D|X]      0.162       0.202</span></span></code></pre></div>
+<p>Name the learners yourself to change the stack (here the default plus BART), and use <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for a quick read on each learner and the stack – ROC curves for binary nuisances, OOF R-squared and observed-vs-predicted for continuous ones:</p>
 <div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">m2</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/meep.html">meep</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">Y</span>, treatment <span class="op">=</span> <span class="va">D</span>, folds <span class="op">=</span> <span class="fl">5</span>, seed <span class="op">=</span> <span class="fl">1995</span>,</span>
-<span>           extra.learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"forest"</span>, <span class="st">"BART"</span><span class="op">)</span><span class="op">)</span>   <span class="co"># ranger + dbarts</span></span>
+<span>           learners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"enet"</span>, <span class="st">"ares"</span>, <span class="st">"bgam"</span>, <span class="st">"frf"</span>, <span class="st">"boosted_trees"</span>, <span class="st">"bart"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">m2</span><span class="op">)</span></span></code></pre></div>
 <div class="float">
 <img src="reference/figures/meep-plot.png" alt="meep() diagnostics: per-learner and stacked out-of-fold fit for each nuisance."><div class="figcaption">meep() diagnostics: per-learner and stacked out-of-fold fit for each nuisance.</div>

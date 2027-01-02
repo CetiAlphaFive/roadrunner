@@ -47,6 +47,7 @@ those set in the linked test files.
 | [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md) | `rpart` | [Same tree](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-cart-rpart.R) |
 | [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | `glmnet` | [Same penalty chosen, same predictions](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-enet-parity.R) |
 | [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md) | `KRLS` | [Same fit and marginal effects](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-krls.R) |
+| [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md) | `e1071` | [Same border and same classes](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-svm.R) |
 | [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md) | `mboost` | [Same steps and same fit, with matching settings](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-bug-051-bgam-weighted-df.R) |
 | [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md) | `penalizedLDA` | [Same discriminant directions](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-plda-parity.R) |
 | [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md) | `rFerns` | [Same scores, once both use the same random draws](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-ferns-parity.R) |
@@ -60,33 +61,41 @@ those set in the linked test files.
 | [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md) | `rpart` | [Identical splits and node counts; probabilities: 1e-12](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-cart-rpart.R) |
 | [`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md) | `glmnet` | [Same selected \lambda; predicted probabilities: 1e-6](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-enet-parity.R) |
 | [`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md) | `KRLS` | [Fit at given \sigma, \lambda: 1e-9; marginal effects: 1e-8](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-krls.R) |
+| [`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md) | `e1071` | [Two classes: decision values 1e-4, same support vectors and classes](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-svm.R) |
 | [`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md) | `mboost` | [Identical selection path, linear predictor 1e-6, under `mboost`’s trace(S) definition of df](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-bug-051-bgam-weighted-df.R) |
 | [`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md) | `penalizedLDA` | [Discriminant vectors: 1e-4 (first), 1e-3 (two vectors)](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-plda-parity.R) |
 | [`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md) | `rFerns` | [Scores given the same partition and bag: 1e-12](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-ferns-parity.R) |
 | [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md) | `CatBoost` | [Predictions without random parts: 1e-5](https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-boosted-trees.R) |
 
 [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md),
-[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
-and
+[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md),
 [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
+and
+[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
 can’t match digit for digit, because they make random draws or small
 choices of their own. For those, and for most of the others too, we
-compare errors on real data. Over 22,262 comparisons, roadrunner’s error
-was lower by more than 5% in 17%, higher by more than 5% in 9%, and
+compare errors on real data. Over 26,792 comparisons, roadrunner’s error
+was lower by more than 5% in 16%, higher by more than 5% in 8%, and
 about the same in the rest. Each learner’s page shows every dataset,
 including the ones we lose.
 
 [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md),
-[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
-and
+[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md),
 [`bart()`](https://cetialphafive.github.io/roadrunner/reference/bart.md)
-differ from `earth`, `ranger` and `dbarts` by random streams or search
-rules, so they are compared by predictive error. Over 22,262 learner and
-dataset pairs (14 learners), out-of-sample error was lower than the
-reference’s by more than 5% in 17%, higher by more than 5% in 9%, and
-within 5% otherwise. These results are for version 0.0.0.9101, after
-faults found on the same datasets had been fixed, so they are not an
-independent evaluation. Each learner’s page plots every pair.
+and
+[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md)
+differ from `earth`, `ranger`, `dbarts` and `nnet` by random streams,
+search rules or starting weights, so they are compared by predictive
+error. Over 26,792 learner and dataset pairs (16 learners),
+out-of-sample error was lower than the reference’s by more than 5% in
+16%, higher by more than 5% in 8%, and within 5% otherwise. These
+results are for version 0.0.0.9101
+([`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md)
+and
+[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md):
+0.0.0.9115), after faults found on the same datasets had been fixed, so
+they are not an independent evaluation. Each learner’s page plots every
+pair.
 
 ## We prove the maths
 

@@ -59,10 +59,8 @@ with thin, base-R-style interfaces. For the moment, sixteen algorithms:
 
 Plus
 **[`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md)**
-– a cross-fitted, stacked ensemble of these built-in algorithms and
-optionally external learners (`ranger` random forests and `dbarts`
-BART), built for Double Machine Learning and causal-forest nuisance
-estimation.
+– a cross-fitted, stacked ensemble of these built-in algorithms, built
+for Double Machine Learning and causal-forest nuisance estimation.
 
 ## Package design
 
@@ -570,22 +568,25 @@ Methods: `"grid"`, `"random"`, `"sobol"`, `"tpe"`, `"gp"` (default),
 cross-fits an ensemble of base learners and returns out-of-fold
 predictions designed to drop into Double Machine Learning (`DoubleML`)
 or causal forest (`grf`) implementations. The default learners are
+[`enet()`](https://cetialphafive.github.io/roadrunner/reference/enet.md),
 [`ares()`](https://cetialphafive.github.io/roadrunner/reference/ares.md),
-[`krls()`](https://cetialphafive.github.io/roadrunner/reference/krls.md),
-[`ols()`](https://cetialphafive.github.io/roadrunner/reference/ols.md),
-[`logreg()`](https://cetialphafive.github.io/roadrunner/reference/logreg.md),
+[`bgam()`](https://cetialphafive.github.io/roadrunner/reference/bgam.md),
+[`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md)
 and
-[`plda()`](https://cetialphafive.github.io/roadrunner/reference/plda.md),
-chosen automatically per nuisance by family: regression nuisances use
-`ares`/`krls`/`ols`, classification nuisances use
-`ares`/`krls`/`logreg`/`plda`. By default the cross-fitted propensity is
-isotonically calibrated (van der Laan et al. 2023) for more reliable
-DML/AIPW inference; disable with `calibrate = "none"`. `learners` also
-accepts `"frf"`, `"bart"`, `"boosted_trees"`, `"enet"`, `"lasso"`,
-`"ridge"` and `"tabpfn"` by name (`"lasso"` and `"ridge"` are `enet`
-with `alpha` fixed at 1 and 0, so one stack can hold both; `enet`,
-`lasso` and `ridge` serve continuous and binary nuisances) (`"tabpfn"`
-needs the optional `tabpfn` package and a Python environment).
+[`boosted_trees()`](https://cetialphafive.github.io/roadrunner/reference/boosted_trees.md),
+for continuous and binary nuisances alike. On [72 test
+runs](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/bench/meep_defaults)
+the earlier default (`ares`, `krls`, `ols`, `logreg`, `plda`) had about
+7% more held-out error (95% interval 0 to 14%). By default the
+cross-fitted propensity is isotonically calibrated (van der Laan et
+al. 2023) for more reliable DML/AIPW inference; disable with
+`calibrate = "none"`. `learners` takes every algorithm in the package by
+name: also `"krls"`, `"ols"`, `"logreg"`, `"plda"`, `"bart"`, `"mlp"`,
+`"svm"`, `"hal"`, `"lasso"`, `"ridge"`, `"lda"`, `"qda"`, `"cart"` and
+`"ferns"`, plus `"tabpfn"`, the one outside learner, which needs the
+optional `tabpfn` package and a Python environment. `"lasso"` and
+`"ridge"` are `enet` with `alpha` fixed at 1 and 0, so one stack can
+hold both.
 [`meep_learners()`](https://cetialphafive.github.io/roadrunner/reference/meep_learners.md)
 lists what each can take: missing values, factors, weights, families.
 `bart` takes missing values natively through
@@ -637,20 +638,19 @@ data.frame(
   meep_oof_r2 = c(r2(m$y_hat_oof, Y),  r2(m$d_hat_oof, D))
 )
 #>  nuisance grf_oob_r2 meep_oof_r2
-#>    E[Y|X]      0.179       0.203
-#>    E[D|X]      0.162       0.199
+#>    E[Y|X]      0.179       0.214
+#>    E[D|X]      0.162       0.202
 ```
 
-Add random-forest and BART learners to the stack with `extra.learners`
-(the external packages stay optional – you install them yourself), and
-use [`plot()`](https://rdrr.io/r/graphics/plot.default.html) for a quick
-read on each learner and the stack – ROC curves for binary nuisances,
-OOF R-squared and observed-vs-predicted for continuous ones:
+Name the learners yourself to change the stack (here the default plus
+BART), and use [`plot()`](https://rdrr.io/r/graphics/plot.default.html)
+for a quick read on each learner and the stack – ROC curves for binary
+nuisances, OOF R-squared and observed-vs-predicted for continuous ones:
 
 ``` r
 
 m2 <- meep(X, Y, treatment = D, folds = 5, seed = 1995,
-           extra.learners = c("forest", "BART"))   # ranger + dbarts
+           learners = c("enet", "ares", "bgam", "frf", "boosted_trees", "bart"))
 plot(m2)
 ```
 

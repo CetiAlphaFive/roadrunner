@@ -12,7 +12,7 @@ Select a field. Learners are ordered by average test performance.
 
 ## What to take from it
 
-- **No learner wins everywhere.** 16 of the 18 learners are best, or
+- **No learner wins everywhere.** 17 of the 20 learners are best, or
   tied for best, on at least one dataset.
 - **Simple models often hold up.**
   [`lasso()`](https://cetialphafive.github.io/roadrunner/reference/lasso.md),
@@ -26,7 +26,7 @@ Select a field. Learners are ordered by average test performance.
 - **Some outcomes are hard.** On 5 datasets no learner did more than 5%
   better than guessing.
 
-- **No uniformly best learner.** 16 of the 18 learners attain the lowest
+- **No uniformly best learner.** 17 of the 20 learners attain the lowest
   mean test error, ties included, on at least one dataset.
 - **Linear models are competitive.** The least absolute shrinkage and
   selection operator,
@@ -59,15 +59,18 @@ A learner is missing where it does not apply, such as
 [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
 for numeric outcomes, where a class had too few rows or the columns
 overlapped too much for it, or where one fit took over a minute on one
-thread or ran out of memory (5 GB). Made with roadrunner 0.0.0.9116; the
-code is in
+thread or ran out of memory (5 GB). Made with roadrunner 0.0.0.9115
+([`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md):
+0.0.0.9116); the code is in
 [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
 
 Learners are absent where they do not apply
 ([`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md)
 for numeric responses), where a class was too small or a covariance
 singular, or where a fit exceeded one minute on one thread or 5 GB of
-memory. Made with roadrunner 0.0.0.9116; the code is in
+memory. Made with roadrunner 0.0.0.9115
+([`meep()`](https://cetialphafive.github.io/roadrunner/reference/meep.md):
+0.0.0.9116); the code is in
 [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
 
 Each learner’s own page compares it with the package people usually use,

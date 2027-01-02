@@ -18,22 +18,24 @@ one learner and dataset; select one to replay its search.
 ## What came out
 
 We took 60 real datasets and fitted each learner twice, once as it comes
-and once tuned. That made 444 pairs.
+and once tuned. That made 564 pairs.
 
-- **Better, 168 times.** The error on new rows fell by more than 5%.
-- **About the same, 253 times.** The defaults were already good.
-- **Worse, 23 times.** The settings that looked best in the search did
+- **Better, 252 times.** The error on new rows fell by more than 5%.
+- **About the same, 280 times.** The defaults were already good.
+- **Worse, 32 times.** The settings that looked best in the search did
   worse on new rows.
 
-Trouble comes mostly with little data: 70% of the bad cases had 500 rows
-or fewer to learn from, against 45% of all pairs.
+Trouble comes mostly with little data: 66% of the bad cases had 500 rows
+or fewer to learn from, against 46% of all pairs.
 
-Of 444 learner and dataset pairs, held-out error fell by more than 5% in
-168, rose by more than 5% in 23, and changed by less in 253. The
-geometric mean of the error ratio is 0.86.
+Of 564 learner and dataset pairs, held-out error fell by more than 5% in
+252, rose by more than 5% in 32, and changed by less in 280. The
+geometric mean of the error ratio is 0.77.
 
 | Learner | Datasets | Better | Worse | Error ratio | Search |
 |:---|---:|---:|---:|---:|---:|
+| [`mlp()`](https://cetialphafive.github.io/roadrunner/articles/learners/mlp.md) | 60 | 54 | 2 | 0.51 | 7.5 s |
+| [`svm()`](https://cetialphafive.github.io/roadrunner/articles/learners/svm.md) | 60 | 30 | 7 | 0.95 | 0.8 s |
 | [`enet()`](https://cetialphafive.github.io/roadrunner/articles/learners/enet.md) | 60 | 29 | 2 | 0.95 | 0.8 s |
 | [`boosted_trees()`](https://cetialphafive.github.io/roadrunner/articles/learners/boosted_trees.md) | 50 | 24 | 5 | 0.95 | 6.8 s |
 | [`ares()`](https://cetialphafive.github.io/roadrunner/articles/learners/ares.md) | 50 | 20 | 8 | 0.98 | 0.2 s |
@@ -51,7 +53,7 @@ processor core.
 
 Medians of the ratio and of the search time on one thread. With one
 split per dataset and no standard errors, small differences between
-learners should not be interpreted. Of the 23 clear losses, 16 had at
+learners should not be interpreted. Of the 32 clear losses, 21 had at
 most 500 training rows.
 
 ## Try it
@@ -129,7 +131,9 @@ classes it is the log loss, the Brier score for
 and
 [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md),
 and the misclassification rate for
-[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md).
+[`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)
+and
+[`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md).
 
 **Proposals.** The defaults come first, then a space-filling design, ten
 trials in all. From then on L has a Gaussian process prior with a Matérn
@@ -192,10 +196,15 @@ the Brier score
 ([`frf()`](https://cetialphafive.github.io/roadrunner/reference/frf.md),
 [`cart()`](https://cetialphafive.github.io/roadrunner/reference/cart.md))
 or the misclassification rate
-([`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md)).
+([`ferns()`](https://cetialphafive.github.io/roadrunner/reference/ferns.md),
+[`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md)).
 Learners are absent where they do not apply.
 
-Made with roadrunner 0.0.0.9116; the code is in
+Made with roadrunner 0.0.0.9109
+([`svm()`](https://cetialphafive.github.io/roadrunner/reference/svm.md)
+and
+[`mlp()`](https://cetialphafive.github.io/roadrunner/reference/mlp.md):
+0.0.0.9115); the code is in
 [`dev/site`](https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site).
 
 ## Sources

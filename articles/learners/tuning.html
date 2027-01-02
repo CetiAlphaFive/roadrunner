@@ -33,7 +33,7 @@
 
     <a class="navbar-brand me-2" href="../../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9116</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9117</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -55,6 +55,8 @@
     <li><h6 class="dropdown-header" data-toc-skip>Curves</h6></li>
     <li><a class="dropdown-item" href="../../articles/learners/ares.html">ares(): MARS</a></li>
     <li><a class="dropdown-item" href="../../articles/learners/krls.html">krls(): kernel regression</a></li>
+    <li><a class="dropdown-item" href="../../articles/learners/svm.html">svm(): support vector machine</a></li>
+    <li><a class="dropdown-item" href="../../articles/learners/mlp.html">mlp(): neural network</a></li>
     <li><a class="dropdown-item" href="../../articles/learners/bgam.html">bgam(): boosted GAM</a></li>
     <li><a class="dropdown-item" href="../../articles/learners/hal.html">hal(): highly adaptive lasso</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -124,25 +126,25 @@
 </h2>
 <div class="plain">
 <p>We took 60 real datasets and fitted each learner twice, once as it
-comes and once tuned. That made 444 pairs.</p>
+comes and once tuned. That made 564 pairs.</p>
 <ul>
 <li>
-<strong>Better, 168 times.</strong> The error on new rows fell by
+<strong>Better, 252 times.</strong> The error on new rows fell by
 more than 5%.</li>
 <li>
-<strong>About the same, 253 times.</strong> The defaults were
+<strong>About the same, 280 times.</strong> The defaults were
 already good.</li>
 <li>
-<strong>Worse, 23 times.</strong> The settings that looked best in
+<strong>Worse, 32 times.</strong> The settings that looked best in
 the search did worse on new rows.</li>
 </ul>
-<p>Trouble comes mostly with little data: 70% of the bad cases had 500
-rows or fewer to learn from, against 45% of all pairs.</p>
+<p>Trouble comes mostly with little data: 66% of the bad cases had 500
+rows or fewer to learn from, against 46% of all pairs.</p>
 </div>
 <div class="tech">
-<p>Of 444 learner and dataset pairs, held-out error fell by more than 5%
-in 168, rose by more than 5% in 23, and changed by less in 253. The
-geometric mean of the error ratio is 0.86.</p>
+<p>Of 564 learner and dataset pairs, held-out error fell by more than 5%
+in 252, rose by more than 5% in 32, and changed by less in 280. The
+geometric mean of the error ratio is 0.77.</p>
 </div>
 <table class="table">
 <colgroup>
@@ -162,6 +164,22 @@ geometric mean of the error ratio is 0.86.</p>
 <th align="right">Search</th>
 </tr></thead>
 <tbody>
+<tr class="odd">
+<td align="left"><a href="mlp.html"><code>mlp()</code></a></td>
+<td align="right">60</td>
+<td align="right">54</td>
+<td align="right">2</td>
+<td align="right">0.51</td>
+<td align="right">7.5 s</td>
+</tr>
+<tr class="even">
+<td align="left"><a href="svm.html"><code>svm()</code></a></td>
+<td align="right">60</td>
+<td align="right">30</td>
+<td align="right">7</td>
+<td align="right">0.95</td>
+<td align="right">0.8 s</td>
+</tr>
 <tr class="odd">
 <td align="left"><a href="enet.html"><code>enet()</code></a></td>
 <td align="right">60</td>
@@ -252,7 +270,7 @@ processor core.</p>
 <div class="tech">
 <p>Medians of the ratio and of the search time on one thread. With one
 split per dataset and no standard errors, small differences between
-learners should not be interpreted. Of the 23 clear losses, 16 had at
+learners should not be interpreted. Of the 32 clear losses, 21 had at
 most 500 training rows.</p>
 </div>
 </div>
@@ -328,7 +346,8 @@ instead, and least-squares kernel regression its leave-one-out formula.
 The default loss <span class="math inline">\ell</span> is squared error
 for a numeric response. For classes it is the log loss, the Brier score
 for <code><a href="../../reference/frf.html">frf()</a></code> and <code><a href="../../reference/cart.html">cart()</a></code>, and the
-misclassification rate for <code><a href="../../reference/ferns.html">ferns()</a></code>.</p>
+misclassification rate for <code><a href="../../reference/ferns.html">ferns()</a></code> and
+<code><a href="../../reference/svm.html">svm()</a></code>.</p>
 <p><strong>Proposals.</strong> The defaults come first, then a
 space-filling design, ten trials in all. From then on <span class="math inline">L</span> has a Gaussian process prior with a Matérn
 5/2 kernel, one length scale per setting and a noise variance. With
@@ -382,9 +401,11 @@ task: 70% for the default fit and for the entire search, 30% for a
 single evaluation. Loss is the squared error for numeric responses; for
 classes the log loss, the Brier score (<code><a href="../../reference/frf.html">frf()</a></code>,
 <code><a href="../../reference/cart.html">cart()</a></code>) or the misclassification rate
-(<code><a href="../../reference/ferns.html">ferns()</a></code>). Learners are absent where they do not apply.</p>
+(<code><a href="../../reference/ferns.html">ferns()</a></code>, <code><a href="../../reference/svm.html">svm()</a></code>). Learners are absent where
+they do not apply.</p>
 </div>
-<p>Made with roadrunner 0.0.0.9116; the code is in <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site" class="external-link"><code>dev/site</code></a>.</p>
+<p>Made with roadrunner 0.0.0.9109 (<code><a href="../../reference/svm.html">svm()</a></code> and
+<code><a href="../../reference/mlp.html">mlp()</a></code>: 0.0.0.9115); the code is in <a href="https://github.com/CetiAlphaFive/roadrunner/tree/main/dev/site" class="external-link"><code>dev/site</code></a>.</p>
 </div>
 <div class="section level2">
 <h2 id="sources">Sources<a class="anchor" aria-label="anchor" href="#sources"></a>

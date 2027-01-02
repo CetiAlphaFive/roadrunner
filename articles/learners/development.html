@@ -33,7 +33,7 @@
 
     <a class="navbar-brand me-2" href="../../index.html">roadrunner</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9116</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9117</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -55,6 +55,8 @@
     <li><h6 class="dropdown-header" data-toc-skip>Curves</h6></li>
     <li><a class="dropdown-item" href="../../articles/learners/ares.html">ares(): MARS</a></li>
     <li><a class="dropdown-item" href="../../articles/learners/krls.html">krls(): kernel regression</a></li>
+    <li><a class="dropdown-item" href="../../articles/learners/svm.html">svm(): support vector machine</a></li>
+    <li><a class="dropdown-item" href="../../articles/learners/mlp.html">mlp(): neural network</a></li>
     <li><a class="dropdown-item" href="../../articles/learners/bgam.html">bgam(): boosted GAM</a></li>
     <li><a class="dropdown-item" href="../../articles/learners/hal.html">hal(): highly adaptive lasso</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -209,24 +211,30 @@ penalty chosen, same predictions</a></td>
 fit and marginal effects</a></td>
 </tr>
 <tr class="odd">
+<td align="left"><code><a href="../../reference/svm.html">svm()</a></code></td>
+<td align="left"><code>e1071</code></td>
+<td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-svm.R" class="external-link">Same
+border and same classes</a></td>
+</tr>
+<tr class="even">
 <td align="left"><code><a href="../../reference/bgam.html">bgam()</a></code></td>
 <td align="left"><code>mboost</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-bug-051-bgam-weighted-df.R" class="external-link">Same
 steps and same fit, with matching settings</a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td align="left"><code><a href="../../reference/plda.html">plda()</a></code></td>
 <td align="left"><code>penalizedLDA</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-plda-parity.R" class="external-link">Same
 discriminant directions</a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td align="left"><code><a href="../../reference/ferns.html">ferns()</a></code></td>
 <td align="left"><code>rFerns</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-ferns-parity.R" class="external-link">Same
 scores, once both use the same random draws</a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td align="left"><code><a href="../../reference/boosted_trees.html">boosted_trees()</a></code></td>
 <td align="left"><code>CatBoost</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-boosted-trees.R" class="external-link">Same
@@ -289,25 +297,31 @@ at given <span class="math inline">\sigma</span>, <span class="math inline">\lam
 1e-8</a></td>
 </tr>
 <tr class="odd">
+<td align="left"><code><a href="../../reference/svm.html">svm()</a></code></td>
+<td align="left"><code>e1071</code></td>
+<td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-svm.R" class="external-link">Two
+classes: decision values 1e-4, same support vectors and classes</a></td>
+</tr>
+<tr class="even">
 <td align="left"><code><a href="../../reference/bgam.html">bgam()</a></code></td>
 <td align="left"><code>mboost</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-bug-051-bgam-weighted-df.R" class="external-link">Identical
 selection path, linear predictor 1e-6, under <code>mboost</code>’s
 trace(S) definition of df</a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td align="left"><code><a href="../../reference/plda.html">plda()</a></code></td>
 <td align="left"><code>penalizedLDA</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-plda-parity.R" class="external-link">Discriminant
 vectors: 1e-4 (first), 1e-3 (two vectors)</a></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td align="left"><code><a href="../../reference/ferns.html">ferns()</a></code></td>
 <td align="left"><code>rFerns</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-ferns-parity.R" class="external-link">Scores
 given the same partition and bag: 1e-12</a></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td align="left"><code><a href="../../reference/boosted_trees.html">boosted_trees()</a></code></td>
 <td align="left"><code>CatBoost</code></td>
 <td align="left"><a href="https://github.com/CetiAlphaFive/roadrunner/blob/main/tests/testthat/test-boosted-trees.R" class="external-link">Predictions
@@ -317,24 +331,25 @@ without random parts: 1e-5</a></td>
 </table>
 </div>
 <div class="plain">
-<p><code><a href="../../reference/ares.html">ares()</a></code>, <code><a href="../../reference/frf.html">frf()</a></code> and <code><a href="../../reference/bart.html">bart()</a></code> can’t
-match digit for digit, because they make random draws or small choices
-of their own. For those, and for most of the others too, we compare
-errors on real data. Over 22,262 comparisons, roadrunner’s error was
-lower by more than 5% in 17%, higher by more than 5% in 9%, and about
-the same in the rest. Each learner’s page shows every dataset, including
-the ones we lose.</p>
+<p><code><a href="../../reference/ares.html">ares()</a></code>, <code><a href="../../reference/frf.html">frf()</a></code>, <code><a href="../../reference/bart.html">bart()</a></code> and
+<code><a href="../../reference/mlp.html">mlp()</a></code> can’t match digit for digit, because they make random
+draws or small choices of their own. For those, and for most of the
+others too, we compare errors on real data. Over 26,792 comparisons,
+roadrunner’s error was lower by more than 5% in 16%, higher by more than
+5% in 8%, and about the same in the rest. Each learner’s page shows
+every dataset, including the ones we lose.</p>
 </div>
 <div class="tech">
-<p><code><a href="../../reference/ares.html">ares()</a></code>, <code><a href="../../reference/frf.html">frf()</a></code> and <code><a href="../../reference/bart.html">bart()</a></code>
-differ from <code>earth</code>, <code>ranger</code> and
-<code>dbarts</code> by random streams or search rules, so they are
-compared by predictive error. Over 22,262 learner and dataset pairs (14
-learners), out-of-sample error was lower than the reference’s by more
-than 5% in 17%, higher by more than 5% in 9%, and within 5% otherwise.
-These results are for version 0.0.0.9101, after faults found on the same
-datasets had been fixed, so they are not an independent evaluation. Each
-learner’s page plots every pair.</p>
+<p><code><a href="../../reference/ares.html">ares()</a></code>, <code><a href="../../reference/frf.html">frf()</a></code>, <code><a href="../../reference/bart.html">bart()</a></code> and
+<code><a href="../../reference/mlp.html">mlp()</a></code> differ from <code>earth</code>, <code>ranger</code>,
+<code>dbarts</code> and <code>nnet</code> by random streams, search
+rules or starting weights, so they are compared by predictive error.
+Over 26,792 learner and dataset pairs (16 learners), out-of-sample error
+was lower than the reference’s by more than 5% in 16%, higher by more
+than 5% in 8%, and within 5% otherwise. These results are for version
+0.0.0.9101 (<code><a href="../../reference/svm.html">svm()</a></code> and <code><a href="../../reference/mlp.html">mlp()</a></code>: 0.0.0.9115),
+after faults found on the same datasets had been fixed, so they are not
+an independent evaluation. Each learner’s page plots every pair.</p>
 </div>
 </div>
 <div class="section level2" data-tech="Formal verification in Lean">

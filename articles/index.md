@@ -53,6 +53,16 @@ and sources.
 
   Smooth surfaces from similarity, with marginal effects.
 
+- [Support vector machine:
+  svm()](https://cetialphafive.github.io/roadrunner/articles/learners/svm.md):
+
+  The widest possible gap between two groups.
+
+- [Neural network:
+  mlp()](https://cetialphafive.github.io/roadrunner/articles/learners/mlp.md):
+
+  Simple bends, added up and adjusted until they fit.
+
 - [Boosted GAM:
   bgam()](https://cetialphafive.github.io/roadrunner/articles/learners/bgam.md):
 

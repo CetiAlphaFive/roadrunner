@@ -18,11 +18,13 @@ articles:
   learners/lda: learners/lda.html
   learners/logreg: learners/logreg.html
   learners/meep: learners/meep.html
+  learners/mlp: learners/mlp.html
   learners/ols: learners/ols.html
   learners/overview: learners/overview.html
   learners/plda: learners/plda.html
+  learners/svm: learners/svm.html
   learners/tuning: learners/tuning.html
-last_built: 2027-01-02T03:00Z
+last_built: 2027-01-02T03:11Z
 urls:
   reference: https://cetialphafive.github.io/roadrunner/reference
   article: https://cetialphafive.github.io/roadrunner/articles
