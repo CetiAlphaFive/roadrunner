@@ -1,7 +1,7 @@
 ## Turns dev/bench/readme_bench.csv into the README's comparison table (printed as
-## markdown) and its figure (man/figures/README-speed.png): one row per learner, its fit
-## speed-up over the one reference package it is named with, classification on the left and
-## regression on the right, both at one thread. The table also has the highest thread count.
+## markdown) and its figure (man/figures/README-speed.png): a race with one lane per learner,
+## showing how far the one reference package it is named with has got, at one thread, when
+## roadrunner finishes. The table also has the highest thread count. Needs the png package.
 ##
 ## Run from the package source directory:  Rscript dev/bench/readme_table.R
 ## Environment: CSV (input), PNG (chart file), MD (table file; default stdout).
@@ -64,41 +64,59 @@ md <- c(
 if (nzchar(md_file)) writeLines(md, md_file) else writeLines(md)
 
 ## ---- figure -----------------------------------------------------------------
-## One colour where roadrunner is faster, another where it is slower; learners are ordered by
-## their average speed-up and keep the same row in both panels.
+## A race: every lane is as long as the reference package's fit, and the bar is how far it
+## has got when roadrunner finishes (roadrunner's time / its time, a linear scale). A bar that
+## ran past the finish line would be a fit where roadrunner is slower.
 if (anyDuplicated(tab[c("fitter", "regression")]))
   stop("the figure takes one classification and one regression task per learner; run readme_bench.R with TASKS=main")
-avg <- sort(tapply(log2(tab$speedup), tab$fitter, mean))
+avg <- sort(tapply(log2(tab$speedup), tab$fitter, mean))    # slowest at the bottom
 n <- length(avg)
-ink <- "#1f2328"; muted <- "#656d76"; grid <- "#e4e7eb"; fast <- "#0072B2"; slow <- "#D55E00"
-low <- min(1, tab$speedup); top <- max(tab$speedup)
-ticks <- 2^(floor(log2(low)):ceiling(log2(top)))
-xlim <- log2(c(if (low < 1) 0.85 * low else 1, 2 * top))
-panel <- function(t, main, labels) {
-  x <- log2(t$speedup[match(names(avg), t$fitter)])
-  graphics::plot(NA, xlim = xlim, ylim = c(0.4, n + 0.6), axes = FALSE, xlab = "", ylab = "", xaxs = "i", yaxs = "i")
-  graphics::mtext(main, side = 3, line = 0.6, adj = 0, at = 0, font = 2, cex = 1.05, col = ink)
-  graphics::segments(log2(ticks), 0.4, log2(ticks), n + 0.6, col = grid)
-  ok <- which(!is.na(x))
-  graphics::rect(0, ok - 0.3, x[ok], ok + 0.3, col = ifelse(x[ok] < 0, slow, fast), border = NA)
-  graphics::text(pmax(x[ok], 0), ok, paste0(" ", times(2^x[ok])), adj = c(0, 0.5), cex = 0.85, col = ink)
-  graphics::segments(0, 0.4, 0, n + 0.6, col = ink, lwd = 1.5)
-  graphics::axis(1, at = log2(ticks), labels = paste0(ifelse(ticks < 1, paste0("1/", 1 / ticks), ticks), "\u00d7"),
-                 tick = FALSE, line = -0.8, cex.axis = 0.8, col.axis = muted)
-  if (labels) {
-    fn <- sub("[()]+$", "", names(avg))
-    graphics::mtext(paste("vs", sub("[()]+$", "", ref_fun[fn])), side = 2, at = seq_len(n), las = 1, line = 10.6, adj = 0,
-                    cex = 0.82, col = muted)
-    graphics::mtext(paste0("roadrunner::", fn), side = 2, at = seq_len(n), las = 1, line = 11, cex = 0.82, col = ink)
+## colours of the hex logo; blue and orange from the skin around the bird's eye
+sage <- "#ABBB8B"; ink <- "#3B1F1F"; sand <- "#DCD2A6"
+col <- c(classification = "#2F7FB8", regression = "#E2622B")
+spd <- sapply(names(col), function(k) {
+  t <- tab[tab$regression == (k == "regression"), ]
+  t$speedup[match(names(avg), t$fitter)]
+})
+wd <- 2000; ht <- 440 + 62 * n; yl <- c(-1.6, n + 4.2)
+grDevices::png(png_file, width = wd, height = ht, res = 220, type = "cairo")
+graphics::par(mar = c(0, 0, 0, 0), bg = sage, family = "sans")
+graphics::plot(NA, xlim = c(0, 100), ylim = yl, axes = FALSE, xlab = "", ylab = "", xaxs = "i", yaxs = "i")
+x0 <- 33; end <- 80; bottom <- 0.35; top <- n + 0.65
+## the finish line sits at the right end, or further left if a reference beat roadrunner
+finish <- x0 + (end - x0) / max(1, 1.12 / min(tab$speedup) * (min(tab$speedup) < 1))
+at <- function(share) x0 + (finish - x0) * share
+graphics::rect(x0, bottom, end, top, col = sand, border = NA)
+graphics::segments(x0, 0:n + 0.5, end, col = sage, lwd = 2)
+sq <- seq(bottom, top, length.out = 45)                     # the chequered finish line
+for (m in 0:1) {
+  graphics::rect(finish + 0.75 * m, sq[-45], finish + 0.75 * (m + 1), sq[-1], border = NA,
+                 col = ifelse((1:44 + m) %% 2 == 1, "white", ink))
+}
+graphics::segments(x0, bottom, x0, top, col = ink, lwd = 3)
+for (i in seq_len(n)) {
+  two <- !anyNA(spd[i, ])
+  for (k in names(col)) if (!is.na(s <- spd[i, k])) {
+    y <- i + if (two) c(classification = 0.21, regression = -0.21)[[k]] else 0
+    graphics::rect(x0, y - 0.17, at(1 / s), y + 0.17, col = col[[k]], border = NA)
+    graphics::text(at(1 / s) + 0.7, y, times(s), adj = c(0, 0.5), cex = 0.6, font = 2, col = ink)
   }
 }
-grDevices::png(png_file, width = 2400, height = 280 + 58 * n, res = 240, type = "cairo")
-graphics::layout(matrix(1:2, nrow = 1), widths = c(20 + 15, 1.5 + 15))
-graphics::par(oma = c(1.6, 0, 0, 0), family = "sans", mar = c(1.6, 19.5, 2.2, 0.5))
-panel(tab[!tab$regression, ], "Classification", TRUE)
-graphics::par(mar = c(1.6, 0.5, 2.2, 1))
-panel(tab[tab$regression, ], "Regression", FALSE)
-graphics::mtext("How many times faster roadrunner fits, one thread (log scale)", side = 1, outer = TRUE, line = 0.4,
-                cex = 0.85, col = muted)
+bare <- sub("[()]+$", "", names(avg))
+graphics::text(14.2, seq_len(n), bare, adj = c(1, 0.5), cex = 0.8, font = 2, col = ink)
+graphics::text(15.2, seq_len(n), paste("vs", sub("[()]+$", "", ref_fun[bare])), adj = c(0, 0.5), cex = 0.62, col = ink)
+bird <- png::readPNG("dev/bench/roadrunner_bird.png")       # cut from man/figures/roadrunner_hex.png
+bw <- 17.4
+bh <- bw / 100 * wd * nrow(bird) / ncol(bird) / ht * diff(yl)
+by <- (n + 1) / 2 - 2.3
+graphics::rasterImage(bird, 82, by, 82 + bw, by + bh)
+graphics::text(90.7, by - 0.9, "roadrunner\nfinishes here", cex = 0.8, font = 2, col = ink)
+graphics::text(3, n + 3.3, "When roadrunner crosses the finish line...", adj = c(0, 0.5), cex = 1.35, font = 2, col = ink)
+graphics::text(3, n + 1.9, "...this is how far the other package has got. Shorter is slower.", adj = c(0, 0.5), cex = 0.9, col = ink)
+graphics::rect(c(73, 86), n + 1.65, c(74.6, 87.6), n + 2.15, col = col, border = NA)
+graphics::text(c(75.2, 88.2), n + 1.9, c("Classification", "Regression"), adj = c(0, 0.5), cex = 0.72, col = ink)
+graphics::text(at(c(0, 0.5, 1)), -0.25, c("start", "halfway", "finish"), cex = 0.68, col = ink)
+graphics::text(x0, -1.05, "Numbers: how many times longer the other package takes to fit, one thread", adj = c(0, 0.5),
+               cex = 0.62, col = ink)
 invisible(grDevices::dev.off())
 cat("wrote", png_file, "\n", file = stderr())

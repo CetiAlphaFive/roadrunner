@@ -93,7 +93,7 @@ splits, and `enet()` picks the same `lambda.min` as `cv.glmnet()` on the same fo
 The forests and ferns use their own random streams, so they match ranger, grf and
 rFerns in distribution, not draw for draw.
 
-In the earlier desktop run, predictions were identical at 1 and 8 threads for every fitter except `krls()`, whose
+In the laptop run, as in the earlier desktop run, predictions were identical at 1 and 8 threads for every fitter except `krls()`, whose
 error agrees to the five digits recorded. On the cloud machine its predictions moved by about 2e-14, which
 came from the threaded math library: with OpenBLAS held to one thread, `krls()` (0.0.0.9094) returned
 identical results for `nthreads = 1` and `nthreads = 4`.
@@ -157,10 +157,13 @@ desktop run (`boosting_defaults.R` with `THREADS=1,8`). Fit seconds at 1 and 8 t
 
 ## Machines and versions
 
-**README table, for now (`readme_bench.csv`).** A single run (`REPS=1`) at 1 and 4 threads on a shared
-cloud machine with 4 cores of an Intel Xeon at 2.1 GHz, roadrunner 0.0.0.9112; versions are in
-`readme_bench_session.txt`. It stands in until the same tasks are timed on the desktop, with three runs at
-1 and 8 threads.
+**README table (`readme_bench.csv`).** A Framework laptop with an Intel Core i5-1240P (4 performance and 8
+efficiency cores, 16 logical, AVX2) and 46 GiB of memory; CachyOS, R 4.5.3, OpenBLAS 0.3.34 (pthreads) for BLAS and
+LAPACK, set up as in the cloud run below, with GCC 15.3. On mains power, with the balanced power profile and
+Dropbox and a desktop app open. Eight threads cannot all sit on performance cores, and the processor's sustained
+power limit (28 W) may hold back the longer 8-thread fits; it reached 97 °C but throttled for under 2 seconds
+in the 29-minute run. penalizedLDA and MASS fitted more slowly with OpenBLAS at 8 threads than at 1.
+roadrunner is 0.0.0.9114. Exact versions are in `readme_bench_session.txt`.
 
 **Desktop (`readme_bench_desktop_9095.csv`).** An Intel Core i7-10700K (8 cores, 16 logical, AVX2) with 62 GiB of memory;
 CachyOS, R 4.5.3, OpenBLAS 0.3.34 (pthreads) for BLAS and LAPACK. The frequency governor was

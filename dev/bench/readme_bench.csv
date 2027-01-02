@@ -1,113 +1,113 @@
 "task","fitter","what","package","version","n_train","p","threads","threaded","reps","fit_s","predict_s","metric","value"
-"ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9112",10000,10,1,TRUE,1,0.059,0.004229,"MSE",1.0939
-"ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9112",10000,10,4,TRUE,1,0.03783,0.004108,"MSE",1.0939
-"ares","ares()","MARS regression, degree 2","earth","5.3.6",10000,10,1,FALSE,1,0.522,0.01453,"MSE",1.1342
-"ares","ares()","MARS regression, degree 2","earth","5.3.6",10000,10,4,FALSE,1,0.789,0.009089,"MSE",1.1342
-"ares_bin","ares()","MARS classification, degree 2","roadrunner","0.0.0.9112",10000,10,1,TRUE,1,0.1079,0.005776,"log loss",0.52718
-"ares_bin","ares()","MARS classification, degree 2","roadrunner","0.0.0.9112",10000,10,4,TRUE,1,0.07693,0.006443,"log loss",0.52718
-"ares_bin","ares()","MARS classification, degree 2","earth","5.3.6",10000,10,1,FALSE,1,0.552,0.01574,"log loss",0.52718
-"ares_bin","ares()","MARS classification, degree 2","earth","5.3.6",10000,10,4,FALSE,1,0.515,0.01332,"log loss",0.52718
-"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9112",1500,5,1,TRUE,1,1.115,0.04786,"MSE",0.38617
-"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9112",1500,5,4,TRUE,1,0.537,0.03351,"MSE",0.38617
-"krls","krls()","kernel regularised least squares, exact","KRLS","1.7.3",1500,5,1,FALSE,1,10.4,0.4603,"MSE",0.40815
-"krls","krls()","kernel regularised least squares, exact","KRLS","1.7.3",1500,5,4,FALSE,1,4.92,0.534,"MSE",0.40815
-"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9112",2000,500,1,TRUE,1,0.002786,0.02394,"misclassification",0.1886
-"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9112",2000,500,4,TRUE,1,0.00141,0.02548,"misclassification",0.1886
-"plda","plda()","penalised LDA, L1, K = 2","penalizedLDA","1.1",2000,500,1,FALSE,1,0.0985,0.179,"misclassification",0.1886
-"plda","plda()","penalised LDA, L1, K = 2","penalizedLDA","1.1",2000,500,4,FALSE,1,0.1379,0.1637,"misclassification",0.1886
-"ols","ols()","least squares, formula","roadrunner","0.0.0.9112",200000,20,1,TRUE,1,0.05606,0.009702,"MSE",1.3477
-"ols","ols()","least squares, formula","roadrunner","0.0.0.9112",200000,20,4,TRUE,1,0.03413,0.01213,"MSE",1.3477
-"ols","ols()","least squares, formula","stats","4.5.3",200000,20,1,FALSE,1,0.2358,0.004378,"MSE",1.3477
-"ols","ols()","least squares, formula","stats","4.5.3",200000,20,4,FALSE,1,0.1487,0.003452,"MSE",1.3477
-"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9112",200000,20,1,TRUE,1,0.1773,0.008587,"misclassification",0.25185
-"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9112",200000,20,4,TRUE,1,0.09773,0.008339,"misclassification",0.25185
-"logreg","logreg()","logistic regression, formula","stats","4.5.3",200000,20,1,FALSE,1,1.144,0.00416,"misclassification",0.25185
-"logreg","logreg()","logistic regression, formula","stats","4.5.3",200000,20,4,FALSE,1,0.814,0.003623,"misclassification",0.25185
-"bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9112",5000,6,1,TRUE,1,0.01161,0.009161,"MSE",2.8719
-"bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9112",5000,6,4,TRUE,1,0.01173,0.009125,"MSE",2.8719
-"bgam","bgam()","P-spline boosting, 200 steps","mboost","2.9.14",5000,6,1,FALSE,1,0.289,0.638,"MSE",2.8764
-"bgam","bgam()","P-spline boosting, 200 steps","mboost","2.9.14",5000,6,4,FALSE,1,0.274,0.661,"MSE",2.8764
-"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","roadrunner","0.0.0.9112",5000,6,1,TRUE,1,0.04321,0.009562,"log loss",0.54151
-"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","roadrunner","0.0.0.9112",5000,6,4,TRUE,1,0.04339,0.009491,"log loss",0.54151
-"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","mboost","2.9.14",5000,6,1,FALSE,1,0.3373,0.766,"log loss",0.54041
-"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","mboost","2.9.14",5000,6,4,FALSE,1,0.3427,0.813,"log loss",0.54041
-"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9112",5000,10,1,TRUE,1,3.74,4.694,"MSE",1.1125
-"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9112",5000,10,4,TRUE,1,1.186,1.213,"MSE",1.1125
-"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.33",5000,10,1,TRUE,1,8.962,31.83,"MSE",1.0963
-"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.33",5000,10,4,TRUE,1,2.987,9.261,"MSE",1.0967
-"bart_bin","bart()","BART, 4 chains of 250 draws, binary","roadrunner","0.0.0.9112",5000,10,1,TRUE,1,4.599,5.521,"log loss",0.5354
-"bart_bin","bart()","BART, 4 chains of 250 draws, binary","roadrunner","0.0.0.9112",5000,10,4,TRUE,1,1.774,1.628,"log loss",0.5354
-"bart_bin","bart()","BART, 4 chains of 250 draws, binary","dbarts","0.9.33",5000,10,1,TRUE,1,9.311,31.85,"log loss",0.5359
-"bart_bin","bart()","BART, 4 chains of 250 draws, binary","dbarts","0.9.33",5000,10,4,TRUE,1,2.976,9.444,"log loss",0.53574
-"frf classification","frf()","forest, classification","roadrunner","0.0.0.9112",20000,20,1,TRUE,1,5.654,0.343,"misclassification",0.32635
-"frf classification","frf()","forest, classification","roadrunner","0.0.0.9112",20000,20,4,TRUE,1,1.409,0.09645,"misclassification",0.32635
-"frf classification","frf()","forest, classification","ranger","0.18.0",20000,20,1,TRUE,1,43.54,4.445,"misclassification",0.3268
-"frf classification","frf()","forest, classification","ranger","0.18.0",20000,20,4,TRUE,1,12.07,2.179,"misclassification",0.3268
-"frf regression","frf()","forest, regression","roadrunner","0.0.0.9112",20000,20,1,TRUE,1,10.25,0.4843,"MSE",1.3906
-"frf regression","frf()","forest, regression","roadrunner","0.0.0.9112",20000,20,4,TRUE,1,2.366,0.156,"MSE",1.3906
-"frf regression","frf()","forest, regression","ranger","0.18.0",20000,20,1,TRUE,1,59.61,3.927,"MSE",1.4376
-"frf regression","frf()","forest, regression","ranger","0.18.0",20000,20,4,TRUE,1,13.69,1.482,"MSE",1.4376
-"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9112",20000,14,1,TRUE,1,5.478,0.0705,"MSE",1.5035
-"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9112",20000,14,4,TRUE,1,2.268,0.02583,"MSE",1.5035
-"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,1,TRUE,1,17.34,0.2305,"MSE",1.5155
-"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,4,TRUE,1,8.052,0.06979,"MSE",1.5155
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9112",20000,14,1,TRUE,1,5.588,0.06361,"log loss",0.56697
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9112",20000,14,4,TRUE,1,2.131,0.0179,"log loss",0.56697
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,1,TRUE,1,25.15,0.1928,"log loss",0.56869
-"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,4,TRUE,1,11.73,0.0653,"log loss",0.56841
-"ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9112",20000,20,1,TRUE,1,0.05533,0.021,"misclassification",0.34395
-"ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9112",20000,20,4,TRUE,1,0.02674,0.007287,"misclassification",0.34395
-"ferns","ferns()","random ferns, 500 of depth 5","rFerns","6.0.0",20000,20,1,TRUE,1,0.1343,0.04687,"misclassification",0.349
-"ferns","ferns()","random ferns, 500 of depth 5","rFerns","6.0.0",20000,20,4,TRUE,1,0.05561,0.04235,"misclassification",0.349
-"enet","enet()","elastic-net logistic, 5-fold CV","roadrunner","0.0.0.9112",20000,50,1,TRUE,1,0.53,0.002811,"log loss",0.50952
-"enet","enet()","elastic-net logistic, 5-fold CV","roadrunner","0.0.0.9112",20000,50,4,TRUE,1,0.1872,0.002696,"log loss",0.50952
-"enet","enet()","elastic-net logistic, 5-fold CV","glmnet","5.0",20000,50,1,FALSE,1,1.179,0.007652,"log loss",0.50952
-"enet","enet()","elastic-net logistic, 5-fold CV","glmnet","5.0",20000,50,4,FALSE,1,1.2,0.007143,"log loss",0.50952
-"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","roadrunner","0.0.0.9112",20000,50,1,TRUE,1,0.01658,0.0025,"MSE",1.3221
-"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","roadrunner","0.0.0.9112",20000,50,4,TRUE,1,0.01188,0.002515,"MSE",1.3221
-"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","glmnet","5.0",20000,50,1,FALSE,1,0.2622,0.008152,"MSE",1.3221
-"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","glmnet","5.0",20000,50,4,FALSE,1,0.2782,0.007069,"MSE",1.3221
-"hal","hal()","highly adaptive lasso, 10-fold CV","roadrunner","0.0.0.9112",300,4,1,TRUE,1,0.89,0.001208,"MSE",3.2204
-"hal","hal()","highly adaptive lasso, 10-fold CV","roadrunner","0.0.0.9112",300,4,4,TRUE,1,0.2457,0.001135,"MSE",3.2204
-"hal","hal()","highly adaptive lasso, 10-fold CV","hal9001","0.4.6",300,4,1,FALSE,1,5.498,5.8,"MSE",3.1736
-"hal","hal()","highly adaptive lasso, 10-fold CV","hal9001","0.4.6",300,4,4,FALSE,1,5.617,5.442,"MSE",3.1736
-"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","roadrunner","0.0.0.9112",300,4,1,TRUE,1,3.433,0.000671,"log loss",0.55994
-"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","roadrunner","0.0.0.9112",300,4,4,TRUE,1,1.037,0.000704,"log loss",0.55994
-"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","hal9001","0.4.6",300,4,1,FALSE,1,35.87,5.481,"log loss",0.55531
-"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","hal9001","0.4.6",300,4,4,FALSE,1,36.34,5.344,"log loss",0.55531
-"svm","svm()","support vector regression, Gaussian kernel","roadrunner","0.0.0.9112",5000,10,1,TRUE,1,0.425,0.3527,"MSE",1.4927
-"svm","svm()","support vector regression, Gaussian kernel","roadrunner","0.0.0.9112",5000,10,4,TRUE,1,0.4043,0.0993,"MSE",1.4927
-"svm","svm()","support vector regression, Gaussian kernel","e1071","1.7.17",5000,10,1,FALSE,1,1.317,0.952,"MSE",1.4927
-"svm","svm()","support vector regression, Gaussian kernel","e1071","1.7.17",5000,10,4,FALSE,1,1.31,0.941,"MSE",1.4927
-"svm_bin","svm()","support vector classification, Gaussian kernel","roadrunner","0.0.0.9112",5000,10,1,TRUE,1,0.2086,0.293,"misclassification",0.2798
-"svm_bin","svm()","support vector classification, Gaussian kernel","roadrunner","0.0.0.9112",5000,10,4,TRUE,1,0.2176,0.08733,"misclassification",0.2798
-"svm_bin","svm()","support vector classification, Gaussian kernel","e1071","1.7.17",5000,10,1,FALSE,1,1.014,0.913,"misclassification",0.2797
-"svm_bin","svm()","support vector classification, Gaussian kernel","e1071","1.7.17",5000,10,4,FALSE,1,0.894,0.932,"misclassification",0.2797
-"mlp","mlp()","neural net, 20 hidden units, regression","roadrunner","0.0.0.9112",5000,10,1,TRUE,1,0.3115,0.008107,"MSE",1.1146
-"mlp","mlp()","neural net, 20 hidden units, regression","roadrunner","0.0.0.9112",5000,10,4,TRUE,1,0.0898,0.00491,"MSE",1.1146
-"mlp","mlp()","neural net, 20 hidden units, regression","nnet","7.3.21",5000,10,1,FALSE,1,1.564,0.01131,"MSE",1.1846
-"mlp","mlp()","neural net, 20 hidden units, regression","nnet","7.3.21",5000,10,4,FALSE,1,1.544,0.01041,"MSE",1.1846
-"mlp_bin","mlp()","neural net, 20 hidden units, binary","roadrunner","0.0.0.9112",5000,10,1,TRUE,1,0.404,0.009762,"log loss",0.55153
-"mlp_bin","mlp()","neural net, 20 hidden units, binary","roadrunner","0.0.0.9112",5000,10,4,TRUE,1,0.1004,0.006024,"log loss",0.55153
-"mlp_bin","mlp()","neural net, 20 hidden units, binary","nnet","7.3.21",5000,10,1,FALSE,1,1.361,0.01063,"log loss",0.55339
-"mlp_bin","mlp()","neural net, 20 hidden units, binary","nnet","7.3.21",5000,10,4,FALSE,1,1.363,0.01042,"log loss",0.55339
-"cart","cart()","classification tree","roadrunner","0.0.0.9112",20000,20,1,TRUE,1,0.03896,0.001572,"misclassification",0.3893
-"cart","cart()","classification tree","roadrunner","0.0.0.9112",20000,20,4,TRUE,1,0.01977,0.001369,"misclassification",0.3893
-"cart","cart()","classification tree","rpart","4.1.27",20000,20,1,FALSE,1,0.1137,0.009429,"misclassification",0.3893
-"cart","cart()","classification tree","rpart","4.1.27",20000,20,4,FALSE,1,0.1089,0.008929,"misclassification",0.3893
-"lda","lda()","linear discriminant analysis","roadrunner","0.0.0.9112",20000,50,1,TRUE,1,0.02709,0.00428,"misclassification",0.31435
-"lda","lda()","linear discriminant analysis","roadrunner","0.0.0.9112",20000,50,4,TRUE,1,0.01567,0.00305,"misclassification",0.31435
-"lda","lda()","linear discriminant analysis","MASS","7.3.66",20000,50,1,FALSE,1,0.1788,0.03883,"misclassification",0.31435
-"lda","lda()","linear discriminant analysis","MASS","7.3.66",20000,50,4,FALSE,1,0.1551,0.039,"misclassification",0.31435
-"qda","qda()","quadratic discriminant analysis","roadrunner","0.0.0.9112",20000,50,1,TRUE,1,0.02561,0.02822,"misclassification",0.32195
-"qda","qda()","quadratic discriminant analysis","roadrunner","0.0.0.9112",20000,50,4,TRUE,1,0.01312,0.009758,"misclassification",0.32195
-"qda","qda()","quadratic discriminant analysis","MASS","7.3.66",20000,50,1,FALSE,1,0.08358,0.05763,"misclassification",0.32195
-"qda","qda()","quadratic discriminant analysis","MASS","7.3.66",20000,50,4,FALSE,1,0.08154,0.05429,"misclassification",0.32195
-"meep","meep()","stack of 4 learners, 5 folds","roadrunner","0.0.0.9112",5000,20,1,TRUE,1,6.13,0.364,"MSE",1.2731
-"meep","meep()","stack of 4 learners, 5 folds","roadrunner","0.0.0.9112",5000,20,4,TRUE,1,1.662,0.1432,"MSE",1.2731
-"meep","meep()","stack of 4 learners, 5 folds","SuperLearner","2.0.41",5000,20,1,TRUE,1,33.61,2.256,"MSE",1.292
-"meep","meep()","stack of 4 learners, 5 folds","SuperLearner","2.0.41",5000,20,4,TRUE,1,10.19,0.566,"MSE",1.292
-"meep_bin","meep()","stack of 4 learners, 5 folds, binary","roadrunner","0.0.0.9112",5000,20,1,TRUE,1,5.851,0.4737,"log loss",0.49791
-"meep_bin","meep()","stack of 4 learners, 5 folds, binary","roadrunner","0.0.0.9112",5000,20,4,TRUE,1,1.806,0.2087,"log loss",0.49791
-"meep_bin","meep()","stack of 4 learners, 5 folds, binary","SuperLearner","2.0.41",5000,20,1,TRUE,1,29.41,3.173,"log loss",0.51118
-"meep_bin","meep()","stack of 4 learners, 5 folds, binary","SuperLearner","2.0.41",5000,20,4,TRUE,1,10.83,0.75,"log loss",0.51118
+"ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9114",10000,10,1,TRUE,3,0.03164,0.00213,"MSE",1.0939
+"ares","ares()","MARS regression, degree 2","roadrunner","0.0.0.9114",10000,10,8,TRUE,3,0.0218,0.002154,"MSE",1.0939
+"ares","ares()","MARS regression, degree 2","earth","5.3.6",10000,10,1,FALSE,3,0.243,0.004618,"MSE",1.1342
+"ares","ares()","MARS regression, degree 2","earth","5.3.6",10000,10,8,FALSE,3,0.244,0.004649,"MSE",1.1342
+"ares_bin","ares()","MARS classification, degree 2","roadrunner","0.0.0.9114",10000,10,1,TRUE,3,0.04346,0.002505,"log loss",0.52718
+"ares_bin","ares()","MARS classification, degree 2","roadrunner","0.0.0.9114",10000,10,8,TRUE,3,0.03347,0.002416,"log loss",0.52718
+"ares_bin","ares()","MARS classification, degree 2","earth","5.3.6",10000,10,1,FALSE,3,0.2514,0.006587,"log loss",0.52718
+"ares_bin","ares()","MARS classification, degree 2","earth","5.3.6",10000,10,8,FALSE,3,0.2458,0.005952,"log loss",0.52718
+"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9114",1500,5,1,TRUE,3,0.697,0.02368,"MSE",0.38617
+"krls","krls()","kernel regularised least squares, exact","roadrunner","0.0.0.9114",1500,5,8,TRUE,3,0.4013,0.01148,"MSE",0.38617
+"krls","krls()","kernel regularised least squares, exact","KRLS","1.7.3",1500,5,1,FALSE,3,4.557,0.222,"MSE",0.40815
+"krls","krls()","kernel regularised least squares, exact","KRLS","1.7.3",1500,5,8,FALSE,3,3.008,0.2865,"MSE",0.40815
+"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9114",2000,500,1,TRUE,3,0.001545,0.01118,"misclassification",0.1886
+"plda","plda()","penalised LDA, L1, K = 2","roadrunner","0.0.0.9114",2000,500,8,TRUE,3,0.000832,0.01135,"misclassification",0.1886
+"plda","plda()","penalised LDA, L1, K = 2","penalizedLDA","1.1",2000,500,1,FALSE,3,0.04609,0.05216,"misclassification",0.1886
+"plda","plda()","penalised LDA, L1, K = 2","penalizedLDA","1.1",2000,500,8,FALSE,3,0.08009,0.08185,"misclassification",0.1886
+"ols","ols()","least squares, formula","roadrunner","0.0.0.9114",200000,20,1,TRUE,3,0.02018,0.003741,"MSE",1.3477
+"ols","ols()","least squares, formula","roadrunner","0.0.0.9114",200000,20,8,TRUE,3,0.01255,0.003733,"MSE",1.3477
+"ols","ols()","least squares, formula","stats","4.5.3",200000,20,1,FALSE,3,0.1035,0.001728,"MSE",1.3477
+"ols","ols()","least squares, formula","stats","4.5.3",200000,20,8,FALSE,3,0.1133,0.00187,"MSE",1.3477
+"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9114",200000,20,1,TRUE,3,0.093,0.004331,"misclassification",0.25185
+"logreg","logreg()","logistic regression, formula","roadrunner","0.0.0.9114",200000,20,8,TRUE,3,0.04833,0.00444,"misclassification",0.25185
+"logreg","logreg()","logistic regression, formula","stats","4.5.3",200000,20,1,FALSE,3,0.591,0.00192,"misclassification",0.25185
+"logreg","logreg()","logistic regression, formula","stats","4.5.3",200000,20,8,FALSE,3,0.62,0.00203,"misclassification",0.25185
+"bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9114",5000,6,1,TRUE,3,0.007016,0.005671,"MSE",2.8719
+"bgam","bgam()","P-spline boosting, 200 steps","roadrunner","0.0.0.9114",5000,6,8,TRUE,3,0.00708,0.005744,"MSE",2.8719
+"bgam","bgam()","P-spline boosting, 200 steps","mboost","2.9.14",5000,6,1,FALSE,3,0.1395,0.3803,"MSE",2.8764
+"bgam","bgam()","P-spline boosting, 200 steps","mboost","2.9.14",5000,6,8,FALSE,3,0.1394,0.379,"MSE",2.8764
+"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","roadrunner","0.0.0.9114",5000,6,1,TRUE,3,0.02742,0.00579,"log loss",0.54151
+"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","roadrunner","0.0.0.9114",5000,6,8,TRUE,3,0.02731,0.005814,"log loss",0.54151
+"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","mboost","2.9.14",5000,6,1,FALSE,3,0.1802,0.466,"log loss",0.54041
+"bgam_bin","bgam()","P-spline boosting, 200 steps, binary","mboost","2.9.14",5000,6,8,FALSE,3,0.179,0.4623,"log loss",0.54041
+"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9114",5000,10,1,TRUE,3,2.479,3.26,"MSE",1.1125
+"bart","bart()","BART, 4 chains of 250 draws","roadrunner","0.0.0.9114",5000,10,8,TRUE,3,0.728,0.586,"MSE",1.1125
+"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.33",5000,10,1,TRUE,3,4.896,20.06,"MSE",1.0963
+"bart","bart()","BART, 4 chains of 250 draws","dbarts","0.9.33",5000,10,8,TRUE,3,1.837,6.259,"MSE",1.0967
+"bart_bin","bart()","BART, 4 chains of 250 draws, binary","roadrunner","0.0.0.9114",5000,10,1,TRUE,3,2.927,3.853,"log loss",0.5354
+"bart_bin","bart()","BART, 4 chains of 250 draws, binary","roadrunner","0.0.0.9114",5000,10,8,TRUE,3,0.839,0.696,"log loss",0.5354
+"bart_bin","bart()","BART, 4 chains of 250 draws, binary","dbarts","0.9.33",5000,10,1,TRUE,3,5.476,22.2,"log loss",0.5359
+"bart_bin","bart()","BART, 4 chains of 250 draws, binary","dbarts","0.9.33",5000,10,8,TRUE,3,1.905,7.327,"log loss",0.53574
+"frf classification","frf()","forest, classification","roadrunner","0.0.0.9114",20000,20,1,TRUE,3,3.652,0.2322,"misclassification",0.32635
+"frf classification","frf()","forest, classification","roadrunner","0.0.0.9114",20000,20,8,TRUE,3,0.68,0.06247,"misclassification",0.32635
+"frf classification","frf()","forest, classification","ranger","0.18.0",20000,20,1,TRUE,3,26.39,2.132,"misclassification",0.3268
+"frf classification","frf()","forest, classification","ranger","0.18.0",20000,20,8,TRUE,3,5.502,0.47,"misclassification",0.3268
+"frf regression","frf()","forest, regression","roadrunner","0.0.0.9114",20000,20,1,TRUE,3,5.309,0.236,"MSE",1.3906
+"frf regression","frf()","forest, regression","roadrunner","0.0.0.9114",20000,20,8,TRUE,3,1.031,0.0684,"MSE",1.3906
+"frf regression","frf()","forest, regression","ranger","0.18.0",20000,20,1,TRUE,3,28.02,1.864,"MSE",1.4376
+"frf regression","frf()","forest, regression","ranger","0.18.0",20000,20,8,TRUE,3,5.466,0.536,"MSE",1.4376
+"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9114",20000,14,1,TRUE,3,2.956,0.04208,"MSE",1.5035
+"boosted","boosted_trees()","boosted trees, 4 factors","roadrunner","0.0.0.9114",20000,14,8,TRUE,3,1.316,0.01132,"MSE",1.5035
+"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,1,TRUE,3,9.951,0.1261,"MSE",1.5155
+"boosted","boosted_trees()","boosted trees, 4 factors","catboost","1.2.10",20000,14,8,TRUE,3,4.834,0.03321,"MSE",1.5155
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9114",20000,14,1,TRUE,3,3.098,0.03536,"log loss",0.56697
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","roadrunner","0.0.0.9114",20000,14,8,TRUE,3,1.712,0.009821,"log loss",0.56697
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,1,TRUE,3,15.28,0.1113,"log loss",0.56869
+"boosted_bin","boosted_trees()","boosted trees, 4 factors, binary","catboost","1.2.10",20000,14,8,TRUE,3,8.038,0.03097,"log loss",0.56824
+"ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9114",20000,20,1,TRUE,3,0.0334,0.01446,"misclassification",0.34395
+"ferns","ferns()","random ferns, 500 of depth 5","roadrunner","0.0.0.9114",20000,20,8,TRUE,3,0.0135,0.003542,"misclassification",0.34395
+"ferns","ferns()","random ferns, 500 of depth 5","rFerns","6.0.0",20000,20,1,TRUE,3,0.08717,0.02355,"misclassification",0.349
+"ferns","ferns()","random ferns, 500 of depth 5","rFerns","6.0.0",20000,20,8,TRUE,3,0.02876,0.02383,"misclassification",0.349
+"enet","enet()","elastic-net logistic, 5-fold CV","roadrunner","0.0.0.9114",20000,50,1,TRUE,3,0.255,0.001643,"log loss",0.50952
+"enet","enet()","elastic-net logistic, 5-fold CV","roadrunner","0.0.0.9114",20000,50,8,TRUE,3,0.1503,0.001622,"log loss",0.50952
+"enet","enet()","elastic-net logistic, 5-fold CV","glmnet","5.0",20000,50,1,FALSE,3,0.646,0.003576,"log loss",0.50952
+"enet","enet()","elastic-net logistic, 5-fold CV","glmnet","5.0",20000,50,8,FALSE,3,0.646,0.003558,"log loss",0.50952
+"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","roadrunner","0.0.0.9114",20000,50,1,TRUE,3,0.007263,0.001525,"MSE",1.3221
+"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","roadrunner","0.0.0.9114",20000,50,8,TRUE,3,0.005975,0.001522,"MSE",1.3221
+"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","glmnet","5.0",20000,50,1,FALSE,3,0.128,0.00344,"MSE",1.3221
+"enet_gaussian","enet()","elastic-net least squares, 5-fold CV","glmnet","5.0",20000,50,8,FALSE,3,0.1274,0.003444,"MSE",1.3221
+"hal","hal()","highly adaptive lasso, 10-fold CV","roadrunner","0.0.0.9114",300,4,1,TRUE,3,0.578,0.000618,"MSE",3.2204
+"hal","hal()","highly adaptive lasso, 10-fold CV","roadrunner","0.0.0.9114",300,4,8,TRUE,3,0.1486,0.000624,"MSE",3.2204
+"hal","hal()","highly adaptive lasso, 10-fold CV","hal9001","0.4.6",300,4,1,FALSE,3,4.55,5.379,"MSE",3.1736
+"hal","hal()","highly adaptive lasso, 10-fold CV","hal9001","0.4.6",300,4,8,FALSE,3,4.476,5.387,"MSE",3.1736
+"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","roadrunner","0.0.0.9114",300,4,1,TRUE,3,2.059,0.000373,"log loss",0.55994
+"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","roadrunner","0.0.0.9114",300,4,8,TRUE,3,0.557,0.00035,"log loss",0.55994
+"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","hal9001","0.4.6",300,4,1,FALSE,3,27.23,5.301,"log loss",0.55531
+"hal_bin","hal()","highly adaptive lasso, 10-fold CV, binary","hal9001","0.4.6",300,4,8,FALSE,3,27.04,5.307,"log loss",0.55531
+"svm","svm()","support vector regression, Gaussian kernel","roadrunner","0.0.0.9114",5000,10,1,TRUE,3,0.2476,0.2246,"MSE",1.4927
+"svm","svm()","support vector regression, Gaussian kernel","roadrunner","0.0.0.9114",5000,10,8,TRUE,3,0.2416,0.05521,"MSE",1.4927
+"svm","svm()","support vector regression, Gaussian kernel","e1071","1.7.17",5000,10,1,FALSE,3,0.861,0.702,"MSE",1.4927
+"svm","svm()","support vector regression, Gaussian kernel","e1071","1.7.17",5000,10,8,FALSE,3,0.873,0.677,"MSE",1.4927
+"svm_bin","svm()","support vector classification, Gaussian kernel","roadrunner","0.0.0.9114",5000,10,1,TRUE,3,0.1129,0.2236,"misclassification",0.2798
+"svm_bin","svm()","support vector classification, Gaussian kernel","roadrunner","0.0.0.9114",5000,10,8,TRUE,3,0.111,0.05579,"misclassification",0.2798
+"svm_bin","svm()","support vector classification, Gaussian kernel","e1071","1.7.17",5000,10,1,FALSE,3,0.644,0.695,"misclassification",0.2797
+"svm_bin","svm()","support vector classification, Gaussian kernel","e1071","1.7.17",5000,10,8,FALSE,3,0.644,0.695,"misclassification",0.2797
+"mlp","mlp()","neural net, 20 hidden units, regression","roadrunner","0.0.0.9114",5000,10,1,TRUE,3,0.168,0.004052,"MSE",1.1146
+"mlp","mlp()","neural net, 20 hidden units, regression","roadrunner","0.0.0.9114",5000,10,8,TRUE,3,0.04532,0.002536,"MSE",1.1146
+"mlp","mlp()","neural net, 20 hidden units, regression","nnet","7.3.21",5000,10,1,FALSE,3,1.129,0.005832,"MSE",1.1846
+"mlp","mlp()","neural net, 20 hidden units, regression","nnet","7.3.21",5000,10,8,FALSE,3,1.097,0.005802,"MSE",1.1846
+"mlp_bin","mlp()","neural net, 20 hidden units, binary","roadrunner","0.0.0.9114",5000,10,1,TRUE,3,0.1943,0.004982,"log loss",0.55153
+"mlp_bin","mlp()","neural net, 20 hidden units, binary","roadrunner","0.0.0.9114",5000,10,8,TRUE,3,0.05128,0.003076,"log loss",0.55153
+"mlp_bin","mlp()","neural net, 20 hidden units, binary","nnet","7.3.21",5000,10,1,FALSE,3,0.97,0.005886,"log loss",0.55339
+"mlp_bin","mlp()","neural net, 20 hidden units, binary","nnet","7.3.21",5000,10,8,FALSE,3,0.967,0.00588,"log loss",0.55339
+"cart","cart()","classification tree","roadrunner","0.0.0.9114",20000,20,1,TRUE,3,0.0239,0.001228,"misclassification",0.3893
+"cart","cart()","classification tree","roadrunner","0.0.0.9114",20000,20,8,TRUE,3,0.01328,0.00114,"misclassification",0.3893
+"cart","cart()","classification tree","rpart","4.1.27",20000,20,1,FALSE,3,0.07529,0.005119,"misclassification",0.3893
+"cart","cart()","classification tree","rpart","4.1.27",20000,20,8,FALSE,3,0.07464,0.005168,"misclassification",0.3893
+"lda","lda()","linear discriminant analysis","roadrunner","0.0.0.9114",20000,50,1,TRUE,3,0.01821,0.002512,"misclassification",0.31435
+"lda","lda()","linear discriminant analysis","roadrunner","0.0.0.9114",20000,50,8,TRUE,3,0.01148,0.002039,"misclassification",0.31435
+"lda","lda()","linear discriminant analysis","MASS","7.3.66",20000,50,1,FALSE,3,0.08933,0.02285,"misclassification",0.31435
+"lda","lda()","linear discriminant analysis","MASS","7.3.66",20000,50,8,FALSE,3,0.1203,0.02767,"misclassification",0.31435
+"qda","qda()","quadratic discriminant analysis","roadrunner","0.0.0.9114",20000,50,1,TRUE,3,0.02687,0.0178,"misclassification",0.32195
+"qda","qda()","quadratic discriminant analysis","roadrunner","0.0.0.9114",20000,50,8,TRUE,3,0.02054,0.005365,"misclassification",0.32195
+"qda","qda()","quadratic discriminant analysis","MASS","7.3.66",20000,50,1,FALSE,3,0.04855,0.0361,"misclassification",0.32195
+"qda","qda()","quadratic discriminant analysis","MASS","7.3.66",20000,50,8,FALSE,3,0.09089,0.04138,"misclassification",0.32195
+"meep","meep()","stack of 4 learners, 5 folds","roadrunner","0.0.0.9114",5000,20,1,TRUE,3,4.293,0.245,"MSE",1.2731
+"meep","meep()","stack of 4 learners, 5 folds","roadrunner","0.0.0.9114",5000,20,8,TRUE,3,0.945,0.09573,"MSE",1.2731
+"meep","meep()","stack of 4 learners, 5 folds","SuperLearner","2.0.41",5000,20,1,TRUE,3,23.11,1.356,"MSE",1.292
+"meep","meep()","stack of 4 learners, 5 folds","SuperLearner","2.0.41",5000,20,8,TRUE,3,5.423,0.3547,"MSE",1.292
+"meep_bin","meep()","stack of 4 learners, 5 folds, binary","roadrunner","0.0.0.9114",5000,20,1,TRUE,3,4.134,0.3072,"log loss",0.49791
+"meep_bin","meep()","stack of 4 learners, 5 folds, binary","roadrunner","0.0.0.9114",5000,20,8,TRUE,3,0.996,0.1058,"log loss",0.49791
+"meep_bin","meep()","stack of 4 learners, 5 folds, binary","SuperLearner","2.0.41",5000,20,1,TRUE,3,19.26,1.477,"log loss",0.51118
+"meep_bin","meep()","stack of 4 learners, 5 folds, binary","SuperLearner","2.0.41",5000,20,8,TRUE,3,5.971,0.4063,"log loss",0.51118
